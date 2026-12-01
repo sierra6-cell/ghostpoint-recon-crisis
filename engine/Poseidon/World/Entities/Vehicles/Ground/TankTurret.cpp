@@ -777,27 +777,27 @@ bool Turret::Aim(const TurretType& type, Vector3Val relDir)
     return false;
 }
 
-void Turret::MoveWeapons(const TurretType& type, AIUnit* unit, float deltaT)
+void Turret::MoveWeapons(const TurretType& type, AIUnit* unit, float deltaT, float agility)
 {
     float maxSpeed = 0;
     float ability = unit->GetAbility();
     float delta;
     float speed;
 
-    speed = (_xRotWanted - _xRot) * 4;
+    speed = (_xRotWanted - _xRot) * 4 * agility;
     saturateMax(maxSpeed, fabs(speed));
     delta = speed - _xSpeed;
-    Limit(delta, -1 * deltaT, +1 * deltaT);
+    Limit(delta, -1 * agility * deltaT, +1 * agility * deltaT);
     _xSpeed += delta;
-    Limit(_xSpeed, -0.3f * ability * _elevFactor, 0.3f * ability * _elevFactor);
+    Limit(_xSpeed, -0.3f * ability * _elevFactor * agility, 0.3f * ability * _elevFactor * agility);
     _xRot += _xSpeed * deltaT;
 
-    speed = AngleDifference(_yRotWanted, _yRot) * 4;
+    speed = AngleDifference(_yRotWanted, _yRot) * 4 * agility;
     saturateMax(maxSpeed, fabs(speed));
     delta = speed - _ySpeed;
-    Limit(delta, -3 * deltaT, +3 * deltaT);
+    Limit(delta, -3 * agility * deltaT, +3 * agility * deltaT);
     _ySpeed += delta;
-    Limit(_ySpeed, -1.2f * ability, +1.2f * ability);
+    Limit(_ySpeed, -1.2f * ability * agility, +1.2f * ability * agility);
     _yRot += _ySpeed * deltaT;
     if (type._maxTurn - type._minTurn < H_PI * 2)
     {

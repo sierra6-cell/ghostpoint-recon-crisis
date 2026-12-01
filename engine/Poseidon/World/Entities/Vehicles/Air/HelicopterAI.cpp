@@ -1416,7 +1416,10 @@ void HelicopterAuto::MoveWeapons(float deltaT)
     else
     {
         _turret._gunStabilized = true;
-        _turret.MoveWeapons(Type()->_turret, unit, deltaT);
+        // (its gun turret slewed three times a tank turret's rate: the M230's and the
+        // nose guns' turrets turn at tens of degrees a second, and kept their
+        // gunners several degrees off the lead as the aircraft manoeuvred; Yev 12-01)
+        _turret.MoveWeapons(Type()->_turret, unit, deltaT, 3.0f);
     }
 }
 

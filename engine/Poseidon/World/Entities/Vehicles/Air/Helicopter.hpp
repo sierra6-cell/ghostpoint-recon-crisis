@@ -129,6 +129,7 @@ class HelicopterType: public TransportType
 class Helicopter: public Transport
 {
 	typedef Transport base;
+	USE_CASTING(base)
 	public:
 	// (charred half as dark as a ground vehicle at worst; Yev 11-24)
 	float CharBrightness(float dammage) const override { return 1; } // (no charring on aircraft for now: Yev 11-26)
@@ -330,6 +331,8 @@ class Helicopter: public Transport
 class HelicopterAuto: public Helicopter
 {
 	typedef Helicopter base;
+	USE_CASTING(base)
+	private:
 	// breaking off (heavy fire, air defence near): true while flying away
 	bool StandOff(AIUnit* unit);
 	// a target it was sent to strike (close air support): the gunner on it

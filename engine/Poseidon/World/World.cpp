@@ -2329,6 +2329,28 @@ void World::Simulate(float deltaT, bool& enableDraw)
                         float scale = _camFOV[_camType];
                         float moveX = input.ConsumeCursorDeltaX() * scale;
                         float moveY = -input.ConsumeCursorDeltaY() * scale;
+                        // (debug: what moves the gunner's aim, each frame: GPDBG_CURSOR)
+                        static Vector3 dbgCursorSet = VZero;
+                        const bool dbgCursor = std::getenv("GPDBG_CURSOR") != nullptr;
+                        if (dbgCursor)
+                        {
+                            static float seen = -10;
+                            if (Glob.time.toFloat() - seen > 2)
+                            {
+                                seen = Glob.time.toFloat();
+                                LOG_INFO(AI, "GPDBG cursor block cam {} world {} t {:.2f} cursor pitch {:.3f} set pitch {:.3f}", static_cast<int>(_camType), _ui->GetCursorMode(), Glob.time.toFloat(), std::asin(std::clamp(cursorDir.Y(), -1.0f, 1.0f)) * 57.3f, std::asin(std::clamp(dbgCursorSet.Y(), -1.0f, 1.0f)) * 57.3f);
+                            }
+                        }
+                        if (dbgCursor)
+                        {
+                            const Vector3 now = cursorDir;
+                            if (dbgCursorSet.SquareSize() > 0.5f && (now.Distance2(dbgCursorSet) > 1e-12f || moveX != 0 || moveY != 0))
+                            {
+                                LOG_INFO(AI, "GPDBG cursor t {:.3f} moved elsewhere {:.6f} {:.6f} {:.6f} input {:.6f} {:.6f}",
+                                         Glob.time.toFloat(), now.X() - dbgCursorSet.X(), now.Y() - dbgCursorSet.Y(),
+                                         now.Z() - dbgCursorSet.Z(), moveX, moveY);
+                            }
+                        }
                         // an armoured vehicle's gunner down his sight (a tank's, a
                         // fire control's car's: not a static gun's), as in GHPC: the
                         // mouse moves a stick off the sight's centre and the gun turns
@@ -2383,6 +2405,10 @@ void World::Simulate(float deltaT, bool& enableDraw)
                         cursorDir.Normalize();
 
                         _ui->SetCursorDirection(cursorDir);
+                        if (dbgCursor)
+                        {
+                            dbgCursorSet = _ui->GetCursorDirection();
+                        }
                     }
                 }
 
@@ -2481,6 +2507,7 @@ void World::Simulate(float deltaT, bool& enableDraw)
                     }
                     if (_ui && !_showMap)
                     {
+                        const Vector3 dbgVirtualBefore = _ui->GetCursorDirection();
                         bool cursorMode = _ui->GetCursorMode();
                         _ui->SetCursorMode(false);
                         if (cursorMode && !ENGINE_CONFIG.landEditor)
@@ -2535,6 +2562,12 @@ void World::Simulate(float deltaT, bool& enableDraw)
                         _ui->SetModelCursor(cursor);
                         // return cursor mode
                         _ui->SetCursorMode(cursorMode);
+                        if (std::getenv("GPDBG_CURSOR") && _ui->GetCursorDirection().Distance2(dbgVirtualBefore) > 1e-12f)
+                        {
+                            const Vector3 after = _ui->GetCursorDirection();
+                            LOG_INFO(AI, "GPDBG cursor t {:.3f} moved by the view block {:.6f} {:.6f} {:.6f}", Glob.time.toFloat(),
+                                     after.X() - dbgVirtualBefore.X(), after.Y() - dbgVirtualBefore.Y(), after.Z() - dbgVirtualBefore.Z());
+                        }
                     }
                     cameraVehicle->LimitVirtual(_camType, _camHeading[_camType], _camDive[_camType], _camFOV[_camType]);
                     cameraVehicle->LimitVirtual(_camType, _camHeadingWanted[_camType], _camDiveWanted[_camType],

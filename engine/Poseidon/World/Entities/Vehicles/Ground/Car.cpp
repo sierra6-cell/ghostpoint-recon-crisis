@@ -34,6 +34,7 @@
 
 namespace Poseidon
 {
+DEFINE_CASTING(Car)
 static const Color CarLightColor(0.9, 0.8, 0.8);
 static const Color CarLightAmbient(0.1, 0.1, 0.1);
 

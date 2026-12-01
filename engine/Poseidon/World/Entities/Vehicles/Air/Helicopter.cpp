@@ -59,6 +59,8 @@ constexpr float EnginePageFailed = 0.5f, EnginePageBoth = 0.9f;
 
 namespace Poseidon
 {
+DEFINE_CASTING(Helicopter)
+DEFINE_CASTING(HelicopterAuto)
 Helicopter::Helicopter(VehicleType* name, Person* pilot)
     : base(name, pilot),
 

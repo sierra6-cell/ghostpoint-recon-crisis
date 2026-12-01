@@ -129,6 +129,7 @@ class CarType: public TankOrCarType
 class Car: public TankOrCar
 {
 	typedef TankOrCar base;
+	USE_CASTING(base)
 
 	protected:
 	Link<IWave> _hornSound;
