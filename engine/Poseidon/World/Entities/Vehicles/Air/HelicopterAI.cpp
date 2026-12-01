@@ -1385,6 +1385,23 @@ void HelicopterAuto::AIGunner(AIUnit* unit, float deltaT)
     {
         return;
     }
+    // (debug: why the gunner holds his fire, once a second: GPDBG_AIFIRE)
+    if (std::getenv("GPDBG_AIFIRE"))
+    {
+        static float logged = -10;
+        if (Glob.time.toFloat() - logged > 1)
+        {
+            logged = Glob.time.toFloat();
+            const WeaponModeType* mode = GetWeaponMode(_currentWeapon);
+            LOG_INFO(AI, "GPDBG aifire {} weapon {} ({}) prepareOnly {} loaded {} aimed {:.2f} visible {:.2f} ready {} enabled {} since shot {:.2f}",
+                     (const char*)GetType()->GetName(), _currentWeapon,
+                     mode && mode->_ammo ? (const char*)mode->_ammo->GetName() : "-", _fire._firePrepareOnly,
+                     GetWeaponLoaded(_currentWeapon), GetAimed(_currentWeapon, GetFireTarget()),
+                     GetFireTarget()->idExact ? _visTracker.Value(this, _currentWeapon, GetFireTarget()->idExact) : -1.0f,
+                     GetWeaponReady(_currentWeapon, GetFireTarget()), GetAIFireEnabled(GetFireTarget()),
+                     Glob.time - _lastShotTime);
+        }
+    }
     if (_fire._firePrepareOnly)
     {
         return;
