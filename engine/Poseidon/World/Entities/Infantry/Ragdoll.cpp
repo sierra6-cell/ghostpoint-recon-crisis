@@ -1196,6 +1196,9 @@ void ComputeSnowBody(LODShape* lShape, const Skeleton* skeleton, const WeightInf
         }
     }
     static const bool dbg = std::getenv("GPDBG_SEASON") != nullptr;
+    // (his front from the most detailed LOD, kept for the rest: a coarse LOD's
+    // feet can point any way)
+    Vector3 front0(VZero);
     for (int l = 0; l < lShape->NLevels(); l++)
     {
         const float res = lShape->Resolution(l);
@@ -1277,9 +1280,13 @@ void ComputeSnowBody(LODShape* lShape, const Skeleton* skeleton, const WeightInf
         // his front: the way his feet point from his ankles
         Vector3 fwd = (centroid(pointsOf(BLChodidlo)) - ankleL) + (centroid(pointsOf(BPChodidlo)) - ankleR);
         fwd[1] = 0;
-        if (fwd.SquareSize() < 1e-6f)
+        if (front0.SquareSize() > 0.5f)
+            fwd = front0;
+        else if (fwd.SquareSize() < 1e-6f)
             fwd = Vector3(0, 0, 1);
         fwd.Normalize();
+        if (front0.SquareSize() < 0.5f)
+            front0 = fwd;
         const float hipY = 0.5f * (hipL.Y() + hipR.Y());
         auto smooth = [](float a, float b, float x)
         {
@@ -1300,7 +1307,7 @@ void ComputeSnowBody(LODShape* lShape, const Skeleton* skeleton, const WeightInf
             r[2] = std::max(1 - smooth(0.05f, 0.13f, p.Distance(elbowL)), 1 - smooth(0.05f, 0.13f, p.Distance(elbowR)));
             // (the front of his hips and belly: from just under his hip joints
             // to a hand above them, never his chest)
-            const float hip = smooth(0.2f, 0.6f, front) * (1 - smooth(0.12f, 0.24f, std::fabs(p.Y() - (hipY + 0.08f))));
+            const float hip = smooth(0.3f, 0.7f, front) * (1 - smooth(0.06f, 0.14f, std::fabs(p.Y() - (hipY + 0.05f))));
             r[3] = 2 + hip;
             knees += std::max(r[0], r[1]) > 0.5f ? 1 : 0;
             elbows += r[2] > 0.5f ? 1 : 0;

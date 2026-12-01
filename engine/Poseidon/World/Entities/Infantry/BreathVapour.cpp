@@ -6,6 +6,7 @@
 #include <Poseidon/World/Terrain/Landscape.hpp>
 #include <Poseidon/World/World.hpp>
 #include <Poseidon/Core/Global.hpp>
+#include <Poseidon/Foundation/Framework/Log.hpp>
 #if __has_include(<Poseidon/World/Season.hpp>)
 #include <Poseidon/World/Season.hpp>
 #define GP_BREATH_SEASON 1
@@ -73,7 +74,7 @@ void SimulateBreath(Man* man, float deltaT)
         return;
     const Vector3 mouth = man->CameraPosition();
     const float camDist2 = mouth.Distance2(GLOB_SCENE->GetCamera()->Position());
-    if (camDist2 > Square(35.0f) || camDist2 < Square(0.7f))
+    if (camDist2 > Square(35.0f) || camDist2 < Square(0.35f))
         return; // (far off; or the camera's own man, seen from inside his head)
     if (man->Brain() && man->Brain()->GetVehicleIn())
         return;
@@ -102,7 +103,7 @@ void SimulateBreath(Man* man, float deltaT)
         c->SetTimeToLive(1.3f + 0.4f * GRandGen.RandomValue());
         c->SetGrowUp(0.9f, 0.32f + 0.12f * cold);
         c->SetGrowFrom(0.25f);
-        c->SetAlpha(k * (0.05f + 0.11f * cold));
+        c->SetAlpha(k * (0.09f + 0.16f * cold));
         c->SetSpeed(man->ObjectSpeed() + dir * (0.55f + 0.25f * GRandGen.RandomValue()) + VUp * 0.05f);
         c->SetClimbRate(0.15f, -0.2f, 0.3f);
         c->SetSideSpeed(0, 0, 0.8f, 0.8f);
@@ -118,6 +119,9 @@ void SimulateBreath(Man* man, float deltaT)
     }
     if (now >= b.next)
     {
+        static const bool dbg = std::getenv("GPDBG_BREATH") != nullptr;
+        if (dbg)
+            LOG_INFO(Graphics, "GPDBG breath air {:.1f}C cold {:.2f} dist {:.1f} m", air, cold, std::sqrt(camDist2));
         puff(1.0f);
         b.second = now + 0.22f;
         // (about every 3.5 s at rest, every 1.6 s running hard)

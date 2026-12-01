@@ -148,6 +148,14 @@ void StanceDirtOn(const Poseidon::Man* man, const Poseidon::SeasonState& season,
         step(st.d[0], st.d[2], lying, 4.0f);
         step(st.d[1], st.d[3], kneeling, 5.0f);
     }
+    static const bool dbg = std::getenv("GPDBG_STANCE_DIRT") != nullptr;
+    static float lastLog = -100;
+    if (dbg && now - lastLog > 2 && man == GWorld->CameraOn())
+    {
+        lastLog = now;
+        LOG_INFO(Graphics, "GPDBG stance dirt pos {} snow {:.2f}/{:.2f} mud {:.2f}/{:.2f}", man->StanceUpDegree(), st.d[0],
+                 st.d[1], st.d[2], st.d[3]);
+    }
     for (int i = 0; i < 4; i++)
         out[i] = forced >= 0 ? (i < 2 ? (season.snow > 0.12f ? forced : 0.0f) : (season.snow > 0.12f ? 0.0f : forced)) : st.d[i];
 }

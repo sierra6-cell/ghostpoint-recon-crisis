@@ -110,7 +110,7 @@ void UpdateSeason(float precipitation, float sunNow, float overcast, float gameT
     // the spring thaw (Yev 12-01: sooner): the thin snow going from mid
     // February, the clumps through March, all gone in the first days of April;
     // its water wetting the ground and filling the puddles as it goes
-    s.thaw = secondHalf ? 0.0f : Ramp(d, 44, 92);
+    s.thaw = secondHalf ? 0.0f : Ramp(d, 40, 90);
     s.meltWet = secondHalf ? 0.0f : Ramp(d, 48, 84) * (1 - Ramp(d, 100, 128));
     // the air: about -2 C late in January, 21 in July; warmest mid-afternoon,
     // less swing under cloud

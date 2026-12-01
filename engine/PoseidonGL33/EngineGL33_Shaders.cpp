@@ -934,7 +934,7 @@ float GpSnowCover(vec3 p, vec3 nGeo, vec3 nrm, int cls, bool ground, float lum, 
     float thaw = clamp(skySeason2.w - 1.0, 0.0, 1.0);
     if (thaw > 0.0 && !moving) {
         float cn = gpNoise(wp.xz * 0.11 + 11.0) * 0.6 + gpNoise(wp.xz * 0.55 + 5.0) * 0.3 + nz * 0.1;
-        float thr = mix(-0.1, 0.92, thaw);
+        float thr = 0.05 + 0.75 * pow(thaw, 0.8); // (1 March: the thin half gone; clumps to the first days of April)
         cov *= smoothstep(thr, thr + 0.08, cn);
     }
     return clamp(cov * snowK * (1.0 - inside), 0.0, 1.0);
@@ -975,7 +975,7 @@ vec2 GpBodyDirt(vec2 uv, float lum) {
                         max(seasonObj2.z * lyingR, seasonObj2.w * kneelR) / max(r, 0.02));
         vec2 cov = vec2(smoothstep(1.05 - amt.x * 0.85, 1.2 - amt.x * 0.85, v) * step(0.01, amt.x),
                         smoothstep(1.05 - amt.y * 0.85, 1.2 - amt.y * 0.85, v) * step(0.01, amt.y));
-        return cov * smoothstep(0.02, 0.2, r);
+        return cov * smoothstep(0.08, 0.4, r);
     }
     if (seasonObj2.x <= 0.0) return vec2(0.0);
     // (a vehicle: its wheels and tracks (the dark rubber) to above their tops,
