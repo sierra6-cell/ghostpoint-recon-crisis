@@ -112,6 +112,9 @@ void UpdateSeason(float precipitation, float sunNow, float overcast, float gameT
     // its water wetting the ground and filling the puddles as it goes
     s.thaw = secondHalf ? 0.0f : Ramp(d, 40, 90);
     s.meltWet = secondHalf ? 0.0f : Ramp(d, 48, 84) * (1 - Ramp(d, 100, 128));
+    s.topGone = secondHalf ? 0.0f : Ramp(d, 50, 72);
+    s.slush = secondHalf ? 0.0f : Ramp(d, 46, 62);
+    s.mud = secondHalf ? 0.0f : Ramp(d, 62, 80) * (1 - Ramp(d, 108, 128));
     // the air: about -2 C late in January, 21 in July; warmest mid-afternoon,
     // less swing under cloud
     const float pi = 3.14159265f;
@@ -155,7 +158,11 @@ void UpdateSeason(float precipitation, float sunNow, float overcast, float gameT
     {
         s.snowStart = s.snow;
         s.missionStart = gameTime;
+        s.stormStart = false;
     }
+    // (the weather reaches its snowfall over the first moments)
+    if (gameTime - s.missionStart < 60.0f && s.snowing > 0.15f)
+        s.stormStart = true;
     s.melt = s.snow > 0.01f ? std::clamp((s.airTemp - 0.5f) / 5.0f, 0.0f, 1.0f) * std::min(1.0f, s.snow * 3) : 0.0f;
     // no grass in winter, nor through snow
     s.grass = (1 - dormant) * std::clamp(1 - s.snow * 3, 0.0f, 1.0f);

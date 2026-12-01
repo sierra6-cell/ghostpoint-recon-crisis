@@ -1210,7 +1210,11 @@ void ComputeSnowBody(LODShape* lShape, const Skeleton* skeleton, const WeightInf
         const int n = shape->NPos();
         const AnimationRTWeights& w = weights[l];
         if (!w.Data())
+        {
+            if (dbg)
+                LOG_INFO(Graphics, "Snow body: '{}' lod {}: no weights", lShape->GetName() ? (const char*)lShape->GetName() : "-", l);
             continue; // (no weights for this LOD)
+        }
         auto weightOf = [&](int i, int b)
         {
             const AnimationRTWeight& wg = w[i];
@@ -1300,15 +1304,28 @@ void ComputeSnowBody(LODShape* lShape, const Skeleton* skeleton, const WeightInf
             const Vector3 p = shape->Pos(i);
             const Vector3 nrm = -shape->Norm(i); // (the engine's normals point in)
             const float front = nrm.DotProduct(fwd);
-            const float frontK = smooth(-0.3f, 0.4f, front);
+            const float frontK = smooth(-0.5f, 0.3f, front);
             float* r = &shape->_snowBody[static_cast<size_t>(i) * 4];
-            r[0] = (1 - smooth(0.07f, 0.17f, p.Distance(kneeL))) * frontK;
-            r[1] = (1 - smooth(0.07f, 0.17f, p.Distance(kneeR))) * frontK;
+            r[0] = (1 - smooth(0.09f, 0.2f, p.Distance(kneeL))) * frontK;
+            r[1] = (1 - smooth(0.09f, 0.2f, p.Distance(kneeR))) * frontK;
             r[2] = std::max(1 - smooth(0.05f, 0.13f, p.Distance(elbowL)), 1 - smooth(0.05f, 0.13f, p.Distance(elbowR)));
             // (the front of his hips and belly: from just under his hip joints
             // to a hand above them, never his chest)
             const float hip = smooth(0.3f, 0.7f, front) * (1 - smooth(0.06f, 0.14f, std::fabs(p.Y() - (hipY + 0.05f))));
-            r[3] = 2 + hip;
+            // (his arms: the model is made with them held out, so what faces up
+            // on it is no guide to them; w 4 + how much the vertex is arm)
+            const float arm = std::max({weightOf(i, BLBiceps), weightOf(i, BLLoket), weightOf(i, BLRuka), weightOf(i, BPBiceps),
+                                        weightOf(i, BPLoket), weightOf(i, BPRuka)});
+            r[3] = arm > 0.5f ? 4 + arm : 2 + hip;
+            // (the rest data's first: 1 + his back (upper back, the pack: a little
+            // more snow there), 3 his face (kept clean))
+            if (shape->_snowRest.size() >= static_cast<size_t>(n) * 4)
+            {
+                float& flag = shape->_snowRest[static_cast<size_t>(i) * 4];
+                const float head = std::max(weightOf(i, BHlava), weightOf(i, BKrk));
+                const float back = smooth(0.25f, 0.75f, -front) * smooth(hipY + 0.15f, hipY + 0.35f, p.Y()) * (1 - head) * (arm > 0.5f ? 0.0f : 1.0f);
+                flag = head > 0.5f && front > -0.1f ? 3.0f : 1.0f + back;
+            }
             knees += std::max(r[0], r[1]) > 0.5f ? 1 : 0;
             elbows += r[2] > 0.5f ? 1 : 0;
             hips += hip > 0.5f ? 1 : 0;

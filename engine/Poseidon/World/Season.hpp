@@ -31,6 +31,11 @@ struct SeasonState
     float thaw = 0;           // the spring thaw by the calendar 0..1 (mid February to early April): the thin
                               // snow goes first, the thick clumps last (Yev 12-01)
     float meltWet = 0;        // the ground wet from the thaw's water by the calendar 0..1, puddles growing
+    // men and vehicles at the end of winter, as the snowstorms turn to rain (Yev 12-01):
+    float topGone = 0;        // the snow on their tops gone 0..1 (late February to the second week of March)
+    float slush = 0;          // what is caked low on them (wheels, boots, knees) turned to slush 0..1
+    float mud = 0;            // and then to mud 0..1 (through mid March; drying off in late April)
+    bool stormStart = false;  // the mission began in falling snow (weapons and faces take some then)
     float persistPuddles = 0; // wet spells: puddles stay full though the rain stops 0..1
     float fogBoost = 0;       // the season's own fog (fall mornings, a snowstorm) 0..1
 };

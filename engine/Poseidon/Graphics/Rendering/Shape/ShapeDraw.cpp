@@ -188,7 +188,7 @@ void VehicleDirtOn(const Poseidon::Object* obj, const Poseidon::SeasonState& sea
     }
     static const float forced = std::getenv("GHOSTPOINT_VEHICLE_MUD") ? float(std::atof(std::getenv("GHOSTPOINT_VEHICLE_MUD"))) : -1.0f;
     out[0] = civilian ? 0.0f : forced >= 0 ? forced : mud;
-    out[1] = season.thaw;
+    out[1] = 0; // (the slush and mud late in the winter: the season's, skySeason3)
     out[2] = out[3] = 0;
 }
 
