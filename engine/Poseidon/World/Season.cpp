@@ -74,6 +74,11 @@ float CalendarSnow(float d)
 }
 } // namespace
 
+float SeasonDayOfYear()
+{
+    return DayOfYear();
+}
+
 const SeasonState& Season()
 {
     return s_season;

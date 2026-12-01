@@ -35,6 +35,8 @@ struct SeasonState
     float fogBoost = 0;       // the season's own fog (fall mornings, a snowstorm) 0..1
 };
 
+// the day of the year (0 = 1 January): the mission's date, or GHOSTPOINT_SEASON's
+float SeasonDayOfYear();
 // the state this frame
 const SeasonState& Season();
 // once a frame: precipitation now (the weather's rain density 0..1), the sun on
