@@ -937,10 +937,10 @@ float GpSnowCover(vec3 p, vec3 nGeo, vec3 nrm, int cls, bool ground, float lum, 
         // down; a wheel found on the model (vSnowRest.w < 0: how far out from
         // its middle) by that: the tyre caked, the hub hardly; Yev 12-01)
         float wheelR = rest && !man && vSnowBody.w > 4.5 ? min(length(vSnowBody.xy), 1.0) : -1.0;
-        if (wheelR >= 0.0) rubber = smoothstep(0.7, 0.9, wheelR);
+        if (wheelR >= 0.0) rubber = smoothstep(0.62, 0.92, wheelR + (nz - 0.5) * 0.14); // (a ragged edge)
         float top = man ? 0.06 + 0.12 * min(1.0, Slow + accum) : mix(0.28, 1.15, rubber); // (a man's boots: to the ankles, higher when deep)
         float above = rest ? vSnowRest.z : wp.y - seasonObj.y; // (on the model as made: a man lying down keeps it on his boots)
-        float low = wheelR >= 0.0 ? mix(0.06, 1.0, rubber) : 1.0 - smoothstep(top, top + (man ? 0.15 : 0.35), above);
+        float low = wheelR >= 0.0 ? mix(0.18, 1.0, rubber) : 1.0 - smoothstep(top, top + (man ? 0.15 : 0.35), above); // (the hub: a little spatter)
         float fine = gpNoise(uv * 41.0 + 5.0);
         float caked = man ? low * smoothstep(0.3, 0.65, nz * 0.6 + fine * 0.4 + Slow * 0.25) * mix(0.75, 1.0, Slow) / max(snowK, 0.45)
                           : low * smoothstep(0.5, 0.8, nz * 0.6 + fine * 0.4 + Slow * 0.15 + rubber * 0.3) * mix(0.2, 0.8, rubber);
@@ -1022,11 +1022,11 @@ vec3 GpBodyDirt(vec2 uv, float lum) {
     if (seasonObj2.x <= 0.0) return vec3(0.0, 0.0, ring * thawWet * 0.8);
     // (a vehicle: its wheels and tracks (the dark rubber) to above their tops,
     // its paint to the skirts, splashed)
-    float rubber = wheelR >= 0.0 ? smoothstep(0.7, 0.9, wheelR) : 1.0 - smoothstep(0.12, 0.35, lum);
+    float rubber = wheelR >= 0.0 ? smoothstep(0.62, 0.92, wheelR + (nz - 0.5) * 0.14) : 1.0 - smoothstep(0.12, 0.35, lum);
     // (the tyres' outsides as before; the hubs, nearer the middle, cleaner: the
     // paint muddied only low down; wet round the mud; Yev 12-01)
     float top = mix(0.28, 1.2, rubber);
-    float low = wheelR >= 0.0 ? mix(0.05, 1.0, rubber) : 1.0 - smoothstep(top, top + 0.4, vSnowRest.z);
+    float low = wheelR >= 0.0 ? mix(0.18, 1.0, rubber) : 1.0 - smoothstep(top, top + 0.4, vSnowRest.z); // (the hub: a little spatter)
     float fine = gpNoise(uv * 41.0 + 9.0);
     float m = low * smoothstep(0.45, 0.75, nz * 0.6 + fine * 0.4 + seasonObj2.x * 0.25 + rubber * 0.2) * mix(0.2, 0.9, rubber);
     m = clamp(m * min(1.0, seasonObj2.x * 1.4), 0.0, 1.0);
