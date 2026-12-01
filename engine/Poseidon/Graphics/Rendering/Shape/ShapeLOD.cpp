@@ -2368,6 +2368,44 @@ void ComputeSnowInside(LODShape* lShape)
                     roofed[i] = 1;
             }
         }
+        // (each wheel on its own (a wheel-named selection about as tall as it
+        // is long, narrow across): how far out from its middle each of its
+        // points is, 0 the hub's centre .. 1 the tyre's tread; the hub kept
+        // cleaner than the tyre; Yev 12-01)
+        shape->_snowWheel.assign(n, -1.0f);
+        {
+            std::vector<int> selSize(n, 1 << 30);
+            for (int si = 0; si < shape->NNamedSel(); si++)
+            {
+                const NamedSelection& sel = shape->NamedSel(si);
+                if (!SnowWheelName(sel.Name()) || sel.Size() < 8)
+                    continue;
+                Vector3 lo(1e9f, 1e9f, 1e9f), hi(-1e9f, -1e9f, -1e9f);
+                int count = 0;
+                for (int j = 0; j < sel.Size(); j++)
+                {
+                    if (sel[j] >= n)
+                        continue;
+                    const Vector3 q = shape->Pos(sel[j]);
+                    for (int k = 0; k < 3; k++)
+                        lo[k] = std::min(lo[k], q[k]), hi[k] = std::max(hi[k], q[k]);
+                    count++;
+                }
+                const float dx = hi[0] - lo[0], dy = hi[1] - lo[1], dz = hi[2] - lo[2];
+                if (count < 8 || dy < 0.2f || std::fabs(dy - dz) > 0.25f * std::max(dy, dz) || dx > 0.8f * dy)
+                    continue; // (not one wheel: a track, all the wheels together)
+                const float cy = 0.5f * (lo[1] + hi[1]), cz = 0.5f * (lo[2] + hi[2]), rad = 0.5f * std::max(dy, dz);
+                for (int j = 0; j < sel.Size(); j++)
+                {
+                    const int v = sel[j];
+                    if (v >= n || count >= selSize[v])
+                        continue;
+                    selSize[v] = count;
+                    const Vector3 q = shape->Pos(v);
+                    shape->_snowWheel[v] = std::min(1.0f, std::sqrt(Square(q[1] - cy) + Square(q[2] - cz)) / rad);
+                }
+            }
+        }
         shape->_snowInside.assign(n, 0);
         for (int i = 0; i < n; i++)
         {
@@ -2407,20 +2445,23 @@ void ComputeSnowRest(LODShape* lShape, bool held)
             r[0] = 1;
             r[1] = -shape->Norm(i).Y(); // (the engine's normals point in)
             r[2] = held ? 10.0f : shape->Pos(i).Y() - bottom; // (what is held: never down at the boots)
-            r[3] = inside && shape->_snowInside[i] ? 1.0f : 0.0f;
+            // (w: 1 inside; a wheel's point -(0.01 + how far out from its middle))
+            const bool wheelInfo = shape->_snowWheel.size() >= static_cast<size_t>(n) && shape->_snowWheel[i] >= 0;
+            r[3] = inside && shape->_snowInside[i] ? 1.0f : wheelInfo ? -(0.01f + shape->_snowWheel[i]) : 0.0f;
         }
         // GPDBG_SEASON: what the snow has to go by, per LOD
         static const bool dbg = std::getenv("GPDBG_SEASON") != nullptr;
         if (dbg)
         {
-            int upCount = 0, lowCount = 0;
+            int upCount = 0, lowCount = 0, wheelCount = 0;
             for (int i = 0; i < n; i++)
             {
+                wheelCount += shape->_snowRest[static_cast<size_t>(i) * 4 + 3] < -0.005f ? 1 : 0;
                 upCount += shape->_snowRest[static_cast<size_t>(i) * 4 + 1] > 0.6f ? 1 : 0;
                 lowCount += shape->_snowRest[static_cast<size_t>(i) * 4 + 2] < 0.3f ? 1 : 0;
             }
-            LOG_INFO(Graphics, "Snow rest: '{}' lod {} res {}: {} vertices, {} facing up, {} low, height {:.2f}",
-                     lShape->GetName() ? (const char*)lShape->GetName() : "-", l, res, n, upCount, lowCount,
+            LOG_INFO(Graphics, "Snow rest: '{}' lod {} res {}: {} vertices, {} facing up, {} low, {} on wheels, height {:.2f}",
+                     lShape->GetName() ? (const char*)lShape->GetName() : "-", l, res, n, upCount, lowCount, wheelCount,
                      lShape->Level(l)->Max().Y() - bottom);
         }
     }

@@ -113,7 +113,7 @@ void UpdateSeason(float precipitation, float sunNow, float overcast, float gameT
     s.thaw = secondHalf ? 0.0f : Ramp(d, 40, 90);
     s.meltWet = secondHalf ? 0.0f : Ramp(d, 48, 84) * (1 - Ramp(d, 100, 128));
     s.topGone = secondHalf ? 0.0f : Ramp(d, 50, 72);
-    s.slush = secondHalf ? 0.0f : Ramp(d, 46, 62);
+    s.slush = secondHalf ? 0.0f : Ramp(d, 44, 56);
     s.mud = secondHalf ? 0.0f : Ramp(d, 62, 80) * (1 - Ramp(d, 108, 128));
     // the air: about -2 C late in January, 21 in July; warmest mid-afternoon,
     // less swing under cloud

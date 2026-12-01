@@ -934,10 +934,13 @@ float GpSnowCover(vec3 p, vec3 nGeo, vec3 nrm, int cls, bool ground, float lum, 
         // band reaching over a big wheel's top, so none of it slides as it turns)
         float rubber = 1.0 - smoothstep(0.12, 0.35, lum);
         // (a wheel's hub, nearer its middle, cleaner: the paint caked only low
-        // down; Yev 12-01)
+        // down; a wheel found on the model (vSnowRest.w < 0: how far out from
+        // its middle) by that: the tyre caked, the hub hardly; Yev 12-01)
+        float wheelR = rest && vSnowRest.w < -0.005 ? clamp(-vSnowRest.w - 0.01, 0.0, 1.0) : -1.0;
+        if (wheelR >= 0.0) rubber = smoothstep(0.55, 0.8, wheelR);
         float top = man ? 0.06 + 0.12 * min(1.0, Slow + accum) : mix(0.28, 1.15, rubber); // (a man's boots: to the ankles, higher when deep)
         float above = rest ? vSnowRest.z : wp.y - seasonObj.y; // (on the model as made: a man lying down keeps it on his boots)
-        float low = 1.0 - smoothstep(top, top + (man ? 0.15 : 0.35), above);
+        float low = wheelR >= 0.0 ? mix(0.12, 1.0, rubber) : 1.0 - smoothstep(top, top + (man ? 0.15 : 0.35), above);
         float fine = gpNoise(uv * 41.0 + 5.0);
         float caked = man ? low * smoothstep(0.3, 0.65, nz * 0.6 + fine * 0.4 + Slow * 0.25) * mix(0.75, 1.0, Slow) / max(snowK, 0.45)
                           : low * smoothstep(0.5, 0.8, nz * 0.6 + fine * 0.4 + Slow * 0.15 + rubber * 0.3) * mix(0.2, 0.8, rubber);
@@ -977,8 +980,8 @@ vec3 GpSnowColour(vec3 tex, vec3 p) {
     // (men and vehicles late in the winter: slush, then mud; Yev 12-01)
     if (seasonObj.w < 0.5 && skySeason3.y + skySeason3.z > 0.0) {
         float g = dot(tex, vec3(0.30, 0.59, 0.11));
-        vec3 c = mix(sn, vec3(0.50, 0.47, 0.42) * (0.9 + 0.2 * g), clamp(skySeason3.y * 1.2, 0.0, 1.0));
-        return mix(c, vec3(0.25, 0.20, 0.14) * (0.8 + 0.3 * g), smoothstep(0.0, 0.5, skySeason3.z));
+        vec3 c = mix(sn, vec3(0.50, 0.47, 0.42) * (0.9 + 0.2 * g), clamp(skySeason3.y * 1.6, 0.0, 1.0));
+        return mix(c, vec3(0.25, 0.20, 0.14) * (0.8 + 0.3 * g), smoothstep(0.0, 0.3, skySeason3.z));
     }
     return mix(sn, sn * vec3(0.78, 0.79, 0.80), seasonObj.w < 0.5 ? 0.0 : skySeason2.z * 0.6);
 }
@@ -1011,18 +1014,24 @@ vec3 GpBodyDirt(vec2 uv, float lum) {
                         smoothstep(1.05 - amt.y * 0.85, 1.2 - amt.y * 0.85, v) * step(0.01, amt.y));
         return vec3(cov * smoothstep(0.08, 0.4, r), 0.0);
     }
-    if (seasonObj2.x <= 0.0) return vec3(0.0);
+    // (a wheel found on the model: wet round its rim, as the thaw goes and in
+    // the mud; Yev 12-01)
+    float wheelR = vSnowRest.w < -0.005 ? clamp(-vSnowRest.w - 0.01, 0.0, 1.0) : -1.0;
+    float ring = wheelR >= 0.0 ? smoothstep(0.35, 0.55, wheelR) * (1.0 - smoothstep(0.72, 0.88, wheelR)) : 0.0;
+    float thawWet = max(skySeason3.y, skySeason3.z);
+    if (seasonObj2.x <= 0.0) return vec3(0.0, 0.0, ring * thawWet * 0.8);
     // (a vehicle: its wheels and tracks (the dark rubber) to above their tops,
     // its paint to the skirts, splashed)
-    float rubber = 1.0 - smoothstep(0.12, 0.35, lum);
+    float rubber = wheelR >= 0.0 ? smoothstep(0.55, 0.8, wheelR) : 1.0 - smoothstep(0.12, 0.35, lum);
     // (the tyres' outsides as before; the hubs, nearer the middle, cleaner: the
     // paint muddied only low down; wet round the mud; Yev 12-01)
     float top = mix(0.28, 1.2, rubber);
-    float low = 1.0 - smoothstep(top, top + 0.4, vSnowRest.z);
+    float low = wheelR >= 0.0 ? mix(0.1, 1.0, rubber) : 1.0 - smoothstep(top, top + 0.4, vSnowRest.z);
     float fine = gpNoise(uv * 41.0 + 9.0);
     float m = low * smoothstep(0.45, 0.75, nz * 0.6 + fine * 0.4 + seasonObj2.x * 0.25 + rubber * 0.2) * mix(0.2, 0.9, rubber);
     m = clamp(m * min(1.0, seasonObj2.x * 1.4), 0.0, 1.0);
-    float wet = (1.0 - smoothstep(top + 0.05, top + 0.55, vSnowRest.z)) * (1.0 - m) * min(1.0, seasonObj2.x * 1.4) * mix(0.5, 1.0, rubber);
+    float wet = wheelR >= 0.0 ? max(ring * min(1.0, seasonObj2.x * 1.4), ring * thawWet) * 0.8
+                              : (1.0 - smoothstep(top + 0.05, top + 0.55, vSnowRest.z)) * (1.0 - m) * min(1.0, seasonObj2.x * 1.4) * 0.6;
     return vec3(0.0, m, wet);
 }
 // snow's own light: the sun through its grains (lighting it softer and wider

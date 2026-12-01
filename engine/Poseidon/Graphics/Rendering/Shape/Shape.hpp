@@ -355,6 +355,8 @@ class Shape: public Poseidon::VertexTable
 	// per vertex: 1 inside a vehicle (its seats, floor, dashboard), which the
 	// snow doesn't reach (ComputeSnowInside; the renderer marks its normal)
 	std::vector<unsigned char> _snowInside;
+	// per vertex: a wheel's, how far out from its middle (0 hub .. 1 tread), -1 not one
+	std::vector<float> _snowWheel;
 	// per vertex, 4 floats, for the snow on men and vehicles, from the model as
 	// made (not as it stands or is posed now): 1, how much it faces up, its
 	// height above the model's bottom (m), 1 inside (ComputeSnowRest)
