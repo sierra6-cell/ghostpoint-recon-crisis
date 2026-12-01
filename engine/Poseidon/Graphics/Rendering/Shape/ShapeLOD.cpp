@@ -69,6 +69,7 @@ namespace Poseidon
 
 #include <Poseidon/Core/Data3D.h>
 #include <cstdlib>
+#include <unordered_map>
 #include <cctype>
 
 #include <Poseidon/World/MapTypes.hpp>
@@ -2368,43 +2369,117 @@ void ComputeSnowInside(LODShape* lShape)
                     roofed[i] = 1;
             }
         }
-        // (each wheel on its own (a wheel-named selection about as tall as it
-        // is long, narrow across): how far out from its middle each of its
-        // points is, 0 the hub's centre .. 1 the tyre's tread; the hub kept
-        // cleaner than the tyre; Yev 12-01)
-        shape->_snowWheel.assign(n, -1.0f);
+        // (each wheel on its own: the wheel's points (by selection or texture
+        // name) joined by their faces and by sharing a place into pieces, a
+        // piece about as tall as it is long and narrow across one wheel's part
+        // (its tyre, its disc, its hub), the parts of one wheel by their common
+        // middle. Each point gets where it is from that middle across the
+        // wheel (y, z over its radius: Shape::_snowBody {y, z, 0, 5}), so the
+        // pixels between know how far out they are, on a disc made of its rim's
+        // points alone too: the tyre caked, the hub cleaner; Yev 12-01)
         {
-            std::vector<int> selSize(n, 1 << 30);
-            for (int si = 0; si < shape->NNamedSel(); si++)
+            std::vector<int> parent(n);
+            for (int i = 0; i < n; i++)
+                parent[i] = i;
+            auto find = [&](int a)
             {
-                const NamedSelection& sel = shape->NamedSel(si);
-                if (!SnowWheelName(sel.Name()) || sel.Size() < 8)
-                    continue;
-                Vector3 lo(1e9f, 1e9f, 1e9f), hi(-1e9f, -1e9f, -1e9f);
-                int count = 0;
-                for (int j = 0; j < sel.Size(); j++)
+                while (parent[a] != a)
+                    a = parent[a] = parent[parent[a]];
+                return a;
+            };
+            auto unite = [&](int a, int b) { parent[find(a)] = find(b); };
+            for (Offset o = shape->BeginFaces(); o < shape->EndFaces(); shape->NextFace(o))
+            {
+                const Poly& face = shape->Face(o);
+                for (int k = 1; k < face.N(); k++)
                 {
-                    if (sel[j] >= n)
-                        continue;
-                    const Vector3 q = shape->Pos(sel[j]);
-                    for (int k = 0; k < 3; k++)
-                        lo[k] = std::min(lo[k], q[k]), hi[k] = std::max(hi[k], q[k]);
-                    count++;
-                }
-                const float dx = hi[0] - lo[0], dy = hi[1] - lo[1], dz = hi[2] - lo[2];
-                if (count < 8 || dy < 0.2f || std::fabs(dy - dz) > 0.25f * std::max(dy, dz) || dx > 0.8f * dy)
-                    continue; // (not one wheel: a track, all the wheels together)
-                const float cy = 0.5f * (lo[1] + hi[1]), cz = 0.5f * (lo[2] + hi[2]), rad = 0.5f * std::max(dy, dz);
-                for (int j = 0; j < sel.Size(); j++)
-                {
-                    const int v = sel[j];
-                    if (v >= n || count >= selSize[v])
-                        continue;
-                    selSize[v] = count;
-                    const Vector3 q = shape->Pos(v);
-                    shape->_snowWheel[v] = std::min(1.0f, std::sqrt(Square(q[1] - cy) + Square(q[2] - cz)) / rad);
+                    const int a = face.GetVertex(0), b = face.GetVertex(k);
+                    if (a < n && b < n && wheel[a] && wheel[b])
+                        unite(a, b);
                 }
             }
+            std::unordered_map<long long, int> at;
+            for (int i = 0; i < n; i++)
+            {
+                if (!wheel[i])
+                    continue;
+                const Vector3 q = shape->Pos(i);
+                const long long key = (static_cast<long long>(std::lround(q[0] * 1000)) * 73856093LL) ^
+                                      (static_cast<long long>(std::lround(q[1] * 1000)) * 19349663LL) ^
+                                      (static_cast<long long>(std::lround(q[2] * 1000)) * 83492791LL);
+                auto [it, fresh] = at.try_emplace(key, i);
+                if (!fresh && shape->Pos(it->second).Distance2(q) < 1e-6f)
+                    unite(i, it->second);
+            }
+            struct Piece
+            {
+                Vector3 lo{1e9f, 1e9f, 1e9f}, hi{-1e9f, -1e9f, -1e9f};
+                int count = 0;
+            };
+            std::unordered_map<int, Piece> pieces;
+            for (int i = 0; i < n; i++)
+            {
+                if (!wheel[i])
+                    continue;
+                Piece& pc = pieces[find(i)];
+                const Vector3 q = shape->Pos(i);
+                for (int k = 0; k < 3; k++)
+                    pc.lo[k] = std::min(pc.lo[k], q[k]), pc.hi[k] = std::max(pc.hi[k], q[k]);
+                pc.count++;
+            }
+            struct Wheel
+            {
+                float cx, cy, cz, rad;
+            };
+            std::vector<Wheel> wheels;
+            std::unordered_map<int, Wheel> pieceWheel;
+            for (auto& [root, pc] : pieces)
+            {
+                const float dx = pc.hi[0] - pc.lo[0], dy = pc.hi[1] - pc.lo[1], dz = pc.hi[2] - pc.lo[2];
+                if (pc.count < 4 || dy < 0.1f || std::fabs(dy - dz) > 0.25f * std::max(dy, dz) || dx > 0.9f * dy)
+                    continue; // (not round: a track, a fender)
+                pieceWheel[root] = {0.5f * (pc.lo[0] + pc.hi[0]), 0.5f * (pc.lo[1] + pc.hi[1]), 0.5f * (pc.lo[2] + pc.hi[2]),
+                                    0.5f * std::max(dy, dz)};
+            }
+            // (a hub's or a disc's piece measured by the biggest round piece
+            // about the same middle: its wheel)
+            for (auto& [root, w] : pieceWheel)
+            {
+                Wheel best = w;
+                for (const auto& [r2, o] : pieceWheel)
+                {
+                    if (o.rad > best.rad && std::fabs(o.cy - w.cy) < 0.15f * o.rad && std::fabs(o.cz - w.cz) < 0.15f * o.rad &&
+                        std::fabs(o.cx - w.cx) < o.rad)
+                        best = o;
+                }
+                wheels.push_back(best);
+                w = best;
+            }
+            int onWheels = 0;
+            for (int i = 0; i < n; i++)
+            {
+                if (!wheel[i])
+                    continue;
+                auto it = pieceWheel.find(find(i));
+                if (it == pieceWheel.end())
+                    continue;
+                if (shape->_snowBody.empty())
+                    shape->_snowBody.assign(static_cast<size_t>(n) * 4, 0.0f);
+                const Vector3 q = shape->Pos(i);
+                float* b = &shape->_snowBody[static_cast<size_t>(i) * 4];
+                b[0] = (q[1] - it->second.cy) / it->second.rad;
+                b[1] = (q[2] - it->second.cz) / it->second.rad;
+                b[2] = 0;
+                b[3] = 5; // (a wheel's point)
+                onWheels++;
+            }
+            shape->_snowWheel.assign(n, -1.0f);
+            for (int i = 0; i < n; i++)
+            {
+                if (!shape->_snowBody.empty() && shape->_snowBody[static_cast<size_t>(i) * 4 + 3] > 4.5f)
+                    shape->_snowWheel[i] = 1; // (counted in the log)
+            }
+            (void)onWheels;
         }
         shape->_snowInside.assign(n, 0);
         for (int i = 0; i < n; i++)
@@ -2447,7 +2522,8 @@ void ComputeSnowRest(LODShape* lShape, bool held)
             r[2] = held ? 10.0f : shape->Pos(i).Y() - bottom; // (what is held: never down at the boots)
             // (w: 1 inside; a wheel's point -(0.01 + how far out from its middle))
             const bool wheelInfo = shape->_snowWheel.size() >= static_cast<size_t>(n) && shape->_snowWheel[i] >= 0;
-            r[3] = inside && shape->_snowInside[i] ? 1.0f : wheelInfo ? -(0.01f + shape->_snowWheel[i]) : 0.0f;
+            r[3] = inside && shape->_snowInside[i] ? 1.0f : 0.0f;
+            (void)wheelInfo;
         }
         // GPDBG_SEASON: what the snow has to go by, per LOD
         static const bool dbg = std::getenv("GPDBG_SEASON") != nullptr;
@@ -2456,7 +2532,7 @@ void ComputeSnowRest(LODShape* lShape, bool held)
             int upCount = 0, lowCount = 0, wheelCount = 0;
             for (int i = 0; i < n; i++)
             {
-                wheelCount += shape->_snowRest[static_cast<size_t>(i) * 4 + 3] < -0.005f ? 1 : 0;
+                wheelCount += shape->_snowWheel.size() > static_cast<size_t>(i) && shape->_snowWheel[i] > 0 ? 1 : 0;
                 upCount += shape->_snowRest[static_cast<size_t>(i) * 4 + 1] > 0.6f ? 1 : 0;
                 lowCount += shape->_snowRest[static_cast<size_t>(i) * 4 + 2] < 0.3f ? 1 : 0;
             }
