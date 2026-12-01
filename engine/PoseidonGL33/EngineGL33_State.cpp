@@ -671,14 +671,19 @@ void EngineGL33::SetTexture(const TextureGL33* tex, const Poseidon::render::Lega
         const bool pip = tex && _pipScreen && tex == _pipScreen && _pipTex;
         const bool map = tex && _mapScreen && tex == _mapScreen && _mapOutTex;
         const float none[4] = {2, 2, 2, 2};
-        const float lit[4] = {pip || map ? 1.0f : 0.0f, 1.0f, 0, 0};
+        // (a screen's own picture, a texture named lit_...: all of it lit, the
+        // AH-64D gunner's engine page; Yev 12-01, dark at night)
+        const char* texName = tex ? tex->Name() : nullptr;
+        const bool ownScreen = texName && (strncmp(texName, "lit_", 4) == 0 || strstr(texName, "\\lit_") != nullptr);
+        const float all[4] = {0, 0, 1, 1};
+        const float lit[4] = {pip || map || ownScreen ? 1.0f : 0.0f, 1.0f, 0, 0};
         auto ordered = [](const float* r, float* out)
         {
             out[0] = std::min(r[0], r[2]), out[2] = std::max(r[0], r[2]);
             out[1] = std::min(r[1], r[3]), out[3] = std::max(r[1], r[3]);
         };
         float a[4], b[4];
-        ordered(pip ? _pipRect : none, a);
+        ordered(pip ? _pipRect : ownScreen ? all : none, a);
         ordered(map ? _mapRect : none, b);
         UploadPSConstant(PSConstants::SlotScreenRectA, a);
         UploadPSConstant(PSConstants::SlotScreenRectB, b);

@@ -15570,6 +15570,25 @@ bool ApplyAh64dGunnerCockpit(std::vector<Poseidon::Asset::Formats::MLOD::WriterL
             int screens = 0;
             screens += Overlay(view, centre, CentreGlass, flipV, "gr\\ah64d\\mfd_l.paa", Pip, ScreenAhead, nullptr);
             screens += Overlay(view, right, SideGlass, flipV, "apac\\apach_kokpit2.paa", Map, ScreenAhead, nullptr);
+            // (the engine page its own copy of the panel's picture, lit_...: lit
+            // from within at night as the other screens, the panel round it not;
+            // Yev 12-01)
+            if (cpg.rfind("gr\\", 0) == 0)
+            {
+                std::string rel = cpg.substr(3);
+                std::replace(rel.begin(), rel.end(), '\\', '/');
+                std::error_code ec;
+                fs::create_directories(staging / "ah64d", ec);
+                fs::copy_file(staging / rel, staging / "ah64d" / "lit_engpage.paa", fs::copy_options::overwrite_existing, ec);
+                if (!ec)
+                {
+                    cpg = "gr\\ah64d\\lit_engpage.paa";
+                }
+                else
+                {
+                    std::cerr << "  warning: AH-64D gunner's engine page: no " << (staging / rel).string() << std::endl;
+                }
+            }
             for (int p = 0; p < 4; p++)
             {
                 Rect page = Pages[p].second;
