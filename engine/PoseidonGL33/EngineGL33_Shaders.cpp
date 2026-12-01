@@ -840,7 +840,7 @@ float GpSnowCover(vec3 p, vec3 nGeo, vec3 nrm, int cls, bool ground, float lum, 
     bool moving = seasonObj.w < 0.5;
     float S = moving ? seasonObj.z : skySeason.z;
     float accum = moving ? seasonObj.w / 0.45 : 0.0;
-    float snowK = moving ? (seasonObj.x < -0.5 ? mix(0.6, 1.0, accum) : 1.0) : seasonObj.z;
+    float snowK = moving ? (seasonObj.x < -0.5 ? mix(0.45, 1.0, clamp(S + accum, 0.0, 1.0)) : 1.0) : seasonObj.z; // (a man: more the deeper it lies; Yev 12-01)
     if (skySeason2.w < 0.5 || S + accum <= 0.002 || thermal.y > 0.5 || bumpCtl.z > 2.5 || snowK <= 0.0) return 0.0;
     // (men and vehicles: the snow's data from the model as made (vSnowRest: 1,
     // facing up, height above its bottom, inside), so it stays on the same
@@ -894,11 +894,12 @@ float GpSnowCover(vec3 p, vec3 nGeo, vec3 nrm, int cls, bool ground, float lum, 
         // little on a wheel's lighter hub and the paint; Yev 11-30; the rubber's
         // band reaching over a big wheel's top, so none of it slides as it turns)
         float rubber = 1.0 - smoothstep(0.12, 0.35, lum);
-        float top = man ? 0.08 : mix(0.45, 1.15, rubber);
+        float top = man ? 0.06 + 0.12 * Sup : mix(0.45, 1.15, rubber); // (a man's boots: to the ankles, higher when deep)
         float above = rest ? vSnowRest.z : wp.y - seasonObj.y; // (on the model as made: a man lying down keeps it on his boots)
-        float low = 1.0 - smoothstep(top, top + (man ? 0.22 : 0.35), above);
+        float low = 1.0 - smoothstep(top, top + (man ? 0.15 : 0.35), above);
         float fine = gpNoise(uv * 41.0 + 5.0);
-        float caked = low * smoothstep(0.5, 0.8, nz * 0.6 + fine * 0.4 + S * 0.15 + rubber * 0.3) * mix(0.35, 0.8, rubber);
+        float caked = man ? low * smoothstep(0.3, 0.65, nz * 0.6 + fine * 0.4 + S * 0.25) * mix(0.75, 1.0, S) / max(snowK, 0.45)
+                          : low * smoothstep(0.5, 0.8, nz * 0.6 + fine * 0.4 + S * 0.15 + rubber * 0.3) * mix(0.35, 0.8, rubber);
         slope = mix(slope, caked, low); // (by the wheel's own pattern only: nothing by which way it faces)
     }
     // (thin: in patches, the texture's dark hollows first; deep: all over)
