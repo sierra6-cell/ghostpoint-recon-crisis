@@ -2,6 +2,7 @@
 
 #include <Poseidon/World/Terrain/Landscape.hpp>
 #include <Poseidon/Core/Global.hpp>
+#include <Poseidon/Foundation/Framework/Log.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -9,6 +10,7 @@
 #include <string>
 #include <cstdio>
 #include <cctype>
+#include <cstdlib>
 
 namespace Poseidon
 {
@@ -81,6 +83,47 @@ bool SameName(const char* a, const char* b)
     return *a == *b;
 }
 
+// (the stock names, or Ghost Recon's own)
+const char* const kAlt[NBoneNames][3] = {
+    {"SpineLow", "SpineRoot01", "Pelvis"}, {"SpineMid", "Spine1", ""}, {"SpineTop", "Spine2", "Chest"},
+    {"Neck", "Neck2", ""}, {"Head", "", ""}, {"LBicep", "LUpperArm", ""}, {"LForearm", "", ""},
+    {"LHand", "", ""}, {"RBicep", "RUpperArm", ""}, {"RForearm", "", ""}, {"RHand", "", ""},
+    {"LThigh", "", ""}, {"LCalf", "", ""}, {"LFoot", "", ""}, {"RThigh", "", ""}, {"RCalf", "", ""},
+    {"RFoot", "", ""}, {"LToe", "", ""}, {"RToe", "", ""}};
+
+int FindBoneNamed(const Skeleton* skeleton, const char* name)
+{
+    int b = skeleton->FindBone(RStringB(name));
+    if (b >= 0)
+    {
+        return b;
+    }
+    // (by name whatever its case)
+    for (int i = 0; i < skeleton->NBones(); i++)
+    {
+        const char* bn = skeleton->GetBone(i);
+        if (bn && SameName(bn, name))
+        {
+            return i;
+        }
+    }
+    return -1;
+}
+
+// one of the bones it needs, by the stock name or Ghost Recon's
+int FindBoneAny(const Skeleton* skeleton, int b)
+{
+    int r = FindBoneNamed(skeleton, kBoneNames[b]);
+    for (int a = 0; a < 3 && r < 0; a++)
+    {
+        if (*kAlt[b][a])
+        {
+            r = FindBoneNamed(skeleton, kAlt[b][a]);
+        }
+    }
+    return r;
+}
+
 Matrix3 Basis(Vector3Par dirIn, Vector3Par upHint)
 {
     const Vector3 dir = dirIn.Normalized();
@@ -137,31 +180,7 @@ const Ragdoll::Joints& FindJoints(const Skeleton* skeleton, LODShape* lShape, co
         j.why = !skeleton ? "no skeleton" : "no LOD 0";
         return j;
     }
-    // (the stock names, or Ghost Recon's own)
-    static const char* const kAlt[NBoneNames][3] = {
-        {"SpineLow", "SpineRoot01", "Pelvis"}, {"SpineMid", "Spine1", ""}, {"SpineTop", "Spine2", "Chest"},
-        {"Neck", "Neck2", ""}, {"Head", "", ""}, {"LBicep", "LUpperArm", ""}, {"LForearm", "", ""},
-        {"LHand", "", ""}, {"RBicep", "RUpperArm", ""}, {"RForearm", "", ""}, {"RHand", "", ""},
-        {"LThigh", "", ""}, {"LCalf", "", ""}, {"LFoot", "", ""}, {"RThigh", "", ""}, {"RCalf", "", ""},
-        {"RFoot", "", ""}, {"LToe", "", ""}, {"RToe", "", ""}};
-    auto findBone = [&](const char* name)
-    {
-        int b = skeleton->FindBone(RStringB(name));
-        if (b >= 0)
-        {
-            return b;
-        }
-        // (by name whatever its case)
-        for (int i = 0; i < skeleton->NBones(); i++)
-        {
-            const char* bn = skeleton->GetBone(i);
-            if (bn && SameName(bn, name))
-            {
-                return i;
-            }
-        }
-        return -1;
-    };
+    auto findBone = [&](const char* name) { return FindBoneNamed(skeleton, name); };
     for (int b = 0; b < NBoneNames; b++)
     {
         j.bone[b] = findBone(kBoneNames[b]);
@@ -1153,5 +1172,148 @@ void Ragdoll::LimitSpeed(float maxSpeed)
 const char* Ragdoll::LastFailure()
 {
     return s_lastFailure.c_str();
+}
+
+// Where lying and kneeling dirties a man (Shape::_snowBody): round his knees
+// (their fronts), his elbows, and the front of his hips and belly, from where
+// his skeleton's bones meet on the model as made; his face, chest and
+// shoulders never (Yev 12-01). Each graphic LOD by its own weights.
+void ComputeSnowBody(LODShape* lShape, const Skeleton* skeleton, const WeightInfo& weights)
+{
+    if (!lShape || !skeleton)
+        return;
+    int bone[NBoneNames];
+    for (int b = 0; b < NBoneNames; b++)
+        bone[b] = FindBoneAny(skeleton, b);
+    for (int b : {BBricho, BLBiceps, BLLoket, BPBiceps, BPLoket, BLStehno, BLHolen, BLChodidlo, BPStehno, BPHolen,
+                  BPChodidlo})
+    {
+        if (bone[b] < 0)
+        {
+            LOG_INFO(Graphics, "Snow body: '{}' has no bone '{}'",
+                     lShape->GetName() ? (const char*)lShape->GetName() : "-", kBoneNames[b]);
+            return;
+        }
+    }
+    static const bool dbg = std::getenv("GPDBG_SEASON") != nullptr;
+    for (int l = 0; l < lShape->NLevels(); l++)
+    {
+        const float res = lShape->Resolution(l);
+        if (res >= 1300.0f || (res >= 900.0f && res < 1000.0f))
+            continue;
+        Shape* shape = lShape->Level(l);
+        if (!shape || shape->NPos() == 0 || !shape->_snowBody.empty())
+            continue;
+        const int n = shape->NPos();
+        const AnimationRTWeights& w = weights[l];
+        if (!w.Data())
+            continue; // (no weights for this LOD)
+        auto weightOf = [&](int i, int b)
+        {
+            const AnimationRTWeight& wg = w[i];
+            for (int k = 0; k < wg.Size(); k++)
+            {
+                if (wg[k].GetSel() == bone[b])
+                    return wg[k].GetWeight();
+            }
+            return 0.0f;
+        };
+        auto pointsOf = [&](int b)
+        {
+            std::vector<int> pts;
+            for (float least : {0.5f, 0.2f, 0.01f})
+            {
+                for (int i = 0; i < n; i++)
+                {
+                    if (weightOf(i, b) >= least)
+                        pts.push_back(i);
+                }
+                if (!pts.empty())
+                    break;
+            }
+            return pts;
+        };
+        auto centroid = [&](const std::vector<int>& idx)
+        {
+            Vector3 c(VZero);
+            for (int i : idx)
+                c += shape->Pos(i);
+            return idx.empty() ? c : c / float(idx.size());
+        };
+        // where two bones meet: the points both move, else the child's nearest the parent's
+        auto joint = [&](int parent, int child, bool& ok)
+        {
+            std::vector<int> both;
+            for (int i = 0; i < n; i++)
+            {
+                if (weightOf(i, parent) > 0.1f && weightOf(i, child) > 0.1f)
+                    both.push_back(i);
+            }
+            if (both.size() >= 3)
+                return centroid(both);
+            const std::vector<int> pp = pointsOf(parent), pc = pointsOf(child);
+            ok = ok && !pp.empty() && !pc.empty();
+            std::vector<std::pair<float, int>> near;
+            for (int c : pc)
+            {
+                float best = 1e9f;
+                for (int p : pp)
+                    best = std::min(best, shape->Pos(c).Distance2(shape->Pos(p)));
+                near.push_back({best, c});
+            }
+            std::sort(near.begin(), near.end());
+            std::vector<int> pick;
+            for (size_t k = 0; k < near.size() && k < std::max<size_t>(3, near.size() / 8); k++)
+                pick.push_back(near[k].second);
+            return centroid(pick);
+        };
+        bool ok = true;
+        const Vector3 kneeL = joint(BLStehno, BLHolen, ok), kneeR = joint(BPStehno, BPHolen, ok);
+        const Vector3 elbowL = joint(BLBiceps, BLLoket, ok), elbowR = joint(BPBiceps, BPLoket, ok);
+        const Vector3 hipL = joint(BBricho, BLStehno, ok), hipR = joint(BBricho, BPStehno, ok);
+        const Vector3 ankleL = joint(BLHolen, BLChodidlo, ok), ankleR = joint(BPHolen, BPChodidlo, ok);
+        if (!ok)
+            continue;
+        // his front: the way his feet point from his ankles
+        Vector3 fwd = (centroid(pointsOf(BLChodidlo)) - ankleL) + (centroid(pointsOf(BPChodidlo)) - ankleR);
+        fwd[1] = 0;
+        if (fwd.SquareSize() < 1e-6f)
+            fwd = Vector3(0, 0, 1);
+        fwd.Normalize();
+        const float hipY = 0.5f * (hipL.Y() + hipR.Y());
+        auto smooth = [](float a, float b, float x)
+        {
+            const float t = std::clamp((x - a) / (b - a), 0.0f, 1.0f);
+            return t * t * (3 - 2 * t);
+        };
+        shape->_snowBody.resize(static_cast<size_t>(n) * 4);
+        int knees = 0, elbows = 0, hips = 0;
+        for (int i = 0; i < n; i++)
+        {
+            const Vector3 p = shape->Pos(i);
+            const Vector3 nrm = -shape->Norm(i); // (the engine's normals point in)
+            const float front = nrm.DotProduct(fwd);
+            const float frontK = smooth(-0.3f, 0.4f, front);
+            float* r = &shape->_snowBody[static_cast<size_t>(i) * 4];
+            r[0] = (1 - smooth(0.07f, 0.17f, p.Distance(kneeL))) * frontK;
+            r[1] = (1 - smooth(0.07f, 0.17f, p.Distance(kneeR))) * frontK;
+            r[2] = std::max(1 - smooth(0.05f, 0.13f, p.Distance(elbowL)), 1 - smooth(0.05f, 0.13f, p.Distance(elbowR)));
+            // (the front of his hips and belly: from just under his hip joints
+            // to a hand above them, never his chest)
+            const float hip = smooth(0.2f, 0.6f, front) * (1 - smooth(0.12f, 0.24f, std::fabs(p.Y() - (hipY + 0.08f))));
+            r[3] = 2 + hip;
+            knees += std::max(r[0], r[1]) > 0.5f ? 1 : 0;
+            elbows += r[2] > 0.5f ? 1 : 0;
+            hips += hip > 0.5f ? 1 : 0;
+        }
+        if (dbg)
+        {
+            LOG_INFO(Graphics,
+                     "Snow body: '{}' lod {}: {} vertices, {} knee, {} elbow, {} hip; front ({:.2f} {:.2f}), "
+                     "knees y {:.2f}/{:.2f} x {:.2f}/{:.2f}, hips y {:.2f}",
+                     lShape->GetName() ? (const char*)lShape->GetName() : "-", l, n, knees, elbows, hips, fwd.X(),
+                     fwd.Z(), kneeL.Y(), kneeR.Y(), kneeL.X(), kneeR.X(), hipY);
+        }
+    }
 }
 } // namespace Poseidon

@@ -168,8 +168,10 @@ layout(location = 0) in vec3 pos;
 layout(location = 1) in vec3 normal;
 layout(location = 2) in vec2 uv;
 layout(location = 3) in vec4 snowRest; // (men and vehicles: the snow's data from the model as made)
+layout(location = 4) in vec4 snowBody; // (a man's knees, elbows, hips: ComputeSnowBody)
 
 out vec4 vSnowRest;
+out vec4 vSnowBody;
 out vec4 vColor;
 out vec4 vSpecColor;
 out vec2 vUV0;
@@ -238,6 +240,7 @@ void main() {
     litColor.rgb = emissive.rgb + ambient.rgb * sunEn.x;
     vNormal = worldNormal;
     vSnowRest = snowRest;
+    vSnowBody = snowBody;
     // (the sea carries its ground's height in the normal's x, see GpWater;
     // z = 1 marks the near grid's own pixels)
     if (seaGrid.x > 0.5)
@@ -873,12 +876,20 @@ float GpSnowCover(vec3 p, vec3 nGeo, vec3 nrm, int cls, bool ground, float lum, 
     // (a man or vehicle with the model's data: the start's snow on what faces up
     // on the model as made, wherever that points now; what settled since it
     // stood still on what faces up now)
+    // (the snow settling since, while it stood still in the falling snow: on
+    // what faces up on the model as made too, adding to the start's, so it
+    // doesn't shift as a man changes his stance; Yev 12-01)
+    // (a man: from a wider set of angles, his thighs, the back of his vest,
+    // his pack's top, not only his head and arms; Yev 12-01)
     if (moving && rest) {
-        float thrS = mix(0.80, 0.42, S);
-        slope = smoothstep(thrS - 0.05, thrS + 0.07, restUp + (nz - 0.5) * 0.14);
+        bool manR = seasonObj.x < -0.5;
+        float thrS = manR ? mix(0.62, 0.22, S) : mix(0.80, 0.42, S);
+        float soft = manR ? 0.12 : 0.06;
+        slope = smoothstep(thrS - soft, thrS + soft, restUp + (nz - 0.5) * (manR ? 0.3 : 0.14));
         if (accum > 0.0) {
-            float thrA = mix(0.80, 0.42, min(1.0, accum * 1.5));
-            slope = max(slope, smoothstep(thrA - 0.05, thrA + 0.07, up + (nz - 0.5) * 0.14) * smoothstep(0.0, 0.15, accum));
+            float SA = min(1.0, S + accum * 1.5);
+            float thrA = manR ? mix(0.62, 0.22, SA) : mix(0.80, 0.42, SA);
+            slope = max(slope, smoothstep(thrA - soft, thrA + soft, restUp + (nz - 0.5) * 0.14) * smoothstep(0.0, 0.15, accum));
         }
     }
     // (what moves: its lowest part caked whatever way it faces (wheels, tracks,
@@ -917,13 +928,98 @@ float GpSnowCover(vec3 p, vec3 nGeo, vec3 nrm, int cls, bool ground, float lum, 
     }
     // (melting: greyer, broken up, the dark ground coming through)
     if (skySeason2.z > 0.0 && !moving) cov *= 1.0 - skySeason2.z * smoothstep(0.55, 0.85, nz + 0.3 * (1.0 - S));
+    // (the spring thaw (skySeason2.w: 1 + it): the thin snow goes first, the
+    // thick clumps (drifts, hollows, a few metres across) last, through March;
+    // Yev 12-01)
+    float thaw = clamp(skySeason2.w - 1.0, 0.0, 1.0);
+    if (thaw > 0.0 && !moving) {
+        float cn = gpNoise(wp.xz * 0.11 + 11.0) * 0.6 + gpNoise(wp.xz * 0.55 + 5.0) * 0.3 + nz * 0.1;
+        float thr = mix(-0.1, 0.92, thaw);
+        cov *= smoothstep(thr, thr + 0.08, cn);
+    }
     return clamp(cov * snowK * (1.0 - inside), 0.0, 1.0);
 }
 // the snow's own colour (a cold white; greyer and wetter as it melts), with the
 // texture's grain faintly through it
+// (a vehicle's, through the spring: slush, grey-brown and wet; Yev 12-01)
 vec3 GpSnowColour(vec3 tex, vec3 p) {
     vec3 sn = vec3(0.90, 0.92, 0.96) * (0.93 + 0.14 * dot(tex, vec3(0.30, 0.59, 0.11)));
+    if (seasonObj.w < 0.5 && seasonObj.x > -0.5 && seasonObj2.y > 0.0)
+        return mix(sn, vec3(0.50, 0.47, 0.42) * (0.9 + 0.2 * dot(tex, vec3(0.30, 0.59, 0.11))), clamp(seasonObj2.y * 1.2, 0.0, 1.0));
     return mix(sn, sn * vec3(0.78, 0.79, 0.80), seasonObj.w < 0.5 ? 0.0 : skySeason2.z * 0.6);
+}
+// mud: dark wet earth, the texture's grain a little through it
+vec3 GpMudColour(vec3 tex, vec2 uv) {
+    float g = gpNoise(uv * 31.0 + 7.0);
+    return vec3(0.25, 0.20, 0.14) * (0.75 + 0.35 * g) * (0.9 + 0.2 * dot(tex, vec3(0.30, 0.59, 0.11)));
+}
+// a man's and a vehicle's dirt (seasonObj2), {snow, mud} 0..1: a man's knees
+// and elbows from lying (his hips and belly less, never his face, chest or
+// shoulders), his right knee from kneeling, in snow or mud (ComputeSnowBody,
+// StanceDirtOn); a military vehicle's running gear and low down muddied
+// (VehicleDirtOn); patchy, the core first, its edges going first as it falls
+// off (Yev 12-01)
+vec2 GpBodyDirt(vec2 uv, float lum) {
+    if (skySeason2.w < 0.5 || thermal.y > 0.5 || bumpCtl.z > 2.5 || seasonObj.w > 0.5 || vSnowRest.x < 0.5) return vec2(0.0);
+    if (vSnowRest.w > 0.99) return vec2(0.0); // (a vehicle's insides)
+    float nz = gpNoise(uv * 3.2) * 0.6 + gpNoise(uv * 23.0 + 3.0) * 0.4;
+    if (seasonObj.x < -0.5) {
+        if (vSnowBody.w < 1.5) return vec2(0.0);
+        float hip = clamp(vSnowBody.w - 2.0, 0.0, 1.0);
+        float lyingR = max(max(vSnowBody.x, vSnowBody.y), max(vSnowBody.z * 0.9, hip * 0.5));
+        float kneelR = max(vSnowBody.y, vSnowBody.x * 0.2);
+        float r = max(lyingR, kneelR);
+        if (r < 0.02) return vec2(0.0);
+        float v = r * 0.65 + nz * 0.45;
+        vec2 amt = vec2(max(seasonObj2.x * lyingR, seasonObj2.y * kneelR) / max(r, 0.02),
+                        max(seasonObj2.z * lyingR, seasonObj2.w * kneelR) / max(r, 0.02));
+        vec2 cov = vec2(smoothstep(1.05 - amt.x * 0.85, 1.2 - amt.x * 0.85, v) * step(0.01, amt.x),
+                        smoothstep(1.05 - amt.y * 0.85, 1.2 - amt.y * 0.85, v) * step(0.01, amt.y));
+        return cov * smoothstep(0.02, 0.2, r);
+    }
+    if (seasonObj2.x <= 0.0) return vec2(0.0);
+    // (a vehicle: its wheels and tracks (the dark rubber) to above their tops,
+    // its paint to the skirts, splashed)
+    float rubber = 1.0 - smoothstep(0.12, 0.35, lum);
+    float top = mix(0.5, 1.2, rubber);
+    float low = 1.0 - smoothstep(top, top + 0.45, vSnowRest.z);
+    float fine = gpNoise(uv * 41.0 + 9.0);
+    float m = low * smoothstep(0.45, 0.75, nz * 0.6 + fine * 0.4 + seasonObj2.x * 0.25 + rubber * 0.2) * mix(0.55, 0.9, rubber);
+    return vec2(0.0, clamp(m * min(1.0, seasonObj2.x * 1.4), 0.0, 1.0));
+}
+// snow's own light: the sun through its grains (lighting it softer and wider
+// round than paint, a little blue in the shade, glowing faintly at its edges
+// against the light) and the sparkle of its crystals in the sun, close by
+// (Yev 12-01)
+vec3 GpSnowLit(vec3 lit, vec3 nrm, vec3 p, float sunVis, vec3 toSun, vec3 sunCol, bool still) {
+    if (dot(sunCol, sunCol) <= 0.0 || dot(toSun, toSun) <= 0.0) return lit * vec3(0.95, 0.98, 1.05);
+    vec3 L = normalize(toSun);
+    vec3 V = -normalize(p);
+    float nl = dot(nrm, L);
+    float wrap = clamp((nl + 0.45) / 1.45, 0.0, 1.0);
+    vec3 c = lit + sunCol * sunVis * max(0.0, wrap - max(nl, 0.0)) * 0.55;
+    // (in the shade: the sky's blue in it)
+    c *= mix(vec3(0.94, 0.98, 1.07), vec3(1.0), sunVis * smoothstep(0.0, 0.4, nl));
+    // (against the light: its rim lit through)
+    c += sunCol * sunVis * pow(clamp(dot(-V, L), 0.0, 1.0), 5.0) * (1.0 - abs(nl)) * 0.3;
+    if (still && sunVis > 0.0) {
+        float d = length(p);
+        if (d < 45.0) {
+            vec3 wp = p + vec3(skyWorld.x, skyCam.x, skyWorld.y);
+            ivec3 cell = ivec3(floor(wp * 40.0));
+            uint h = uint(cell.x) * 1597334677u ^ uint(cell.y) * 3812015801u ^ uint(cell.z) * 2798796415u;
+            h = (h ^ (h >> 16)) * 2246822519u;
+            h ^= h >> 13;
+            float hv = float(h & 65535u) / 65535.0;
+            if (hv > 0.94) {
+                vec3 rnd = vec3(float((h >> 4) & 255u), float((h >> 12) & 255u), float((h >> 20) & 255u)) / 255.0 - 0.5;
+                vec3 nf = normalize(nrm + rnd * 1.4);
+                float g = pow(max(0.0, dot(nf, normalize(L + V))), 500.0);
+                c += sunCol * sunVis * g * 7.0 * (1.0 - smoothstep(18.0, 45.0, d));
+            }
+        }
+    }
+    return c;
 }
 )"
 
@@ -1478,7 +1574,7 @@ layout(std140) uniform PSConstants {
     vec4 shadowCtl;   // c2: {enable, bias, darkness, texelSize}
     vec4 constColor; // c3: per-object IsColored tint (white = no-op)
     vec4 _pad4;
-    vec4 _pad5;
+    vec4 seasonObj2;  // c5: dirt: a man's {snow lying, kneeling, mud lying, kneeling}; a vehicle's {mud, slush, 0, 0} (grassCoef1 in PSGrass)
     vec4 seasonObj;   // c6: the season: kind of tree, its own number, snow it takes, 1 (grassCoef2 in PSGrass)
     vec4 rgbEyeCoef;  // c7
     mat4 cascadeVP[4]; // c8-c23: per-cascade light view-projection
@@ -1504,6 +1600,7 @@ uniform sampler2D heightMap;     // unit 4 — relief height map (bumpCtl.y > 0.
 uniform sampler2DArray shadowMap; // unit 2 — cascade depth-map array (unused unless shadowCtl.x>0.5)
 in vec3 vWorldRel;
 in vec4 vSnowRest;
+in vec4 vSnowBody;
 in vec3 vNormal;
 in vec3 vSunCol;
 in vec3 vToSun;
@@ -1709,7 +1806,11 @@ void main() {
     r0 *= constColor; // per-object IsColored tint (opacity + fade); white = no-op
     if (((bumpCtl.z < 0.5 && bumpCtl.w > 0.0 && bumpCtl.w < 100.0) || (bumpCtl.z > 4.5 && GpOffSeaLevel(vWorldRel))) && skyCam.z > 0.5 && thermal.y < 0.5 && dot(vWorldRel, vWorldRel) > 0.0)
         r0.rgb = GpShoreGround(r0.rgb, lc.rgb * constColor.rgb, vWorldRel, textureLod(tex0, vUV0, 16.0).rgb); // (ground textures: relief fades by 60 m; or the sea floor)
-    if (snowCov > 0.0) r0.rgb = mix(r0.rgb, lc.rgb * constColor.rgb * GpSnowColour(t0s.rgb, vWorldRel), snowCov);
+    vec2 dirt = vec2(0.0);
+    if (skySeason2.w > 0.5 && dot(vWorldRel, vWorldRel) > 0.0) dirt = GpBodyDirt(vUV0, dot(t0s.rgb, vec3(0.30, 0.59, 0.11)));
+    if (dirt.y > 0.0) r0.rgb = mix(r0.rgb, lc.rgb * constColor.rgb * GpMudColour(t0s.rgb, vUV0), dirt.y);
+    snowCov = max(snowCov, dirt.x);
+    if (snowCov > 0.0) r0.rgb = mix(r0.rgb, GpSnowLit(lc.rgb, nrm, vWorldRel, sunVis, vToSun, vSunCol, seasonObj.w > 0.5) * constColor.rgb * GpSnowColour(t0s.rgb, vWorldRel), snowCov);
     r0.rgb += vSpecColor.rgb * sunVis;
     // rain: wet where it falls (not the sea, glass, the FLIR, the pre-transformed queue)
     vec3 faceN = vec3(0.0);
@@ -1858,7 +1959,7 @@ layout(std140) uniform PSConstants {
     vec4 shadowCtl;   // c2: {enable, bias, darkness, texelSize}
     vec4 constColor; // c3: per-object IsColored tint (white = no-op)
     vec4 _pad4;
-    vec4 _pad5;
+    vec4 seasonObj2;  // c5: dirt (see PSNormal)
     vec4 seasonObj;   // c6: the season (see PSNormal)
     vec4 rgbEyeCoef;
     mat4 cascadeVP[4]; // c8-c23: per-cascade light view-projection
@@ -1885,6 +1986,7 @@ uniform sampler2D heightMap;     // unit 4 — relief height map (bumpCtl.y > 0.
 uniform sampler2DArray shadowMap; // unit 2 — cascade depth-map array (unused unless shadowCtl.x>0.5)
 in vec3 vWorldRel;
 in vec4 vSnowRest;
+in vec4 vSnowBody;
 in vec3 vNormal;
 in vec3 vSunCol;
 in vec3 vToSun;
@@ -2113,7 +2215,7 @@ void main() {
     if (bumpCtl.z < 0.5 && bumpCtl.w > 0.0 && bumpCtl.w < 100.0 && skyCam.z > 0.5 && thermal.y < 0.5 && dot(vWorldRel, vWorldRel) > 0.0)
         r0.rgb = GpShoreGround(r0.rgb, lc.rgb * constColor.rgb * t1.a * 2.0, vWorldRel, textureLod(tex0, vUV0, 16.0).rgb); // (ground textures: relief fades by 60 m)
     if (snowCov > 0.0)
-        r0.rgb = mix(r0.rgb, lc.rgb * constColor.rgb * GpSnowColour(t0.rgb, vWorldRel) * mix(1.0, t1.a * 2.0, 0.25), snowCov);
+        r0.rgb = mix(r0.rgb, GpSnowLit(lc.rgb, nrm, vWorldRel, sunVis, vToSun, vSunCol, true) * constColor.rgb * GpSnowColour(t0.rgb, vWorldRel) * mix(1.0, t1.a * 2.0, 0.25), snowCov);
     r0.rgb += vSpecColor.rgb * sunVis; // (its alpha: the FLIR's hot spots)
     // rain: wet ground where it falls (not the sea)
     vec3 faceN = vec3(0.0);
@@ -2741,7 +2843,8 @@ void GpUpdateWetness(float rain, float sunNow, float gameTime)
     const Poseidon::SeasonState& season = Poseidon::Season();
     // (the season's wet spells keep the puddles; melting snow fills them)
     const float hold = 1.0f - 0.97f * season.persistPuddles;
-    const float meltWater = season.melt * std::min(1.0f, season.snow * 2.0f + 0.3f);
+    // (and the spring thaw's by the calendar: wetter, the puddles growing as it goes; Yev 12-01)
+    const float meltWater = std::max(season.melt * std::min(1.0f, season.snow * 2.0f + 0.3f), season.meltWet * 0.85f);
     static const bool off = std::getenv("GHOSTPOINT_NO_WET") != nullptr;
     static float forceWet = -1, forcePuddles = -1;
     static const bool forced = [] {
@@ -5321,7 +5424,7 @@ bool EngineGL33::DrawSkyBackground()
             GpUpdateWetness(season.snowPrecip ? 0.0f : wet, sunNow, Glob.time.toFloat());
             {
                 const float seasonUbo[8] = {season.autumn, season.leafLoss, season.snow, season.snowing,
-                                            season.springGreen, season.grassDry, season.melt, season.on ? 1.0f : 0.0f};
+                                            season.springGreen, season.grassDry, season.melt, season.on ? 1.0f + season.thaw : 0.0f}; // (w: 1 + the thaw)
                 glBindBuffer(GL_UNIFORM_BUFFER, s_skyUBO);
                 glBufferSubData(GL_UNIFORM_BUFFER, 96 * sizeof(float), sizeof(seasonUbo), seasonUbo);
             }

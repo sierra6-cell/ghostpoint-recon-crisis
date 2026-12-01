@@ -152,6 +152,7 @@ void EngineGL33::PrepareMeshTLImpl(const FrameState& frame, const Matrix4& model
     }
     // the season: its kind of tree, its own number, the snow it takes
     UploadSeasonObject(_drawSeason);
+    UploadSeasonObject2(_drawSeason2);
     // FLIR: what is drawn, its heat
     const bool thermalOn = ThermalScene();
     // (z: it stands still, so the rain may streak down it; not through the FLIR,
@@ -172,6 +173,16 @@ void EngineGL33::UploadSeasonObject(const float v[4])
     {
         memcpy(_seasonObjSent, v, sizeof(_seasonObjSent));
         UploadPSConstant(6, _seasonObjSent);
+    }
+}
+
+// and its dirt (c5): the grass shader's grassCoef1 slot
+void EngineGL33::UploadSeasonObject2(const float v[4])
+{
+    if (memcmp(v, _seasonObj2Sent, sizeof(_seasonObj2Sent)) != 0)
+    {
+        memcpy(_seasonObj2Sent, v, sizeof(_seasonObj2Sent));
+        UploadPSConstant(5, _seasonObj2Sent);
     }
 }
 

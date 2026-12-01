@@ -84,6 +84,8 @@ void EngineGL33::FlushQueue(QueueGL33& queue, int index)
         {
             static const float ground[4] = {0, 0, 1, 1};
             UploadSeasonObject(ground);
+            static const float clean[4] = {0, 0, 0, 0};
+            UploadSeasonObject2(clean);
         }
 
         if (!_vaoScreen || !_vbo || !_ibo)

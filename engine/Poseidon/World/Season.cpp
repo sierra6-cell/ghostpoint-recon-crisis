@@ -67,7 +67,10 @@ float CalendarSnow(float d)
     {
         return 0.85f * Ramp(d, 333, 358); // (from the end of November, deep by Christmas)
     }
-    return 0.85f * (1 - Ramp(d, 50, 98)); // (thinning from late February, gone in early April)
+    // (the thaw from mid February: deep through it, the thin snow going first
+    // (GpSnowCover, by thaw) and the clumps through March; gone in the first
+    // days of April; Yev 12-01)
+    return 0.85f * (1 - 0.35f * Ramp(d, 44, 80)) * (1 - Ramp(d, 82, 93));
 }
 } // namespace
 
@@ -94,11 +97,16 @@ void UpdateSeason(float precipitation, float sunNow, float overcast, float gameT
     // leaves: turning from mid September, in full colour by late October; falling
     // from late October, bare by the end of November; out again in late April
     s.autumn = secondHalf ? Ramp(d, 258, 293) : 0.0f;
-    s.leafLoss = secondHalf ? Ramp(d, 298, 332) : 1 - Ramp(d, 102, 128);
-    s.springGreen = secondHalf ? 0.0f : Ramp(d, 100, 118) * (1 - Ramp(d, 140, 170));
+    s.leafLoss = secondHalf ? Ramp(d, 298, 332) : 1 - Ramp(d, 96, 122);
+    s.springGreen = secondHalf ? 0.0f : Ramp(d, 93, 112) * (1 - Ramp(d, 135, 165));
     // grass: browning through the fall, dormant in winter, green again in May
-    s.grassDry = secondHalf ? Ramp(d, 245, 300) : 1 - Ramp(d, 85, 130);
-    const float dormant = secondHalf ? Ramp(d, 318, 340) : 1 - Ramp(d, 72, 105);
+    s.grassDry = secondHalf ? Ramp(d, 245, 300) : 1 - Ramp(d, 78, 122);
+    const float dormant = secondHalf ? Ramp(d, 318, 340) : 1 - Ramp(d, 66, 98);
+    // the spring thaw (Yev 12-01: sooner): the thin snow going from mid
+    // February, the clumps through March, all gone in the first days of April;
+    // its water wetting the ground and filling the puddles as it goes
+    s.thaw = secondHalf ? 0.0f : Ramp(d, 44, 92);
+    s.meltWet = secondHalf ? 0.0f : Ramp(d, 48, 84) * (1 - Ramp(d, 100, 128));
     // the air: about -2 C late in January, 21 in July; warmest mid-afternoon,
     // less swing under cloud
     const float pi = 3.14159265f;
@@ -116,7 +124,7 @@ void UpdateSeason(float precipitation, float sunNow, float overcast, float gameT
     {
         s.snow = CalendarSnow(d);
         // (a warm spell in the snow months: thinner)
-        if (s.airTemp > 4 && s.snow > 0)
+        if (s.airTemp > 4 && s.snow > 0 && s.thaw <= 0)
         {
             s.snow *= std::clamp(1 - (s.airTemp - 4) / 8, 0.3f, 1.0f);
         }
@@ -148,7 +156,7 @@ void UpdateSeason(float precipitation, float sunNow, float overcast, float gameT
     s.grass = (1 - dormant) * std::clamp(1 - s.snow * 3, 0.0f, 1.0f);
     // wet spells: the fall's (October, November) and the spring's (March, April)
     // keep their puddles
-    s.persistPuddles = secondHalf ? Ramp(d, 268, 285) * (1 - Ramp(d, 335, 350)) : Ramp(d, 55, 70) * (1 - Ramp(d, 115, 130));
+    s.persistPuddles = secondHalf ? Ramp(d, 268, 285) * (1 - Ramp(d, 335, 350)) : Ramp(d, 45, 62) * (1 - Ramp(d, 110, 125));
     // fog: fall mornings (about 4 to 10 o'clock, thickest at 7), damper after rain;
     // a snowstorm's flakes thick in the air
     const float fallFog = secondHalf ? Ramp(d, 262, 280) * (1 - Ramp(d, 330, 345)) : 0.0f;
@@ -159,9 +167,9 @@ void UpdateSeason(float precipitation, float sunNow, float overcast, float gameT
         s_lastLog = gameTime;
         LOG_INFO(Graphics,
                  "Season: day {:.0f} {:.1f}h air {:.1f}C autumn {:.2f} leafLoss {:.2f} spring {:.2f} grassDry {:.2f} "
-                 "grass {:.2f} snow {:.2f} snowing {:.2f} melt {:.2f} puddlesHold {:.2f} fog+ {:.2f}",
+                 "grass {:.2f} snow {:.2f} snowing {:.2f} melt {:.2f} thaw {:.2f} meltWet {:.2f} puddlesHold {:.2f} fog+ {:.2f}",
                  d, hour, s.airTemp, s.autumn, s.leafLoss, s.springGreen, s.grassDry, s.grass, s.snow, s.snowing,
-                 s.melt, s.persistPuddles, s.fogBoost);
+                 s.melt, s.thaw, s.meltWet, s.persistPuddles, s.fogBoost);
     }
 }
 } // namespace Poseidon

@@ -395,6 +395,14 @@ class Engine : public IGraphicsEngine
     {
         _drawSeason[0] = kind, _drawSeason[1] = own, _drawSeason[2] = snow, _drawSeason[3] = still;
     }
+    // and its dirt (PS c5): a man's, from lying and kneeling in the snow or mud
+    // (snow lying, kneeling; mud lying, kneeling: 0..1 each); a vehicle's (mud
+    // on its running gear and low down, its wheels' snow turned slush, 0, 0)
+    float _drawSeason2[4] = {0, 0, 0, 0};
+    void SetDrawSeason2(float a, float b, float c, float d)
+    {
+        _drawSeason2[0] = a, _drawSeason2[1] = b, _drawSeason2[2] = c, _drawSeason2[3] = d;
+    }
     // the scene's: the wind (x, z m/s) and the game time (s)
     float _swayScene[4] = {0, 0, 0, 0};
     void SetSwayScene(float windX, float windZ, float time) { _swayScene[0] = windX, _swayScene[1] = windZ, _swayScene[2] = time; }

@@ -28,6 +28,9 @@ struct SeasonState
     float snowing = 0;        // snow falling now 0..1
     bool snowPrecip = false;  // it is cold enough that what falls is snow
     float melt = 0;           // the snow melting now 0..1 (slush, water running)
+    float thaw = 0;           // the spring thaw by the calendar 0..1 (mid February to early April): the thin
+                              // snow goes first, the thick clumps last (Yev 12-01)
+    float meltWet = 0;        // the ground wet from the thaw's water by the calendar 0..1, puddles growing
     float persistPuddles = 0; // wet spells: puddles stay full though the rain stops 0..1
     float fogBoost = 0;       // the season's own fog (fall mornings, a snowstorm) 0..1
 };

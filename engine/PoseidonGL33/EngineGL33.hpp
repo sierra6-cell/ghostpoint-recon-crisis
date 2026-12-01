@@ -1099,6 +1099,8 @@ class EngineGL33 : public Engine
     // {kind of tree, its own number, snow it takes, 1}; uploaded when it changes
     float _seasonObjSent[4] = {-1, -1, -1, -1};
     void UploadSeasonObject(const float v[4]);
+    void UploadSeasonObject2(const float v[4]);
+    float _seasonObj2Sent[4] = {-1, -1, -1, -1};
     void UploadVSMaterialConstants(const Poseidon::TLMaterial& mat, bool sunEnabled);
     void UploadVSLights(const LightList& lights, const Poseidon::TLMaterial& mat, float nightEffect);
     void InvalidateMaterialCache();

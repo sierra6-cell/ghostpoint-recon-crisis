@@ -1,3 +1,4 @@
+#include <Poseidon/World/Entities/Infantry/BreathVapour.hpp>
 #include <Poseidon/AI/GhostReconVoice.hpp>
 #include <Poseidon/World/Entities/Infantry/SoldierOldCommon.hpp>
 #include <Poseidon/AI/CrewServed.hpp>
@@ -480,6 +481,7 @@ void Man::ThrowLoadedCase()
 
 void Man::Simulate(float deltaT, SimulationImportance prec)
 {
+    SimulateBreath(this, deltaT); // (his breath in the cold)
     if (this == GWorld->PlayerOn())
     {
         RunBodyTests();

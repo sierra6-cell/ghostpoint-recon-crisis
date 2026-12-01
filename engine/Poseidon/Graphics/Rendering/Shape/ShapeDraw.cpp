@@ -27,6 +27,9 @@
 #include <Poseidon/World/Season.hpp>
 #include <Poseidon/World/World.hpp>
 #include <Poseidon/World/Entities/Infantry/SoldierOld.hpp>
+#include <Poseidon/World/Terrain/Landscape.hpp>
+#include <Poseidon/AI/EntityAI.hpp>
+#include <Poseidon/AI/EntityAIType.hpp>
 #include <stdio.h>
 #include <cmath>
 #include <memory>
@@ -82,6 +85,103 @@ float SnowSettledOn(const Poseidon::Object* obj, const Poseidon::SeasonState& se
         st.amount = std::min(1.0f - season.snowStart, st.amount + dt * season.snowing / 600.0f);
     }
     return std::max(0.0f, st.amount);
+}
+
+// a man's dirt from lying and kneeling (Engine::SetDrawSeason2): on his knees
+// and elbows (and less his hips and belly) lying, his right knee kneeling,
+// snow on snow, mud on wet ground (in the spring's thaw, in the rain); it falls
+// off as he stands and faster as he runs, the mud more slowly (Yev 12-01).
+// {snow lying, snow kneeling, mud lying, mud kneeling}
+void StanceDirtOn(const Poseidon::Man* man, const Poseidon::SeasonState& season, float out[4])
+{
+    using namespace Poseidon;
+    struct Dirt
+    {
+        float d[4] = {0, 0, 0, 0};
+        float last = 0;
+    };
+    static std::unordered_map<const Object*, Dirt> dirt;
+    static float mission = -2;
+    if (season.missionStart != mission)
+    {
+        dirt.clear();
+        mission = season.missionStart;
+    }
+    static const float forced = std::getenv("GHOSTPOINT_STANCE_DIRT") ? float(std::atof(std::getenv("GHOSTPOINT_STANCE_DIRT"))) : -1.0f;
+    const float now = Glob.time.toFloat();
+    auto [it, fresh] = dirt.try_emplace(man);
+    Dirt& st = it->second;
+    const float dt = fresh ? 0.0f : std::clamp(now - st.last, 0.0f, 1.0f);
+    st.last = now;
+    if (!man->IsDammageDestroyed())
+    {
+        const int pos = man->StanceUpDegree();
+        const bool lying = pos >= ManPosBinocLying && pos <= ManPosHandGunLying;
+        const bool kneeling = pos == ManPosCrouch || pos == ManPosHandGunCrouch;
+        // what the ground is: snow (some mud through it as it melts), or wet earth
+        const float rain = GLandscape ? std::clamp(GLandscape->GetRainDensity() * 2.5f, 0.0f, 1.0f) : 0.0f;
+        float snowGain = 0, mudGain = 0;
+        if (season.snow > 0.12f)
+        {
+            snowGain = 1 - 0.6f * season.melt;
+            mudGain = 0.6f * season.melt;
+        }
+        else
+        {
+            mudGain = std::max({rain, season.meltWet, season.persistPuddles * 0.5f});
+        }
+        const float speed = man->ObjectSpeed().Size();
+        const float fall = speed > 0.6f ? std::min(speed / 3.0f, 2.0f) / 45.0f : 1.0f / 240.0f; // (a few minutes standing; ~20 s running)
+        auto step = [&](float& snow, float& mud, bool on, float fill)
+        {
+            if (on)
+            {
+                snow = std::min(1.0f, snow + dt * snowGain / fill);
+                mud = std::min(1.0f, mud + dt * mudGain / fill);
+            }
+            else
+            {
+                snow = std::max(0.0f, snow - dt * fall);
+                mud = std::max(0.0f, mud - dt * fall * 0.25f); // (mud stays longer)
+            }
+        };
+        step(st.d[0], st.d[2], lying, 4.0f);
+        step(st.d[1], st.d[3], kneeling, 5.0f);
+    }
+    for (int i = 0; i < 4; i++)
+        out[i] = forced >= 0 ? (i < 2 ? (season.snow > 0.12f ? forced : 0.0f) : (season.snow > 0.12f ? 0.0f : forced)) : st.d[i];
+}
+
+// a vehicle's dirt for the mission (Engine::SetDrawSeason2): a military one's
+// running gear and lower hull muddied in wet weather and the spring's thaw
+// (a civilian car keeps to the roads: clean), its wheels' and tracks' snow
+// turning to slush as the spring goes on; set as the mission starts, not
+// changing after (Yev 12-01). {mud, slush, 0, 0}
+void VehicleDirtOn(const Poseidon::Object* obj, const Poseidon::SeasonState& season, float out[4])
+{
+    using namespace Poseidon;
+    static std::unordered_map<const Object*, float> mudOf;
+    static float mission = -2;
+    if (season.missionStart != mission)
+    {
+        mudOf.clear();
+        mission = season.missionStart;
+    }
+    const EntityAI* ai = dyn_cast<const EntityAI>(obj);
+    const bool civilian = ai && ai->GetType() && ai->GetType()->GetTypicalSide() == TCivilian;
+    float& mud = mudOf.try_emplace(obj, 0.0f).first->second;
+    // (the weather reaches its rain over the mission's first moments: what it
+    // comes to by two minutes in, then kept)
+    if (!civilian && Glob.time.toFloat() - season.missionStart < 120.0f)
+    {
+        const float rain = GLandscape ? std::clamp(GLandscape->GetRainDensity() * 2.0f, 0.0f, 1.0f) : 0.0f;
+        mud = std::max(mud, std::max({rain, season.meltWet, season.persistPuddles * 0.7f,
+                                      season.snow > 0.05f ? season.melt * 0.8f : 0.0f}));
+    }
+    static const float forced = std::getenv("GHOSTPOINT_VEHICLE_MUD") ? float(std::atof(std::getenv("GHOSTPOINT_VEHICLE_MUD"))) : -1.0f;
+    out[0] = civilian ? 0.0f : forced >= 0 ? forced : mud;
+    out[1] = season.thaw;
+    out[2] = out[3] = 0;
 }
 
 // a tree's or bush's kind for the season (Engine::SetDrawSeason), from its
@@ -322,6 +422,12 @@ void Shape::Draw(class IAnimator* matSource, const LightList& lights, ClipFlags 
                     const SeasonState& season = Season();
                     const float settled = SnowSettledOn(obj, season);
                     engine->SetDrawSeason(man ? -1.0f : 0.0f, bottom, season.snowStart, 0.45f * settled);
+                    float dirt[4];
+                    if (man)
+                        StanceDirtOn(static_cast<const Man*>(obj), season, dirt);
+                    else
+                        VehicleDirtOn(obj, season, dirt);
+                    engine->SetDrawSeason2(dirt[0], dirt[1], dirt[2], dirt[3]);
                 }
             }
             {
@@ -336,6 +442,7 @@ void Shape::Draw(class IAnimator* matSource, const LightList& lights, ClipFlags 
             // (uploaded: nothing drawn another way after it sways or is hot)
             engine->SetDrawSway(0, 0, 0, 0);
             engine->SetDrawSeason(0, 0, 1);
+            engine->SetDrawSeason2(0, 0, 0, 0);
             {
                 const float none[24] = {};
                 engine->SetDrawHotspots(none);

@@ -107,4 +107,7 @@ class Ragdoll
     void SolveRifle();
     bool RifleDown() const;
 };
+// A man's model, each graphic LOD: where lying and kneeling in the snow or mud
+// dirties him (Shape::_snowBody), from his skeleton's knees, elbows and hips.
+void ComputeSnowBody(LODShape* lShape, const Skeleton* skeleton, const WeightInfo& weights);
 } // namespace Poseidon

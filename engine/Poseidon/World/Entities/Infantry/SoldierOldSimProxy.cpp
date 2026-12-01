@@ -2323,6 +2323,10 @@ void ManType::InitShape()
     name.shape = _shape;
     name.motionType = this;
     _moveType = MovesTypes.New(name);
+    if (_isMan && _moveType->GetSkeleton())
+    {
+        ComputeSnowBody(_shape, _moveType->GetSkeleton(), _moveType->GetWeights()); // (his knees, elbows, hips)
+    }
 
     if (_isMan)
     {

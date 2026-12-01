@@ -35,6 +35,7 @@ class VertexBufferGL33 : public VertexBuffer
     GLuint _vbo = 0;
     GLuint _ibo = 0;
     GLuint _vboSnow = 0; // (the snow's data from the model as made: attribute 3)
+    GLuint _vboBody = 0; // (a man's: where lying and kneeling dirty him: attribute 4)
     bool _dynamic = false;
     int _vertexCount = 0;
     int _indexCount = 0;
@@ -63,6 +64,8 @@ VertexBufferGL33::~VertexBufferGL33()
         glDeleteBuffers(1, &_ibo);
     if (_vboSnow)
         glDeleteBuffers(1, &_vboSnow);
+    if (_vboBody)
+        glDeleteBuffers(1, &_vboBody);
 }
 
 void VertexBufferGL33::SetupVertexAttribs()
@@ -146,6 +149,17 @@ bool VertexBufferGL33::Init(const Shape& src, VBType type)
                      GL_STATIC_DRAW);
         glEnableVertexAttribArray(3);
         glVertexAttribPointer(3, 4, GL_FLOAT, GL_FALSE, 4 * sizeof(float), nullptr);
+        glBindBuffer(GL_ARRAY_BUFFER, _vbo);
+    }
+    // (a man's knees, elbows, hips: without it attribute 4 reads (0, 0, 0, 1))
+    if (src._snowBody.size() >= static_cast<size_t>(_vertexCount) * 4)
+    {
+        glGenBuffers(1, &_vboBody);
+        glBindBuffer(GL_ARRAY_BUFFER, _vboBody);
+        glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(_vertexCount) * 4 * sizeof(float), src._snowBody.data(),
+                     GL_STATIC_DRAW);
+        glEnableVertexAttribArray(4);
+        glVertexAttribPointer(4, 4, GL_FLOAT, GL_FALSE, 4 * sizeof(float), nullptr);
         glBindBuffer(GL_ARRAY_BUFFER, _vbo);
     }
 

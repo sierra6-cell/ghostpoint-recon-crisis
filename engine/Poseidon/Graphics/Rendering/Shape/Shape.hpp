@@ -359,6 +359,10 @@ class Shape: public Poseidon::VertexTable
 	// made (not as it stands or is posed now): 1, how much it faces up, its
 	// height above the model's bottom (m), 1 inside (ComputeSnowRest)
 	std::vector<float> _snowRest;
+	// per vertex, 4 floats, a man's: where lying or kneeling in the snow or mud
+	// dirties him, from his skeleton (left knee, right knee, elbows, 2 + the
+	// front of his hips and belly; ComputeSnowBody, Ragdoll.cpp)
+	std::vector<float> _snowBody;
 
 	int NFaces() const {return _face.Size();}
 	int FacesRawSize() const {return _face.RawSize();}
