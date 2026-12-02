@@ -491,6 +491,8 @@ void EntityAIType::Load(const ParamEntry& par)
     }
 
     GET_PAR(irScanGround);
+    _radar = par.FindEntry("radar") ? static_cast<int>(par >> "radar") != 0
+                                    : par.FindEntry("fcr") && static_cast<float>(par >> "fcr") > 0;
     GET_PAR(nightVision);
 
     GET_PAR(laserScanner);

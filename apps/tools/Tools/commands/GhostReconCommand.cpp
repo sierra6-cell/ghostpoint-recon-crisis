@@ -28342,8 +28342,11 @@ void SetupMod(CLI::App& gr)
                                  // Maverick's seeker), the Maverick's TV on its panel's screen,
                                  // looking where he looks till the lights key locks it there
                                  // (fired only locked), and six Mk 82s
+                                 // (the jets' search radar: radar=1, Yev 12-02; the rest find
+                                 // vehicles by eye and optics)
                                  "\tclass Plane: Air\n"
                                  "\t{\n"
+                                 "\t\tradar=1;\n"
                                  "\t};\n"
                                  "\tclass A10: Plane\n"
                                  "\t{\n"
@@ -28671,7 +28674,7 @@ void SetupMod(CLI::App& gr)
                                      // (the Shilka's: the same lead-computing sight, its RPK-2 radar
                                      // locking on and tracking what is in its circle, the turret
                                      // laid after it: the lights key, radarTrack; Yev 11-26)
-                                     "\tclass ZSU: Tank\n\t{\n\t\tfireControl=4;\n\t\tradarTrack=1;\n\t\tgunnerOpticsModel=\""
+                                     "\tclass ZSU: Tank\n\t{\n\t\tradar=1;\n\t\tfireControl=4;\n\t\tradarTrack=1;\n\t\tgunnerOpticsModel=\""
                                   << sight << "\";\n\t};\n"
                                      // (the BMPs' gunner sights, fireControl=8: the BMP-1's 1PN22M1
                                      // and the BMP-2's BPK-2-42, ranges set on the dial, their night

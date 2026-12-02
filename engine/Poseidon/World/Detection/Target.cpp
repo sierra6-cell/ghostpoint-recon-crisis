@@ -505,7 +505,7 @@ void EntityAI::AddNewTargets(TargetList& res, bool initialize)
         return;
     }
 
-    float irRange = GetType()->GetIRScanRange();
+    float irRange = GetType()->HasRadar() ? GetType()->GetIRScanRange() : 0.0f;
     const float maxVisibility2 = Square(floatMax(TACTICAL_VISIBILITY, irRange));
 
     int nv = GLOB_WORLD->NVehicles();
@@ -627,7 +627,8 @@ float EntityAI::CalcVisibility(EntityAI* ai, float dist2, float* audibility, boo
             return 0;
         }
     }
-    bool irScan = dist2 < Square(irRange) && ai->GetType()->GetIRTarget();
+    // (no radar: by eye and optics alone, a vehicle as a man; Yev 12-02)
+    bool irScan = type->HasRadar() && dist2 < Square(irRange) && ai->GetType()->GetIRTarget();
     if (!type->GetIRScanGround() && !ai->Airborne())
     {
         irScan = false;
@@ -752,7 +753,8 @@ void EntityAI::TrackTargets(TargetList& res, AIUnit* unit, int canSee, bool init
     float nearestEnemy2 = 1e10;
 
     float irRange = GetType()->GetIRScanRange();
-    if (!(canSee & CanSeeRadar))
+    // (a radar only where there is one: GetType()->HasRadar(); Yev 12-02)
+    if (!(canSee & CanSeeRadar) || !GetType()->HasRadar())
     {
         irRange = 0;
     }
@@ -830,6 +832,12 @@ void EntityAI::TrackTargets(TargetList& res, AIUnit* unit, int canSee, bool init
             TargetSide aiSide = ai->GetTargetSide();
 
             spotTreshold = USER_CONFIG.IsEnabled(DTAutoSpot) ? 0.75f : 100.0f;
+            // (a vehicle he commands: its crew look out and make things out for him,
+            // as an AI crew does; its HUD box shows what they have; Yev 12-02)
+            if (!GetType()->IsKindOf(GWorld->Preloaded(VTypeMan)))
+            {
+                spotTreshold = 0.5f;
+            }
 
             if (center->IsFriendly(aiSide) || center->IsNeutral(aiSide))
             {

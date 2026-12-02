@@ -899,7 +899,9 @@ void InGameUI::DrawTacticalDisplay(const Camera& camera, AIUnit* unit, const Tar
 
     int n = list.Size();
     PackedColor color;
-    bool modeRadar = true;
+    // (what the crew has made out, fading as it is lost: no radar picture of
+    // everything about, whether seen or not; Yev 12-02)
+    bool modeRadar = false;
 #if _ENABLE_CHEATS
     if (_showAll)
         modeRadar = false;
@@ -999,7 +1001,8 @@ void InGameUI::DrawTacticalDisplay(const Camera& camera, AIUnit* unit, const Tar
             else
 #endif
             {
-                if (tar.type->IsKindOf(manType) || tar.FadingAccuracy() < manType->GetAccuracy() ||
+                // (made out only roughly, "an APC", still shown: the crew has it; Yev 12-02)
+                if (tar.type->IsKindOf(manType) ||
                     vehExact && !vehExact->GetType()->_irTarget)
                 {
                     tDim = 0.002;
@@ -1010,7 +1013,12 @@ void InGameUI::DrawTacticalDisplay(const Camera& camera, AIUnit* unit, const Tar
                 }
             }
 
-            side = tar.type->_typicalSide;
+            // (whose it is only once made out: yellow, unknown, till then; Yev 12-02)
+            side = tar.sideChecked ? tar.side : TSideUnknown;
+            if (tar.destroyed && tar.sideChecked)
+            {
+                side = TCivilian;
+            }
         }
 
         if (visible <= 0.01)
@@ -1033,7 +1041,7 @@ void InGameUI::DrawTacticalDisplay(const Camera& camera, AIUnit* unit, const Tar
             float xScreen = (tdX + 0.5 * tdW + xAngle * tdW * INV_W - tDim) * w;
             float yScreen = (tdY + 0.5 * tdH - yAngle * tdH * INV_H - tDim) * h;
 
-            if (tar.idExact && !tar.idExact->EngineIsOn())
+            if (tar.idExact && !tar.idExact->EngineIsOn() && (modeRadar || tar.sideChecked))
             {
                 AIGroup* grp = tar.idExact->GetGroup();
                 if (grp != unit->GetGroup())
