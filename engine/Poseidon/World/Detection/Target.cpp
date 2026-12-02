@@ -804,16 +804,16 @@ void EntityAI::TrackTargets(TargetList& res, AIUnit* unit, int canSee, bool init
     if (const char* spec = testMarker ? nullptr : std::getenv("GP_TEST_MARKER"))
     {
         char ammo[64] = {};
-        float x = 0, z = 0, t = 0;
-        if (std::sscanf(spec, "%63[^,],%f,%f,%f", ammo, &x, &z, &t) == 4 && Glob.time.toFloat() > t && GWorld->PlayerOn())
+        float x = 0, z = 0, t = 0, height = 0.1f; // (and, after them, a height: a flare up in the air)
+        if (std::sscanf(spec, "%63[^,],%f,%f,%f,%f", ammo, &x, &z, &t, &height) >= 4 && Glob.time.toFloat() > t && GWorld->PlayerOn())
         {
             testMarker = true;
             Ref<VehicleNonAIType> type = VehicleTypes.New(ammo);
             if (AmmoType* ammoType = dynamic_cast<AmmoType*>(type.GetRef()))
             {
                 Entity* shot = NewShot(GWorld->PlayerOn(), ammoType, nullptr);
-                shot->SetPosition(Vector3(x, GLandscape->SurfaceY(x, z) + 0.1f, z));
-                shot->SetSpeed(VZero);
+                shot->SetPosition(Vector3(x, GLandscape->SurfaceY(x, z) + height, z));
+                shot->SetSpeed(height > 1 ? Vector3(0, -0.5f, 0) : VZero);
                 GWorld->AddFastVehicle(shot);
                 LOG_INFO(AI, "GPDBG test marker {} at {:.0f} {:.0f}", ammo, x, z);
             }
