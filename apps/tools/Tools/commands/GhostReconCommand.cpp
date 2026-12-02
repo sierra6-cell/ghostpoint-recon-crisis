@@ -28363,6 +28363,9 @@ void SetupMod(CLI::App& gr)
                                  "\t\tpipScreenUV[]={0.38,0.172,0.61,0.418};\n"
                                  // (dark unless its Mavericks are selected and some left; Yev 11-26)
                                  "\t\tpipScreenMissilesOnly=1;\n"
+                                 // (the Maverick D's seeker an imaging infrared one: its picture
+                                 // always thermal, white hot; Yev 12-02)
+                                 "\t\tpipThermal=1;\n"
                                  "\t\tpipFov=0.06;\n"
                                  "\t\tpipMono=1;\n"
                                  "\t\tpipScanlines[]={48,0.35};\n"

@@ -14,6 +14,7 @@
 #include <Poseidon/Graphics/Rendering/Effects/EffectTuning.hpp>
 #include <Poseidon/World/Terrain/Visibility.hpp>
 #include <cmath>
+#include <unordered_map>
 #include <Poseidon/Foundation/Common/FltOpts.hpp>
 #include <Poseidon/Foundation/Containers/Array.hpp>
 #include <Poseidon/Foundation/Framework/DebugLog.hpp>
@@ -36,6 +37,79 @@ static bool IsJet(const EntityAI* who)
 {
     static const EntityType* plane = VehicleTypes.New("Plane");
     return plane && who->GetType()->IsKindOf(plane);
+}
+
+// What a vehicle's crew see with at night (Yev 12-02): their own eyes; NV, an
+// image intensifier (the crews' goggles, the Russian sights: the T-72's and
+// T-80's, the BMPs', the BRDM's, the Mi-24's and Mi-8's; the AH-1's crew's
+// NVGs); or FLIR, a thermal sight (the AH-64A's and D's, the OH-58's, the
+// M1A1's and M1A2's, the M2A2's, the TOWs', static and on the HMMWV, and the
+// A-10's Maverick). Config nightSensor (0, 1 NV, 2 FLIR) overrides.
+enum NightSensorKind
+{
+    NightEyes = 0,
+    NightNV = 1,
+    NightFLIR = 2
+};
+static int NightSensorOf(const EntityAIType* type)
+{
+    static std::unordered_map<const EntityAIType*, int> cache;
+    if (const auto it = cache.find(type); it != cache.end())
+    {
+        return it->second;
+    }
+    int sensor = type->GetNightVision() ? NightNV : NightEyes;
+    if (const ParamEntry* entry = type->_par ? type->_par->FindEntry("nightSensor") : nullptr)
+    {
+        sensor = static_cast<int>(*entry);
+    }
+    else
+    {
+        static const std::pair<const char*, int> kinds[] = {
+            {"AH64", NightFLIR},   {"OH58", NightFLIR},  {"M1Abrams", NightFLIR}, {"Bradley", NightFLIR},
+            {"GR_TOW", NightFLIR}, {"GR_HMMWV_TOW", NightFLIR}, {"A10", NightFLIR},
+            {"Cobra", NightNV},    {"RussianTank", NightNV}, {"BMP", NightNV}, {"BRDM", NightNV},
+            {"Mi24", NightNV},     {"Mi17", NightNV},
+        };
+        const ParamEntry& vehicles = Pars >> "CfgVehicles";
+        for (const auto& [name, kind] : kinds)
+        {
+            if (!vehicles.FindEntry(name))
+            {
+                continue;
+            }
+            if (const EntityType* base = VehicleTypes.New(name); base && type->IsKindOf(base))
+            {
+                sensor = kind;
+                break;
+            }
+        }
+    }
+    cache[type] = sensor;
+    return sensor;
+}
+
+// the M1A2's commander's independent thermal viewer (CITV): its commander
+// scans on his own while the gunner fights; config citv=1 (Yev 12-02)
+static bool HasCitv(const EntityAIType* type)
+{
+    static std::unordered_map<const EntityAIType*, bool> cache;
+    if (const auto it = cache.find(type); it != cache.end())
+    {
+        return it->second;
+    }
+    bool citv = false;
+    if (const ParamEntry* entry = type->_par ? type->_par->FindEntry("citv") : nullptr)
+    {
+        citv = static_cast<int>(*entry) != 0;
+    }
+    else if ((Pars >> "CfgVehicles").FindEntry("GR_M1A2"))
+    {
+        const EntityType* m1a2 = VehicleTypes.New("GR_M1A2");
+        citv = m1a2 && type->IsKindOf(m1a2);
+    }
+    cache[type] = citv;
+    return citv;
 }
 using namespace Foundation;
 
@@ -777,11 +851,18 @@ void EntityAI::TrackTargets(TargetList& res, AIUnit* unit, int canSee, bool init
         saturateMin(night, dark);
 
         Person* person = unit->GetPerson();
-        bool hasNV = (person->IsNVEnabled() && person->IsNVWanted() || GetType()->GetNightVision());
-
-        if (hasNV)
+        // (what they see with at night: NightSensorOf; Yev 12-02. Thermal
+        // sees by night nearly as by day; an image intensifier takes the
+        // worst of the dark off, at the price of a narrow, grainy picture)
+        const int sensor = NightSensorOf(GetType());
+        const bool hasNV = (person->IsNVEnabled() && person->IsNVWanted()) || sensor >= NightNV;
+        if (sensor >= NightFLIR)
         {
-            saturateMin(night, 0.75f);
+            saturateMin(night, 0.1f);
+        }
+        else if (hasNV)
+        {
+            saturateMin(night, 0.6f);
         }
         else
         {
@@ -1060,6 +1141,32 @@ void EntityAI::TrackTargets(TargetList& res, AIUnit* unit, int canSee, bool init
             visibleFire = 0;
         }
 
+        // a thermal sight (FLIR): what is warm stands out, men, a running
+        // engine, a gun just fired, and camouflage and bushes hide it less
+        // (their hiding taken once, not twice; Yev 12-02)
+        if (spotCoef > 0 && NightSensorOf(GetType()) >= NightFLIR &&
+            (ai->GetType()->IsKindOf(GWorld->Preloaded(VTypeMan)) || ai->EngineIsOn() ||
+             Glob.time - ai->GetLastShotTime() < 10))
+        {
+            spotCoef *= 1.5f;
+            if (hidden > 0.05f && hidden < 1)
+            {
+                spotCoef /= hidden;
+            }
+        }
+        // the M1A2's CITV: its commander scans on his own, all round, while
+        // his gunner fights (Yev 12-02)
+        if (HasCitv(GetType()))
+        {
+            spotCoef = std::max(spotCoef * 1.4f, GetType()->_sensitivity * 0.7f * hidden * hidden * lightCoef);
+        }
+        // firing on it: the crew see where it comes from, the flash, the
+        // tracers, the hits, wherever they were looking (Yev 12-02)
+        if (ai->FiredAt() == this && Glob.time - ai->GetLastShotTime() < 5)
+        {
+            spotCoef = std::max(spotCoef, GetType()->_sensitivity * hidden) * 3;
+            delayCoef = std::min(delayCoef, 0.7f);
+        }
         actSpotabilityEye *= spotCoef;
         actSpotabilityEye *= alertSpot * attend;
         actSpotabilityEye *= GroupConspicuity(ai);
