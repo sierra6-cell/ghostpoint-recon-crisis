@@ -2646,6 +2646,7 @@ SmokeShell::SmokeShell(EntityAI* parent, const AmmoType* type) : base(parent, ty
     if (_marker)
     {
         _markerSide = parent ? parent->GetTargetSide() : TSideUnknown;
+        LOG_INFO(AI, "Target marker out ({}, side {})", _irStrobe ? "IR strobe" : "red smoke", static_cast<int>(_markerSide));
         s_markers.push_back(this);
     }
 }

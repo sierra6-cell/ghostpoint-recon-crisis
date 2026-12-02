@@ -596,6 +596,7 @@ void EntityAI::AddNewTargets(TargetList& res, bool initialize)
     if (GetType()->GetKind() == VAir)
     {
         ActiveMarkers(markers);
+        if (std::getenv("GPDBG_MARKER")) { static float lg = -10; if (Glob.time.toFloat() - lg > 3) { lg = Glob.time.toFloat(); LOG_INFO(AI, "GPDBG addnew {} markers {}", (const char*)GetDebugName(), markers.size()); } }
     }
     auto nearMarker = [&](Vector3Par at)
     {
@@ -797,6 +798,27 @@ float EntityAI::CalcVisibility(EntityAI* ai, float dist2, float* audibility, boo
 void EntityAI::TrackTargets(TargetList& res, AIUnit* unit, int canSee, bool initialize, float maxDist,
                             float trackTargetsPeriod)
 {
+    // (tests: a target marker put down by the player's side at <x>,<z> after
+    // <t> s: GP_TEST_MARKER=<ammo>,<x>,<z>,<t>)
+    static bool testMarker = false;
+    if (const char* spec = testMarker ? nullptr : std::getenv("GP_TEST_MARKER"))
+    {
+        char ammo[64] = {};
+        float x = 0, z = 0, t = 0;
+        if (std::sscanf(spec, "%63[^,],%f,%f,%f", ammo, &x, &z, &t) == 4 && Glob.time.toFloat() > t && GWorld->PlayerOn())
+        {
+            testMarker = true;
+            Ref<VehicleNonAIType> type = VehicleTypes.New(ammo);
+            if (AmmoType* ammoType = dynamic_cast<AmmoType*>(type.GetRef()))
+            {
+                Entity* shot = NewShot(GWorld->PlayerOn(), ammoType, nullptr);
+                shot->SetPosition(Vector3(x, GLandscape->SurfaceY(x, z) + 0.1f, z));
+                shot->SetSpeed(VZero);
+                GWorld->AddFastVehicle(shot);
+                LOG_INFO(AI, "GPDBG test marker {} at {:.0f} {:.0f}", ammo, x, z);
+            }
+        }
+    }
     if (!canSee)
     {
         return;
@@ -965,6 +987,7 @@ void EntityAI::TrackTargets(TargetList& res, AIUnit* unit, int canSee, bool init
             if (marker->Position().DistanceXZ2(ai->Position()) < Square(radius))
             {
                 marked = true;
+                if (std::getenv("GPDBG_MARKER")) { LOG_INFO(AI, "GPDBG marked {} for {} at {:.0f} m", (const char*)ai->GetDebugName(), (const char*)GetDebugName(), ai->Position().Distance(Position())); LOG_INFO(AI, "GPDBG   side acc {:.2f} known {} list {}", target->FadingSideAccuracy(), target->IsKnownBy(unit), static_cast<const void*>(&res)); }
                 break;
             }
         }
