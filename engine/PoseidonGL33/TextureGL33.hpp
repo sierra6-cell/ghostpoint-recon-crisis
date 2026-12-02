@@ -98,6 +98,8 @@ class TextureGL33 : public Texture
     mutable bool _ground = false; // TextureBump::IsGroundTexture, set with _bump
     mutable int _thermal = 0;     // TextureBump::ThermalClassForTexture, set with _bump
     mutable Ref<Texture> _bumpMap; // its <name>_bump.paa height map, when one exists
+    mutable Ref<Texture> _winterTex; // its <name>_winter.paa (winter camo), when one exists
+    mutable bool _winterChecked = false;
 
     signed char _largestUsed;
     signed char _smallLoaded;

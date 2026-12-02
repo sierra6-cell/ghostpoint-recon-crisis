@@ -12,6 +12,8 @@
 #include <Poseidon/Graphics/Shared/RenderDocCapture.hpp>
 #include <Poseidon/Graphics/Textures/TextureBump.hpp>
 #include <Poseidon/IO/Streams/QBStream.hpp>
+#include <Poseidon/World/Season.hpp>
+#include <cstdlib>
 
 #include <string>
 #include <Poseidon/Graphics/Rendering/ValidateRenderPassDescriptor.hpp>
@@ -651,6 +653,51 @@ void EngineGL33::EndWorldViewport()
     glDisable(GL_SCISSOR_TEST);
 }
 
+// The winter camo of a texture, when one was made (Yev's own winter
+// repaints, converted next to the texture as <name>_winter.paa) and the
+// ground was snowy when the mission began; else null. Found once per texture.
+const TextureGL33* EngineGL33::WinterVariant(const TextureGL33* tex)
+{
+    if (std::getenv("GHOSTPOINT_NO_WINTER_CAMO"))
+        return nullptr;
+    if (!tex->_winterChecked)
+    {
+        tex->_winterChecked = true;
+        const char* name = tex->GetName();
+        const std::string full = name ? name : "";
+        const size_t dot = full.find_last_of('.');
+        const size_t slash = full.find_last_of("\\/");
+        if (dot != std::string::npos && (slash == std::string::npos || dot > slash) &&
+            full.find("_winter") == std::string::npos && full.find("_bump") == std::string::npos)
+        {
+            std::string winterName = full.substr(0, dot) + "_winter.paa";
+            if (!QIFStreamB::FileExist(winterName.c_str()))
+                winterName = ResolveModOverride(winterName.c_str());
+            if (!winterName.empty() && QIFStreamB::FileExist(winterName.c_str()))
+            {
+                tex->_winterTex = GlobLoadTexture(RStringB(winterName.c_str()));
+                LOG_INFO(Graphics, "Winter camo: '{}' -> '{}'", full, winterName);
+            }
+        }
+    }
+    if (!tex->_winterTex)
+        return nullptr;
+    const Poseidon::SeasonState& season = Poseidon::Season();
+    if (!season.on)
+        return nullptr;
+    // (decided by the snow at the mission's start, so it never flips mid-mission;
+    // GHOSTPOINT_WINTER_CAMO=1 forces it on for a look)
+    const char* force = std::getenv("GHOSTPOINT_WINTER_CAMO");
+    const float snow = season.missionStart >= 0 ? season.snowStart : season.snow;
+    if (!(force && force[0] == '1') && snow < 0.25f)
+        return nullptr;
+    TextureGL33* winter = static_cast<TextureGL33*>(tex->_winterTex.GetRef());
+    if (_textBank)
+        _textBank->UseMipmap(winter, 0, 0);
+    // (still loading: the summer one meanwhile)
+    return winter->GetHandle() && winter->_initialized ? winter : nullptr;
+}
+
 void EngineGL33::SetTexture(const TextureGL33* tex, const Poseidon::render::LegacySpec& spec)
 {
     // P3D model faces may legitimately have no texture (the original D3D9
@@ -661,6 +708,13 @@ void EngineGL33::SetTexture(const TextureGL33* tex, const Poseidon::render::Lega
     // bound texture's residue, plus a LOW id=131204 warning).  Bind a 1x1
     // opaque-white sentinel instead — `tex.rgb * vertColor.rgb` with
     // tex=white yields vertColor, exactly matching the FF semantics.
+    // (winter camo: a <name>_winter.paa next to the texture is worn instead
+    // while snow lay when the mission began)
+    if (tex && tex->_initialized)
+    {
+        if (const TextureGL33* winter = WinterVariant(tex))
+            tex = winter;
+    }
     unsigned int handle = tex ? tex->GetHandle() : _fallbackWhiteTex;
     // (a cockpit screen showing the gunner's sight: CapturePip's picture)
     if (tex && _pipScreen && tex == _pipScreen && _pipTex)

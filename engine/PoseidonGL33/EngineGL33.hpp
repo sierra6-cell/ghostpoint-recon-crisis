@@ -885,6 +885,7 @@ class EngineGL33 : public Engine
     void PrepareSingleTexModulateA();
     void PrepareSingleTexDiffuseA();
     void SetTexture(const TextureGL33* tex, const Poseidon::render::LegacySpec& spec);
+    const TextureGL33* WinterVariant(const TextureGL33* tex);
     void SetMultiTexturing(VFormatSet format);
 
     void EnableDetailTexGen(TexGenMode mode, bool optimize)
