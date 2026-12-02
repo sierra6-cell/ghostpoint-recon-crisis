@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <Poseidon/Core/Application.hpp>
 #include <Poseidon/Core/Config/EngineConfig.hpp>
 #include <Poseidon/Core/Config/UserConfig.hpp>
@@ -1786,7 +1787,9 @@ inline bool FaceIsShining(const Poly& f, const Shape* shape)
 void Missile::Animate(int level)
 {
     Shape* shape = _shape->Level(level);
-    if (_thrustTime <= 0)
+    // (a wire- or radio-guided missile's tracking flare, the TOW's, burning bright
+    // all the way to its target: its flame faces never hidden; Yev 12-02)
+    if (_thrustTime <= 0 && !Type()->manualControl)
     {
         for (Offset o = shape->BeginFaces(); o < shape->EndFaces(); shape->NextFace(o))
         {
@@ -1811,7 +1814,7 @@ void Missile::Animate(int level)
 void Missile::Deanimate(int level)
 {
     Shape* shape = _shape->Level(level);
-    if (_thrustTime <= 0)
+    if (_thrustTime <= 0 && !Type()->manualControl)
     {
         for (Offset o = shape->BeginFaces(); o < shape->EndFaces(); shape->NextFace(o))
         {
@@ -2466,9 +2469,44 @@ DEFINE_FAST_ALLOCATOR(IlluminatingShell)
 #define ILL_TTL 17.0F
 #define ILL_EXPL 2.0F
 
+namespace
+{
+// the illuminating shells and flares about (IlluminatingShell), for FlareLightAt
+std::vector<const IlluminatingShell*> s_flares;
+} // namespace
+
+float Poseidon::FlareLightAt(Vector3Par at)
+{
+    float lit = 0;
+    for (const IlluminatingShell* flare : s_flares)
+    {
+        lit = std::max(lit, flare->LightAt(at));
+    }
+    return lit;
+}
+
+IlluminatingShell::~IlluminatingShell()
+{
+    s_flares.erase(std::remove(s_flares.begin(), s_flares.end(), this), s_flares.end());
+}
+
+float IlluminatingShell::LightAt(Vector3Par at) const
+{
+    if (!_light)
+    {
+        return 0;
+    }
+    // (a parachute flare, brightness 2, lights about 250 m round as nearly as
+    // day under it, fading out to its edge)
+    const float reach = 250.0f * std::sqrt(std::max(_brightness, 0.1f) * 0.5f);
+    const float dist = Position().Distance(at);
+    return std::clamp(1.2f * (1 - dist / reach), 0.0f, 0.9f);
+}
+
 IlluminatingShell::IlluminatingShell(EntityAI* parent, const AmmoType* type)
     : base(parent, type), _lightColor(1.0, 1.0, 1.0)
 {
+    s_flares.push_back(this);
     _timeToLive = ILL_TTL;
     _airFriction = -0.0005;
 
@@ -2600,6 +2638,32 @@ DEFINE_FAST_ALLOCATOR(SmokeShell)
 
 #define SMOKE_TTL 60.0F
 
+namespace
+{
+// the target markers about (SmokeShell::_marker), registered as they are made
+std::vector<const SmokeShell*> s_markers;
+} // namespace
+
+void Poseidon::ActiveMarkers(std::vector<const SmokeShell*>& out)
+{
+    out.clear();
+    for (const SmokeShell* marker : s_markers)
+    {
+        if (marker->IsMarker())
+        {
+            out.push_back(marker);
+        }
+    }
+}
+
+SmokeShell::~SmokeShell()
+{
+    if (_marker)
+    {
+        s_markers.erase(std::remove(s_markers.begin(), s_markers.end(), this), s_markers.end());
+    }
+}
+
 SmokeShell::SmokeShell(EntityAI* parent, const AmmoType* type) : base(parent, type)
 {
     _timeToLive = SMOKE_TTL;
@@ -2612,6 +2676,15 @@ SmokeShell::SmokeShell(EntityAI* parent, const AmmoType* type) : base(parent, ty
     if (cls.FindEntry("smokeTime"))
     {
         _timeToLive = cls >> "smokeTime";
+    }
+    // a target marker for aircraft: red smoke, the IR strobe (Yev 12-02)
+    _marker = cls.FindEntry("marker") && static_cast<int>(cls >> "marker") != 0;
+    _irStrobe = cls.FindEntry("irStrobe") && static_cast<int>(cls >> "irStrobe") != 0;
+    if (_marker)
+    {
+        _markerSide = parent ? parent->GetTargetSide() : TSideUnknown;
+        LOG_INFO(AI, "Target marker out ({}, side {})", _irStrobe ? "IR strobe" : "red smoke", static_cast<int>(_markerSide));
+        s_markers.push_back(this);
     }
 }
 
@@ -2673,7 +2746,25 @@ void SmokeShell::Simulate(float deltaT, SimulationImportance prec)
     }
 
     Move(position);
-    if (!_onImpact || _landed)
+    if (_irStrobe)
+    {
+        // the IR strobe: no smoke; a flash a tenth of a second long once a
+        // second, seen only through NVGs and thermal sights (Yev 12-02)
+        _age += deltaT;
+        if (!_strobe && GScene)
+        {
+            _strobe = new LightPointOnVehicle(GScene->Preloaded(SphereLight), Color(0.9, 0.95, 1), Color(HBlack), this,
+                                              Vector3(0, 0.1f, 0));
+            GScene->AddLight(_strobe);
+        }
+        if (_strobe)
+        {
+            const bool flash = std::fmod(_age, 1.0f) < 0.1f;
+            const bool seen = GEngine && (GEngine->GetNightVision() || GEngine->GetThermal() != 0);
+            _strobe->SetBrightness(flash && seen ? 3.0f : 0.0f);
+        }
+    }
+    else if (!_onImpact || _landed)
     {
         _smoke.Simulate(Position(), Speed(), deltaT, prec);
     }

@@ -1382,7 +1382,9 @@ void InGameUI::DrawHUD(const Camera& camera, EntityAI* vehicle, CameraType cam)
         {
             canSee = transport->Type()->_gunnerCanSee;
         }
-        canSeeTD = (canSee & CanSeeRadar) != 0;
+        // (the box only where there is a radar to show it: the Longbow's FCR, the
+        // Shilka's; Yev 12-02)
+        canSeeTD = (canSee & CanSeeRadar) != 0 && transport->GetType()->HasRadar();
         canSeeCompass = (canSee & CanSeeCompass) != 0;
     }
     bool td =

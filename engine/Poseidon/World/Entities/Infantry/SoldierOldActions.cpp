@@ -335,6 +335,42 @@ void Soldier::KeyboardPilot(float deltaT, SimulationImportance prec)
             const Magazine* magazine = slot._magazine;
             const MagazineType* mType = magazine ? magazine->_type : nullptr;
             int best = FindMagazineByType(slot._muzzle, mType);
+            // throwing: the reload key goes on to the next kind he carries (frag,
+            // smoke, red smoke, the IR strobe), else only the first kind ever
+            // came to hand (Yev 12-02: the red smoke and strobes picked in the
+            // gear screen could not be thrown)
+            if (slot._weapon && stricmp(slot._weapon->GetName(), "Throw") == 0 && slot._muzzle)
+            {
+                const auto& kinds = slot._muzzle->_magazines;
+                int at = -1;
+                for (int k = 0; k < kinds.Size(); k++)
+                {
+                    at = kinds[k].GetRef() == mType ? k : at;
+                }
+                for (int step = 1; step <= kinds.Size(); step++)
+                {
+                    const MagazineType* next = kinds[(at + step + kinds.Size()) % kinds.Size()];
+                    if (next == mType)
+                    {
+                        break;
+                    }
+                    int found = -1;
+                    for (int i = 0; next && i < NMagazines(); i++)
+                    {
+                        const Magazine* carried = GetMagazine(i);
+                        if (carried && carried->_type == next && carried->_ammo > 0)
+                        {
+                            found = i;
+                            break;
+                        }
+                    }
+                    if (found >= 0)
+                    {
+                        best = found;
+                        break;
+                    }
+                }
+            }
             // a crew-served weapon: the assistant beside him hands over his round first
             if (!(magazine && magazine->_uncycled))
             {

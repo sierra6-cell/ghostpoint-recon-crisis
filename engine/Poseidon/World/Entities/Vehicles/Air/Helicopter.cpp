@@ -59,6 +59,8 @@ constexpr float EnginePageFailed = 0.5f, EnginePageBoth = 0.9f;
 
 namespace Poseidon
 {
+DEFINE_CASTING(Helicopter)
+DEFINE_CASTING(HelicopterAuto)
 Helicopter::Helicopter(VehicleType* name, Person* pilot)
     : base(name, pilot),
 
@@ -3270,5 +3272,45 @@ namespace Poseidon
 bool Helicopter::IsContinuous(CameraType camType) const
 {
     return camType == CamInternal || camType == CamGunner;
+}
+} // namespace Poseidon
+
+namespace Poseidon
+{
+bool Helicopter::LaserDesignating(Vector3& from, Vector3& to) const
+{
+    static const EntityType* ah64 = (Pars >> "CfgVehicles").FindEntry("AH64") ? VehicleTypes.New("AH64") : nullptr;
+    if (!ah64 || !GetType()->IsKindOf(ah64) || GetType()->HasRadar() || IsDammageDestroyed())
+    {
+        return false;
+    }
+    bool on = false;
+    // (a Hellfire of its own on its way to what it designates)
+    if (const Missile* missile = dyn_cast<const Missile>(_lastShot.GetLink());
+        missile && missile->Target() && missile->Type() && (missile->Type()->laserLock || missile->Type()->irLock))
+    {
+        to = missile->Target()->AimingPosition();
+        on = true;
+    }
+    // (its gunner holding a point, the Hellfires selected)
+    else if (_sightTrack && SelectedWeapon() >= 0 && SelectedWeapon() < NMagazineSlots())
+    {
+        const WeaponModeType* mode = GetWeaponMode(SelectedWeapon());
+        if (mode && mode->_ammo && mode->_ammo->_simulation == AmmoShotMissile && (mode->_ammo->laserLock || mode->_ammo->irLock))
+        {
+            to = _sightTarget ? _sightTarget->AimingPosition() : _sightTrackPoint;
+            on = true;
+        }
+    }
+    if (!on)
+    {
+        return false;
+    }
+    from = Position();
+    if (Shape* memory = _shape->MemoryLevel(); memory && Type()->GunnerOpticsPos() >= 0)
+    {
+        from = PositionModelToWorld(memory->Pos(memory->NamedSel(Type()->GunnerOpticsPos())[0]));
+    }
+    return from.Distance2(to) > 1;
 }
 } // namespace Poseidon

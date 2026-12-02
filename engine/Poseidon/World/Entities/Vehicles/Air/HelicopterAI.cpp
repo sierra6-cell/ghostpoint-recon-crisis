@@ -41,6 +41,60 @@ namespace Poseidon
 using namespace Foundation;
 using Foundation::EnumName;
 
+namespace
+{
+// the direction to lay the gun (a round: a bullet or a shell, not a rocket or a
+// missile) on a target at `at` moving at `velocity`: its rounds flown as the
+// engine flies them, their drag (the magazine's bulletAirFriction, else a
+// shell's default) slowing them and adding to their drop, and the aircraft's
+// own velocity carried by them; the gunners' old lead took neither, so at a
+// kilometre its rounds fell metres short and a helicopter flying across the
+// target threw them its own speed times their flight to the side (Yev 12-01)
+bool RoundLead(const HelicopterAuto& heli, int weapon, Vector3Par at, Vector3Par velocity, Vector3& dir, float* time = nullptr)
+{
+    if (weapon < 0 || weapon >= heli.NMagazineSlots())
+    {
+        return false;
+    }
+    const Magazine* magazine = heli.GetMagazineSlot(weapon)._magazine;
+    const MagazineType* type = magazine ? magazine->_type.GetRef() : nullptr;
+    const WeaponModeType* mode = heli.GetWeaponMode(weapon);
+    if (!type || !mode || !mode->_ammo || type->_initSpeed <= 0)
+    {
+        return false;
+    }
+    const int sim = mode->_ammo->_simulation;
+    if (sim == AmmoShotMissile || sim == AmmoShotRocket || sim == AmmoShotLaser)
+    {
+        return false;
+    }
+    float drag = -0.0005f; // (ShotShell's own)
+    if (const ParamEntry* entry = type->_parClass ? type->_parClass->FindEntry("bulletAirFriction") : nullptr)
+    {
+        drag = *entry;
+    }
+    float gravity = 1;
+    if (const ParamEntry* entry = mode->_ammo->GetParamEntry().FindEntry("coefGravity"))
+    {
+        gravity = *entry;
+    }
+    const Vector3 muzzle = heli.PositionModelToWorld(heli.GetWeaponPoint(weapon));
+    const Vector3 own = heli.Speed();
+    const float m[3] = {muzzle.X(), muzzle.Y(), muzzle.Z()};
+    const float t[3] = {at.X(), at.Y(), at.Z()};
+    const float tv[3] = {velocity.X(), velocity.Y(), velocity.Z()};
+    const float sv[3] = {own.X(), own.Y(), own.Z()};
+    float out[3];
+    const float tof = WeaponHandling::LeadDirection(m, t, tv, sv, type->_initSpeed, drag, gravity, out);
+    dir = Vector3(out[0], out[1], out[2]);
+    if (time)
+    {
+        *time = tof;
+    }
+    return true;
+}
+} // namespace
+
 bool HelicopterAuto::AimObserver(Vector3Par direction)
 {
     return true;
@@ -133,6 +187,26 @@ bool HelicopterAuto::AimWeapon(int weapon, Target* target)
     _fire.SetTarget(CommanderUnit(), target);
     Vector3 tgtPos = target->AimingPosition();
     Vector3 weaponPos = Type()->_gunPos;
+
+    // (the gun: laid by its rounds' own flight)
+    if (Vector3 lead; RoundLead(*this, weapon, tgtPos, target->speed, lead))
+    {
+        if (std::getenv("GPDBG_GUNLEAD"))
+        {
+            static float logged = -10;
+            if (Glob.time.toFloat() - logged > 1)
+            {
+                logged = Glob.time.toFloat();
+                const Vector3 naive = (tgtPos - PositionModelToWorld(weaponPos)).Normalized();
+                LOG_INFO(AI, "GPDBG gunlead {} at {:.0f} m: lead {:.2f} deg off the line, gun {:.2f} deg off the lead, own speed {:.0f}",
+                         (const char*)GetType()->GetName(), tgtPos.Distance(Position()),
+                         std::acos(std::clamp(lead.CosAngle(naive), -1.f, 1.f)) * 57.29578f,
+                         std::acos(std::clamp(GetWeaponDirection(weapon).CosAngle(lead), -1.f, 1.f)) * 57.29578f,
+                         Speed().Size());
+            }
+        }
+        return AimWeapon(weapon, lead);
+    }
 
     const Magazine* magazine = GetMagazineSlot(weapon)._magazine;
     const MagazineType* aInfo = magazine ? magazine->_type : nullptr;
@@ -368,6 +442,37 @@ float HelicopterAuto::GetAimed(int weapon, Target* target) const
         const MagazineType* aInfo = magazine ? magazine->_type : nullptr;
         Vector3 ap = target->AimingPosition();
         float dist = ap.Distance(Position());
+        // (the gun: how far it is off its rounds' own lead, at the target's range)
+        if (Vector3 lead; mode->_ammo->_simulation == AmmoShotBullet && RoundLead(*this, weapon, ap, target->speed, lead))
+        {
+            const float off = std::acos(std::clamp(GetWeaponDirection(weapon).CosAngle(lead), -1.f, 1.f));
+            const float tgtSize = target->idExact->GetShape()->GeometrySphere();
+            // (on within the target's size and the round's burst, and the turret's own
+            // tracking, a few tenths of a degree as the aircraft moves: held to the
+            // target's size alone the gunner, a fraction of a metre out at 400 m,
+            // never fired; Yev 12-01)
+            const float maxError = tgtSize * 0.7f + mode->_ammo->indirectHitRange * 0.7f +
+                                   dist * (mode->_dispersion * GetMagazineSlot(weapon)._muzzle->_aiDispersionCoefX + 0.004f);
+            if (std::getenv("GPDBG_AIFIRE"))
+            {
+                static float logged = -10;
+                if (Glob.time.toFloat() - logged > 1)
+                {
+                    logged = Glob.time.toFloat();
+                    const Vector3 wanted = GetWeaponDirectionWanted(weapon);
+                    LOG_INFO(AI, "GPDBG aimed gun {:.2f} deg off the lead ({:.1f} m at {:.0f} m, allowed {:.1f}), wanted {:.2f} deg off, gun pitch {:.1f} lead pitch {:.1f}",
+                             off * 57.29578f, off * dist, dist, maxError,
+                             std::acos(std::clamp(wanted.CosAngle(lead), -1.f, 1.f)) * 57.29578f,
+                             std::asin(std::clamp(GetWeaponDirection(weapon).Y(), -1.f, 1.f)) * 57.29578f,
+                             std::asin(std::clamp(lead.Y(), -1.f, 1.f)) * 57.29578f);
+                }
+            }
+            return (off * dist < maxError) * visible;
+        }
+        if (!aInfo)
+        {
+            return 0;
+        }
         float time = dist * aInfo->_invInitSpeed;
         Vector3 estPos = ap + target->speed * time;
         Vector3 wDir = GetWeaponDirection(weapon);
@@ -1219,7 +1324,11 @@ bool HelicopterAuto::StrikeFire()
     Vector3 dir = at - from;
     const Magazine* magazine = GetMagazineSlot(best)._magazine;
     const WeaponModeType* mode = GetWeaponMode(best);
-    if (mode->_ammo->_simulation != AmmoShotMissile && magazine->_type)
+    if (Vector3 lead; RoundLead(*this, best, at, t->Speed(), lead))
+    {
+        dir = lead;
+    }
+    else if (mode->_ammo->_simulation != AmmoShotMissile && magazine->_type)
     {
         const float time = dist * magazine->_type->_invInitSpeed;
         dir[1] += 0.5f * G_CONST * time * time;
@@ -1289,13 +1398,75 @@ void HelicopterAuto::AIGunner(AIUnit* unit, float deltaT)
         return;
     }
 
+    // men: the gun, not the rockets (hovering off them with its nose level,
+    // the rockets never came to bear and the gunner sat on them; Yev 12-02)
+    if (EntityAI* prey = GetFireTarget()->idExact; prey && prey->GetType()->IsKindOf(GWorld->Preloaded(VTypeMan)) &&
+                                                   _currentWeapon >= 0 && _currentWeapon < NMagazineSlots())
+    {
+        const WeaponModeType* mode = GetWeaponMode(_currentWeapon);
+        if (!mode || !mode->_ammo || mode->_ammo->_simulation != AmmoShotBullet)
+        {
+            for (int i = 0; i < NMagazineSlots(); i++)
+            {
+                const WeaponModeType* other = GetWeaponMode(i);
+                const Magazine* magazine = GetMagazineSlot(i)._magazine;
+                if (other && other->_ammo && other->_ammo->_simulation == AmmoShotBullet && magazine && magazine->_ammo > 0)
+                {
+                    SelectWeapon(i);
+                    _fire._fireMode = i;
+                    break;
+                }
+            }
+        }
+    }
+
     AimWeapon(_currentWeapon, GetFireTarget());
 
     if (_currentWeapon < 0)
     {
         return;
     }
+    // (debug: why the gunner holds his fire, once a second: GPDBG_AIFIRE)
+    if (std::getenv("GPDBG_AIFIRE"))
+    {
+        static float logged = -10;
+        if (Glob.time.toFloat() - logged > 1)
+        {
+            logged = Glob.time.toFloat();
+            const WeaponModeType* mode = GetWeaponMode(_currentWeapon);
+            LOG_INFO(AI, "GPDBG aifire {} weapon {} ({}) prepareOnly {} loaded {} aimed {:.2f} visible {:.2f} ready {} enabled {} since shot {:.2f}",
+                     (const char*)GetType()->GetName(), _currentWeapon,
+                     mode && mode->_ammo ? (const char*)mode->_ammo->GetName() : "-", _fire._firePrepareOnly,
+                     GetWeaponLoaded(_currentWeapon), GetAimed(_currentWeapon, GetFireTarget()),
+                     GetFireTarget()->idExact ? _visTracker.Value(this, _currentWeapon, GetFireTarget()->idExact) : -1.0f,
+                     GetWeaponReady(_currentWeapon, GetFireTarget()), GetAIFireEnabled(GetFireTarget()),
+                     Glob.time - _lastShotTime);
+            if (EntityAI* seen = GetFireTarget()->idExact)
+            {
+                const Vector3 gun = PositionModelToWorld(GetWeaponPoint(_currentWeapon));
+                LOG_INFO(AI, "GPDBG aifire seen {:.1f} s ago, line from the gun {:.2f}, from the eye {:.2f}, gun {:.1f} m above it, posError {:.1f}",
+                         static_cast<float>(Glob.time - GWorld->VisibilityTime(CommanderUnit(), seen)),
+                         GLandscape->Visible(gun, this, seen, 0, ObjIntersectFire),
+                         GLandscape->Visible(CameraPosition(), this, seen, 0, ObjIntersectView), gun.Y() - seen->Position().Y(),
+                         GetFireTarget()->posError.Size());
+            }
+        }
+    }
+    // the gun on an enemy, the crew free to fire (combat, not holding fire): he
+    // fires as it bears, not waiting for the pilot's word; the pilot's own
+    // target choosing kept him "preparing" on infantry he had dead in his
+    // sights, and the order to fire seldom came while the gun was on (Yev 12-01)
+    bool gunFree = false;
     if (_fire._firePrepareOnly)
+    {
+        const WeaponModeType* mode = GetWeaponMode(_currentWeapon);
+        const AIGroup* grp = unit->GetGroup();
+        const AICenter* center = grp ? grp->GetCenter() : nullptr;
+        gunFree = mode && mode->_ammo && mode->_ammo->_simulation == AmmoShotBullet && center &&
+                  center->IsEnemy(GetFireTarget()->side) && unit->GetCombatMode() >= CMCombat && !unit->IsHoldingFire() &&
+                  GetFireTarget()->idExact && !GetFireTarget()->idExact->IsDammageDestroyed();
+    }
+    if (_fire._firePrepareOnly && !gunFree)
     {
         return;
     }
@@ -1326,7 +1497,10 @@ void HelicopterAuto::MoveWeapons(float deltaT)
     else
     {
         _turret._gunStabilized = true;
-        _turret.MoveWeapons(Type()->_turret, unit, deltaT);
+        // (its gun turret slewed three times a tank turret's rate: the M230's and the
+        // nose guns' turrets turn at tens of degrees a second, and kept their
+        // gunners several degrees off the lead as the aircraft manoeuvred; Yev 12-01)
+        _turret.MoveWeapons(Type()->_turret, unit, deltaT, 3.0f);
     }
 }
 
@@ -1794,7 +1968,41 @@ bool HelicopterAuto::StandOff(AIUnit* unit)
             _holdUntil = now + 1.5f;
             _holdBack = true;
         }
-        else if (holdOn)
+        else if (!holdOn && attack)
+        {
+            // what its gunner is on with the gun or rockets that cannot hurt it
+            // from where it is (men, a truck, a gun nest): held at the gun's
+            // range with its nose on it, backed out if it has come too close,
+            // not flown at and over (Yev 12-02: the AH-64 flew straight over the
+            // men its gunner was firing on, then away with them beyond his gun's
+            // traverse)
+            constexpr float GunHoldOuter = 800.0f; // m: no nearer than this to start holding
+            constexpr float GunHoldInner = 350.0f; // m: nearer, backed out
+            const Target* aim = GetFireTarget();
+            EntityAI* prey = aim && aim->idExact ? aim->idExact.GetLink() : nullptr;
+            const WeaponModeType* mode = _currentWeapon >= 0 ? GetWeaponMode(_currentWeapon) : nullptr;
+            const bool gunOrRockets = mode && mode->_ammo &&
+                                      (mode->_ammo->_simulation == AmmoShotBullet || mode->_ammo->_simulation == AmmoShotRocket ||
+                                       (mode->_ammo->_simulation == AmmoShotMissile && !mode->_ammo->irLock &&
+                                        !mode->_ammo->manualControl && !mode->_ammo->laserLock && mode->_ammo->maxControlRange <= 0));
+            if (prey && !prey->IsDammageDestroyed() && !prey->Airborne() && gunOrRockets && center->IsEnemy(aim->side))
+            {
+                const float dist = aim->AimingPosition().DistanceXZ(Position());
+                if (dist < GunHoldOuter)
+                {
+                    const bool back = dist < GunHoldInner;
+                    if (now >= _holdUntil || back != _holdBack)
+                    {
+                        LOG_INFO(AI, "{}: {} {} at {:.0f} m, its gunner on it", (const char*)GetDebugName(),
+                                 back ? "backs out from" : "holds off", (const char*)prey->GetType()->GetName(), dist);
+                    }
+                    _holdFacing = aim->AimingPosition() - Position();
+                    _holdUntil = now + 1.5f;
+                    _holdBack = back;
+                }
+            }
+        }
+        if (holdOn && !backFrom)
         {
             // (its guns' reach: no nearer, hovering with its nose on it while the gunner fires)
             if (_holdBack || now >= _holdUntil)

@@ -40,6 +40,7 @@
 
 namespace Poseidon
 {
+DEFINE_CASTING(Tank)
 Tank::Tank(VehicleType* name, Person* driver)
     : base(name, driver),
 
@@ -1361,6 +1362,7 @@ void Tank::Simulate(float deltaT, SimulationImportance prec)
             Vector3 firePos(VFastTransform, toWorld, tur._pos + 0.6f * tur._dir);
             Vector3 smokePos(VFastTransform, toWorld, tur._pos + 0.6f * tur._dir);
             Vector3 gunPos(VFastTransform, toWorld, Type()->_gunPos);
+            _gunFire.SetLean(dir); // (its flash along the barrel, not standing up; Yev 12-02)
             _gunFire.Simulate(firePos, Speed() * 0.85f + dir * 20, 0.8f, deltaT);
             _gunClouds.Simulate(smokePos, Speed() * 0.7f + dir * _gunCloudsSpeed, 0.7f, deltaT);
             _mGunClouds.Simulate(gunPos, Speed() * 0.7f + dir * 0.1f, 0.35f, deltaT);

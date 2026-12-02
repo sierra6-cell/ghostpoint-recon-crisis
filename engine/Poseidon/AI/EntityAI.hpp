@@ -1280,6 +1280,7 @@ public:
 	int GetFireMode() const {return _fire._fireMode;}
 
 	Entity *GetLastShot() const {return _lastShot;}
+	Foundation::Time GetLastShotTime() const {return _lastShotTime;}
 	Foundation::Time GetLastShotAtAssignedTarget() const {return _lastShotAtAssignedTarget;}
 
 	Target *GetHideTarget() const;

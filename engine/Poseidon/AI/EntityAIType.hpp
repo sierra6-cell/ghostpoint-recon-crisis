@@ -515,6 +515,10 @@ class EntityAIType: public EntityType
 
 	float _irScanRangeMin; //! min. IR scanner range
 	float _irScanRangeMax; //! max. IR scanner range
+	// a real search radar (config radar=1, or an FCR: fcr>0): the AH-64D's Longbow,
+	// the Shilka's, the jets'; without one a crew finds vehicles by eye and
+	// optics as it does men, and its HUD box shows only what it has made out (Yev 12-02)
+	bool _radar = false;
 	float _irScanToEyeFactor; //! ratio of IR scanner range to eye distance
 
 	bool _laserScanner; // equipped with lasser scanner?
@@ -600,6 +604,7 @@ class EntityAIType: public EntityType
 	float GetIRScanRange() const;
 	__forceinline bool GetLaserScanner() const {return _laserScanner;}
 	__forceinline bool GetIRScanGround() const {return _irScanGround;} // IR tracks ground targets
+	bool HasRadar() const {return _radar;}
 
 	__forceinline bool GetNightVision() const {return _nightVision;}
 

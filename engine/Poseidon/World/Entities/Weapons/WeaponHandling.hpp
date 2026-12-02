@@ -231,6 +231,15 @@ float ZeroRange(float muzzleVelocity);
 void ZeroedDirection(const float muzzle[3], const float eye[3], const float sight[3], float range,
                      float muzzleVelocity, float airFriction, float coefGravity, float out[3]);
 
+// The direction (unit, world) to fire a round from `muzzle` to meet a target
+// now at `target` moving at `targetVelocity`, the round leaving at
+// `muzzleVelocity` on top of the shooter's own `shooterVelocity` (a vehicle's
+// rounds carry its speed), under the same flight as ZeroedDirection. Returns
+// the round's time of flight (s) to the meeting point.
+float LeadDirection(const float muzzle[3], const float target[3], const float targetVelocity[3],
+                    const float shooterVelocity[3], float muzzleVelocity, float airFriction, float coefGravity,
+                    float out[3]);
+
 // Dispersion a hand-held weapon fires with, from its config dispersion:
 // scaled by the spread and no tighter than the minimum group (machine guns get
 // a wider cone than their config's rifle-like accuracy).

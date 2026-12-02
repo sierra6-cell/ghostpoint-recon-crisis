@@ -14,7 +14,10 @@
 #include <Poseidon/World/Terrain/Landscape.hpp>
 #include <Poseidon/Graphics/Rendering/Effects/EffectTuning.hpp>
 #include <Poseidon/World/Terrain/Visibility.hpp>
+#include <Poseidon/World/Entities/Weapons/Shots.hpp>
+#include <Poseidon/World/Entities/Vehicles/Air/Helicopter.hpp>
 #include <cmath>
+#include <unordered_map>
 #include <Poseidon/Foundation/Common/FltOpts.hpp>
 #include <Poseidon/Foundation/Containers/Array.hpp>
 #include <Poseidon/Foundation/Framework/DebugLog.hpp>
@@ -31,6 +34,86 @@
 namespace Poseidon
 {
 static float GroupConspicuity(EntityAI* ai);
+// a jet (the A-10, the Su-25: CfgVehicles Plane), its pilot looking out for
+// what is on the ground by eye
+static bool IsJet(const EntityAI* who)
+{
+    static const EntityType* plane = VehicleTypes.New("Plane");
+    return plane && who->GetType()->IsKindOf(plane);
+}
+
+// What a vehicle's crew see with at night (Yev 12-02): their own eyes; NV, an
+// image intensifier (the crews' goggles, the Russian sights: the T-72's and
+// T-80's, the BMPs', the BRDM's, the Mi-24's and Mi-8's; the AH-1's crew's
+// NVGs); or FLIR, a thermal sight (the AH-64A's and D's, the OH-58's, the
+// M1A1's and M1A2's, the M2A2's, the TOWs', static and on the HMMWV, and the
+// A-10's Maverick). Config nightSensor (0, 1 NV, 2 FLIR) overrides.
+enum NightSensorKind
+{
+    NightEyes = 0,
+    NightNV = 1,
+    NightFLIR = 2
+};
+static int NightSensorOf(const EntityAIType* type)
+{
+    static std::unordered_map<const EntityAIType*, int> cache;
+    if (const auto it = cache.find(type); it != cache.end())
+    {
+        return it->second;
+    }
+    int sensor = type->GetNightVision() ? NightNV : NightEyes;
+    if (const ParamEntry* entry = type->_par ? type->_par->FindEntry("nightSensor") : nullptr)
+    {
+        sensor = static_cast<int>(*entry);
+    }
+    else
+    {
+        static const std::pair<const char*, int> kinds[] = {
+            {"AH64", NightFLIR},   {"OH58", NightFLIR},  {"M1Abrams", NightFLIR}, {"Bradley", NightFLIR},
+            {"GR_TOW", NightFLIR}, {"GR_HMMWV_TOW", NightFLIR}, {"A10", NightFLIR},
+            {"Cobra", NightNV},    {"RussianTank", NightNV}, {"BMP", NightNV}, {"BRDM", NightNV},
+            {"Mi24", NightNV},     {"Mi17", NightNV},
+        };
+        const ParamEntry& vehicles = Pars >> "CfgVehicles";
+        for (const auto& [name, kind] : kinds)
+        {
+            if (!vehicles.FindEntry(name))
+            {
+                continue;
+            }
+            if (const EntityType* base = VehicleTypes.New(name); base && type->IsKindOf(base))
+            {
+                sensor = kind;
+                break;
+            }
+        }
+    }
+    cache[type] = sensor;
+    return sensor;
+}
+
+// the M1A2's commander's independent thermal viewer (CITV): its commander
+// scans on his own while the gunner fights; config citv=1 (Yev 12-02)
+static bool HasCitv(const EntityAIType* type)
+{
+    static std::unordered_map<const EntityAIType*, bool> cache;
+    if (const auto it = cache.find(type); it != cache.end())
+    {
+        return it->second;
+    }
+    bool citv = false;
+    if (const ParamEntry* entry = type->_par ? type->_par->FindEntry("citv") : nullptr)
+    {
+        citv = static_cast<int>(*entry) != 0;
+    }
+    else if ((Pars >> "CfgVehicles").FindEntry("GR_M1A2"))
+    {
+        const EntityType* m1a2 = VehicleTypes.New("GR_M1A2");
+        citv = m1a2 && type->IsKindOf(m1a2);
+    }
+    cache[type] = citv;
+    return citv;
+}
 using namespace Foundation;
 
 #if _ENABLE_CHEATS
@@ -506,8 +589,27 @@ void EntityAI::AddNewTargets(TargetList& res, bool initialize)
         return;
     }
 
-    float irRange = GetType()->GetIRScanRange();
+    float irRange = GetType()->HasRadar() ? GetType()->GetIRScanRange() : 0.0f;
     const float maxVisibility2 = Square(floatMax(TACTICAL_VISIBILITY, irRange));
+    // (an aircraft: units by a marker of its side's (red smoke, an IR strobe)
+    // taken on from as far as it can see the marker; Yev 12-02)
+    std::vector<const SmokeShell*> markers;
+    if (GetType()->GetKind() == VAir)
+    {
+        ActiveMarkers(markers);
+        if (std::getenv("GPDBG_MARKER")) { static float lg = -10; if (Glob.time.toFloat() - lg > 3) { lg = Glob.time.toFloat(); LOG_INFO(AI, "GPDBG addnew {} markers {}", (const char*)GetDebugName(), markers.size()); } }
+    }
+    auto nearMarker = [&](Vector3Par at)
+    {
+        for (const SmokeShell* marker : markers)
+        {
+            if (marker->Position().DistanceXZ2(at) < Square(100.0f) && marker->Position().Distance2(Position()) < Square(4000.0f))
+            {
+                return true;
+            }
+        }
+        return false;
+    };
 
     int nv = GLOB_WORLD->NVehicles();
     int nb = GLOB_WORLD->NBuildings();
@@ -515,7 +617,7 @@ void EntityAI::AddNewTargets(TargetList& res, bool initialize)
     {
         Vehicle* vehicle = i < nv ? GLOB_WORLD->GetVehicle(i) : GLOB_WORLD->GetBuilding(i - nv);
         float dist2 = vehicle->Position().Distance2Inline(Position());
-        if (dist2 > maxVisibility2)
+        if (dist2 > maxVisibility2 && !nearMarker(vehicle->Position()))
         {
             continue;
         }
@@ -526,7 +628,7 @@ void EntityAI::AddNewTargets(TargetList& res, bool initialize)
         }
 
         const EntityAIType* type = ai->GetType();
-        if (dist2 > Square(TACTICAL_VISIBILITY))
+        if (dist2 > Square(TACTICAL_VISIBILITY) && !nearMarker(ai->Position()))
         {
             if (!type->GetIRTarget() || !GetType()->GetIRScanGround() && !ai->Airborne())
             {
@@ -628,7 +730,8 @@ float EntityAI::CalcVisibility(EntityAI* ai, float dist2, float* audibility, boo
             return 0;
         }
     }
-    bool irScan = dist2 < Square(irRange) && ai->GetType()->GetIRTarget();
+    // (no radar: by eye and optics alone, a vehicle as a man; Yev 12-02)
+    bool irScan = type->HasRadar() && dist2 < Square(irRange) && ai->GetType()->GetIRTarget();
     if (!type->GetIRScanGround() && !ai->Airborne())
     {
         irScan = false;
@@ -696,6 +799,27 @@ float EntityAI::CalcVisibility(EntityAI* ai, float dist2, float* audibility, boo
 void EntityAI::TrackTargets(TargetList& res, AIUnit* unit, int canSee, bool initialize, float maxDist,
                             float trackTargetsPeriod)
 {
+    // (tests: a target marker put down by the player's side at <x>,<z> after
+    // <t> s: GP_TEST_MARKER=<ammo>,<x>,<z>,<t>)
+    static bool testMarker = false;
+    if (const char* spec = testMarker ? nullptr : std::getenv("GP_TEST_MARKER"))
+    {
+        char ammo[64] = {};
+        float x = 0, z = 0, t = 0, height = 0.1f; // (and, after them, a height: a flare up in the air)
+        if (std::sscanf(spec, "%63[^,],%f,%f,%f,%f", ammo, &x, &z, &t, &height) >= 4 && Glob.time.toFloat() > t && GWorld->PlayerOn())
+        {
+            testMarker = true;
+            Ref<VehicleNonAIType> type = VehicleTypes.New(ammo);
+            if (AmmoType* ammoType = dynamic_cast<AmmoType*>(type.GetRef()))
+            {
+                Entity* shot = NewShot(GWorld->PlayerOn(), ammoType, nullptr);
+                shot->SetPosition(Vector3(x, GLandscape->SurfaceY(x, z) + height, z));
+                shot->SetSpeed(height > 1 ? Vector3(0, -0.5f, 0) : VZero);
+                GWorld->AddFastVehicle(shot);
+                LOG_INFO(AI, "GPDBG test marker {} at {:.0f} {:.0f}", ammo, x, z);
+            }
+        }
+    }
     if (!canSee)
     {
         return;
@@ -753,13 +877,24 @@ void EntityAI::TrackTargets(TargetList& res, AIUnit* unit, int canSee, bool init
     float nearestEnemy2 = 1e10;
 
     float irRange = GetType()->GetIRScanRange();
-    if (!(canSee & CanSeeRadar))
+    // (a radar only where there is one: GetType()->HasRadar(); Yev 12-02)
+    if (!(canSee & CanSeeRadar) || !GetType()->HasRadar())
     {
         irRange = 0;
     }
 
     saturateMax(maxDist, irRange);
     saturateMax(maxDist, TACTICAL_VISIBILITY);
+    // (an aircraft with a marker of its side out: as far as it can see that)
+    if (GetType()->GetKind() == VAir)
+    {
+        std::vector<const SmokeShell*> out;
+        ActiveMarkers(out);
+        if (!out.empty())
+        {
+            saturateMax(maxDist, 4000.0f);
+        }
+    }
 
     const LightSun* sun = GScene->MainLight();
     float night = sun->NightEffect();
@@ -769,11 +904,18 @@ void EntityAI::TrackTargets(TargetList& res, AIUnit* unit, int canSee, bool init
         saturateMin(night, dark);
 
         Person* person = unit->GetPerson();
-        bool hasNV = (person->IsNVEnabled() && person->IsNVWanted() || GetType()->GetNightVision());
-
-        if (hasNV)
+        // (what they see with at night: NightSensorOf; Yev 12-02. Thermal
+        // sees by night nearly as by day; an image intensifier takes the
+        // worst of the dark off, at the price of a narrow, grainy picture)
+        const int sensor = NightSensorOf(GetType());
+        const bool hasNV = (person->IsNVEnabled() && person->IsNVWanted()) || sensor >= NightNV;
+        if (sensor >= NightFLIR)
         {
-            saturateMin(night, 0.75f);
+            saturateMin(night, 0.1f);
+        }
+        else if (hasNV)
+        {
+            saturateMin(night, 0.6f);
         }
         else
         {
@@ -781,6 +923,16 @@ void EntityAI::TrackTargets(TargetList& res, AIUnit* unit, int canSee, bool init
         }
     }
 
+    // the target markers out (red smoke, IR strobes), for an aircraft's eyes
+    std::vector<const SmokeShell*> markers;
+    if (GetType()->GetKind() == VAir)
+    {
+        ActiveMarkers(markers);
+    }
+    const int mySensor = NightSensorOf(GetType());
+    // (night vision, the crew's goggles or an image intensifier: an AH-64's laser seen)
+    const bool seesLaser = GScene->MainLight()->NightEffect() > 0.3f &&
+                           ((unit->GetPerson()->IsNVEnabled() && unit->GetPerson()->IsNVWanted()) || mySensor == NightNV);
     Vector3 wepDir = Direction();
     if (_currentWeapon >= 0)
     {
@@ -818,7 +970,44 @@ void EntityAI::TrackTargets(TargetList& res, AIUnit* unit, int canSee, bool init
         {
             continue;
         }
+        // flares overhead: the ground about them lit, made out there as if
+        // less dark, with or without night vision (FlareLightAt; Yev 12-02)
+        const float nightHere = night > 0 ? night * (1 - FlareLightAt(ai->Position())) : 0.0f;
 
+        // an aircraft, the target by a marker its own side has put out (red
+        // smoke, seen by day or through a FLIR; an IR strobe, through NVGs or a
+        // FLIR): every unit within 50 m of it (100 m with a FLIR) made out at
+        // once (Yev 12-02)
+        bool marked = false;
+        for (const SmokeShell* marker : markers)
+        {
+            if (!center->IsFriendly(marker->MarkerSide()) ||
+                (marker->IsInfrared() ? mySensor < NightNV : night > 0.7f && mySensor < NightFLIR) ||
+                marker->Position().Distance2(Position()) > Square(4000.0f))
+            {
+                continue;
+            }
+            const float radius = mySensor >= NightFLIR ? 100.0f : 50.0f;
+            if (marker->Position().DistanceXZ2(ai->Position()) < Square(radius))
+            {
+                marked = true;
+                if (std::getenv("GPDBG_MARKER")) { LOG_INFO(AI, "GPDBG marked {} for {} at {:.0f} m", (const char*)ai->GetDebugName(), (const char*)GetDebugName(), ai->Position().Distance(Position())); LOG_INFO(AI, "GPDBG   side acc {:.2f} known {} list {}", target->FadingSideAccuracy(), target->IsKnownBy(unit), static_cast<const void*>(&res)); }
+                break;
+            }
+        }
+        // an AH-64 lasing (Helicopter::LaserDesignating): its beam seen
+        // through night vision at night, the aircraft given away, where it is
+        // made out (Yev 12-02)
+        if (!marked && seesLaser)
+        {
+            Vector3 beamFrom, beamTo;
+            const Helicopter* heli = dyn_cast<const Helicopter>(ai);
+            if (heli && heli->LaserDesignating(beamFrom, beamTo) && beamFrom.Distance2(Position()) < Square(6000.0f) &&
+                GWorld->Visibility(unit, ai) > 0.3f)
+            {
+                marked = true;
+            }
+        }
         bool laserContact = (ai->GetType()->GetLaserTarget() && GetType()->GetLaserScanner());
         bool radarContact = (dist2 < Square(irRange) && ai->GetType()->GetIRTarget() &&
                              (GetType()->GetIRScanGround() || ai->Airborne()));
@@ -831,6 +1020,12 @@ void EntityAI::TrackTargets(TargetList& res, AIUnit* unit, int canSee, bool init
             TargetSide aiSide = ai->GetTargetSide();
 
             spotTreshold = USER_CONFIG.IsEnabled(DTAutoSpot) ? 0.75f : 100.0f;
+            // (a vehicle he commands: its crew look out and make things out for him,
+            // as an AI crew does; its HUD box shows what they have; Yev 12-02)
+            if (!GetType()->IsKindOf(GWorld->Preloaded(VTypeMan)))
+            {
+                spotTreshold = 0.5f;
+            }
 
             if (center->IsFriendly(aiSide) || center->IsNeutral(aiSide))
             {
@@ -851,9 +1046,10 @@ void EntityAI::TrackTargets(TargetList& res, AIUnit* unit, int canSee, bool init
         if (!radarContact && !laserContact)
         {
             float mySpeed = _speed.Size();
-            float speedCoef = mySpeed * (1.0f / 200);
-            saturateMin(speedCoef, 0.8f);
-            visibility -= speedCoef;
+            const bool jet = IsJet(this);
+            float speedCoef = mySpeed * (jet ? EffectTuning::JetSpeedBlurPer : 1.0f / 200);
+            saturateMin(speedCoef, jet ? EffectTuning::JetSpeedBlurMax : 0.8f);
+            visibility = jet ? visibility * (1 - speedCoef) : visibility - speedCoef;
             audibility -= speedCoef;
         }
 
@@ -886,7 +1082,7 @@ void EntityAI::TrackTargets(TargetList& res, AIUnit* unit, int canSee, bool init
             cosEyeAdjusted = -1;
         }
 
-        float nightAccCoef = 1 - night;
+        float nightAccCoef = 1 - nightHere;
         if (radarContact || laserContact)
         {
             visibleAccuracy *= GetType()->_sensitivity;
@@ -928,7 +1124,21 @@ void EntityAI::TrackTargets(TargetList& res, AIUnit* unit, int canSee, bool init
         if (GetType()->GetKind() == VAir && ai->GetType()->GetKind() != VAir &&
             !ai->GetType()->IsKindOf(GWorld->Preloaded(VTypeMan)))
         {
-            visibleAccuracy *= EffectTuning::HeliSightSpotting;
+            visibleAccuracy *= IsJet(this) ? EffectTuning::JetSightSpotting : EffectTuning::HeliSightSpotting;
+        }
+        // a thermal sight (FLIR) on something warm (men, a running engine, a
+        // gun just fired): its shape stands out, made out and told whose it is
+        // from much further, as its real sights do (about three times as far;
+        // Yev 12-02: thermal-sighted gunners could hardly tell targets apart)
+        if (mySensor >= NightFLIR && visibleAccuracy > 0 &&
+            (ai->GetType()->IsKindOf(GWorld->Preloaded(VTypeMan)) || ai->EngineIsOn() ||
+             Glob.time - ai->GetLastShotTime() < 10))
+        {
+            visibleAccuracy *= EffectTuning::FlirIdentify;
+        }
+        if (marked)
+        {
+            visibleAccuracy = std::max(visibleAccuracy, 4.0f);
         }
         float visibleSideAccuracy = floatMin(visibleAccuracy * 0.15f, 4);
 
@@ -995,12 +1205,12 @@ void EntityAI::TrackTargets(TargetList& res, AIUnit* unit, int canSee, bool init
         float spotError = 0;
         float lightCoef = 1;
 
-        if (!radarContact && !laserContact && night > 0)
+        if (!radarContact && !laserContact && nightHere > 0)
         {
             float lightsOnOff = ai->VisibleLights();
             float nightSpotable = (aiType->GetSpotableNightLightsOff() * (1 - lightsOnOff) +
                                    aiType->GetSpotableNightLightsOn() * lightsOnOff);
-            lightCoef = nightSpotable * night + (1 - night);
+            lightCoef = nightSpotable * nightHere + (1 - nightHere);
         }
         float delayCoef = 1;
         float hidden = ai->GetHidden(); // 1 = fully visible; lower = concealed
@@ -1047,9 +1257,40 @@ void EntityAI::TrackTargets(TargetList& res, AIUnit* unit, int canSee, bool init
             visibleFire = 0;
         }
 
+        // a thermal sight (FLIR): what is warm stands out, men, a running
+        // engine, a gun just fired, and camouflage and bushes hide it less
+        // (their hiding taken once, not twice; Yev 12-02)
+        if (spotCoef > 0 && NightSensorOf(GetType()) >= NightFLIR &&
+            (ai->GetType()->IsKindOf(GWorld->Preloaded(VTypeMan)) || ai->EngineIsOn() ||
+             Glob.time - ai->GetLastShotTime() < 10))
+        {
+            spotCoef *= 1.5f;
+            if (hidden > 0.05f && hidden < 1)
+            {
+                spotCoef /= hidden;
+            }
+        }
+        // the M1A2's CITV: its commander scans on his own, all round, while
+        // his gunner fights (Yev 12-02)
+        if (HasCitv(GetType()))
+        {
+            spotCoef = std::max(spotCoef * 1.4f, GetType()->_sensitivity * 0.7f * hidden * hidden * lightCoef);
+        }
+        // firing on it: the crew see where it comes from, the flash, the
+        // tracers, the hits, wherever they were looking (Yev 12-02)
+        if (ai->FiredAt() == this && Glob.time - ai->GetLastShotTime() < 5)
+        {
+            spotCoef = std::max(spotCoef, GetType()->_sensitivity * hidden) * 3;
+            delayCoef = std::min(delayCoef, 0.7f);
+        }
         actSpotabilityEye *= spotCoef;
         actSpotabilityEye *= alertSpot * attend;
         actSpotabilityEye *= GroupConspicuity(ai);
+        // (a jet's pilot: no radar, his eyes the better for it; Yev 12-02)
+        if (IsJet(this) && ai->GetType()->GetKind() != VAir)
+        {
+            actSpotabilityEye *= EffectTuning::JetSightSpotting;
+        }
         // standing, a man shows far more than lying: seen about three times as far as
         // the stock game saw him, crouched less, lying as before
         actSpotabilityEye *= 1.0f + (EffectTuning::StandingSeenBoost - 1) * std::clamp((ai->StanceSize() - 0.3f) / 0.7f, 0.0f, 1.0f);
@@ -1064,10 +1305,20 @@ void EntityAI::TrackTargets(TargetList& res, AIUnit* unit, int canSee, bool init
             hidden = 1;
         }
 
+        // (marked for it: seen, where it is, at once)
+        if (marked)
+        {
+            actSpotability = 4;
+            spotError = 0;
+        }
         saturateMin(actSpotability, 4);
         float newSpotability = actSpotability;
 
         float newSideAccuracy = fadingSideAccuracy;
+        if (marked)
+        {
+            saturateMax(newSideAccuracy, 1.6f);
+        }
 
         float sensorFire = floatMax(visibleFire, audibleFire);
         if (sensorFire > 0.8f)

@@ -229,6 +229,7 @@ class TankType: public TankOrCarType
 class Tank: public TankOrCar
 {
 	typedef TankOrCar base;
+	USE_CASTING(base)
 	// basic catterpillar vehicle (tank/APC) simulation
 	protected:
 	

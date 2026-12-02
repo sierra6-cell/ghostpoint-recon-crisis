@@ -337,6 +337,12 @@ class WeaponCloudsSource: public DustSource
 	);
 	void Start( float time );
 	bool Active() const {return _timeToLive>=0;}
+	// (its flames along the barrel, not standing up: a gun's muzzle flash
+	// drawn from the fire set; Yev 12-02)
+	void SetLean(Vector3Par lean) {_lean = lean;}
+	protected:
+	Vector3 _lean = VZero;
+	public:
 
 	LSError Serialize(ParamArchive &ar) override;
 };

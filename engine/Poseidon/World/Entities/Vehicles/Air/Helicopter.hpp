@@ -129,6 +129,7 @@ class HelicopterType: public TransportType
 class Helicopter: public Transport
 {
 	typedef Transport base;
+	USE_CASTING(base)
 	public:
 	// (charred half as dark as a ground vehicle at worst; Yev 11-24)
 	float CharBrightness(float dammage) const override { return 1; } // (no charring on aircraft for now: Yev 11-26)
@@ -295,6 +296,14 @@ class Helicopter: public Transport
 
 	bool IsVirtual( CameraType camType ) const override {return true;}
 	bool HasFlares( CameraType camType ) const override;
+	// the AH-64A's and D's laser (the TADS's), designating for its Hellfires: on
+	// while one it fired is on its way, or its gunner holds a point with them
+	// selected; seen through night vision (World::DrawWeaponLasers), and giving
+	// the aircraft away to those who see it (Yev 12-02). The Longbow guides its
+	// Hellfire Ls by its radar: no laser.
+public:
+	bool LaserDesignating(Vector3& from, Vector3& to) const;
+protected:
 
 	Matrix4 InsideCamera( CameraType camType ) const override;
 	int InsideLOD( CameraType camType ) const override;
@@ -330,6 +339,8 @@ class Helicopter: public Transport
 class HelicopterAuto: public Helicopter
 {
 	typedef Helicopter base;
+	USE_CASTING(base)
+	private:
 	// breaking off (heavy fire, air defence near): true while flying away
 	bool StandOff(AIUnit* unit);
 	// a target it was sent to strike (close air support): the gunner on it

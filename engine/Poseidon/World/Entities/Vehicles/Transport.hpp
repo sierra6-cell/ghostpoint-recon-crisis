@@ -75,7 +75,10 @@ class Turret
 		FrameBase &pos, Vector3Val speed // parent position
 	);
 
-	void MoveWeapons(const TurretType &type, AIUnit *unit, float deltaT );
+	// (agility: its servos' speed and gain times this; an attack helicopter's gun
+	// turret, slewed far faster than a tank's turret, to keep up with the
+	// aircraft's own turning)
+	void MoveWeapons(const TurretType &type, AIUnit *unit, float deltaT, float agility = 1 );
 	void Stop(const TurretType &type);
 	void GunBroken(const TurretType &type);
 	void TurretBroken(const TurretType &type);

@@ -263,6 +263,16 @@ constexpr float HeliCombatCruise = 50.0f;
 // well as the stock reckoning has it: their stabilised, magnifying sights tell
 // whose it is from about where they hold off and fire their missiles)
 constexpr float HeliSightSpotting = 2.5f;
+// (a jet's pilot, with no radar (the A-10's, the Su-25's), sees what is on the
+// ground JetSightSpotting times as well as the stock reckoning, about twice
+// as far, and his speed blurs it far less than a man's running: he flies
+// looking for it; Yev 12-02)
+constexpr float JetSightSpotting = 4.0f;
+constexpr float JetSpeedBlurPer = 1.0f / 1000; // (of his visibility per m/s, at most JetSpeedBlurMax)
+constexpr float JetSpeedBlurMax = 0.3f;
+// (a thermal sight makes out and tells whose a warm target is FlirIdentify
+// times as well as the stock reckoning: about three times as far; Yev 12-02)
+constexpr float FlirIdentify = 9.0f;
 // (holding off with nothing for its gunner to fire at, every HeliCreepEvery s
 // its stand-off shrinks by HeliCreepStep of the reach, down to HeliCreepFloor)
 constexpr float HeliCreepEvery = 6.0f, HeliCreepStep = 0.08f, HeliCreepFloor = 0.6f, HeliCreepForget = 120.0f;

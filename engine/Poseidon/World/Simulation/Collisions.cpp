@@ -1722,6 +1722,21 @@ bool Landscape::CheckVisibility(int x, int z, VisCheckContext& context, ObjInter
                 }
             }
             context.objVis *= visibleThrough;
+            // (debug: what hides a target, once a second: GPDBG_VISBLOCK)
+            if (visibleThrough < 0.5f && std::getenv("GPDBG_VISBLOCK") && context.skip1 && context.target &&
+                dyn_cast<const EntityAI>(context.skip1) && static_cast<const EntityAI*>(context.skip1)->Airborne())
+            {
+                static float logged = -10;
+                if (Glob.time.toFloat() - logged > 1)
+                {
+                    logged = Glob.time.toFloat();
+                    LOG_INFO(AI, "GPDBG visblock {} -> {}: {} ({}) {:.1f} m from the target, {:.1f} m from the eye, through {:.2f}",
+                             (const char*)context.skip1->GetDebugName(), (const char*)context.target->GetDebugName(),
+                             (const char*)obstacleShape->Name(), isect == ObjIntersectView ? "view" : "fire",
+                             obstacle->Position().Distance(context.objectPos), obstacle->Position().Distance(context.sensorPos),
+                             visibleThrough);
+                }
+            }
             if (context.objVis <= 0.025)
             {
                 context.objVis = 0;
