@@ -610,6 +610,14 @@ EntityAI* NewVehicle(EntityAIType* type, RString shapeName, bool fullCreate)
     // The winter officer: Gordon's Island Thunder kit (us_gordon) is too light
     // for the cold months, so Scott Ibrahim (the Black Ops' bo_ibrahim, whose
     // winter camo Yev made) stands in, with the officer's own kit (Yev 12-01).
+    // (GPDBG_VARIANTS: every man created, by which class and model)
+    static const bool dbgVariants = std::getenv("GPDBG_VARIANTS") != nullptr;
+    if (dbgVariants)
+    {
+        static int count = 0;
+        LOG_INFO(World, "GPDBG variants: #{} '{}' model '{}' variantOf {}", ++count, (const char*)type->GetName(),
+                 ModelBase(type), type->GetParamEntry().FindEntry("variantOf") ? 1 : 0);
+    }
     if (ModelBase(type) == "us_gordon")
     {
         LOG_INFO(World, "Officer '{}': variantOf {}, cold {}", (const char*)type->GetName(),

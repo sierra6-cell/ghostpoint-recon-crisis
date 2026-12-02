@@ -1,3 +1,4 @@
+#include <cstdlib>
 #include <Poseidon/AI/GhostReconVoice.hpp>
 #include <Poseidon/AI/UnderFire.hpp>
 #include <Poseidon/World/Entities/Infantry/SoldierOldCommon.hpp>
@@ -1309,6 +1310,14 @@ DEFINE_CASTING(Soldier)
 Soldier::Soldier(VehicleType* name, bool fullCreate) : base(name, fullCreate)
 {
     _brain = new AIUnit(this);
+    // (GPDBG_VARIANTS: every soldier made, however: which class, which model)
+    static const bool dbg = std::getenv("GPDBG_VARIANTS") != nullptr;
+    if (dbg && name)
+    {
+        const LODShape* shape = name->GetShape();
+        LOG_INFO(World, "GPDBG variants: Soldier '{}' shape '{}'", (const char*)name->GetName(),
+                 shape && shape->Name() ? (const char*)shape->Name() : "-");
+    }
 }
 
 Soldier::~Soldier() = default;
