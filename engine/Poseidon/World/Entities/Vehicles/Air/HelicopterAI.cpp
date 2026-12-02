@@ -1398,6 +1398,28 @@ void HelicopterAuto::AIGunner(AIUnit* unit, float deltaT)
         return;
     }
 
+    // men: the gun, not the rockets (hovering off them with its nose level,
+    // the rockets never came to bear and the gunner sat on them; Yev 12-02)
+    if (EntityAI* prey = GetFireTarget()->idExact; prey && prey->GetType()->IsKindOf(GWorld->Preloaded(VTypeMan)) &&
+                                                   _currentWeapon >= 0 && _currentWeapon < NMagazineSlots())
+    {
+        const WeaponModeType* mode = GetWeaponMode(_currentWeapon);
+        if (!mode || !mode->_ammo || mode->_ammo->_simulation != AmmoShotBullet)
+        {
+            for (int i = 0; i < NMagazineSlots(); i++)
+            {
+                const WeaponModeType* other = GetWeaponMode(i);
+                const Magazine* magazine = GetMagazineSlot(i)._magazine;
+                if (other && other->_ammo && other->_ammo->_simulation == AmmoShotBullet && magazine && magazine->_ammo > 0)
+                {
+                    SelectWeapon(i);
+                    _fire._fireMode = i;
+                    break;
+                }
+            }
+        }
+    }
+
     AimWeapon(_currentWeapon, GetFireTarget());
 
     if (_currentWeapon < 0)
@@ -1946,7 +1968,41 @@ bool HelicopterAuto::StandOff(AIUnit* unit)
             _holdUntil = now + 1.5f;
             _holdBack = true;
         }
-        else if (holdOn)
+        else if (!holdOn && attack)
+        {
+            // what its gunner is on with the gun or rockets that cannot hurt it
+            // from where it is (men, a truck, a gun nest): held at the gun's
+            // range with its nose on it, backed out if it has come too close,
+            // not flown at and over (Yev 12-02: the AH-64 flew straight over the
+            // men its gunner was firing on, then away with them beyond his gun's
+            // traverse)
+            constexpr float GunHoldOuter = 800.0f; // m: no nearer than this to start holding
+            constexpr float GunHoldInner = 350.0f; // m: nearer, backed out
+            const Target* aim = GetFireTarget();
+            EntityAI* prey = aim && aim->idExact ? aim->idExact.GetLink() : nullptr;
+            const WeaponModeType* mode = _currentWeapon >= 0 ? GetWeaponMode(_currentWeapon) : nullptr;
+            const bool gunOrRockets = mode && mode->_ammo &&
+                                      (mode->_ammo->_simulation == AmmoShotBullet || mode->_ammo->_simulation == AmmoShotRocket ||
+                                       (mode->_ammo->_simulation == AmmoShotMissile && !mode->_ammo->irLock &&
+                                        !mode->_ammo->manualControl && !mode->_ammo->laserLock && mode->_ammo->maxControlRange <= 0));
+            if (prey && !prey->IsDammageDestroyed() && !prey->Airborne() && gunOrRockets && center->IsEnemy(aim->side))
+            {
+                const float dist = aim->AimingPosition().DistanceXZ(Position());
+                if (dist < GunHoldOuter)
+                {
+                    const bool back = dist < GunHoldInner;
+                    if (now >= _holdUntil || back != _holdBack)
+                    {
+                        LOG_INFO(AI, "{}: {} {} at {:.0f} m, its gunner on it", (const char*)GetDebugName(),
+                                 back ? "backs out from" : "holds off", (const char*)prey->GetType()->GetName(), dist);
+                    }
+                    _holdFacing = aim->AimingPosition() - Position();
+                    _holdUntil = now + 1.5f;
+                    _holdBack = back;
+                }
+            }
+        }
+        if (holdOn && !backFrom)
         {
             // (its guns' reach: no nearer, hovering with its nose on it while the gunner fires)
             if (_holdBack || now >= _holdUntil)
