@@ -26704,6 +26704,14 @@ void SetupMod(CLI::App& gr)
                                 return true;
                             }
                         }
+                        // no weapon at all (the Civil states: a soldier unarmed, as
+                        // the civilians are): the stock no-weapon moves, his arms
+                        // free, not Ghost Recon's holding a rifle he hasn't got
+                        // (Yev 12-02)
+                        if (state.rfind("Civil", 0) == 0)
+                        {
+                            return true;
+                        }
                         return isStockWithSlungRifle(state);
                     };
                     auto fileOf = [&](const std::string& state)
