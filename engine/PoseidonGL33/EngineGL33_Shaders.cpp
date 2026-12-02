@@ -795,6 +795,14 @@ bool GpSeasonFoliage(inout vec3 c, vec2 uv, int cls) {
     if (GpNeedles() || kind == 1) return true;
     if (kind == 0) kind = 5;
     float own = seasonObj.y;
+    // (the flowering cherry (7): its picture pink all over; its leaves green
+    // but in its blossom (seasonObj.x's fraction), mid April to early May,
+    // when its leaves aren't out yet; Yev 12-02)
+    if (kind == 7) {
+        float blossom = clamp((seasonObj.x - 7.0) / 0.45, 0.0, 1.0);
+        float pink = smoothstep(0.015, 0.08, 0.5 * (c.r + c.b) - c.g);
+        if (pink > 0.0) c = mix(c, GpRetint(c, vec3(0.30, 0.56, 0.17)), pink * (1.0 - blossom));
+    }
     float leafy = GpGreenness(c);
     if (leafy <= 0.0) return true;
     // (each leaf a cell of the texture, its own number)
@@ -877,8 +885,11 @@ float GpSnowCover(vec3 p, vec3 nGeo, vec3 nrm, int cls, bool ground, float lum, 
     float nz = gpNoise(q * 0.35) * 0.6 + gpNoise(q * 2.7 + 3.0) * 0.4; // 0..1
     float up = mix(nGeo.y, nrm.y, 0.4);
     // (needles and leaves: clumps on the branches' tops)
-    if (cls == 5) {
+    // (any tree's or bush's leaves, whatever its texture is called: a flat card of
+    // them facing up took a whole sheet of snow; Yev 12-02)
+    if (cls == 5 || (plant && cls != 6)) {
         float clump = smoothstep(0.35, 0.75, gpNoise(plant ? q * 0.7 : wp.xz * 6.0 + wp.y * 3.0));
+        if (plant) clump *= smoothstep(0.2, 0.6, gpNoise(q * 2.3 + 1.7)) * 0.8;
         return smoothstep(0.1, 0.6, moving && rest ? restUp : nGeo.y) * clump * smoothstep(0.05, 0.5, S + accum) * 0.85 * snowK * (1.0 - inside);
     }
     float Sup = min(1.0, S + accum); // (what faces up: the settled snow too)

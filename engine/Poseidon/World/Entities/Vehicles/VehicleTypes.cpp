@@ -553,6 +553,10 @@ static std::string ModelBase(const EntityAIType* type)
 static bool LightlyDressed(const EntityAIType* variant)
 {
     const std::string base = ModelBase(variant);
+    // (and the plain US soldier: no winter camo for him, he'd stand out in
+    // woodland among the white Ghosts; Yev 12-02)
+    if (base == "us_soldier")
+        return true;
     return base.rfind("rs_", 0) == 0 || (base.size() > 3 && base.compare(base.size() - 3, 3, "_it") == 0);
 }
 
@@ -610,15 +614,20 @@ EntityAI* NewVehicle(EntityAIType* type, RString shapeName, bool fullCreate)
     // The winter officer: Gordon's Island Thunder kit (us_gordon) is too light
     // for the cold months, so Scott Ibrahim (the Black Ops' bo_ibrahim, whose
     // winter camo Yev made) stands in, with the officer's own kit (Yev 12-01).
+    if (ModelBase(type) == "us_gordon")
+    {
+        LOG_INFO(World, "Officer '{}': variantOf {}, cold {}", (const char*)type->GetName(),
+                 type->GetParamEntry().FindEntry("variantOf") ? 1 : 0, ColdMonths() ? 1 : 0);
+    }
     if (!type->GetParamEntry().FindEntry("variantOf") && ModelBase(type) == "us_gordon" && ColdMonths())
     {
         EntityAIType* ibrahim = dynamic_cast<EntityAIType*>(VehicleTypes.New("SoldierWSaboteur"));
-        if (ibrahim && ModelBase(ibrahim) == "bo_ibrahim")
+        EntityAIType* own = ibrahim && ModelBase(ibrahim) == "bo_ibrahim" ? InheritedVariant(type, ibrahim) : nullptr;
+        LOG_INFO(World, "Winter officer: '{}' as '{}'", (const char*)type->GetName(),
+                 own ? (const char*)own->GetName() : "(none: no Ibrahim)");
+        if (own)
         {
-            if (EntityAIType* own = InheritedVariant(type, ibrahim))
-            {
-                return NewVehicle(own, shapeName, fullCreate);
-            }
+            return NewVehicle(own, shapeName, fullCreate);
         }
     }
 

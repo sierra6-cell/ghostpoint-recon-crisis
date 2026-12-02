@@ -239,6 +239,12 @@ int SeasonKindOf(const Poseidon::LODShape* lod)
         {
             kind = 3;
         }
+        // (the flowering cherry: pink in its picture, green but for its
+        // blossom in the spring; Yev 12-02)
+        else if (has({"sakura"}))
+        {
+            kind = 7;
+        }
         else if (has({"buk", "beech", "javor", "maple", "kastan", "chestnut", "tresn", "cherry", "jablon", "apple",
                       "hrus", "pear", "ovoc", "fruit"}))
         {
@@ -418,7 +424,17 @@ void Shape::Draw(class IAnimator* matSource, const LightList& lights, ClipFlags 
                 // vehicle's insides are marked on its vertices: ComputeSnowInside)
                 if (!obj || obj->Static())
                 {
-                    engine->SetDrawSeason(static_cast<float>(kind), own, 1.0f);
+                    // (the flowering cherry's blossom, mid April to early May,
+                    // passed in its kind's fraction: 7 + 0.45 * blossom)
+                    float kindF = static_cast<float>(kind);
+                    if (kind == 7)
+                    {
+                        const float d = Season().day;
+                        const float in = std::clamp((d - 98.0f) / 6.0f, 0.0f, 1.0f);
+                        const float out = std::clamp((d - 118.0f) / 10.0f, 0.0f, 1.0f);
+                        kindF += 0.45f * in * (1.0f - out);
+                    }
+                    engine->SetDrawSeason(kindF, own, 1.0f);
                 }
                 else
                 {
