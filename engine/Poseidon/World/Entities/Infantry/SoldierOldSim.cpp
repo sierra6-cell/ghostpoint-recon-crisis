@@ -1309,6 +1309,10 @@ void Man::SetFace(RString name, const PlayerIdentityKey& player)
         playerKey = Poseidon::BuildNetworkPlayerStorageKey(player.playerId);
     }
     _head.SetFace(Type()->_head, IsWoman(), _shape, name, playerKey);
+    // (a Ghost Recon head: the character's own face where CfgFaces has one for
+    // it, the strapped one under a helmet, grHelmet; Yev 12-02)
+    const ParamEntry* helmet = Type()->_par ? Type()->_par->FindEntry("grHelmet") : nullptr;
+    _head.SetGRFace(Type()->_head, _shape, name, helmet && static_cast<int>(*helmet) != 0);
 }
 
 void Man::SetGlasses(RString name)

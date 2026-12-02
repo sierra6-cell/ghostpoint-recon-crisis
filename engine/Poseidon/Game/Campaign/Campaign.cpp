@@ -10762,6 +10762,25 @@ void SyncSquad()
             continue;
         }
         man->GetInfo()._name = r.name.c_str();
+        // (his own face, where one has been made for him: CfgGRCharacters >>
+        // faces[], pairs of a soldier's name and his CfgFaces class; Yev 12-02)
+        if (const ParamEntry* chars = Pars.FindEntry("CfgGRCharacters"))
+        {
+            if (const ParamEntry* faces = chars->FindEntry("faces"); faces && faces->IsArray())
+            {
+                for (int f = 0; f + 1 < faces->GetSize(); f += 2)
+                {
+                    const RStringB who = (*faces)[f];
+                    if (stricmp(who, r.name.c_str()) == 0)
+                    {
+                        const RStringB face = (*faces)[f + 1];
+                        man->GetInfo()._face = face;
+                        man->SetFace(face);
+                        break;
+                    }
+                }
+            }
+        }
         if (!r.leader)
         {
             GWorld->GetGameState()->VarSet("gpcampman", GameValueExt(static_cast<Object*>(man)));

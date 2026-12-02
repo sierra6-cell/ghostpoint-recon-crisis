@@ -911,3 +911,50 @@ void Head::SetMimic(RStringB name)
     _rMouth[1] = (*cls >> "rMouth")[1];
     _rMouth[1] *= coef;
 }
+
+namespace Poseidon
+{
+bool Head::SetGRFace(const HeadType& type, LODShape* lShape, RString name, bool helmet)
+{
+    const ParamEntry* faces = Pars.FindEntry("CfgFaces");
+    const ParamEntry* cls = faces && name.GetLength() > 0 ? faces->FindEntry(name) : nullptr;
+    if (!cls || type._grFace.GetSelection(0) < 0)
+    {
+        return false;
+    }
+    const ParamEntry* entry = helmet ? cls->FindEntry("grTextureHelmet") : nullptr;
+    if (!entry)
+    {
+        entry = cls->FindEntry("grTexture");
+    }
+    if (!entry)
+    {
+        return false;
+    }
+    const RString textName = GetPictureName(*entry);
+    Ref<Texture> text = GlobLoadTexture(textName);
+    if (!text)
+    {
+        LOG_ERROR(Physics, "Cannot find face texture: {}", (const char*)textName);
+        return false;
+    }
+    lShape->RegisterTexture(text, type._grFace);
+    _grFaceTexture = text;
+    _grBlinkTexture = nullptr;
+    const char* dot = strrchr(textName, '.');
+    if (dot)
+    {
+        const RString blink = RString(textName, static_cast<int>(dot - (const char*)textName)) + RString("b") + RString(dot);
+        if (QIFStreamB::FileExist(blink))
+        {
+            _grBlinkTexture = GlobLoadTexture(blink);
+            if (_grBlinkTexture)
+            {
+                lShape->RegisterTexture(_grBlinkTexture, type._grFace);
+            }
+        }
+    }
+    _grBlinkKnown = true;
+    return true;
+}
+} // namespace Poseidon
