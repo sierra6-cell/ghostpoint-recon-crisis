@@ -28342,11 +28342,10 @@ void SetupMod(CLI::App& gr)
                                  // Maverick's seeker), the Maverick's TV on its panel's screen,
                                  // looking where he looks till the lights key locks it there
                                  // (fired only locked), and six Mk 82s
-                                 // (the jets' search radar: radar=1, Yev 12-02; the rest find
-                                 // vehicles by eye and optics)
+                                 // (no radar: the A-10 and the Su-25 have none; their pilots'
+                                 // eyes the better instead, EffectTuning::JetSightSpotting; Yev 12-02)
                                  "\tclass Plane: Air\n"
                                  "\t{\n"
-                                 "\t\tradar=1;\n"
                                  "\t};\n"
                                  "\tclass A10: Plane\n"
                                  "\t{\n"

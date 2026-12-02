@@ -30,6 +30,13 @@
 namespace Poseidon
 {
 static float GroupConspicuity(EntityAI* ai);
+// a jet (the A-10, the Su-25: CfgVehicles Plane), its pilot looking out for
+// what is on the ground by eye
+static bool IsJet(const EntityAI* who)
+{
+    static const EntityType* plane = VehicleTypes.New("Plane");
+    return plane && who->GetType()->IsKindOf(plane);
+}
 using namespace Foundation;
 
 #if _ENABLE_CHEATS
@@ -858,9 +865,10 @@ void EntityAI::TrackTargets(TargetList& res, AIUnit* unit, int canSee, bool init
         if (!radarContact && !laserContact)
         {
             float mySpeed = _speed.Size();
-            float speedCoef = mySpeed * (1.0f / 200);
-            saturateMin(speedCoef, 0.8f);
-            visibility -= speedCoef;
+            const bool jet = IsJet(this);
+            float speedCoef = mySpeed * (jet ? EffectTuning::JetSpeedBlurPer : 1.0f / 200);
+            saturateMin(speedCoef, jet ? EffectTuning::JetSpeedBlurMax : 0.8f);
+            visibility = jet ? visibility * (1 - speedCoef) : visibility - speedCoef;
             audibility -= speedCoef;
         }
 
@@ -935,7 +943,7 @@ void EntityAI::TrackTargets(TargetList& res, AIUnit* unit, int canSee, bool init
         if (GetType()->GetKind() == VAir && ai->GetType()->GetKind() != VAir &&
             !ai->GetType()->IsKindOf(GWorld->Preloaded(VTypeMan)))
         {
-            visibleAccuracy *= EffectTuning::HeliSightSpotting;
+            visibleAccuracy *= IsJet(this) ? EffectTuning::JetSightSpotting : EffectTuning::HeliSightSpotting;
         }
         float visibleSideAccuracy = floatMin(visibleAccuracy * 0.15f, 4);
 
@@ -1055,6 +1063,11 @@ void EntityAI::TrackTargets(TargetList& res, AIUnit* unit, int canSee, bool init
         actSpotabilityEye *= spotCoef;
         actSpotabilityEye *= alertSpot * attend;
         actSpotabilityEye *= GroupConspicuity(ai);
+        // (a jet's pilot: no radar, his eyes the better for it; Yev 12-02)
+        if (IsJet(this) && ai->GetType()->GetKind() != VAir)
+        {
+            actSpotabilityEye *= EffectTuning::JetSightSpotting;
+        }
         // standing, a man shows far more than lying: seen about three times as far as
         // the stock game saw him, crouched less, lying as before
         actSpotabilityEye *= 1.0f + (EffectTuning::StandingSeenBoost - 1) * std::clamp((ai->StanceSize() - 0.3f) / 0.7f, 0.0f, 1.0f);
