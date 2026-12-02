@@ -553,10 +553,6 @@ static std::string ModelBase(const EntityAIType* type)
 static bool LightlyDressed(const EntityAIType* variant)
 {
     const std::string base = ModelBase(variant);
-    // (and the plain US soldier: no winter camo for him, he'd stand out in
-    // woodland among the white Ghosts; Yev 12-02)
-    if (base == "us_soldier")
-        return true;
     return base.rfind("rs_", 0) == 0 || (base.size() > 3 && base.compare(base.size() - 3, 3, "_it") == 0);
 }
 
