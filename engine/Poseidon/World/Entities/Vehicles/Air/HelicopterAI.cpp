@@ -447,7 +447,26 @@ float HelicopterAuto::GetAimed(int weapon, Target* target) const
         {
             const float off = std::acos(std::clamp(GetWeaponDirection(weapon).CosAngle(lead), -1.f, 1.f));
             const float tgtSize = target->idExact->GetShape()->GeometrySphere();
-            const float maxError = tgtSize * 0.7f + mode->_ammo->indirectHitRange * 0.3f + dist * mode->_dispersion;
+            // (on within the target's size and the round's burst, and the turret's own
+            // tracking, a few tenths of a degree as the aircraft moves: held to the
+            // target's size alone the gunner, a fraction of a metre out at 400 m,
+            // never fired; Yev 12-01)
+            const float maxError = tgtSize * 0.7f + mode->_ammo->indirectHitRange * 0.7f +
+                                   dist * (mode->_dispersion * GetMagazineSlot(weapon)._muzzle->_aiDispersionCoefX + 0.004f);
+            if (std::getenv("GPDBG_AIFIRE"))
+            {
+                static float logged = -10;
+                if (Glob.time.toFloat() - logged > 1)
+                {
+                    logged = Glob.time.toFloat();
+                    const Vector3 wanted = GetWeaponDirectionWanted(weapon);
+                    LOG_INFO(AI, "GPDBG aimed gun {:.2f} deg off the lead ({:.1f} m at {:.0f} m, allowed {:.1f}), wanted {:.2f} deg off, gun pitch {:.1f} lead pitch {:.1f}",
+                             off * 57.29578f, off * dist, dist, maxError,
+                             std::acos(std::clamp(wanted.CosAngle(lead), -1.f, 1.f)) * 57.29578f,
+                             std::asin(std::clamp(GetWeaponDirection(weapon).Y(), -1.f, 1.f)) * 57.29578f,
+                             std::asin(std::clamp(lead.Y(), -1.f, 1.f)) * 57.29578f);
+                }
+            }
             return (off * dist < maxError) * visible;
         }
         if (!aInfo)
@@ -1400,9 +1419,32 @@ void HelicopterAuto::AIGunner(AIUnit* unit, float deltaT)
                      GetFireTarget()->idExact ? _visTracker.Value(this, _currentWeapon, GetFireTarget()->idExact) : -1.0f,
                      GetWeaponReady(_currentWeapon, GetFireTarget()), GetAIFireEnabled(GetFireTarget()),
                      Glob.time - _lastShotTime);
+            if (EntityAI* seen = GetFireTarget()->idExact)
+            {
+                const Vector3 gun = PositionModelToWorld(GetWeaponPoint(_currentWeapon));
+                LOG_INFO(AI, "GPDBG aifire seen {:.1f} s ago, line from the gun {:.2f}, from the eye {:.2f}, gun {:.1f} m above it, posError {:.1f}",
+                         static_cast<float>(Glob.time - GWorld->VisibilityTime(CommanderUnit(), seen)),
+                         GLandscape->Visible(gun, this, seen, 0, ObjIntersectFire),
+                         GLandscape->Visible(CameraPosition(), this, seen, 0, ObjIntersectView), gun.Y() - seen->Position().Y(),
+                         GetFireTarget()->posError.Size());
+            }
         }
     }
+    // the gun on an enemy, the crew free to fire (combat, not holding fire): he
+    // fires as it bears, not waiting for the pilot's word; the pilot's own
+    // target choosing kept him "preparing" on infantry he had dead in his
+    // sights, and the order to fire seldom came while the gun was on (Yev 12-01)
+    bool gunFree = false;
     if (_fire._firePrepareOnly)
+    {
+        const WeaponModeType* mode = GetWeaponMode(_currentWeapon);
+        const AIGroup* grp = unit->GetGroup();
+        const AICenter* center = grp ? grp->GetCenter() : nullptr;
+        gunFree = mode && mode->_ammo && mode->_ammo->_simulation == AmmoShotBullet && center &&
+                  center->IsEnemy(GetFireTarget()->side) && unit->GetCombatMode() >= CMCombat && !unit->IsHoldingFire() &&
+                  GetFireTarget()->idExact && !GetFireTarget()->idExact->IsDammageDestroyed();
+    }
+    if (_fire._firePrepareOnly && !gunFree)
     {
         return;
     }
