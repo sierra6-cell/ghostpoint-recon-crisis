@@ -2467,9 +2467,44 @@ DEFINE_FAST_ALLOCATOR(IlluminatingShell)
 #define ILL_TTL 17.0F
 #define ILL_EXPL 2.0F
 
+namespace
+{
+// the illuminating shells and flares about (IlluminatingShell), for FlareLightAt
+std::vector<const IlluminatingShell*> s_flares;
+} // namespace
+
+float Poseidon::FlareLightAt(Vector3Par at)
+{
+    float lit = 0;
+    for (const IlluminatingShell* flare : s_flares)
+    {
+        lit = std::max(lit, flare->LightAt(at));
+    }
+    return lit;
+}
+
+IlluminatingShell::~IlluminatingShell()
+{
+    s_flares.erase(std::remove(s_flares.begin(), s_flares.end(), this), s_flares.end());
+}
+
+float IlluminatingShell::LightAt(Vector3Par at) const
+{
+    if (!_light)
+    {
+        return 0;
+    }
+    // (a parachute flare, brightness 2, lights about 250 m round as nearly as
+    // day under it, fading out to its edge)
+    const float reach = 250.0f * std::sqrt(std::max(_brightness, 0.1f) * 0.5f);
+    const float dist = Position().Distance(at);
+    return std::clamp(1.2f * (1 - dist / reach), 0.0f, 0.9f);
+}
+
 IlluminatingShell::IlluminatingShell(EntityAI* parent, const AmmoType* type)
     : base(parent, type), _lightColor(1.0, 1.0, 1.0)
 {
+    s_flares.push_back(this);
     _timeToLive = ILL_TTL;
     _airFriction = -0.0005;
 

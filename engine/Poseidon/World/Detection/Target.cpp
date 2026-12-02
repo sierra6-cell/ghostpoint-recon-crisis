@@ -969,6 +969,9 @@ void EntityAI::TrackTargets(TargetList& res, AIUnit* unit, int canSee, bool init
         {
             continue;
         }
+        // flares overhead: the ground about them lit, made out there as if
+        // less dark, with or without night vision (FlareLightAt; Yev 12-02)
+        const float nightHere = night > 0 ? night * (1 - FlareLightAt(ai->Position())) : 0.0f;
 
         // an aircraft, the target by a marker its own side has put out (red
         // smoke, seen by day or through a FLIR; an IR strobe, through NVGs or a
@@ -1078,7 +1081,7 @@ void EntityAI::TrackTargets(TargetList& res, AIUnit* unit, int canSee, bool init
             cosEyeAdjusted = -1;
         }
 
-        float nightAccCoef = 1 - night;
+        float nightAccCoef = 1 - nightHere;
         if (radarContact || laserContact)
         {
             visibleAccuracy *= GetType()->_sensitivity;
@@ -1191,12 +1194,12 @@ void EntityAI::TrackTargets(TargetList& res, AIUnit* unit, int canSee, bool init
         float spotError = 0;
         float lightCoef = 1;
 
-        if (!radarContact && !laserContact && night > 0)
+        if (!radarContact && !laserContact && nightHere > 0)
         {
             float lightsOnOff = ai->VisibleLights();
             float nightSpotable = (aiType->GetSpotableNightLightsOff() * (1 - lightsOnOff) +
                                    aiType->GetSpotableNightLightsOn() * lightsOnOff);
-            lightCoef = nightSpotable * night + (1 - night);
+            lightCoef = nightSpotable * nightHere + (1 - nightHere);
         }
         float delayCoef = 1;
         float hidden = ai->GetHidden(); // 1 = fully visible; lower = concealed
