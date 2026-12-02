@@ -468,6 +468,7 @@ void AnimationRT::FullLoad(Skeleton* skelet, const char* file)
         _phases[i]._matrix.Resize(bonesUsed);
         _phaseTimes[i] = _phases[i].LoadFromRTM(rtm.phases[i], boneMap.data(), nSel, _reversed);
     }
+    SmoothHeldFrames();
     RemoveLoopFrame();
 }
 
@@ -564,6 +565,7 @@ void AnimationRT::Load(QIStream& in, Skeleton* skelet, const char* name, bool re
             _phases[i]._matrix.Resize(bonesUsed);
             _phaseTimes[i] = _phases[i].LoadFromRTM(rtm.phases[i], boneMap.data(), nSel, reversed);
         }
+        SmoothHeldFrames();
         _loadCount = 1;
         if (_preloadCount == 0)
             _preloadCount++;
@@ -1238,4 +1240,59 @@ void AnimationRT::Matrix(Matrix4& mat, float time, const AnimationRTWeight& wgt)
 }
 
 BankArray<Skeleton> Skeletons;
+} // namespace Poseidon
+
+namespace Poseidon
+{
+void AnimationRT::SmoothHeldFrames()
+{
+    const int n = _phases.Size();
+    if (n < 3 || _phaseTimes.Size() != n)
+    {
+        return;
+    }
+    auto same = [&](int a, int b)
+    {
+        const auto& x = _phases[a]._matrix;
+        const auto& y = _phases[b]._matrix;
+        if (x.Size() != y.Size())
+        {
+            return false;
+        }
+        return x.Size() == 0 || std::memcmp(x.Data(), y.Data(), sizeof(Matrix4) * x.Size()) == 0;
+    };
+    int smoothed = 0;
+    for (int i = 0; i < n;)
+    {
+        int j = i;
+        while (j + 1 < n && same(i, j + 1))
+        {
+            j++;
+        }
+        const int k = j + 1;
+        // (a short hold, two to six frames, then a different pose: those after
+        // the first blended towards it; a long one is a pose meant to be held)
+        if (j > i && j - i < 6 && k < n)
+        {
+            const float t0 = _phaseTimes[i], t1 = _phaseTimes[k];
+            for (int m = i + 1; m <= j && t1 > t0; m++)
+            {
+                const float f = (_phaseTimes[m] - t0) / (t1 - t0);
+                for (int b = 0; b < _phases[m]._matrix.Size() && b < _phases[k]._matrix.Size(); b++)
+                {
+                    const Matrix4& a0 = _phases[i]._matrix[b];
+                    const Matrix4& a1 = _phases[k]._matrix[b];
+                    Matrix4& out = _phases[m]._matrix[b];
+                    out = a0 * (1 - f) + a1 * f;
+                }
+                smoothed++;
+            }
+        }
+        i = k;
+    }
+    if (smoothed > 0 && std::getenv("GPDBG_ANIMSMOOTH"))
+    {
+        LOG_INFO(Physics, "GPDBG anim held frames blended: {} of {} ({})", smoothed, n, (const char*)GetName().name);
+    }
+}
 } // namespace Poseidon

@@ -74,7 +74,7 @@ void Fireplace::Simulate(float deltaT, SimulationImportance prec)
 
 // A lit fire's flames: the fire set's flame sheet standing on the fire, its
 // base on the logs, pinned where it is put (no speed, climb or wander, never
-// thinned or enlarged), a new one every tenth of a second (Yev 12-02)
+// thinned or enlarged), a new one every 0.3 s, each burning 1.8 s (Yev 12-02)
 void Fireplace::Flames(float deltaT)
 {
     static CloudletSource* flames = nullptr;
@@ -84,8 +84,10 @@ void Fireplace::Flames(float deltaT)
         flames->ResetTemperatureTable();
         flames->SetColor(EffectTuning::EmberColor);
         flames->SetAlpha(EffectTuning::EmberAlpha);
-        flames->SetTimes(0.6f, 0.6f);
-        flames->SetFades(0.12f, 0.08f, 0.3f);
+        // (its frames played slowly, over 1.8 s: a calm wood fire, not a jet;
+        // Yev 12-02)
+        flames->SetTimes(1.8f, 1.8f);
+        flames->SetFades(0.3f, 0.25f, 0.6f);
         flames->SetClimbRate(0.0f, 0.0f, 0.0f);
     }
     if (!flames)
@@ -95,8 +97,8 @@ void Fireplace::Flames(float deltaT)
     _flameTime -= deltaT;
     for (int n = 0; _flameTime <= 0 && n < 4; n++)
     {
-        _flameTime += 0.1f;
-        const float size = 0.45f * (0.85f + 0.3f * GRandGen.RandomValue());
+        _flameTime += 0.3f;
+        const float size = 0.5f * (0.85f + 0.3f * GRandGen.RandomValue());
         flames->SetSize(size);
         // (its base, not its middle, on the fire: drawn `size` either side)
         Cloudlet* flame = flames->Drop(Position() + VUp * size, VZero);

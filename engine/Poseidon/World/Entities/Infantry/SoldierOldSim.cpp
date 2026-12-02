@@ -204,6 +204,11 @@ void Man::BasicSimulationCore(float deltaT, SimulationImportance prec)
 {
     _head.Simulate(Type()->_head, deltaT, prec, _isDead);
 
+    if (_isDead && std::getenv("GPDBG_DEATHANIM") && Glob.time - _lastBlastTime < 4)
+    {
+        LOG_INFO(AI, "GPDBG deathanim t {:.3f} dt {:.4f} move {} time {:.3f} factor {:.2f} prec {}", Glob.time.toFloat(), deltaT,
+                 static_cast<int>(_primaryMove.id), _primaryTime, _primaryFactor, static_cast<int>(prec));
+    }
     if (_isDead)
     {
         _turnWanted = 0;
