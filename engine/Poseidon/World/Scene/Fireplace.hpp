@@ -17,6 +17,7 @@ protected:
 	SmokeSource _smoke;
 	Ref<SoundObject> _sound;
 	bool _burning;
+	float _flameTime = 0; // (its flames' next sheet: Yev 12-02)
 
 public:
 	Fireplace(VehicleType *name);
@@ -25,6 +26,7 @@ public:
 	void Inflame(bool fire = true) {_burning = fire;}
 
 	void Simulate( float deltaT, SimulationImportance prec ) override;
+	void Flames(float deltaT);
 
 	void Sound( bool inside, float deltaT ) override;
 	void UnloadSound() override;

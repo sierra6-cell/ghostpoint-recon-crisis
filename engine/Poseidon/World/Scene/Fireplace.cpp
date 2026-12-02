@@ -1,5 +1,7 @@
 #include <Poseidon/World/Scene/Fireplace.hpp>
 #include <Poseidon/World/Scene/Scene.hpp>
+#include <Poseidon/World/World.hpp>
+#include <Poseidon/Graphics/Rendering/Effects/EffectTuning.hpp>
 #include <Random/randomGen.hpp>
 #include <Poseidon/AI/AI.hpp>
 #include <Poseidon/Game/UiActions.hpp>
@@ -46,6 +48,7 @@ void Fireplace::Simulate(float deltaT, SimulationImportance prec)
             position = _light->Transform().Position();
         }
         _smoke.Simulate(position, Speed(), deltaT, prec);
+        Flames(deltaT);
         if (_sound)
         {
             _sound->Pause(false);
@@ -68,6 +71,42 @@ void Fireplace::Simulate(float deltaT, SimulationImportance prec)
     base::Simulate(deltaT, prec);
 }
 
+
+// A lit fire's flames: the fire set's flame sheet standing on the fire, its
+// base on the logs, pinned where it is put (no speed, climb or wander, never
+// thinned or enlarged), a new one every tenth of a second (Yev 12-02)
+void Fireplace::Flames(float deltaT)
+{
+    static CloudletSource* flames = nullptr;
+    if (!flames && GLOB_SCENE && GLOB_SCENE->Preloaded(CloudletFire))
+    {
+        flames = new CloudletSource(GLOB_SCENE->Preloaded(CloudletFire)); // (never freed, as the others)
+        flames->ResetTemperatureTable();
+        flames->SetColor(EffectTuning::EmberColor);
+        flames->SetAlpha(EffectTuning::EmberAlpha);
+        flames->SetTimes(0.6f, 0.6f);
+        flames->SetFades(0.12f, 0.08f, 0.3f);
+        flames->SetClimbRate(0.0f, 0.0f, 0.0f);
+    }
+    if (!flames)
+    {
+        return;
+    }
+    _flameTime -= deltaT;
+    for (int n = 0; _flameTime <= 0 && n < 4; n++)
+    {
+        _flameTime += 0.1f;
+        const float size = 0.45f * (0.85f + 0.3f * GRandGen.RandomValue());
+        flames->SetSize(size);
+        // (its base, not its middle, on the fire: drawn `size` either side)
+        Cloudlet* flame = flames->Drop(Position() + VUp * size, VZero);
+        flame->SetSideSpeed(0, 0, 0, 0);
+        flame->SetClimbRate(0, 0, 0);
+        flame->SetSpeed(VZero);
+        flame->SetExact(true);
+        GLOB_WORLD->AddCloudlet(flame);
+    }
+}
 bool Fireplace::IsAnimated(int level) const
 {
     return Object::IsAnimated(level);

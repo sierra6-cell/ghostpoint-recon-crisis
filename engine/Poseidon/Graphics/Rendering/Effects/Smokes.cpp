@@ -1477,6 +1477,10 @@ void WeaponCloudsSource::Simulate(Vector3Par pos, Vector3Par speed, float densit
         CloudletSource::SetSize((GRandGen.RandomValue() + 2) * cSize);
         // simulate cloudlet source
         Cloudlet* cloudlet = Drop(pos + offset, speed);
+        if (_lean.SquareSize() > 1e-6f)
+        {
+            cloudlet->SetLean(_lean);
+        }
 
         float newSize = GetSize() * _generalize * (0.5 + 1.0 * GRandGen.RandomValue());
         cloudlet->SetGrowUp(_cloudletGrowUp, newSize);

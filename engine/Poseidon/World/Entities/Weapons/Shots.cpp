@@ -1787,7 +1787,9 @@ inline bool FaceIsShining(const Poly& f, const Shape* shape)
 void Missile::Animate(int level)
 {
     Shape* shape = _shape->Level(level);
-    if (_thrustTime <= 0)
+    // (a wire- or radio-guided missile's tracking flare, the TOW's, burning bright
+    // all the way to its target: its flame faces never hidden; Yev 12-02)
+    if (_thrustTime <= 0 && !Type()->manualControl)
     {
         for (Offset o = shape->BeginFaces(); o < shape->EndFaces(); shape->NextFace(o))
         {
@@ -1812,7 +1814,7 @@ void Missile::Animate(int level)
 void Missile::Deanimate(int level)
 {
     Shape* shape = _shape->Level(level);
-    if (_thrustTime <= 0)
+    if (_thrustTime <= 0 && !Type()->manualControl)
     {
         for (Offset o = shape->BeginFaces(); o < shape->EndFaces(); shape->NextFace(o))
         {
