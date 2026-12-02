@@ -848,7 +848,12 @@ void EngineGL33::RenderRainCover(const ShadowCasterSet& casters, const ShadowCas
     }
     // GPDBG_RAINCOVER_NOALPHA: no cut-out casters (leaves, fences) in it (a test)
     static const bool noAlpha = std::getenv("GPDBG_RAINCOVER_NOALPHA") != nullptr;
-    if (haveAlpha && !noAlpha)
+    // (while snow lies and none falls as rain: the trees' and fences' cut-outs
+    // left out, their lacy shelter in the snow looked wrong (snow falls from
+    // every side) and cost the most; only what is solid overhead keeps it
+    // off, softly; Yev 12-02)
+    const bool snowCover = Poseidon::SnowCoverFixed() && !std::getenv("GHOSTPOINT_SNOW_LEAF_COVER");
+    if (haveAlpha && !noAlpha && !snowCover)
     {
         glUseProgram(s_alphaProg);
         glUniformMatrix4fv(s_alphaLocVP, 1, GL_FALSE, vpFresh);

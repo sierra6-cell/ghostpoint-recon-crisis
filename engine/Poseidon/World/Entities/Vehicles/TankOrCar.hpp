@@ -83,6 +83,8 @@ class TankOrCar: public Transport
 	float _rpm,_rpmWanted;
 	GearBox _gearBox;
 	DustSource _leftDust,_rightDust;
+	// (in the snow: powder and clumps instead of dust; VehicleSnowSpray.hpp)
+	DustSource _leftSnow,_rightSnow,_leftClumps,_rightClumps;
 	Link<IWave> _gearSound;
 
 	ExhaustSource _exhaust;

@@ -1318,13 +1318,18 @@ void ComputeSnowBody(LODShape* lShape, const Skeleton* skeleton, const WeightInf
                                         weightOf(i, BPLoket), weightOf(i, BPRuka)});
             r[3] = arm > 0.5f ? 4 + arm : 2 + hip;
             // (the rest data's first: 1 + his back (upper back, the pack: a little
-            // more snow there), 3 his face (kept clean))
+            // more snow there), 5 his head (kept clean))
             if (shape->_snowRest.size() >= static_cast<size_t>(n) * 4)
             {
                 float& flag = shape->_snowRest[static_cast<size_t>(i) * 4];
                 const float head = std::max(weightOf(i, BHlava), weightOf(i, BKrk));
                 const float back = smooth(0.25f, 0.75f, -front) * smooth(hipY + 0.15f, hipY + 0.35f, p.Y()) * (1 - head) * (arm > 0.5f ? 0.0f : 1.0f);
-                flag = head > 0.5f && front > -0.1f ? 3.0f : 1.0f + back;
+                // (his whole head and neck, ears and the back of it too, clean
+                // (5), only the top of his helmet or cap as the rest; fading over
+                // the neck, so no hard edge where a face meets the rest; Yev 12-02)
+                const float restUp = shape->_snowRest[static_cast<size_t>(i) * 4 + 1];
+                const float headK = smooth(0.25f, 0.6f, head) * (1 - smooth(0.45f, 0.75f, restUp));
+                flag = 1.0f + back + (5.0f - (1.0f + back)) * headK;
             }
             knees += std::max(r[0], r[1]) > 0.5f ? 1 : 0;
             elbows += r[2] > 0.5f ? 1 : 0;

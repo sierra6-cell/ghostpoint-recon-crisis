@@ -404,6 +404,9 @@ vec3 GpReliefDbg(vec3 c, int cls, bool detail) {
     return cc * k;
 }
 // how much rain reaches p (camera-relative): 1 in the open, 0 under a roof
+// (the snow's: much softer, its sheltered patches only a gentle thinning round
+// what stands over them; Yev 12-02)
+float gpCoverSoft = 1.0;
 float GpRainExposure(vec3 p, bool soft, out float occ) {
     occ = 0.0;
     if (skyRain.w < 0.5) return 1.0;
@@ -421,7 +424,7 @@ float GpRainExposure(vec3 p, bool soft, out float occ) {
     } else {
         // (filtered taps round it, spread wider the higher the cover: soft edges,
         // a roof right overhead still fairly sharp, a house's lee very soft)
-        float rad = clamp(1.5 + occ * 0.9, 1.5, 14.0) * ts;
+        float rad = clamp((1.5 + occ * 0.9) * gpCoverSoft, 1.5 * gpCoverSoft, 14.0 * gpCoverSoft) * ts;
         e = texture(rainCoverCmp, vec3(uv, ref)) * 0.8;
         e += texture(rainCoverCmp, vec3(uv + vec2(0.81, 0.31) * rad, ref)) * 0.8;
         e += texture(rainCoverCmp, vec3(uv + vec2(-0.31, 0.81) * rad, ref)) * 0.8;
@@ -836,6 +839,10 @@ vec3 GpSeasonGrass(vec3 c, int cls) {
 // the slope it holds on (thin snow only on the flat, deep snow to about 60
 // degrees); patchy while it is thin; not under roofs (the rain's cover map),
 // thinner under trees; not on men or vehicles (seasonObj.z), nor glass or sea
+// (how much of a man's or vehicle's snow here is what is caked low on it, set by
+// GpSnowCover for GpSnowColour: only that turns to slush and mud in the spring,
+// mud doesn't fall from the sky; Yev 12-02)
+float gpSnowLow = 0.0;
 float GpSnowCover(vec3 p, vec3 nGeo, vec3 nrm, int cls, bool ground, float lum, vec2 uv, vec3 nFace) {
     // (men and vehicles (seasonObj.w < 0.5): the snow they had at the mission's
     // start (seasonObj.z), not the weather's now; what has settled on them since
@@ -902,11 +909,15 @@ float GpSnowCover(vec3 p, vec3 nGeo, vec3 nrm, int cls, bool ground, float lum, 
         if (manR) {
             float flag = vSnowRest.x;
             bool held = vSnowRest.z > 9.5;
-            if (flag > 2.5 || held) {
-                if (skySeason3.w < 0.5) return 0.0;
-                snowK *= 0.5;
+            // (his head, 5 (faded over his neck, so no edge), and what he
+            // holds: clean; in a snowstorm's start a little; Yev 12-02)
+            float headK = smoothstep(2.1, 4.9, flag);
+            if (held) headK = 1.0;
+            if (headK > 0.0) {
+                snowK *= 1.0 - headK * (skySeason3.w < 0.5 ? 1.0 : 0.7);
+                if (snowK <= 0.0) return 0.0;
             }
-            upR = max(upR, clamp(flag - 1.0, 0.0, 1.0) * 0.6);
+            upR = max(upR, clamp(min(flag, 2.0) - 1.0, 0.0, 1.0) * 0.6 * (1.0 - headK));
             armR = vSnowBody.w > 3.5 ? clamp(vSnowBody.w - 4.0, 0.0, 1.0) : 0.0;
         }
         slope = St > 0.002 ? smoothstep(thrS - soft, thrS + soft, upR + (nz - 0.5) * (manR ? 0.3 : 0.14)) : 0.0;
@@ -940,10 +951,11 @@ float GpSnowCover(vec3 p, vec3 nGeo, vec3 nrm, int cls, bool ground, float lum, 
         if (wheelR >= 0.0) rubber = smoothstep(0.62, 0.92, wheelR + (nz - 0.5) * 0.14); // (a ragged edge)
         float top = man ? 0.06 + 0.12 * min(1.0, Slow + accum) : mix(0.28, 1.15, rubber); // (a man's boots: to the ankles, higher when deep)
         float above = rest ? vSnowRest.z : wp.y - seasonObj.y; // (on the model as made: a man lying down keeps it on his boots)
-        float low = wheelR >= 0.0 ? mix(0.18, 1.0, rubber) : 1.0 - smoothstep(top, top + (man ? 0.15 : 0.35), above); // (the hub: a little spatter)
+        float low = wheelR >= 0.0 ? mix(0.45, 1.0, rubber) : 1.0 - smoothstep(top, top + (man ? 0.15 : 0.35), above); // (the hub: a little spatter)
         float fine = gpNoise(uv * 41.0 + 5.0);
         float caked = man ? low * smoothstep(0.3, 0.65, nz * 0.6 + fine * 0.4 + Slow * 0.25) * mix(0.75, 1.0, Slow) / max(snowK, 0.45)
-                          : low * smoothstep(0.5, 0.8, nz * 0.6 + fine * 0.4 + Slow * 0.15 + rubber * 0.3) * mix(0.2, 0.8, rubber);
+                          : low * smoothstep(0.5, 0.8, nz * 0.6 + fine * 0.4 + Slow * 0.15 + rubber * 0.3) * mix(wheelR >= 0.0 ? 0.35 : 0.2, 0.8, rubber); // (hubs: between clean and caked; Yev 12-02)
+        gpSnowLow = caked * low / max(caked * low + slope * (1.0 - low), 1e-4);
         slope = mix(slope, caked, low); // (by the wheel's own pattern only: nothing by which way it faces)
     }
     // (thin: in patches, the texture's dark hollows first; deep: all over)
@@ -956,7 +968,10 @@ float GpSnowCover(vec3 p, vec3 nGeo, vec3 nrm, int cls, bool ground, float lum, 
     // in that cover map, and as it sways it would flicker in and out: not trees)
     if (!plant && !moving) {
         float occ;
-        float expo = GpRainExposure(p + nGeo * 0.05, dist < 25.0, occ);
+        gpCoverSoft = 3.0;
+        float expo = GpRainExposure(p + nGeo * 0.05, true, occ);
+        gpCoverSoft = 1.0;
+        expo = smoothstep(0.0, 0.8, expo);
         cov *= ground || cls == 8 || cls == 4 ? mix(0.3, 1.0, expo) : expo;
     }
     // (melting: greyer, broken up, the dark ground coming through)
@@ -978,11 +993,13 @@ float GpSnowCover(vec3 p, vec3 nGeo, vec3 nrm, int cls, bool ground, float lum, 
 vec3 GpSnowColour(vec3 tex, vec3 p) {
     vec3 sn = vec3(0.90, 0.92, 0.96) * (0.93 + 0.14 * dot(tex, vec3(0.30, 0.59, 0.11)));
     // (men and vehicles late in the winter: slush, then mud; Yev 12-01)
-    if (seasonObj.w < 0.5 && skySeason3.y + skySeason3.z > 0.0) {
+    if (seasonObj.w < 0.5 && skySeason3.y + skySeason3.z > 0.0 && gpSnowLow > 0.0) {
         float g = dot(tex, vec3(0.30, 0.59, 0.11));
+        vec3 top = mix(sn, sn * vec3(0.80, 0.81, 0.82), clamp(skySeason3.y * 1.6, 0.0, 1.0)); // (on top: wet snow, still white)
         vec3 c = mix(sn, vec3(0.50, 0.47, 0.42) * (0.9 + 0.2 * g), clamp(skySeason3.y * 1.6, 0.0, 1.0));
-        return mix(c, vec3(0.25, 0.20, 0.14) * (0.8 + 0.3 * g), smoothstep(0.0, 0.3, skySeason3.z));
+        return mix(top, mix(c, vec3(0.25, 0.20, 0.14) * (0.8 + 0.3 * g), smoothstep(0.0, 0.3, skySeason3.z)), gpSnowLow);
     }
+    if (seasonObj.w < 0.5 && skySeason3.y > 0.0) return mix(sn, sn * vec3(0.80, 0.81, 0.82), clamp(skySeason3.y * 1.6, 0.0, 1.0));
     return mix(sn, sn * vec3(0.78, 0.79, 0.80), seasonObj.w < 0.5 ? 0.0 : skySeason2.z * 0.6);
 }
 // mud: dark wet earth, the texture's grain a little through it
@@ -1026,9 +1043,12 @@ vec3 GpBodyDirt(vec2 uv, float lum) {
     // (the tyres' outsides as before; the hubs, nearer the middle, cleaner: the
     // paint muddied only low down; wet round the mud; Yev 12-01)
     float top = mix(0.28, 1.2, rubber);
-    float low = wheelR >= 0.0 ? mix(0.18, 1.0, rubber) : 1.0 - smoothstep(top, top + 0.4, vSnowRest.z); // (the hub: a little spatter)
+    float low = wheelR >= 0.0 ? mix(0.45, 1.0, rubber) : 1.0 - smoothstep(top, top + 0.4, vSnowRest.z); // (the hub: a little spatter)
     float fine = gpNoise(uv * 41.0 + 9.0);
-    float m = low * smoothstep(0.45, 0.75, nz * 0.6 + fine * 0.4 + seasonObj2.x * 0.25 + rubber * 0.2) * mix(0.2, 0.9, rubber);
+    float m = low * smoothstep(0.45, 0.75, nz * 0.6 + fine * 0.4 + seasonObj2.x * 0.25 + rubber * 0.2) * mix(wheelR >= 0.0 ? 0.35 : 0.2, 0.9, rubber);
+    // (not on its tops above the running gear: mud is thrown up, it doesn't
+    // fall; Yev 12-02)
+    if (wheelR < 0.0) m *= 1.0 - smoothstep(0.55, 0.85, vSnowRest.y) * smoothstep(0.5, 0.9, vSnowRest.z);
     m = clamp(m * min(1.0, seasonObj2.x * 1.4), 0.0, 1.0);
     float wet = wheelR >= 0.0 ? max(ring * min(1.0, seasonObj2.x * 1.4), ring * thawWet) * 0.8
                               : (1.0 - smoothstep(top + 0.05, top + 0.55, vSnowRest.z)) * (1.0 - m) * min(1.0, seasonObj2.x * 1.4) * 0.6;
@@ -5708,8 +5728,11 @@ void EngineGL33::ApplySceneGrade()
         sunny = (1.0f - night) * up * std::clamp(GLandscape->SkyThrough(), 0.0f, 1.0f);
     }
     static const float satTune = std::getenv("GHOSTPOINT_SATURATION") ? static_cast<float>(std::atof(std::getenv("GHOSTPOINT_SATURATION"))) : -1.0f;
-    const float sat = satTune >= 0 ? satTune : 1.06f - 0.16f * sunny;
-    glUniform4f(_gradeLocGrade, 0.20f, sat, glow, 0.0f);
+    // (under cloud and in the rain: duller and flatter, as an overcast day is;
+    // the boost for dull light was for dusk, not for grey weather; Yev 12-02)
+    const float cloud = GLandscape ? (1.0f - night) * (1.0f - std::clamp(GLandscape->SkyThrough(), 0.0f, 1.0f)) : 0.0f;
+    const float sat = satTune >= 0 ? satTune : 1.06f - 0.16f * sunny - 0.24f * cloud;
+    glUniform4f(_gradeLocGrade, 0.20f - 0.12f * cloud, sat, glow, 0.0f);
     glActiveTexture(GL_TEXTURE1);
     glBindTexture(GL_TEXTURE_2D, _gradeTex[1]);
     glActiveTexture(GL_TEXTURE0);

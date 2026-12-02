@@ -691,6 +691,9 @@ const TextureGL33* EngineGL33::WinterVariant(const TextureGL33* tex)
     const float snow = season.missionStart >= 0 ? season.snowStart : season.snow;
     if (!(force && force[0] == '1') && snow < 0.25f)
         return nullptr;
+    // (from 15 March everyone's back in summer camo, whatever snow is left; Yev 12-02)
+    if (!(force && force[0] == '1') && season.day >= 73.0f && season.day < 274.0f)
+        return nullptr;
     TextureGL33* winter = static_cast<TextureGL33*>(tex->_winterTex.GetRef());
     if (_textBank)
         _textBank->UseMipmap(winter, 0, 0);

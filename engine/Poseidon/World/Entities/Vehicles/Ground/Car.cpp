@@ -1,4 +1,5 @@
 #include <Poseidon/Graphics/Rendering/Effects/EffectTuning.hpp>
+#include <Poseidon/Graphics/Rendering/Effects/VehicleSnowSpray.hpp>
 #include <Poseidon/Core/Global.hpp>
 #include <Poseidon/Core/Application.hpp>
 #include <Poseidon/Input/InputSubsystem.hpp>
@@ -386,6 +387,10 @@ Car::Car(VehicleType* name, Person* driver)
     _rightDust.SetAlpha(0.25);
     EffectTuning::TuneVehicleDust(_leftDust);
     EffectTuning::TuneVehicleDust(_rightDust);
+    EffectTuning::TuneVehicleSnowMist(_leftSnow);
+    EffectTuning::TuneVehicleSnowMist(_rightSnow);
+    EffectTuning::TuneVehicleSnowClumps(_leftClumps);
+    EffectTuning::TuneVehicleSnowClumps(_rightClumps);
 
     _head.SetPars("Land");
     _head.Init(Type()->_pilotPos - Vector3(0, 0.2, 0), Type()->_pilotPos, this);
@@ -1770,8 +1775,18 @@ void Car::Simulate(float deltaT, SimulationImportance prec)
                 // color.SetA(0.3);
                 _leftDust.SetColor(color);
                 _rightDust.SetColor(color);
+                // (in the snow: little dust, powder and clumps behind the wheels; Yev 12-02)
+                const float snowK = EffectTuning::VehicleSnowGround();
+                density *= 1.0f - 0.85f * snowK;
                 _leftDust.Simulate(lPos + _speed * 0.2f, _speed * 0.5f, density, deltaT);
                 _rightDust.Simulate(rPos + _speed * 0.2f, _speed * 0.5f, density, deltaT);
+                if (snowK > 0.01f)
+                {
+                    const Vector3 lBack = PositionModelToWorld(_track.BackLeftPos() + Vector3(-0.2f, 0.1f, -0.3f));
+                    const Vector3 rBack = PositionModelToWorld(_track.BackRightPos() + Vector3(+0.2f, 0.1f, -0.3f));
+                    EffectTuning::SimulateVehicleSnow(_leftSnow, _leftClumps, lBack, _speed, speedSize, snowK, deltaT);
+                    EffectTuning::SimulateVehicleSnow(_rightSnow, _rightClumps, rBack, _speed, speedSize, snowK, deltaT);
+                }
             }
 
             SimulateExhaust(deltaT, prec);

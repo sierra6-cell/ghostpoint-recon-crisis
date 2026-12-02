@@ -1,5 +1,6 @@
 #include <cstdlib>
 #include <Poseidon/Graphics/Rendering/Effects/EffectTuning.hpp>
+#include <Poseidon/Graphics/Rendering/Effects/VehicleSnowSpray.hpp>
 #include <Poseidon/Core/Global.hpp>
 #include <Poseidon/Core/Application.hpp>
 #include <Poseidon/World/Scene/Thing.hpp>
@@ -80,6 +81,10 @@ Tank::Tank(VehicleType* name, Person* driver)
     _fireDust.SetSize(1, 2);
     EffectTuning::TuneVehicleDust(_leftDust);
     EffectTuning::TuneVehicleDust(_rightDust);
+    EffectTuning::TuneVehicleSnowMist(_leftSnow);
+    EffectTuning::TuneVehicleSnowMist(_rightSnow);
+    EffectTuning::TuneVehicleSnowClumps(_leftClumps);
+    EffectTuning::TuneVehicleSnowClumps(_rightClumps);
 
     _head.SetPars("Land");
     _head.Init(Type()->_pilotPos - Vector3(0, 0.2f, 0), Type()->_pilotPos, this);
@@ -1984,6 +1989,15 @@ void Tank::Simulate(float deltaT, SimulationImportance prec)
                 Color color = GroundDustColor(lPos) * dustColor + Color(0.5f, 0.5f, 0.5f) * (1 - dustColor);
                 _leftDust.SetColor(color);
                 _rightDust.SetColor(color);
+                // (in the snow: little dust, powder and clumps behind the tracks; Yev 12-02)
+                const float snowK = EffectTuning::VehicleSnowGround();
+                lDensity *= 1.0f - 0.85f * snowK;
+                rDensity *= 1.0f - 0.85f * snowK;
+                if (snowK > 0.01f)
+                {
+                    EffectTuning::SimulateVehicleSnow(_leftSnow, _leftClumps, lPos - Direction() * 0.3f, _speed, speedSize, snowK, deltaT);
+                    EffectTuning::SimulateVehicleSnow(_rightSnow, _rightClumps, rPos - Direction() * 0.3f, _speed, speedSize, snowK, deltaT);
+                }
                 if (lDensity > 0.2f)
                 {
                     _leftDust.Simulate(lPos + _speed * 0.2f, Speed() * 0.25f, lDensity, deltaT);
