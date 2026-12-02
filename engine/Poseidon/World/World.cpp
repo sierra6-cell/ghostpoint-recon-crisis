@@ -2374,9 +2374,12 @@ void World::Simulate(float deltaT, bool& enableDraw)
                         // on at a rate by how far it is out (the square of it: fine
                         // aim near the middle), until the stick is brought back
                         const Transport* armour = dyn_cast<Transport>(static_cast<Object*>(cameraVehicle));
+                        // (and a helicopter's gunner, the AH-1's, the Mi-24's, the AH-64's,
+                        // down his sight: the same stick, Yev 12-02)
+                        const bool heliGunner = dyn_cast<Helicopter>(static_cast<Object*>(cameraVehicle)) != nullptr;
                         const bool rateAim =
                             _camType == CamGunner && armour && armour->Type()->HasDriver() && !input.IsJoystickActive() &&
-                            (dyn_cast<Tank>(static_cast<Object*>(cameraVehicle)) || (dyn_cast<Car>(static_cast<Object*>(cameraVehicle)) && armour->HasFireControl())) &&
+                            (dyn_cast<Tank>(static_cast<Object*>(cameraVehicle)) || heliGunner || (dyn_cast<Car>(static_cast<Object*>(cameraVehicle)) && armour->HasFireControl())) &&
                             FocusOn() && FocusOn()->GetPerson() == armour->Gunner();
                         if (rateAim)
                         {
@@ -2392,12 +2395,19 @@ void World::Simulate(float deltaT, bool& enableDraw)
                                 const float a = std::max(std::fabs(s) - dead, 0.0f) / (1 - dead);
                                 return (s < 0 ? -1.0f : 1.0f) * a * a * MaxRate;
                             };
-                            // (from where the gun looks now: the sight is the gun)
-                            cursorDir = GScene->GetCamera()->Direction();
+                            // (from where the gun looks now: the sight is the gun; a
+                            // helicopter's gunner from where his aim already is, held
+                            // in the world: his sight sits off the gun's bore, and taken
+                            // from it his aim crept away by itself, Yev 12-01)
+                            if (!heliGunner)
+                            {
+                                cursorDir = GScene->GetCamera()->Direction();
+                            }
                             // (the turret follows its aim at 4x the gap a second, Turret::
                             // MoveWeapons: the aim put that far ahead, it turns at the rate)
-                            moveX = rate(_aimStickX) / 4;
-                            moveY = rate(_aimStickY) / 4;
+                            // (the helicopter's: his aim itself turned at the rate)
+                            moveX = heliGunner ? rate(_aimStickX) * noAccDeltaT : rate(_aimStickX) / 4;
+                            moveY = heliGunner ? rate(_aimStickY) * noAccDeltaT : rate(_aimStickY) / 4;
                         }
                         else
                         {

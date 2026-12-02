@@ -1125,6 +1125,16 @@ void EntityAI::TrackTargets(TargetList& res, AIUnit* unit, int canSee, bool init
         {
             visibleAccuracy *= IsJet(this) ? EffectTuning::JetSightSpotting : EffectTuning::HeliSightSpotting;
         }
+        // a thermal sight (FLIR) on something warm (men, a running engine, a
+        // gun just fired): its shape stands out, made out and told whose it is
+        // from much further, as its real sights do (about three times as far;
+        // Yev 12-02: thermal-sighted gunners could hardly tell targets apart)
+        if (mySensor >= NightFLIR && visibleAccuracy > 0 &&
+            (ai->GetType()->IsKindOf(GWorld->Preloaded(VTypeMan)) || ai->EngineIsOn() ||
+             Glob.time - ai->GetLastShotTime() < 10))
+        {
+            visibleAccuracy *= EffectTuning::FlirIdentify;
+        }
         if (marked)
         {
             visibleAccuracy = std::max(visibleAccuracy, 4.0f);

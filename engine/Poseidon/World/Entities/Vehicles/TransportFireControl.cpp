@@ -2661,7 +2661,11 @@ bool Transport::SightLockAt(Vector3Par eye, Vector3Par dir)
         const WeaponModeType* mode = GetWeaponMode(w);
         gun = mode && mode->_ammo && mode->_ammo->_simulation == AmmoShotBullet;
     }
-    if (group)
+    // (the Mi-24's sight, fire control 12: it holds its point on the ground
+    // against the helicopter's own movement, and tracks nothing that moves;
+    // Yev 12-02)
+    const bool pointOnly = Type()->_fireControl == 12 && !Type()->_par->FindEntry("pilotSightLock"); // (not the Ka-50's Shkval)
+    if (group && !pointOnly)
     {
         const TargetList& targets = group->GetTargetList();
         for (int i = 0; i < targets.Size(); i++)
