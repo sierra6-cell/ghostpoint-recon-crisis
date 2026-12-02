@@ -158,6 +158,11 @@ public:
 	void SetFaceAnimation(int phase) {_forceWinkPhase = phase;}
 
 	void SetFace(const HeadType &type, bool women, LODShape *lShape, RString name, RString player = "");
+	// a named character's own face on a Ghost Recon head (CfgFaces >> name >>
+	// grTexture, or grTextureHelmet when his model wears a helmet: its straps
+	// painted on; its blinking one, "b" before the extension, beside it): false,
+	// the face kept, when it has none (Yev 12-02)
+	bool SetGRFace(const HeadType &type, LODShape *lShape, RString name, bool helmet);
 	RString GetFaceTextureName() const;
 	void SetGlasses(const HeadType &type, LODShape *lShape, RString name);
 	void SetForceMimic(RStringB name);
