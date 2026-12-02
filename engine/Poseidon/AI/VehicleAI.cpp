@@ -565,7 +565,7 @@ void EntityAIType::Load(const ParamEntry& par)
         int smoke = 0;
         for (int i = 0; i < _magazines.Size(); i++)
         {
-            smoke += _magazines[i] && strnicmp(_magazines[i]->GetName(), "SmokeShell", 10) == 0 ? 1 : 0;
+            smoke += _magazines[i] && stricmp(_magazines[i]->GetName(), "SmokeShell") == 0 ? 1 : 0; // (white: a marker not counted)
         }
         for (; smoke < 2; smoke++)
         {

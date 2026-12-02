@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <Poseidon/Core/Application.hpp>
 #include <Poseidon/Core/Config/EngineConfig.hpp>
 #include <Poseidon/Core/Config/UserConfig.hpp>
@@ -2600,6 +2601,32 @@ DEFINE_FAST_ALLOCATOR(SmokeShell)
 
 #define SMOKE_TTL 60.0F
 
+namespace
+{
+// the target markers about (SmokeShell::_marker), registered as they are made
+std::vector<const SmokeShell*> s_markers;
+} // namespace
+
+void Poseidon::ActiveMarkers(std::vector<const SmokeShell*>& out)
+{
+    out.clear();
+    for (const SmokeShell* marker : s_markers)
+    {
+        if (marker->IsMarker())
+        {
+            out.push_back(marker);
+        }
+    }
+}
+
+SmokeShell::~SmokeShell()
+{
+    if (_marker)
+    {
+        s_markers.erase(std::remove(s_markers.begin(), s_markers.end(), this), s_markers.end());
+    }
+}
+
 SmokeShell::SmokeShell(EntityAI* parent, const AmmoType* type) : base(parent, type)
 {
     _timeToLive = SMOKE_TTL;
@@ -2612,6 +2639,14 @@ SmokeShell::SmokeShell(EntityAI* parent, const AmmoType* type) : base(parent, ty
     if (cls.FindEntry("smokeTime"))
     {
         _timeToLive = cls >> "smokeTime";
+    }
+    // a target marker for aircraft: red smoke, the IR strobe (Yev 12-02)
+    _marker = cls.FindEntry("marker") && static_cast<int>(cls >> "marker") != 0;
+    _irStrobe = cls.FindEntry("irStrobe") && static_cast<int>(cls >> "irStrobe") != 0;
+    if (_marker)
+    {
+        _markerSide = parent ? parent->GetTargetSide() : TSideUnknown;
+        s_markers.push_back(this);
     }
 }
 
@@ -2673,7 +2708,25 @@ void SmokeShell::Simulate(float deltaT, SimulationImportance prec)
     }
 
     Move(position);
-    if (!_onImpact || _landed)
+    if (_irStrobe)
+    {
+        // the IR strobe: no smoke; a flash a tenth of a second long once a
+        // second, seen only through NVGs and thermal sights (Yev 12-02)
+        _age += deltaT;
+        if (!_strobe && GScene)
+        {
+            _strobe = new LightPointOnVehicle(GScene->Preloaded(SphereLight), Color(0.9, 0.95, 1), Color(HBlack), this,
+                                              Vector3(0, 0.1f, 0));
+            GScene->AddLight(_strobe);
+        }
+        if (_strobe)
+        {
+            const bool flash = std::fmod(_age, 1.0f) < 0.1f;
+            const bool seen = GEngine && (GEngine->GetNightVision() || GEngine->GetThermal() != 0);
+            _strobe->SetBrightness(flash && seen ? 3.0f : 0.0f);
+        }
+    }
+    else if (!_onImpact || _landed)
     {
         _smoke.Simulate(Position(), Speed(), deltaT, prec);
     }

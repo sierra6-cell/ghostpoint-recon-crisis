@@ -293,6 +293,23 @@ void World::DrawWeaponLasers()
         const Vector3 side = cam.DirectionAside() * (EffectTuning::LaserDotSize * 0.5f);
         GEngine->DrawLine3D(to - side, to + side, dot, spec, true);
     }
+    // the AH-64A's and D's designating laser (Helicopter::LaserDesignating),
+    // the same through night vision, a little thicker (Yev 12-02)
+    for (int i = 0; i < _vehicles.Size(); i++)
+    {
+        const Helicopter* heli = dyn_cast<Helicopter>(_vehicles.Get(i));
+        Vector3 from, to;
+        if (!heli || heli->Position().Distance2(cam.Position()) > Square(8000.0f) || !heli->LaserDesignating(from, to))
+        {
+            continue;
+        }
+        GEngine->SetLine3DWidth(EffectTuning::LaserWidth * 3 * pixelsPerMetre, EffectTuning::LaserMinPixels,
+                                EffectTuning::LaserMaxPixels);
+        GEngine->DrawLine3D(from, to, beam, spec, true);
+        GEngine->SetLine3DWidth(EffectTuning::LaserDotSize * 2 * pixelsPerMetre, 2, 24);
+        const Vector3 side = cam.DirectionAside() * EffectTuning::LaserDotSize;
+        GEngine->DrawLine3D(to - side, to + side, dot, spec, true);
+    }
     GEngine->ResetLine3DWidth();
 }
 

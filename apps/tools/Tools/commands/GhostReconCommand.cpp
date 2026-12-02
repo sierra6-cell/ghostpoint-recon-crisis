@@ -20076,6 +20076,29 @@ const char* GuidedAmmoConfig =
     "\tclass AT6: Hellfire\n\t{\n\t\tirLock=0;\n\t\tlaserLock=0;\n\t\tmanualControl=1;\n\t\tmaxControlRange=5000;\n"
     "\t\tmaxSpeed=400;\n\t\tmaneuvrability=10;\n\t\tminRange=400;\n\t\tminRangeProbab=0.6;\n\t\tmidRange=2500;\n\t\tmidRangeProbab=0.9;\n\t\tmaxRange=5000;\n\t\tmaxRangeProbab=0.6;\n\t};\n";
 
+// Target markers for aircraft (Yev 12-02): red smoke, thrown or fired from
+// the M203 (GR_M203SmokeRed: added to the M203's rounds by the engine, beside
+// its white smoke), and the US IR strobe (GR_IRStrobe: thrown, a hand
+// grenade's body, a flashing light seen only through NVGs and thermal
+// sights). Aircraft make out every unit within 50 m of one (100 m with a
+// FLIR): MarkerRegistry. In config-final (applied after every addon).
+const char* MarkerWeaponsConfig =
+    "\tclass GrenadeLauncher: Default\n\t{\n\t};\n\tclass HandGrenade: GrenadeLauncher\n\t{\n\t};\n"
+    "\tclass SmokeShell: HandGrenade\n\t{\n\t};\n"
+    "\tclass GR_IRStrobe: SmokeShell\n\t{\n\t\tammo=\"GR_IRStrobeAmmo\";\n\t\tdisplayName=\"IR strobe\";\n"
+    "\t\tdisplayNameMagazine=\"IR strobe\";\n\t\tshortNameMagazine=\"IR strobe\";\n\t};\n"
+    "\tclass Throw: GrenadeLauncher\n\t{\n\t\tmagazines[]={\"HandGrenade\",\"SmokeShell\",\"SmokeShellRed\","
+    "\"SmokeShellGreen\",\"GR_IRStrobe\"};\n\t};\n"
+    "\tclass GR_M203SmokeRed: GrenadeLauncher\n\t{\n\t\tscopeWeapon=0;\n\t\tscopeMagazine=2;\n"
+    "\t\tdisplayName=\"40 mm red smoke\";\n\t\tdisplayNameMagazine=\"40 mm red smoke\";\n"
+    "\t\tshortNameMagazine=\"Red smoke\";\n\t\tammo=\"GR_M203SmokeRedAmmo\";\n\t\tcount=1;\n\t};\n";
+const char* MarkerAmmoConfig =
+    "\tclass SmokeShellRed: SmokeShell\n\t{\n\t\tsmokeColor[]={1,0.25,0,0};\n\t\tmarker=1;\n\t};\n"
+    "\tclass GR_M203SmokeRedAmmo: SmokeShellRed\n\t{\n\t};\n"
+    // (no smoke: a light that blinks, ten minutes)
+    "\tclass GR_IRStrobeAmmo: SmokeShell\n\t{\n\t\tmodel=\"handgrenade.p3d\";\n\t\tirStrobe=1;\n\t\tmarker=1;\n"
+    "\t\tsmokeTime=600;\n\t};\n";
+
 const char* M203RoundsConfig =
     "\tclass GR_M203Smoke: GrenadeLauncher\n\t{\n\t\tscopeWeapon=0;\n\t\tscopeMagazine=2;\n"
     "\t\tdisplayName=\"40 mm smoke\";\n\t\tdisplayNameMagazine=\"40 mm smoke\";\n\t\tshortNameMagazine=\"Smoke\";\n"
@@ -28954,7 +28977,7 @@ void SetupMod(CLI::App& gr)
                                  "\t\tmagazineReloadTime=60;\n\t\tcanLock=2;\n\t\tinitSpeed=30;\n\t\tmaxLeadSpeed=600;\n"
                                  "\t\tsound[]={\"Weapons\\Missile\",0.0316228,1};\n"
                                  "\t\taiRateOfFire=5;\n\t\taiRateOfFireDistance=5000;\n\t};\n";
-                        final << "};\n";
+                        final << MarkerWeaponsConfig << "};\n";
                         // (the KPVT's round: a 14.5 mm, three times a 12.7's blow; the S-5M:
                         // high explosive, its blast wider, little against armour)
                         final << "class CfgAmmo\n{\n\tclass Default\n\t{\n\t};\n\tclass BulletSingle: Default\n\t{\n\t};\n"
@@ -29017,7 +29040,7 @@ void SetupMod(CLI::App& gr)
                                  "\t\tsideAirFriction=0.0426;\n\t\ttimeToLive=35;\n\t\tmaxControlRange=10000;\n"
                                  "\t\tflightSpin=5;\n\t\tcorkscrew=0.15;\n\t\tcorkscrewSpin=1.5;\n\t\tarmourPenetration=900;\n"
                               << (GTowJets.empty() ? std::string() : "\t\tmodel=\"tow2\";\n" + GTowJets) << "\t};\n"
-                              << ArmourPenetrationAmmo << "};\n";
+                              << ArmourPenetrationAmmo << MarkerAmmoConfig << "};\n";
                         // the selections the engine shows and hides on their own in the
                         // models the mod writes (MLODs: their sections split along them
                         // as they load, ShapeAdapter): the helicopters' still and blurred

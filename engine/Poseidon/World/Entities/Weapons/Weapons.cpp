@@ -536,6 +536,25 @@ void MuzzleType::Init(const ParamEntry& cls, const WeaponType* weapon)
             _magazines[i] = MagazineTypes.New(magazine);
         }
     }
+    // (the M203's red smoke beside its white: a target marker for aircraft,
+    // in config-final, the launchers' own lists in the addon; Yev 12-02)
+    for (int i = 0; i < _magazines.Size(); i++)
+    {
+        if (_magazines[i] && stricmp(_magazines[i]->GetName(), "GR_M203Smoke") == 0 &&
+            (Pars >> "CfgWeapons").FindEntry("GR_M203SmokeRed"))
+        {
+            bool listed = false;
+            for (int j = 0; j < _magazines.Size(); j++)
+            {
+                listed = listed || (_magazines[j] && stricmp(_magazines[j]->GetName(), "GR_M203SmokeRed") == 0);
+            }
+            if (!listed)
+            {
+                _magazines.Add(MagazineTypes.New("GR_M203SmokeRed"));
+            }
+            break;
+        }
+    }
     if (_magazines.Size() > 0)
     {
         _typicalMagazine = _magazines[0];

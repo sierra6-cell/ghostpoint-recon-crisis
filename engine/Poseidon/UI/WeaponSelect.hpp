@@ -86,6 +86,7 @@ struct Loadout
     std::string kit;
     std::vector<std::string> weapons;
     std::vector<std::vector<int>> counts;
+    std::vector<int> markers; // target markers for aircraft: red smoke, IR strobes (Yev 12-02)
 };
 // The next OpenFor starts each soldier on these (his class, as the kit
 // filter allows; each weapon still on offer, with its attachments).

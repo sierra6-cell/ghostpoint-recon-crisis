@@ -13,6 +13,8 @@
 #include <Poseidon/World/Terrain/Landscape.hpp>
 #include <Poseidon/Graphics/Rendering/Effects/EffectTuning.hpp>
 #include <Poseidon/World/Terrain/Visibility.hpp>
+#include <Poseidon/World/Entities/Weapons/Shots.hpp>
+#include <Poseidon/World/Entities/Vehicles/Air/Helicopter.hpp>
 #include <cmath>
 #include <unordered_map>
 #include <Poseidon/Foundation/Common/FltOpts.hpp>
@@ -588,6 +590,24 @@ void EntityAI::AddNewTargets(TargetList& res, bool initialize)
 
     float irRange = GetType()->HasRadar() ? GetType()->GetIRScanRange() : 0.0f;
     const float maxVisibility2 = Square(floatMax(TACTICAL_VISIBILITY, irRange));
+    // (an aircraft: units by a marker of its side's (red smoke, an IR strobe)
+    // taken on from as far as it can see the marker; Yev 12-02)
+    std::vector<const SmokeShell*> markers;
+    if (GetType()->GetKind() == VAir)
+    {
+        ActiveMarkers(markers);
+    }
+    auto nearMarker = [&](Vector3Par at)
+    {
+        for (const SmokeShell* marker : markers)
+        {
+            if (marker->Position().DistanceXZ2(at) < Square(100.0f) && marker->Position().Distance2(Position()) < Square(4000.0f))
+            {
+                return true;
+            }
+        }
+        return false;
+    };
 
     int nv = GLOB_WORLD->NVehicles();
     int nb = GLOB_WORLD->NBuildings();
@@ -595,7 +615,7 @@ void EntityAI::AddNewTargets(TargetList& res, bool initialize)
     {
         Vehicle* vehicle = i < nv ? GLOB_WORLD->GetVehicle(i) : GLOB_WORLD->GetBuilding(i - nv);
         float dist2 = vehicle->Position().Distance2Inline(Position());
-        if (dist2 > maxVisibility2)
+        if (dist2 > maxVisibility2 && !nearMarker(vehicle->Position()))
         {
             continue;
         }
@@ -606,7 +626,7 @@ void EntityAI::AddNewTargets(TargetList& res, bool initialize)
         }
 
         const EntityAIType* type = ai->GetType();
-        if (dist2 > Square(TACTICAL_VISIBILITY))
+        if (dist2 > Square(TACTICAL_VISIBILITY) && !nearMarker(ai->Position()))
         {
             if (!type->GetIRTarget() || !GetType()->GetIRScanGround() && !ai->Airborne())
             {
@@ -842,6 +862,16 @@ void EntityAI::TrackTargets(TargetList& res, AIUnit* unit, int canSee, bool init
 
     saturateMax(maxDist, irRange);
     saturateMax(maxDist, TACTICAL_VISIBILITY);
+    // (an aircraft with a marker of its side out: as far as it can see that)
+    if (GetType()->GetKind() == VAir)
+    {
+        std::vector<const SmokeShell*> out;
+        ActiveMarkers(out);
+        if (!out.empty())
+        {
+            saturateMax(maxDist, 4000.0f);
+        }
+    }
 
     const LightSun* sun = GScene->MainLight();
     float night = sun->NightEffect();
@@ -870,6 +900,16 @@ void EntityAI::TrackTargets(TargetList& res, AIUnit* unit, int canSee, bool init
         }
     }
 
+    // the target markers out (red smoke, IR strobes), for an aircraft's eyes
+    std::vector<const SmokeShell*> markers;
+    if (GetType()->GetKind() == VAir)
+    {
+        ActiveMarkers(markers);
+    }
+    const int mySensor = NightSensorOf(GetType());
+    // (night vision, the crew's goggles or an image intensifier: an AH-64's laser seen)
+    const bool seesLaser = GScene->MainLight()->NightEffect() > 0.3f &&
+                           ((unit->GetPerson()->IsNVEnabled() && unit->GetPerson()->IsNVWanted()) || mySensor == NightNV);
     Vector3 wepDir = Direction();
     if (_currentWeapon >= 0)
     {
@@ -908,6 +948,39 @@ void EntityAI::TrackTargets(TargetList& res, AIUnit* unit, int canSee, bool init
             continue;
         }
 
+        // an aircraft, the target by a marker its own side has put out (red
+        // smoke, seen by day or through a FLIR; an IR strobe, through NVGs or a
+        // FLIR): every unit within 50 m of it (100 m with a FLIR) made out at
+        // once (Yev 12-02)
+        bool marked = false;
+        for (const SmokeShell* marker : markers)
+        {
+            if (!center->IsFriendly(marker->MarkerSide()) ||
+                (marker->IsInfrared() ? mySensor < NightNV : night > 0.7f && mySensor < NightFLIR) ||
+                marker->Position().Distance2(Position()) > Square(4000.0f))
+            {
+                continue;
+            }
+            const float radius = mySensor >= NightFLIR ? 100.0f : 50.0f;
+            if (marker->Position().DistanceXZ2(ai->Position()) < Square(radius))
+            {
+                marked = true;
+                break;
+            }
+        }
+        // an AH-64 lasing (Helicopter::LaserDesignating): its beam seen
+        // through night vision at night, the aircraft given away, where it is
+        // made out (Yev 12-02)
+        if (!marked && seesLaser)
+        {
+            Vector3 beamFrom, beamTo;
+            const Helicopter* heli = dyn_cast<const Helicopter>(ai);
+            if (heli && heli->LaserDesignating(beamFrom, beamTo) && beamFrom.Distance2(Position()) < Square(6000.0f) &&
+                GWorld->Visibility(unit, ai) > 0.3f)
+            {
+                marked = true;
+            }
+        }
         bool laserContact = (ai->GetType()->GetLaserTarget() && GetType()->GetLaserScanner());
         bool radarContact = (dist2 < Square(irRange) && ai->GetType()->GetIRTarget() &&
                              (GetType()->GetIRScanGround() || ai->Airborne()));
@@ -1025,6 +1098,10 @@ void EntityAI::TrackTargets(TargetList& res, AIUnit* unit, int canSee, bool init
             !ai->GetType()->IsKindOf(GWorld->Preloaded(VTypeMan)))
         {
             visibleAccuracy *= IsJet(this) ? EffectTuning::JetSightSpotting : EffectTuning::HeliSightSpotting;
+        }
+        if (marked)
+        {
+            visibleAccuracy = std::max(visibleAccuracy, 4.0f);
         }
         float visibleSideAccuracy = floatMin(visibleAccuracy * 0.15f, 4);
 
@@ -1189,10 +1266,20 @@ void EntityAI::TrackTargets(TargetList& res, AIUnit* unit, int canSee, bool init
             hidden = 1;
         }
 
+        // (marked for it: seen, where it is, at once)
+        if (marked)
+        {
+            actSpotability = 4;
+            spotError = 0;
+        }
         saturateMin(actSpotability, 4);
         float newSpotability = actSpotability;
 
         float newSideAccuracy = fadingSideAccuracy;
+        if (marked)
+        {
+            saturateMax(newSideAccuracy, 1.6f);
+        }
 
         float sensorFire = floatMax(visibleFire, audibleFire);
         if (sensorFire > 0.8f)

@@ -373,9 +373,21 @@ protected:
 	// (a mortar's: smoking once it lands, not on its way (config smokeOnImpact))
 	bool _onImpact = false;
 	bool _landed = false;
+	// a target marker (config marker=1: red smoke, the IR strobe): aircraft make
+	// out every unit about it (ActiveMarkers); the strobe (irStrobe=1) no
+	// smoke, a light blinking once a second, seen only through NVGs and FLIR
+	bool _marker = false;
+	bool _irStrobe = false;
+	TargetSide _markerSide = TSideUnknown;
+	float _age = 0;
+	Ref<LightPointOnVehicle> _strobe;
 
 public:
 	SmokeShell( EntityAI *parent, const AmmoType *type );
+	~SmokeShell();
+	bool IsMarker() const {return _marker && (_landed || _speed.SquareSize() < 1);}
+	bool IsInfrared() const {return _irStrobe;}
+	TargetSide MarkerSide() const {return _markerSide;}
 	void Simulate( float deltaT, SimulationImportance prec ) override;
 
 	LSError Serialize(ParamArchive &ar) override;
@@ -384,6 +396,9 @@ public:
 	USE_FAST_ALLOCATOR
 };
 
+// The target markers out now (red smoke, IR strobes; SmokeShell::IsMarker),
+// for the aircraft's eyes (EntityAI::TrackTargets; Yev 12-02).
+void ActiveMarkers(std::vector<const SmokeShell*>& out);
 Shot *NewShot( EntityAI *parent, const AmmoType *type, Object *target );
 // sparks off metal where a round struck
 void HitSparks(Vector3Par pos, Vector3Par travel, float count);

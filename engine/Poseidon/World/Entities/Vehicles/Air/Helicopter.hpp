@@ -296,6 +296,14 @@ class Helicopter: public Transport
 
 	bool IsVirtual( CameraType camType ) const override {return true;}
 	bool HasFlares( CameraType camType ) const override;
+	// the AH-64A's and D's laser (the TADS's), designating for its Hellfires: on
+	// while one it fired is on its way, or its gunner holds a point with them
+	// selected; seen through night vision (World::DrawWeaponLasers), and giving
+	// the aircraft away to those who see it (Yev 12-02). The Longbow guides its
+	// Hellfire Ls by its radar: no laser.
+public:
+	bool LaserDesignating(Vector3& from, Vector3& to) const;
+protected:
 
 	Matrix4 InsideCamera( CameraType camType ) const override;
 	int InsideLOD( CameraType camType ) const override;

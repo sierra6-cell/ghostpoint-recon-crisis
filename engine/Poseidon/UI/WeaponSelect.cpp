@@ -76,12 +76,42 @@ struct Entry
     std::string kit;    // "Rifleman" (the one picked for him)
     std::string ownKit; // his soldier class's
     Slot slots[KindCount];
+    int markers[2] = {0, 0};    // target markers he carries: red smoke, IR strobes (Markers)
+    int markersHad[2] = {0, 0}; // (what he had as the screen opened)
 };
+
+// Target markers a soldier may carry for aircraft (Yev 12-02): red smoke
+// (either side's), the IR strobe (the US's), at most MaxMarkers of each.
+struct MarkerKind
+{
+    const char* magazine;
+    const char* label;
+    bool westOnly;
+};
+const MarkerKind Markers[] = {{"SmokeShellRed", "Red smoke grenades", false}, {"GR_IRStrobe", "IR strobes (NVG/FLIR)", true}};
+constexpr int MarkerCount = 2;
+constexpr int MaxMarkers = 4;
 
 bool s_open = false;
 bool s_crate = false; // (open on an ammo crate: OpenCrate)
 OLink<AIGroup> s_group;
 std::string s_side;
+// (offered: its magazine in the config, and the IR strobe the West's alone)
+bool MarkerOffered(int m)
+{
+    return (Pars >> "CfgWeapons").FindEntry(Markers[m].magazine) && (!Markers[m].westOnly || s_side == "West");
+}
+// how many of marker `m` `ai` carries
+int MarkersCarried(const EntityAI* ai, int m)
+{
+    int count = 0;
+    for (int i = 0; ai && i < ai->NMagazines(); i++)
+    {
+        const Magazine* magazine = ai->GetMagazine(i);
+        count += magazine && magazine->_type && stricmp(magazine->_type->GetName(), Markers[m].magazine) == 0 ? 1 : 0;
+    }
+    return count;
+}
 std::vector<Entry> s_entries;
 bool s_savedGrab = false;
 // A briefing was shown for this mission (its gear section opens the screen,
@@ -446,7 +476,7 @@ std::vector<const MagazineType*> ExtraRounds(const WeaponType* weapon)
 {
     std::vector<const MagazineType*> extras;
     const MuzzleType* muzzle = weapon && weapon->_muzzles.Size() > 1 ? weapon->_muzzles[1].GetRef() : nullptr;
-    for (const char* name : {"Flare", "GR_M203Smoke", "GR_M203Buck"})
+    for (const char* name : {"Flare", "GR_M203Smoke", "GR_M203SmokeRed", "GR_M203Buck"})
     {
         for (int i = 0; muzzle && i < muzzle->_magazines.Size(); i++)
         {
@@ -631,6 +661,7 @@ void Close(bool apply)
                 l.weapons.push_back(slot.shown ? slot.weapons[slot.choice] : slot.current);
                 l.counts.push_back(slot.shown ? slot.counts : slot.currentCounts);
             }
+            l.markers.assign(entry.markers, entry.markers + MarkerCount);
             s_lastLoadouts.push_back(std::move(l));
         }
     }
@@ -644,6 +675,23 @@ void Close(bool apply)
                 continue;
             }
             EntityAI* ai = unit->GetPerson();
+            // his target markers, as many as picked
+            for (int m = 0; m < MarkerCount; m++)
+            {
+                if (!MarkerOffered(m) || entry.markers[m] == MarkersCarried(ai, m))
+                {
+                    continue;
+                }
+                ai->RemoveMagazines(Markers[m].magazine);
+                for (int i = 0; i < entry.markers[m]; i++)
+                {
+                    if (ai->AddMagazine(Markers[m].magazine) < 0)
+                    {
+                        ai->AddMagazine(Markers[m].magazine, true);
+                    }
+                }
+                LOG_INFO(AI, "Weapon select: {} carries {} {}", entry.name, entry.markers[m], Markers[m].magazine);
+            }
             bool changed = false;
             for (int k = 0; k < KindCount; k++)
             {
@@ -1035,6 +1083,12 @@ bool Open(AIGroup* group, bool fromBriefing)
                                                                     : std::vector<int>();
                     break;
                 }
+            }
+            // his target markers: what he has, or what he picked before
+            for (int m = 0; m < MarkerCount; m++)
+            {
+                entry.markersHad[m] = MarkersCarried(person, m);
+                entry.markers[m] = before && m < int(before->markers.size()) ? before->markers[m] : entry.markersHad[m];
             }
             entries.push_back(std::move(entry));
         }
@@ -1964,6 +2018,39 @@ void Draw()
                     }
                     ImGui::PopID();
                 }
+            }
+        }
+
+        // target markers for aircraft (Yev 12-02): red smoke, and the US's IR
+        // strobe; aircraft make out every unit within 50 m of one (100 m
+        // with a FLIR). Thrown (the grenade key); the M203's red smoke is
+        // with its rounds above.
+        {
+            ImGui::Spacing();
+            ImGui::TextColored(ImColor(Dim), "Target markers for aircraft (they see every unit within 50 m, 100 m with FLIR)");
+            for (int m = 0; m < MarkerCount; m++)
+            {
+                if (!MarkerOffered(m))
+                {
+                    entry.markers[m] = 0;
+                    continue;
+                }
+                ImGui::PushID(9000 + m);
+                ImGui::AlignTextToFramePadding();
+                ImGui::TextColored(ImColor(Dim), "  %s", Markers[m].label);
+                ImGui::SameLine(tileW * 1.5f);
+                if (ImGui::Button("-", ImVec2(32, 0)) && entry.markers[m] > 0)
+                {
+                    entry.markers[m]--;
+                }
+                ImGui::SameLine();
+                ImGui::Text("%2d", entry.markers[m]);
+                ImGui::SameLine();
+                if (ImGui::Button("+", ImVec2(32, 0)) && entry.markers[m] < MaxMarkers)
+                {
+                    entry.markers[m]++;
+                }
+                ImGui::PopID();
             }
         }
 
