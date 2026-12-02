@@ -535,18 +535,24 @@ static bool ColdMonths()
     return d >= 319.0f || d < 80.0f;
 }
 
-static bool LightlyDressed(const EntityAIType* variant)
+// A type's model file name, lower case, without folder or ".p3d"; "" if none.
+static std::string ModelBase(const EntityAIType* type)
 {
-    const ParamEntry* model = variant ? variant->GetParamEntry().FindEntry("model") : nullptr;
+    const ParamEntry* model = type ? type->GetParamEntry().FindEntry("model") : nullptr;
     if (!model)
-        return false;
+        return {};
     std::string m = (const char*)RStringB(*model);
     for (char& c : m)
         c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
     if (m.size() > 4 && m.compare(m.size() - 4, 4, ".p3d") == 0)
         m.resize(m.size() - 4);
     const size_t slash = m.find_last_of("\\/");
-    const std::string base = slash == std::string::npos ? m : m.substr(slash + 1);
+    return slash == std::string::npos ? m : m.substr(slash + 1);
+}
+
+static bool LightlyDressed(const EntityAIType* variant)
+{
+    const std::string base = ModelBase(variant);
     return base.rfind("rs_", 0) == 0 || (base.size() > 3 && base.compare(base.size() - 3, 3, "_it") == 0);
 }
 
@@ -599,6 +605,21 @@ EntityAI* NewVehicle(EntityAIType* type, RString shapeName, bool fullCreate)
     if (!CheckAccessCreate(type->GetParamEntry()))
     {
         return nullptr;
+    }
+
+    // The winter officer: Gordon's Island Thunder kit (us_gordon) is too light
+    // for the cold months, so Scott Ibrahim (the Black Ops' bo_ibrahim, whose
+    // winter camo Yev made) stands in, with the officer's own kit (Yev 12-01).
+    if (!type->GetParamEntry().FindEntry("variantOf") && ModelBase(type) == "us_gordon" && ColdMonths())
+    {
+        EntityAIType* ibrahim = dynamic_cast<EntityAIType*>(VehicleTypes.New("SoldierWSaboteur"));
+        if (ibrahim && ModelBase(ibrahim) == "bo_ibrahim")
+        {
+            if (EntityAIType* own = InheritedVariant(type, ibrahim))
+            {
+                return NewVehicle(own, shapeName, fullCreate);
+            }
+        }
     }
 
     // Model variants: a class listing variants[] (subclasses differing in their
