@@ -708,13 +708,20 @@ void SentenceParams::AddDistance(float dist)
 
 void SentenceParams::AddRelativePosition(Vector3Par dir)
 {
-    // convert position to relative position
-    int azimut = toInt(0.1 * atan2(dir.X(), dir.Z()) * (180 / H_PI));
-    if (azimut < 0)
+    // (a three-figure bearing, as the target orders give it: Yev 12-03; it was
+    // two figures, tens of degrees)
+    AddBearing(dir);
+}
+
+void SentenceParams::AddBearing(Vector3Par dir)
+{
+    int bearing = toInt(atan2(dir.X(), dir.Z()) * (180 / H_PI));
+    while (bearing < 0)
     {
-        azimut += 36;
+        bearing += 360;
     }
-    Add("%02d", azimut);
+    bearing %= 360;
+    Add("%03d", bearing);
 }
 
 void SentenceParams::AddAzimut(Vector3Par pos)

@@ -135,6 +135,9 @@ public:
 	void AddAzimut(Vector3Par pos);
 	void AddDistance(float dist);
 	void AddRelativePosition(Vector3Par dir);
+	// a compass bearing, three figures ("090"), spoken digit by digit: a vehicle
+	// crew's way of giving a direction (Yev 12-03)
+	void AddBearing(Vector3Par dir);
 };
 
 } // namespace Poseidon

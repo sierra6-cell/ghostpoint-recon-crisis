@@ -74,7 +74,8 @@ void Fireplace::Simulate(float deltaT, SimulationImportance prec)
 
 // A lit fire's flames: the fire set's flame sheet standing on the fire, its
 // base on the logs, pinned where it is put (no speed, climb or wander, never
-// thinned or enlarged), a new one every 0.3 s, each burning 1.8 s (Yev 12-02)
+// thinned or enlarged), each burning 1.8 s; short ones spread over the logs,
+// one every 0.12 s (Yev 12-02, 12-03)
 void Fireplace::Flames(float deltaT)
 {
     static CloudletSource* flames = nullptr;
@@ -94,14 +95,23 @@ void Fireplace::Flames(float deltaT)
     {
         return;
     }
+    // (a calm wood fire, low and wide: several short flames spread across the
+    // logs, softer and redder than the fire set's white-hot core, not one tall
+    // column; Yev 12-03)
+    flames->SetAlpha(EffectTuning::EmberAlpha * 0.6f);
+    flames->SetColor(Color(1.0f, 0.42f, 0.12f));
     _flameTime -= deltaT;
-    for (int n = 0; _flameTime <= 0 && n < 4; n++)
+    for (int n = 0; _flameTime <= 0 && n < 6; n++)
     {
-        _flameTime += 0.3f;
-        const float size = 0.5f * (0.85f + 0.3f * GRandGen.RandomValue());
+        _flameTime += 0.12f;
+        const float size = 0.24f * (0.8f + 0.4f * GRandGen.RandomValue());
         flames->SetSize(size);
+        // (somewhere on the logs, within 0.4 m of the fire's middle)
+        const float a = GRandGen.RandomValue() * 6.2831853f;
+        const float r = 0.4f * std::sqrt(GRandGen.RandomValue());
+        const Vector3 at = Position() + Vector3(std::sin(a) * r, 0, std::cos(a) * r);
         // (its base, not its middle, on the fire: drawn `size` either side)
-        Cloudlet* flame = flames->Drop(Position() + VUp * size, VZero);
+        Cloudlet* flame = flames->Drop(at + VUp * size, VZero);
         flame->SetSideSpeed(0, 0, 0, 0);
         flame->SetClimbRate(0, 0, 0);
         flame->SetSpeed(VZero);
