@@ -1993,8 +1993,8 @@ void Tank::Simulate(float deltaT, SimulationImportance prec)
                 _rightDust.SetColor(color);
                 // (in the snow: little dust, powder and clumps behind the tracks; Yev 12-02)
                 const float snowK = EffectTuning::VehicleSnowGround();
-                lDensity *= 1.0f - 0.85f * snowK;
-                rDensity *= 1.0f - 0.85f * snowK;
+                lDensity *= 1.0f - snowK;
+                rDensity *= 1.0f - snowK;
                 if (snowK > 0.01f)
                 {
                     EffectTuning::SimulateVehicleSnow(_leftSnow, _leftClumps, lPos - Direction() * 0.3f, _speed, speedSize, snowK, deltaT);
