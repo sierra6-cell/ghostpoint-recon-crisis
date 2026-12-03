@@ -1778,7 +1778,7 @@ void Car::Simulate(float deltaT, SimulationImportance prec)
                 _rightDust.SetColor(color);
                 // (in the snow: little dust, powder and clumps behind the wheels; Yev 12-02)
                 const float snowK = EffectTuning::VehicleSnowGround();
-                density *= 1.0f - 0.85f * snowK;
+                density *= 1.0f - snowK; // (no dust from snow)
                 _leftDust.Simulate(lPos + _speed * 0.2f, _speed * 0.5f, density, deltaT);
                 _rightDust.Simulate(rPos + _speed * 0.2f, _speed * 0.5f, density, deltaT);
                 if (snowK > 0.01f)

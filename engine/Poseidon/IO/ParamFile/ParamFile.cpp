@@ -1346,7 +1346,10 @@ bool ParamClass::IsDerivedFrom(const ParamClass& parent) const
 
 void ParamClass::Add(const RStringB& name, float val)
 {
-    ParamEntry* entry = FindEntry(name, DefaultAccess);
+    // (this class's own entry only: one a class inherits is its base's, and
+    // setting it here changed the base class itself; the winter officer's
+    // subclass rewrote OfficerW's model, Yev 12-02)
+    ParamEntry* entry = FindEntryNoInheritance(name, DefaultAccess);
     if (!entry)
     {
         entry = new ParamValueFloat(name);
@@ -1359,7 +1362,10 @@ void ParamClass::Add(const RStringB& name, float val)
 
 void ParamClass::Add(const RStringB& name, int val)
 {
-    ParamEntry* entry = FindEntry(name, DefaultAccess);
+    // (this class's own entry only: one a class inherits is its base's, and
+    // setting it here changed the base class itself; the winter officer's
+    // subclass rewrote OfficerW's model, Yev 12-02)
+    ParamEntry* entry = FindEntryNoInheritance(name, DefaultAccess);
     if (!entry)
     {
         entry = new ParamValueInt(name);
@@ -1408,7 +1414,10 @@ void ParamClass::Add(const RStringB& name, const RStringB& val)
         AccessDenied(name);
         return;
     }
-    ParamEntry* entry = FindEntry(name, DefaultAccess);
+    // (this class's own entry only: one a class inherits is its base's, and
+    // setting it here changed the base class itself; the winter officer's
+    // subclass rewrote OfficerW's model, Yev 12-02)
+    ParamEntry* entry = FindEntryNoInheritance(name, DefaultAccess);
     if (!entry)
     {
         entry = new ParamValue(name);
@@ -1462,7 +1471,10 @@ ParamEntry* ParamClass::AddArray(const RStringB& name)
         AccessDenied(name);
         return nullptr;
     }
-    ParamEntry* entry = FindEntry(name, DefaultAccess);
+    // (this class's own entry only: one a class inherits is its base's, and
+    // setting it here changed the base class itself; the winter officer's
+    // subclass rewrote OfficerW's model, Yev 12-02)
+    ParamEntry* entry = FindEntryNoInheritance(name, DefaultAccess);
     if (!entry)
     {
         entry = new ParamArray(name);
