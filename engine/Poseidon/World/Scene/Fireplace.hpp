@@ -17,7 +17,10 @@ protected:
 	SmokeSource _smoke;
 	Ref<SoundObject> _sound;
 	bool _burning;
-	float _flameTime = 0; // (its flames' next sheet: Yev 12-02)
+	// (its few flames, each burning on its own spot on the logs: when the next
+	// takes over from the one there; Yev 12-03)
+	static constexpr int FlameSlots = 3;
+	float _flameTime[FlameSlots] = {};
 
 public:
 	Fireplace(VehicleType *name);

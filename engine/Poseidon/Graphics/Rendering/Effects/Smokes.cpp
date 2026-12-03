@@ -215,6 +215,15 @@ LODShapeWithShadow* GRParticleShape(const char* key)
 // (its whole life: faded in, lived, faded out; a looped one by its loop)
 float Smoke::FlipbookPhase() const
 {
+    if (_loopHeld)
+    {
+        return _loopOffset;
+    }
+    if (_loopPeriod > 0)
+    {
+        const float turns = Glob.time.toFloat() / _loopPeriod + _loopOffset;
+        return turns - std::floor(turns);
+    }
     const float life = _fadeIn + _life0 + _fadeOut;
     if (life <= 0.01f)
     {
@@ -1513,7 +1522,17 @@ void WeaponCloudsSource::Simulate(Vector3Par pos, Vector3Par speed, float densit
             // wisp standing half a metre up; Yev 12-03)
             cloudlet->SetClimbRate(0, 0, 0);
             cloudlet->SetSideSpeed(0, 0, 0, 0);
-            cloudlet->SetSpeed(speed);
+            cloudlet->SetSpeed(VZero);
+            // (its sheet tilted along the barrel, its base at the muzzle and its
+            // tip out ahead of it, drawn `size` either side of its middle; one
+            // frame of the flame held, not played, so it never lifts off its
+            // base or curls up as a fire's does; put as it is, never thinned
+            // or enlarged; Yev 12-03)
+            const float length = newSize * 1.3f;
+            cloudlet->SetGrowUp(_cloudletGrowUp, length);
+            cloudlet->SetPosition(pos + offset * 0.3f + _lean.Normalized() * length);
+            cloudlet->SetFlipbookLoop(0, GRandGen.RandomValue());
+            cloudlet->SetExact(true);
         }
         GLOB_WORLD->AddCloudlet(cloudlet);
     }
