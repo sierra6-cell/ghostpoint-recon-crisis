@@ -1346,7 +1346,9 @@ bool ParamClass::IsDerivedFrom(const ParamClass& parent) const
 
 void ParamClass::Add(const RStringB& name, float val)
 {
-    ParamEntry* entry = FindEntry(name, DefaultAccess);
+    // (its own entry only: one found through the base class would be the
+    // base's, overwritten for every class that inherits it; graphics 647c424)
+    ParamEntry* entry = FindEntryNoInheritance(name, DefaultAccess);
     if (!entry)
     {
         entry = new ParamValueFloat(name);
@@ -1359,7 +1361,9 @@ void ParamClass::Add(const RStringB& name, float val)
 
 void ParamClass::Add(const RStringB& name, int val)
 {
-    ParamEntry* entry = FindEntry(name, DefaultAccess);
+    // (its own entry only: one found through the base class would be the
+    // base's, overwritten for every class that inherits it; graphics 647c424)
+    ParamEntry* entry = FindEntryNoInheritance(name, DefaultAccess);
     if (!entry)
     {
         entry = new ParamValueInt(name);
@@ -1408,7 +1412,9 @@ void ParamClass::Add(const RStringB& name, const RStringB& val)
         AccessDenied(name);
         return;
     }
-    ParamEntry* entry = FindEntry(name, DefaultAccess);
+    // (its own entry only: one found through the base class would be the
+    // base's, overwritten for every class that inherits it; graphics 647c424)
+    ParamEntry* entry = FindEntryNoInheritance(name, DefaultAccess);
     if (!entry)
     {
         entry = new ParamValue(name);
@@ -1462,7 +1468,9 @@ ParamEntry* ParamClass::AddArray(const RStringB& name)
         AccessDenied(name);
         return nullptr;
     }
-    ParamEntry* entry = FindEntry(name, DefaultAccess);
+    // (its own entry only: one found through the base class would be the
+    // base's, overwritten for every class that inherits it; graphics 647c424)
+    ParamEntry* entry = FindEntryNoInheritance(name, DefaultAccess);
     if (!entry)
     {
         entry = new ParamArray(name);

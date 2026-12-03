@@ -1495,6 +1495,15 @@ void WeaponCloudsSource::Simulate(Vector3Par pos, Vector3Par speed, float densit
 
         cloudlet->SetClimbRate(_cloudletAccY * density * 1.5, _cloudletMinYSpeed, _cloudletMaxYSpeed);
         cloudlet->SetSideSpeed(0, 0, 1.5, 1.5);
+        if (_lean.SquareSize() > 1e-6f)
+        {
+            // (a muzzle's flash along the barrel: carried out along it with the
+            // round's blast, no climb, no drift up or aside; it had left a thin
+            // wisp standing half a metre up; Yev 12-03)
+            cloudlet->SetClimbRate(0, 0, 0);
+            cloudlet->SetSideSpeed(0, 0, 0, 0);
+            cloudlet->SetSpeed(speed);
+        }
         GLOB_WORLD->AddCloudlet(cloudlet);
     }
 }
