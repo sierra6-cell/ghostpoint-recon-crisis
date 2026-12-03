@@ -434,6 +434,8 @@ class Object: public NetworkObject, public FrameBase, public IAnimator
 	virtual bool DrawsAsPuff() const {return false;}
 	// (how far through its life it is, 0 to 1: a flipbook's frame; a negative none)
 	virtual float FlipbookPhase() const {return 0;}
+	// (its flipbook played round and round, its last frame into its first)
+	virtual bool FlipbookLoops() const {return false;}
 	// (a flame sheet leaning its way, world space; false: standing up)
 	virtual bool FlameLean(Vector3& lean) const {return false;}
 	// Draw object as 2D layer. Only simple rectangles are allowed in 2D layers.

@@ -1299,9 +1299,13 @@ void Object::DrawDecal(int forceLOD, ClipFlags clipFlags, const FrameBase& pos)
             const float spin = (id & 1 ? 0.12f : -0.12f) * (0.5f + static_cast<float>((id >> 3) % 7u) * 0.1f);
             float angle = book.upright ? 0.0f : turn + spin * Glob.time.toFloat();
             // (a flame leaning its way, a muzzle's jet: turned on the screen as
-            // its lean shows from here)
+            // its lean shows from here, and tilted with it: as short as the lean
+            // is end-on to the eye, seen down the barrel a burst, not a tall
+            // flame standing on the screen; Yev 12-03)
+            float foreshorten = 1.0f;
             if (Vector3 lean; book.upright && FlameLean(lean))
             {
+                const Vector3 base = GScene->ScaledInvTransform() * pos.Position();
                 const Vector3 tip = GScene->ScaledInvTransform() * (pos.Position() + lean);
                 if (tip.Z() > nearest)
                 {
@@ -1313,11 +1317,18 @@ void Object::DrawDecal(int forceLOD, ClipFlags clipFlags, const FrameBase& pos)
                         angle = std::atan2(dx, -dy);
                     }
                 }
+                const Vector3 along = tip - base;
+                const float length = along.Size();
+                if (length > 1e-4f)
+                {
+                    const float across = std::sqrt(along.X() * along.X() + along.Y() * along.Y()) / length;
+                    foreshorten = std::clamp(across, 0.4f, 1.0f);
+                }
             }
             // (smoke swelling as it spreads, a puff half again its size by its end)
             const float swell = book.frames > 1 && !book.upright && !book.own && !book.add ? 0.7f + 0.8f * phase : 1.0f;
             sizeX *= swell;
-            const float halfY = sizeY * swell * book.aspect;
+            const float halfY = sizeY * swell * book.aspect * foreshorten;
             // (a flame's sheet added to what is behind it, a glow, not painted over it)
             const int puffSpecial = book.upright || book.add ? (special | IsLight) : special;
             // (a flame's sheet, a fireball's, in its own colours, as bright as the eye takes it)
@@ -1368,8 +1379,12 @@ void Object::DrawDecal(int forceLOD, ClipFlags clipFlags, const FrameBase& pos)
             }
             else
             {
-                const float f = phase * static_cast<float>(book.frames - 1);
-                const int i = std::min(static_cast<int>(f), book.frames - 1), j = std::min(i + 1, book.frames - 1);
+                // (a looped sheet, a lit fire's flame: its last frame blending
+                // into its first, round and round)
+                const bool loops = FlipbookLoops();
+                const float f = phase * static_cast<float>(loops ? book.frames : book.frames - 1);
+                const int i = std::min(static_cast<int>(f), book.frames - 1);
+                const int j = loops ? (i + 1) % book.frames : std::min(i + 1, book.frames - 1);
                 const float blend = alphaFog ? f - static_cast<float>(i) : 0.0f;
                 float uvA[4], uvB[4];
                 book.Frame(i, uvA);

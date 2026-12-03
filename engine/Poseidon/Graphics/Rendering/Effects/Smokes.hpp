@@ -27,6 +27,11 @@ class Smoke: public Vehicle
 	float _fadeOut,_fadeOutTime,_fadeOutInv;
 	float _born = 0; // (Glob.time it was made: its flipbook's frame by its age)
 	float _life0 = 0; // (its time to live as it was made)
+	// (its flipbook by the clock, not its age: played round and round every
+	// _loopPeriod s from _loopOffset, or held at _loopOffset if the period is 0
+	// and _loopHeld; the same frame whichever puff shows it)
+	float _loopPeriod = 0, _loopOffset = 0;
+	bool _loopHeld = false;
 
 	public:
 	Smoke( LODShapeWithShadow *shape, VehicleNonAIType *type, float duration, float loopedDuration=0 );
@@ -51,6 +56,8 @@ class Smoke: public Vehicle
 	void SetSpeed( Vector3Par speed ){_speed=speed;}
 	void SetTimeToLive( float time ){_timeToLive=time;_life0=time;}
 	float FlipbookPhase() const override;
+	bool FlipbookLoops() const override {return _loopPeriod > 0;}
+	void SetFlipbookLoop(float period, float offset) {_loopPeriod = period; _loopOffset = offset; _loopHeld = period <= 0;}
 	void Simulate( float deltaT, SimulationImportance prec ) override;
 
 	bool IsAnimated( int level ) const override; // appearence changed with Animate

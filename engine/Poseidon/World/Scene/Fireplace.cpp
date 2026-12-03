@@ -61,6 +61,10 @@ void Fireplace::Simulate(float deltaT, SimulationImportance prec)
         {
             _light->Switch(false);
         }
+        for (float& t : _flameTime)
+        {
+            t = 0; // (lit again: its flames at once)
+        }
         if (_sound)
         {
             _sound->Pause();
@@ -72,50 +76,65 @@ void Fireplace::Simulate(float deltaT, SimulationImportance prec)
 }
 
 
-// A lit fire's flames: the fire set's flame sheet standing on the fire, its
-// base on the logs, pinned where it is put (no speed, climb or wander, never
-// thinned or enlarged), each burning 1.8 s; short ones spread over the logs,
-// one every 0.12 s (Yev 12-02, 12-03)
+// A lit fire's flames: a few large ones, each burning on its own spot on the
+// logs for as long as the fire does, never wandering or rising. The fire set's
+// flame sheet is a seamless loop whose flame keeps its base where it is, so a
+// flame plays it round and round by the clock; the puff showing it is
+// renewed now and then, the next fading in over the last as it fades out on
+// the same frame, so the flame burns on unbroken (Yev 12-02, 12-03)
 void Fireplace::Flames(float deltaT)
 {
     static CloudletSource* flames = nullptr;
+    // (each puff: 1 s in, 3 s, 1 s out; the next 4 s on)
+    constexpr float FadeIn = 1.0f, Live = 3.0f, FadeOut = 1.0f;
     if (!flames && GLOB_SCENE && GLOB_SCENE->Preloaded(CloudletFire))
     {
         flames = new CloudletSource(GLOB_SCENE->Preloaded(CloudletFire)); // (never freed, as the others)
         flames->ResetTemperatureTable();
         flames->SetColor(EffectTuning::EmberColor);
-        flames->SetAlpha(EffectTuning::EmberAlpha);
-        // (its frames played slowly, over 1.8 s: a calm wood fire, not a jet;
-        // Yev 12-02)
-        flames->SetTimes(1.8f, 1.8f);
-        flames->SetFades(0.3f, 0.25f, 0.6f);
+        flames->SetTimes(Live, Live);
+        flames->SetFades(0.01f, FadeIn, FadeOut);
+        flames->SetGrowFrom(1.0f);
         flames->SetClimbRate(0.0f, 0.0f, 0.0f);
     }
     if (!flames)
     {
         return;
     }
-    // (a calm wood fire, low and wide: several short flames spread across the
-    // logs, softer and redder than the fire set's white-hot core, not one tall
-    // column; Yev 12-03)
-    flames->SetAlpha(EffectTuning::EmberAlpha * 0.6f);
-    flames->SetColor(Color(1.0f, 0.42f, 0.12f));
-    _flameTime -= deltaT;
-    for (int n = 0; _flameTime <= 0 && n < 6; n++)
+    // (a little softer than the fire set's white-hot core, redder; Yev 12-03)
+    flames->SetAlpha(EffectTuning::EmberAlpha * 0.8f);
+    flames->SetColor(Color(1.0f, 0.5f, 0.18f));
+    // this fire's spots: a big flame in the middle, two smaller beside it,
+    // turned its own way (by where it is kept, the same every frame)
+    const auto id = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(this) >> 4);
+    const float turn = static_cast<float>((id * 2654435761u) % 6283u) * 0.001f;
+    struct Spot
     {
-        _flameTime += 0.12f;
-        const float size = 0.24f * (0.8f + 0.4f * GRandGen.RandomValue());
-        flames->SetSize(size);
-        // (somewhere on the logs, within 0.4 m of the fire's middle)
-        const float a = GRandGen.RandomValue() * 6.2831853f;
-        const float r = 0.4f * std::sqrt(GRandGen.RandomValue());
-        const Vector3 at = Position() + Vector3(std::sin(a) * r, 0, std::cos(a) * r);
+        float r, a, size, period, offset;
+    };
+    const Spot spots[FlameSlots] = {{0.0f, 0.0f, 0.5f, 4.0f, 0.0f},
+                                    {0.15f, turn, 0.42f, 4.6f, 0.37f},
+                                    {0.13f, turn + 2.6f, 0.38f, 3.6f, 0.71f}};
+    for (int k = 0; k < FlameSlots; k++)
+    {
+        _flameTime[k] -= deltaT;
+        if (_flameTime[k] > 0)
+        {
+            continue;
+        }
+        _flameTime[k] = FadeIn + Live;
+        const Spot& spot = spots[k];
+        flames->SetSize(spot.size);
+        const Vector3 at = Position() + Vector3(std::sin(spot.a) * spot.r, 0, std::cos(spot.a) * spot.r);
         // (its base, not its middle, on the fire: drawn `size` either side)
-        Cloudlet* flame = flames->Drop(at + VUp * size, VZero);
+        Cloudlet* flame = flames->Drop(at + VUp * spot.size, VZero);
         flame->SetSideSpeed(0, 0, 0, 0);
         flame->SetClimbRate(0, 0, 0);
         flame->SetSpeed(VZero);
         flame->SetExact(true);
+        // (its sheet round and round by the clock: the next puff on its spot
+        // showing the same frame as the one it takes over from)
+        flame->SetFlipbookLoop(spot.period, spot.offset + static_cast<float>(id % 97u) * 0.01f);
         GLOB_WORLD->AddCloudlet(flame);
     }
 }
