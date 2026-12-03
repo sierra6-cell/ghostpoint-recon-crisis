@@ -658,10 +658,69 @@ static void setupSoundLipCheck(CLI::App& sound)
         });
 }
 
+// sound towav: any sound the engine plays (WAV, WSS, OGG) written out as a plain
+// PCM WAV, to listen to or edit (the radio's lines; Yev 12-03)
+static void setupSoundToWav(CLI::App& sound)
+{
+    auto* cmd = sound.add_subcommand("towav", "Decode an audio file (WAV/WSS/OGG) to a PCM WAV");
+    static std::string inputPath;
+    static std::string outputPath;
+    cmd->add_option("input", inputPath, "Input audio file (WAV/WSS/OGG)")->required()->check(CLI::ExistingFile);
+    cmd->add_option("output", outputPath, "Output .wav")->required();
+    cmd->callback(
+        []()
+        {
+            if (!GFileServer)
+            {
+                GFileServer = new FileServerST(0);
+            }
+            Ref<Poseidon::WaveStream> stream = Poseidon::SoundLoadFile(inputPath.c_str());
+            if (!stream)
+            {
+                std::cerr << "Error: cannot read audio: " << inputPath << std::endl;
+                throw CLI::RuntimeError(1);
+            }
+            Poseidon::WAVEFORMATEX fmt{};
+            stream->GetFormat(fmt);
+            const int total = stream->GetUncompressedSize();
+            std::vector<char> data(total > 0 ? total : 0);
+            if (total > 0 && stream->GetData(data.data(), 0, total) < total)
+            {
+                std::cerr << "Error: cannot decode: " << inputPath << std::endl;
+                throw CLI::RuntimeError(1);
+            }
+            std::ofstream out(outputPath, std::ios::binary);
+            auto u32 = [&](uint32_t v) { out.write(reinterpret_cast<const char*>(&v), 4); };
+            auto u16 = [&](uint16_t v) { out.write(reinterpret_cast<const char*>(&v), 2); };
+            const uint16_t channels = fmt.nChannels ? fmt.nChannels : 1;
+            const uint16_t bits = fmt.wBitsPerSample ? fmt.wBitsPerSample : 16;
+            const uint32_t rate = fmt.nSamplesPerSec ? fmt.nSamplesPerSec : 22050;
+            out.write("RIFF", 4);
+            u32(36 + static_cast<uint32_t>(data.size()));
+            out.write("WAVEfmt ", 8);
+            u32(16);
+            u16(1);
+            u16(channels);
+            u32(rate);
+            u32(rate * channels * bits / 8);
+            u16(static_cast<uint16_t>(channels * bits / 8));
+            u16(bits);
+            out.write("data", 4);
+            u32(static_cast<uint32_t>(data.size()));
+            out.write(data.data(), static_cast<std::streamsize>(data.size()));
+            if (!out)
+            {
+                std::cerr << "Error: cannot write: " << outputPath << std::endl;
+                throw CLI::RuntimeError(1);
+            }
+        });
+}
+
 void SoundCommand::Setup(CLI::App& app)
 {
     auto* sound = app.add_subcommand("sound", "Audio file operations (WAV/WSS/OGG)");
     sound->require_subcommand(1);
+    setupSoundToWav(*sound);
 
     setupSoundInspect(*sound);
     setupSoundLip(*sound);
