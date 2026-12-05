@@ -1,7 +1,9 @@
 #include <Poseidon/UI/WeaponSelect.hpp>
+#include <Poseidon/Game/Campaign/StockRequisition.hpp>
 
 #include <Poseidon/AI/AI.hpp>
 #include <Poseidon/AI/InventoryRules.hpp>
+#include <Poseidon/AI/SquadControl.hpp>
 #include <Poseidon/AI/VehicleAI.hpp>
 #include <Poseidon/World/Entities/Vehicles/Vehicle.hpp>
 #include <Poseidon/Core/Global.hpp>
@@ -127,6 +129,14 @@ OptionFilter s_options = nullptr;
 // the soldier classes he may be changed to (null: his own only), and the
 // side's pools they come from
 KitFilter s_kits = nullptr;
+// (a stock mission: the player's own class may be changed, nobody else's; Yev 12-04)
+bool s_kitsPlayerOnly = false;
+// (an item bought on the screen: it opens again, offering it)
+bool s_armoryBought = false;
+bool AnyKit(const char*)
+{
+    return true;
+}
 const ParamEntry* s_sidePools = nullptr;
 // the loadouts the next screen starts from, and what the last one ended with
 std::vector<Loadout> s_startWith;
@@ -746,6 +756,7 @@ void Close(bool apply)
     s_crate = false;
     s_allowed = nullptr;
     s_options = nullptr;
+    s_kitsPlayerOnly = false;
     s_kits = nullptr;
     s_sidePools = nullptr;
     s_entries.clear();
@@ -1010,6 +1021,16 @@ bool Open(AIGroup* group, bool fromBriefing)
     {
         return false;
     }
+    // a stock campaign's mission: what its requisition has bought, as the
+    // dynamic campaign's armory (StockRequisition; Yev 12-04)
+    const bool stockArmory = !s_allowed && !s_options && !s_kits && StockRequisition::Active();
+    if (stockArmory)
+    {
+        s_allowed = StockRequisition::WeaponAllowed;
+        s_options = StockRequisition::OptionAllowed;
+        s_kits = StockRequisition::KitAllowed;
+        s_kitsPlayerOnly = true;
+    }
     std::vector<Entry> entries;
     for (int pass = 0; pass < 2; pass++) // the player first
     {
@@ -1095,12 +1116,26 @@ bool Open(AIGroup* group, bool fromBriefing)
     }
     if (entries.empty())
     {
+        if (stockArmory)
+        {
+            s_allowed = nullptr;
+            s_options = nullptr;
+            s_kits = nullptr;
+            s_kitsPlayerOnly = false;
+        }
         return false;
     }
     s_entries = std::move(entries);
     s_group = group;
     s_side = side;
     s_sidePools = sidePools;
+    // a stock mission's (single or campaign): the player picks his own class
+    // too, any of his side's kits (Yev 12-04)
+    if (!s_kits && Squad::IsStockMission())
+    {
+        s_kits = AnyKit;
+        s_kitsPlayerOnly = true;
+    }
     s_open = true;
     s_fromBriefing = fromBriefing;
     if (GEngine)
@@ -1711,6 +1746,11 @@ void Draw()
                           entry.kit.c_str());
             ImGui::Dummy(ImVec2(0, 4));
         }
+        // a stock campaign's requisition: its points and armory (Yev 12-04)
+        if (!s_rosterList && s_allowed == StockRequisition::WeaponAllowed && StockRequisition::DrawArmory())
+        {
+            s_armoryBought = true;
+        }
     }
     ImGui::EndChild();
     ImGui::SameLine(0, ImGui::GetStyle().ItemSpacing.x * 4);
@@ -1773,7 +1813,9 @@ void Draw()
         ImGui::SameLine();
         ImGui::TextColored(ImColor(Dim), "  %s", entry.kit.c_str());
         // his class (the campaign): another kit class's pool for him
-        if (s_kits && s_sidePools && s_group)
+        AIUnit* shownUnit = s_group ? s_group->UnitWithID(entry.id) : nullptr;
+        const bool shownPlayer = shownUnit && GWorld && shownUnit->GetPerson() == GWorld->PlayerOn();
+        if (s_kits && s_sidePools && s_group && (!s_kitsPlayerOnly || shownPlayer))
         {
             ImGui::TextColored(ImColor(Dim), "Class:");
             for (int c = 0; c < s_sidePools->GetEntryCount(); c++)
@@ -2387,6 +2429,23 @@ void Draw()
         s_pendingId = -1;
         s_rosterNote.clear();
         s_rosterAssign(id, team);
+    }
+    // an armory item bought (a stock campaign): the picks kept, the screen
+    // opened again offering it
+    if (s_armoryBought)
+    {
+        s_armoryBought = false;
+        if (s_open && !s_crate)
+        {
+            AIGroup* group = s_group;
+            const bool fromBriefing = s_fromBriefing;
+            const int selected = s_selected;
+            Close(true);
+            s_startWith = s_lastLoadouts;
+            Open(group, fromBriefing);
+            s_startWith.clear();
+            s_selected = std::min(selected, std::max(0, static_cast<int>(s_entries.size()) - 1));
+        }
     }
 }
 } // namespace WeaponSelect

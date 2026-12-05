@@ -1,4 +1,5 @@
 #include <Poseidon/AI/SquadControl.hpp>
+#include <Poseidon/Game/Campaign/StockRequisition.hpp>
 
 #include <Poseidon/AI/CrewServed.hpp>
 
@@ -6,6 +7,7 @@
 #include <Poseidon/AI/UnderFire.hpp>
 #include <Poseidon/Audio/SoundScene.hpp>
 #include <Poseidon/UI/OptionsUI.hpp>
+#include <Poseidon/UI/OptionsUICommon.hpp>
 #include <Poseidon/UI/WeaponSelect.hpp>
 #include <Poseidon/Game/Campaign/Campaign.hpp>
 #include <Random/randomGen.hpp>
@@ -47,6 +49,58 @@ AIGroup* PlayerGroup()
 // The last group fire teams were looked at for, so a group is split once (and
 // a split the player changes in the command menu is kept).
 const AIGroup* GTeamsChecked = nullptr;
+
+// Whether the running mission began with the player leading his group, looked
+// at once each mission (by its folder, and again when it starts over).
+RString GCommandMission;
+float GCommandCheckedAt = 0;
+bool GStartedInCommand = true;
+} // namespace
+
+bool IsStockMission()
+{
+    // a stock campaign's mission, or one of the game's own single missions
+    // (not one of the mod's: the dynamic campaign and the squad missions are
+    // in the mod's missions folder; nor the editor's, a user mission)
+    if (IsUserMission())
+    {
+        return false;
+    }
+    if (CurrentCampaign.GetLength() > 0)
+    {
+        return true;
+    }
+    return GetBaseDirectory().GetLength() == 0 && stricmp(GetBaseSubdirectory(), "missions/") == 0;
+}
+
+bool SquadPlayAllowed()
+{
+    if (!IsStockMission())
+    {
+        return true;
+    }
+    const RString mission = GetMissionDirectory();
+    const float now = Glob.time.toFloat();
+    if (stricmp(mission, GCommandMission) != 0 || now < GCommandCheckedAt)
+    {
+        Person* player = GWorld ? GWorld->PlayerOn() : nullptr;
+        AIUnit* unit = player ? player->Brain() : nullptr;
+        AIGroup* group = unit ? unit->GetGroup() : nullptr;
+        if (!group)
+        {
+            return false; // (not yet in the mission: asked again)
+        }
+        GCommandMission = mission;
+        GStartedInCommand = group->Leader() == unit;
+        LOG_INFO(AI, "Squad: stock mission {}, the player {} in command: squad play {}", (const char*)mission,
+                 GStartedInCommand ? "starts" : "does not start", GStartedInCommand ? "on" : "off");
+    }
+    GCommandCheckedAt = now;
+    return GStartedInCommand;
+}
+
+namespace
+{
 
 // Puts the player in `target`, a living soldier of his group; with `lead`,
 // `target` takes over the group's command.
@@ -228,11 +282,17 @@ AIUnit* NextInSquad()
 
 bool FightsOn()
 {
-    return NextInSquad() != nullptr;
+    // (not in a stock mission the player does not lead: there he falls as in
+    // the stock game, its scripts waiting on his death; Yev 12-04)
+    return SquadPlayAllowed() && NextInSquad() != nullptr;
 }
 
 bool ContinueAfterDeath()
 {
+    if (!SquadPlayAllowed())
+    {
+        return false;
+    }
     AIUnit* next = NextInSquad();
     if (!next)
     {
@@ -299,6 +359,10 @@ void Become(AIUnit* target, bool lead)
 
 bool SwitchToNext(int direction)
 {
+    if (!SquadPlayAllowed())
+    {
+        return false; // (a stock mission the player does not lead: he is who the mission made him)
+    }
     Person* player = GWorld ? GWorld->PlayerOn() : nullptr;
     AIUnit* current = player ? player->Brain() : nullptr;
     AIGroup* group = current ? current->GetGroup() : nullptr;
@@ -2310,6 +2374,10 @@ void Update()
 {
     Campaign::Update(); // the dynamic campaign's running mission
     CrewServed::Update(); // assistant gunners, setting up and packing up crew-served weapons
+    StockRequisition::Update(); // a stock campaign mission's requisition tally
+    // (a stock mission: its squad play only if the player begins it in command;
+    // looked at as it starts, Yev 12-04)
+    const bool squadPlay = SquadPlayAllowed();
     AIGroup* group = PlayerGroup();
     if (!group)
     {
@@ -2326,7 +2394,10 @@ void Update()
     UpdateRoutes(group);
     if (group != GTeamsChecked)
     {
-        AssignFireTeams(group);
+        if (squadPlay)
+        {
+            AssignFireTeams(group);
+        }
         GTeamsChecked = group;
         GOrderTeam = TeamMain;
         GSquadPicked = false;
@@ -2372,7 +2443,7 @@ void Update()
                 AIUnit* me = player ? player->Brain() : nullptr;
                 if (me && GetTeam(me->ID() - 1) != team)
                 {
-                    if (AIUnit* lead = TeamLeader(group, team))
+                    if (AIUnit* lead = SquadPlayAllowed() ? TeamLeader(group, team) : nullptr)
                     {
                         SwitchPlayerTo(lead);
                     }

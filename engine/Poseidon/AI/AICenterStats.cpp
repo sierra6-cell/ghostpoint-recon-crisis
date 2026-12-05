@@ -1,4 +1,5 @@
 #include <Poseidon/AI/AI.hpp>
+#include <Poseidon/Game/Campaign/StockRequisition.hpp>
 #include <Poseidon/AI/Path/AIDefs.hpp>
 #include <Poseidon/Core/Global.hpp>
 #include <Poseidon/World/Scene/Scene.hpp>
@@ -303,6 +304,7 @@ void AIStats::OnVehicleDestroyed(EntityAI* killed, EntityAI* killer)
 
     Person* killedSoldier = dyn_cast<Person>(killed);
     Person* killerPerson = GetPlayerPerson(killer);
+    StockRequisition::OnDestroyed(killed, killer); // (a stock campaign's points; Yev 12-04)
 
     if (killed && killer)
     {

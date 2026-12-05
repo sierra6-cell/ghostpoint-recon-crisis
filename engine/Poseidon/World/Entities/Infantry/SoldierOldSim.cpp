@@ -1294,10 +1294,41 @@ void Man::SetFace(RString name, const PlayerIdentityKey& player)
         playerKey = Poseidon::BuildNetworkPlayerStorageKey(player.playerId);
     }
     _head.SetFace(Type()->_head, IsWoman(), _shape, name, playerKey);
-    // (a Ghost Recon head: the character's own face where CfgFaces has one for
-    // it, the strapped one under a helmet, grHelmet; Yev 12-02)
-    const ParamEntry* helmet = Type()->_par ? Type()->_par->FindEntry("grHelmet") : nullptr;
-    _head.SetGRFace(Type()->_head, _shape, name, helmet && static_cast<int>(*helmet) != 0);
+    // (a Ghost Recon head: his identity's face where CfgFaces has one for it,
+    // plain, camouflage-painted or with a helmet's chin strap by his class's
+    // grFaceKind (grHelmet=1: "strap"); a class with neither keeps its model's
+    // own face or its grFaces[]; Yev 12-02, 12-04)
+    const ParamEntry* par = Type()->_par;
+    const ParamEntry* kindEntry = par ? par->FindEntry("grFaceKind") : nullptr;
+    const ParamEntry* helmet = par ? par->FindEntry("grHelmet") : nullptr;
+    RString kind = kindEntry ? RString(*kindEntry) : RString();
+    if (kind.GetLength() == 0 && helmet && static_cast<int>(*helmet) != 0)
+    {
+        kind = "strap";
+    }
+    // (or as his class's Ghost Recon faces were: the Ghosts' strapped ones,
+    // gr\gu_*, under a helmet; the snipers' unstrapped, gr\gs_*, in a boonie
+    // hat, beanie or hood; the Russians', gr\gf_*, plain; none, his model's
+    // own face kept: a specialist, a tank crewman, a pilot)
+    const ParamEntry* pool = par ? par->FindEntry("grFaces") : nullptr;
+    if (kind.GetLength() == 0 && pool && pool->IsArray() && pool->GetSize() > 0)
+    {
+        RString first = (*pool)[0];
+        const char* text = first;
+        if (strstr(text, "gu_"))
+        {
+            kind = "strap";
+        }
+        else if (strstr(text, "gs_"))
+        {
+            kind = "camo";
+        }
+        else if (strstr(text, "gf_"))
+        {
+            kind = "plain";
+        }
+    }
+    _head.SetGRFace(Type()->_head, _shape, name, kind.GetLength() > 0 ? static_cast<const char*>(kind) : nullptr);
 }
 
 void Man::SetGlasses(RString name)

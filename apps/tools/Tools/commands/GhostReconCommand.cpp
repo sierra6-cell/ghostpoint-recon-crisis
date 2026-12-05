@@ -28189,6 +28189,10 @@ void SetupMod(CLI::App& gr)
                                  "\tclass SoldierWSaboteur: SoldierWB\n\t{\n\t};\n"
                                  "\tclass SoldierWSaboteurPipe: SoldierWSaboteur\n\t{\n\t};\n"
                                  "\tclass SoldierWSaboteurDay: SoldierWSaboteurPipe\n\t{\n\t};\n";
+                        // the Resistance in Yev's camouflage-painted faces (each his
+                        // identity's, the grfaces addon; the others' kind is their
+                        // grFaces[]' pool: Man::SetFace; Yev 12-04)
+                        final << "\tclass SoldierGB: Soldier\n\t{\n\t\tgrFaceKind=\"camo\";\n\t};\n";
                         // the stock static M2's gunner view across the whole screen (iron
                         // sights, not a periscope: no bars at the sides)
                         final << "\tclass LandVehicle: Land\n\t{\n\t};\n\tclass Tank: LandVehicle\n\t{\n\t};\n"

@@ -29,6 +29,15 @@ constexpr Team FireTeams[] = {Alpha, Bravo, Charlie};
 
 const char* TeamName(Team team); // "Alpha", "Bravo", "Charlie", "Squad" (TeamMain)
 
+// A stock campaign's mission or one of the game's own single missions (not
+// the mod's missions, the dynamic campaign's, nor the editor's).
+bool IsStockMission();
+// Squad play (switching soldiers by key, going on in another soldier after
+// death, fire teams split) is for every mission but a stock one the player
+// does not begin in command: there he is who the mission made him, its
+// scripts and its leader's waypoints as they were written (Yev 12-04).
+bool SquadPlayAllowed();
+
 // Moves the player into `target`, a living soldier of the player's own group.
 // Returns false (and changes nothing) when that is not possible.
 bool SwitchPlayerTo(AIUnit* target);
