@@ -1,5 +1,4 @@
 #include <Poseidon/AI/UnderFire.hpp>
-#include <Poseidon/AI/SquadControl.hpp>
 #include <Poseidon/Core/Application.hpp>
 #include <Poseidon/Core/Config/EngineConfig.hpp>
 #include <Poseidon/World/Terrain/Landscape.hpp>
@@ -1120,8 +1119,7 @@ void Landscape::ExplosionDammageEffects(EntityAI* owner, Shot* shot, Object* dir
         float maxDist = type->hit * 0.5f + type->indirectHit * type->indirectHitRange * 0.5f;
         float maxRange = floatMax(300, AI_SIGHT_RANGE);
         // an explosion: heard from as far as EffectTuning::HeardExplosionMax
-        // (a stock mission's: as far as it was, Yev 12-05)
-        if (type->explosive && !Squad::StockSenses())
+        if (type->explosive)
         {
             maxDist = std::clamp(200.0f + type->indirectHit * type->indirectHitRange, 200.0f, EffectTuning::HeardExplosionMax);
             maxRange = std::max(maxRange, EffectTuning::HeardExplosionMax);

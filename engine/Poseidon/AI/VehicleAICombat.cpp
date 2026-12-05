@@ -2,7 +2,6 @@
 #include <Poseidon/AI/CrewServed.hpp>
 #include <Poseidon/AI/VehicleAI.hpp>
 #include <Poseidon/World/Entities/Infantry/SoldierOld.hpp>
-#include <Poseidon/AI/SquadControl.hpp>
 #include <Poseidon/AI/AI.hpp>
 #include <Poseidon/AI/InventoryRules.hpp>
 #include <Poseidon/AI/AIRadio.hpp>
@@ -2777,8 +2776,7 @@ void EntityAI::FireWeaponEffects(int weapon, const Magazine* magazine, EntityAI*
         }
         // a soldier's shots: heard as far as EffectTuning::Heard* (the ear's
         // reach goes as the square root: a range r takes (r / 36)^2)
-        // (a stock mission's: as far as they were, Yev 12-05)
-        if (dyn_cast<Man>(this) && !Squad::StockSenses())
+        if (dyn_cast<Man>(this))
         {
             using namespace EffectTuning;
             const WeaponType* fired = GetMagazineSlot(weapon)._weapon;
