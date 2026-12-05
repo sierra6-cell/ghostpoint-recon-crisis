@@ -94,6 +94,8 @@ class TextureGL33 : public Texture
 
     signed char _alphaClass = -1; // cached GetAlphaClass() verdict (-1 = not computed)
 
+    mutable Ref<Texture> _winterTex; // its <name>_winter.paa (winter camo), when one exists
+    mutable bool _winterChecked = false;
     signed char _largestUsed;
     signed char _smallLoaded;
     signed char _levelLoaded;

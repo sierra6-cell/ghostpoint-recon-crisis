@@ -4,6 +4,11 @@
 #include <Poseidon/Graphics/Core/GLCullState.hpp>
 #include <Poseidon/Graphics/Core/GLPipelineState.hpp>
 #include <PoseidonGL33/TextureGL33.hpp>
+#include <Poseidon/World/Season.hpp>
+#include <Poseidon/World/Terrain/Landscape.hpp>
+#include <Poseidon/Core/Global.hpp>
+#include <algorithm>
+#include <cmath>
 #include <Poseidon/Core/Application.hpp>
 #include <Poseidon/World/Scene/Scene.hpp>
 #include <Poseidon/Core/Config/Config.hpp>
@@ -140,6 +145,16 @@ void EngineGL33::InitDraw(bool clear, PackedColor color)
 
     if (!_glContext)
         return;
+
+    // (the season by the mission's date and weather, once a frame: Season.hpp)
+    if (GLandscape)
+    {
+        const float hour = 24.0f * Glob.clock.GetTimeOfDay();
+        const float overcast = 1.0f - std::clamp(GLandscape->SkyThrough(), 0.0f, 1.0f);
+        const float sunNow = std::max(0.0f, std::sin(3.14159265f * (hour - 6.0f) / 12.0f)) * (1.0f - 0.7f * overcast);
+        const float wet = std::clamp(GLandscape->GetRainDensity(), 0.0f, 1.0f);
+        Poseidon::UpdateSeason(wet, sunNow, overcast, Glob.time.toFloat());
+    }
 
     float r = ((color >> 16) & 0xFF) / 255.0f;
     float g = ((color >> 8) & 0xFF) / 255.0f;
