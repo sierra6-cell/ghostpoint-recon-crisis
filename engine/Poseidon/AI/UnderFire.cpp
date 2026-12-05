@@ -1,5 +1,6 @@
 #include <Poseidon/AI/GhostReconVoice.hpp>
 #include <Poseidon/AI/UnderFire.hpp>
+#include <Poseidon/AI/SquadControl.hpp>
 
 #include <Poseidon/AI/AI.hpp>
 #include <Poseidon/AI/VehicleAI.hpp>
@@ -1422,7 +1423,8 @@ void DrillThink(AIGroup* group, GroupState& gs, const std::vector<AIUnit*>& men,
                          centre.DistanceXZ(laser));
                 EnterDrill(group, gs, Drill::Search, men, now);
             }
-            else if (Vector3 unknown; gs.drill == Drill::None && now > gs.drillRest && UnknownNear(group, centre, unknown))
+            else if (Vector3 unknown; gs.drill == Drill::None && now > gs.drillRest &&
+                     !Squad::StockSenses() && UnknownNear(group, centre, unknown))
             {
                 // something seen, not made out: go and look
                 gs.drillHome = centre;

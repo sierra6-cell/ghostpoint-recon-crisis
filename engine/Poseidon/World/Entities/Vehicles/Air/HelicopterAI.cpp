@@ -1,4 +1,5 @@
 #include <Poseidon/Core/Global.hpp>
+#include <Poseidon/AI/SquadControl.hpp>
 #include <Poseidon/Core/Application.hpp>
 
 #include <Poseidon/World/Entities/Vehicles/Air/Helicopter.hpp>
@@ -1400,7 +1401,7 @@ void HelicopterAuto::AIGunner(AIUnit* unit, float deltaT)
 
     // men: the gun, not the rockets (hovering off them with its nose level,
     // the rockets never came to bear and the gunner sat on them; Yev 12-02)
-    if (EntityAI* prey = GetFireTarget()->idExact; prey && prey->GetType()->IsKindOf(GWorld->Preloaded(VTypeMan)) &&
+    if (EntityAI* prey = GetFireTarget()->idExact; !Squad::StockSenses() && prey && prey->GetType()->IsKindOf(GWorld->Preloaded(VTypeMan)) &&
                                                    _currentWeapon >= 0 && _currentWeapon < NMagazineSlots())
     {
         const WeaponModeType* mode = GetWeaponMode(_currentWeapon);
@@ -1457,7 +1458,7 @@ void HelicopterAuto::AIGunner(AIUnit* unit, float deltaT)
     // target choosing kept him "preparing" on infantry he had dead in his
     // sights, and the order to fire seldom came while the gun was on (Yev 12-01)
     bool gunFree = false;
-    if (_fire._firePrepareOnly)
+    if (_fire._firePrepareOnly && !Squad::StockSenses()) // (a stock mission's gunner waits for the word)
     {
         const WeaponModeType* mode = GetWeaponMode(_currentWeapon);
         const AIGroup* grp = unit->GetGroup();
@@ -2152,7 +2153,8 @@ void HelicopterAuto::AIPilot(AIUnit* unit, float deltaT)
     // through a stand-off, the helicopter carried on into the guns' reach)
     _forceDive = 1;
     _forceBank = 1;
-    if (StandOff(unit))
+    // (not in a stock mission: its helicopters fly as the stock game's; Yev 12-05)
+    if (!Squad::StockSenses() && StandOff(unit))
     {
         return;
     }

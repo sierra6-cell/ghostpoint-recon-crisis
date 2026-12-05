@@ -29,6 +29,31 @@ constexpr Team FireTeams[] = {Alpha, Bravo, Charlie};
 
 const char* TeamName(Team team); // "Alpha", "Bravo", "Charlie", "Squad" (TeamMain)
 
+// A stock campaign's mission or one of the game's own single missions (not
+// the mod's missions, the dynamic campaign's, nor the editor's).
+bool IsStockMission();
+// Squad play (switching soldiers by key, going on in another soldier after
+// death, fire teams split) is for every mission but a stock one the player
+// does not begin in command: there he is who the mission made him, its
+// scripts and its leader's waypoints as they were written (Yev 12-04).
+bool SquadPlayAllowed();
+
+// The stock missions' AI (Yev 12-05). In one (StockSenses: kept from Update,
+// cheap to ask) the vehicles' crews are the stock game's: radar where there
+// is a scanner, night vision as it was, none of our sights' and crews' extras;
+// its helicopters fly and fight as the stock game's (no stand-off, no breaking
+// off, the gunner waiting for the word) and tank commanders stay off their
+// machine guns. Its infantry keep our AI, but no squad goes off to look at
+// something it cannot make out (its scripts' waypoints held). And nobody sees
+// farther than the view distance the mission was made for (StockSightLimit:
+// its own setViewDistance, else its Intel's, else 900 m; 0 outside a stock
+// mission), whatever the player's: its "detected by" triggers, its ambushes
+// and its patrols as their maker saw them.
+bool StockSenses();
+float StockSightLimit();
+// setViewDistance from a mission's script (the distance it was made for).
+void NoteScriptViewDistance(float metres);
+
 // Moves the player into `target`, a living soldier of the player's own group.
 // Returns false (and changes nothing) when that is not possible.
 bool SwitchPlayerTo(AIUnit* target);

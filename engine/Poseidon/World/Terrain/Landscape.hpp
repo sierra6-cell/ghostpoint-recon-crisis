@@ -49,6 +49,11 @@ using Poseidon::TaskPool;
 
 #define TACTICAL_VISIBILITY ( ENGINE_CONFIG.tacticalZ )
 #define RADAR_VISIBILITY ( ENGINE_CONFIG.radarZ )
+// How far the AI sees and tracks (World/Detection, Visibility): the view
+// distance, in a stock mission no farther than the one it was made for
+// (Squad::StockSightLimit; Yev 12-05). Defined in AI/SquadControl.cpp.
+float AISightRange();
+#define AI_SIGHT_RANGE ( Poseidon::AISightRange() )
 
 } // namespace Poseidon
 

@@ -914,15 +914,18 @@ void Head::SetMimic(RStringB name)
 
 namespace Poseidon
 {
-bool Head::SetGRFace(const HeadType& type, LODShape* lShape, RString name, bool helmet)
+bool Head::SetGRFace(const HeadType& type, LODShape* lShape, RString name, const char* kind)
 {
     const ParamEntry* faces = Pars.FindEntry("CfgFaces");
     const ParamEntry* cls = faces && name.GetLength() > 0 ? faces->FindEntry(name) : nullptr;
-    if (!cls || type._grFace.GetSelection(0) < 0)
+    if (!cls || !kind || type._grFace.GetSelection(0) < 0)
     {
         return false;
     }
-    const ParamEntry* entry = helmet ? cls->FindEntry("grTextureHelmet") : nullptr;
+    const char* which = stricmp(kind, "strap") == 0 ? "grTextureHelmet"
+                        : stricmp(kind, "camo") == 0 ? "grTextureCamo"
+                                                     : nullptr;
+    const ParamEntry* entry = which ? cls->FindEntry(which) : nullptr;
     if (!entry)
     {
         entry = cls->FindEntry("grTexture");

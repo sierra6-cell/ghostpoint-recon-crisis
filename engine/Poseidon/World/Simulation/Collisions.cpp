@@ -1117,7 +1117,7 @@ void Landscape::ExplosionDammageEffects(EntityAI* owner, Shot* shot, Object* dir
     if (ownerCenter)
     {
         float maxDist = type->hit * 0.5f + type->indirectHit * type->indirectHitRange * 0.5f;
-        float maxRange = floatMax(300, TACTICAL_VISIBILITY);
+        float maxRange = floatMax(300, AI_SIGHT_RANGE);
         // an explosion: heard from as far as EffectTuning::HeardExplosionMax
         if (type->explosive)
         {

@@ -1,4 +1,5 @@
 
+#include <Poseidon/Game/Campaign/StockRequisition.hpp>
 #include <Poseidon/Foundation/Platform/InitBridge.hpp> // IsMenuOverriddenByMod (custom-menu hijack)
 #include <Poseidon/Foundation/Strings/Mbcs.hpp>
 #include <Poseidon/UI/Options/OptionsShell.hpp>
@@ -970,6 +971,8 @@ void DisplayMain::OnChildDestroyed(int idd, int exit)
             else
             {
                 _end = GWorld->GetEndMode();
+                // a stock campaign's mission: its requisition points kept (Yev 12-04)
+                StockRequisition::MissionEnded(_end >= EMEnd1);
                 ParamEntry* entry = ExtParsMission.FindEntry("debriefing");
                 if (entry && !(bool)(*entry))
                 {
