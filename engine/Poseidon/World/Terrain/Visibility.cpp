@@ -371,7 +371,7 @@ int SensorList::UpdateCell(SensorRowID r, SensorColID c)
     {
         irRange = 0;
     }
-    float sensorLimit = floatMax(irRange, TACTICAL_VISIBILITY);
+    float sensorLimit = floatMax(irRange, AI_SIGHT_RANGE);
     if (dist2 < Square(sensorLimit))
     {
         float defValue = 0;

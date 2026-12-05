@@ -8,6 +8,7 @@
 #include <Poseidon/Audio/SoundScene.hpp>
 #include <Poseidon/UI/OptionsUI.hpp>
 #include <Poseidon/UI/OptionsUICommon.hpp>
+#include <Poseidon/UI/Locale/MissionLanguageDetector.hpp>
 #include <Poseidon/UI/WeaponSelect.hpp>
 #include <Poseidon/Game/Campaign/Campaign.hpp>
 #include <Random/randomGen.hpp>
@@ -55,7 +56,62 @@ const AIGroup* GTeamsChecked = nullptr;
 RString GCommandMission;
 float GCommandCheckedAt = 0;
 bool GStartedInCommand = true;
+
+// The stock missions' senses (StockSenses, StockSightLimit), kept each frame.
+bool GStockSenses = false;
+float GSightLimit = 0;
+// the running mission's Intel view distance, read once each mission
+RString GIntelMission;
+float GIntelViewDistance = 900;
+// its script's setViewDistance (the mission it was set in, and when)
+RString GScriptViewMission;
+float GScriptViewAt = 0;
+float GScriptViewDistance = 0;
+
+void UpdateStockSenses()
+{
+    GStockSenses = IsStockMission();
+    if (!GStockSenses)
+    {
+        GSightLimit = 0;
+        return;
+    }
+    const RString mission = GetMissionDirectory();
+    if (stricmp(mission, GIntelMission) != 0)
+    {
+        GIntelMission = mission;
+        const std::optional<float> intel = MissionLanguageDetector::DetectPreview(mission).missionViewDistance;
+        GIntelViewDistance = intel ? *intel : 900.0f;
+        LOG_INFO(AI, "Squad: stock mission {}: the AI sees no farther than its view distance, {:.0f} m",
+                 (const char*)mission, GIntelViewDistance);
+    }
+    // (its script's, if set in this play of this mission: not a play before)
+    const bool scripted = GScriptViewDistance > 0 && stricmp(mission, GScriptViewMission) == 0 &&
+                          GScriptViewAt <= Glob.time.toFloat();
+    GSightLimit = scripted ? GScriptViewDistance : GIntelViewDistance;
+}
 } // namespace
+
+bool StockSenses()
+{
+    return GStockSenses;
+}
+
+float StockSightLimit()
+{
+    return GSightLimit;
+}
+
+void NoteScriptViewDistance(float metres)
+{
+    GScriptViewMission = GetMissionDirectory();
+    GScriptViewAt = Glob.time.toFloat();
+    GScriptViewDistance = metres;
+    if (GStockSenses)
+    {
+        GSightLimit = metres;
+    }
+}
 
 bool IsStockMission()
 {
@@ -2374,6 +2430,7 @@ void Update()
 {
     Campaign::Update(); // the dynamic campaign's running mission
     CrewServed::Update(); // assistant gunners, setting up and packing up crew-served weapons
+    UpdateStockSenses();   // the stock missions' senses and sight limit
     StockRequisition::Update(); // a stock campaign mission's requisition tally
     // (a stock mission: its squad play only if the player begins it in command;
     // looked at as it starts, Yev 12-04)
@@ -2524,4 +2581,10 @@ void Update()
     }
 }
 } // namespace Squad
+
+float AISightRange()
+{
+    const float limit = Squad::StockSightLimit();
+    return limit > 0 ? std::min(TACTICAL_VISIBILITY, limit) : TACTICAL_VISIBILITY;
+}
 } // namespace Poseidon

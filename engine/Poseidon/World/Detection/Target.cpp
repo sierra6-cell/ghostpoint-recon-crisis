@@ -1,4 +1,5 @@
 #include <Poseidon/AI/GhostReconVoice.hpp>
+#include <Poseidon/AI/SquadControl.hpp>
 #include <Poseidon/AI/UnderFire.hpp>
 #include <Poseidon/Core/Application.hpp>
 #include <Poseidon/Core/Config/UserConfig.hpp>
@@ -525,7 +526,7 @@ void TargetList::Manage(AIGroup* group)
                 irRange = 0;
             }
 
-            float maxDistance2 = Square(floatMax(irRange, TACTICAL_VISIBILITY));
+            float maxDistance2 = Square(floatMax(irRange, AI_SIGHT_RANGE));
             if (dist2 < maxDistance2)
             {
                 canSee = true;
@@ -589,7 +590,7 @@ void EntityAI::AddNewTargets(TargetList& res, bool initialize)
     }
 
     float irRange = GetType()->HasRadar() ? GetType()->GetIRScanRange() : 0.0f;
-    const float maxVisibility2 = Square(floatMax(TACTICAL_VISIBILITY, irRange));
+    const float maxVisibility2 = Square(floatMax(AI_SIGHT_RANGE, irRange));
     // (an aircraft: units by a marker of its side's (red smoke, an IR strobe)
     // taken on from as far as it can see the marker; Yev 12-02)
     std::vector<const SmokeShell*> markers;
@@ -627,7 +628,7 @@ void EntityAI::AddNewTargets(TargetList& res, bool initialize)
         }
 
         const EntityAIType* type = ai->GetType();
-        if (dist2 > Square(TACTICAL_VISIBILITY) && !nearMarker(ai->Position()))
+        if (dist2 > Square(AI_SIGHT_RANGE) && !nearMarker(ai->Position()))
         {
             if (!type->GetIRTarget() || !GetType()->GetIRScanGround() && !ai->Airborne())
             {
@@ -737,7 +738,7 @@ float EntityAI::CalcVisibility(EntityAI* ai, float dist2, float* audibility, boo
     }
     if (!irScan)
     {
-        if (dist2 > Square(TACTICAL_VISIBILITY))
+        if (dist2 > Square(AI_SIGHT_RANGE))
         {
             vis = 0;
         }
@@ -883,7 +884,7 @@ void EntityAI::TrackTargets(TargetList& res, AIUnit* unit, int canSee, bool init
     }
 
     saturateMax(maxDist, irRange);
-    saturateMax(maxDist, TACTICAL_VISIBILITY);
+    saturateMax(maxDist, AI_SIGHT_RANGE);
     // (an aircraft with a marker of its side out: as far as it can see that)
     if (GetType()->GetKind() == VAir)
     {
@@ -1110,7 +1111,9 @@ void EntityAI::TrackTargets(TargetList& res, AIUnit* unit, int canSee, bool init
         // alert (UnderFire::IsAlert): watching for the enemy, he makes them out
         // farther (about AlertRangeFactor times as far, as he engages)
         const float alertSpot =
-            UnderFire::IsAlert(CommanderUnit()) || Searching() ? Square(UnderFire::AlertRangeFactor) : 1.0f;
+            !Squad::StockSenses() && (UnderFire::IsAlert(CommanderUnit()) || Searching()) // (not a stock mission's)
+                ? Square(UnderFire::AlertRangeFactor)
+                : 1.0f;
         // and his eyes drawn the way fire comes from (UnderFire::AttentionCoef)
         const float attend = UnderFire::AttentionCoef(CommanderUnit(), ai->Position());
         visibleAccuracy *= alertSpot * attend;
@@ -1238,14 +1241,14 @@ void EntityAI::TrackTargets(TargetList& res, AIUnit* unit, int canSee, bool init
             float spotOptics = floatMax(opticsZoom * 0.5, 1);
             spotCoef = movement * spotOptics * GetType()->_sensitivity * OpticsSight();
             spotCoef *= lightCoef;
-            spotCoef *= hidden * hidden; // (woods and bushes hide more than they did)
+            spotCoef *= Squad::StockSenses() ? hidden : hidden * hidden; // (woods and bushes hide more than they did; a stock mission's as they did)
             delayCoef = 1.0f;
         }
         else if (cosFiEye > cosEyeAdjusted)
         {
             spotCoef = movement * GetType()->_sensitivity * EyeSight();
             spotCoef *= lightCoef;
-            spotCoef *= hidden * hidden; // (woods and bushes hide more than they did)
+            spotCoef *= Squad::StockSenses() ? hidden : hidden * hidden; // (woods and bushes hide more than they did; a stock mission's as they did)
             delayCoef = 1.5f;
         }
         else
@@ -1282,7 +1285,10 @@ void EntityAI::TrackTargets(TargetList& res, AIUnit* unit, int canSee, bool init
         }
         actSpotabilityEye *= spotCoef;
         actSpotabilityEye *= alertSpot * attend;
-        actSpotabilityEye *= GroupConspicuity(ai);
+        if (!Squad::StockSenses()) // (a stock mission: its soldiers seen as it was made for, Yev 12-05)
+        {
+            actSpotabilityEye *= GroupConspicuity(ai);
+        }
         // (a jet's pilot: no radar, his eyes the better for it; Yev 12-02)
         if (IsJet(this) && ai->GetType()->GetKind() != VAir)
         {
@@ -1290,6 +1296,7 @@ void EntityAI::TrackTargets(TargetList& res, AIUnit* unit, int canSee, bool init
         }
         // standing, a man shows far more than lying: seen about three times as far as
         // the stock game saw him, crouched less, lying as before
+        if (!Squad::StockSenses())
         actSpotabilityEye *= 1.0f + (EffectTuning::StandingSeenBoost - 1) * std::clamp((ai->StanceSize() - 0.3f) / 0.7f, 0.0f, 1.0f);
         actSpotabilityEar *= aiAudible * sensitivityEar;
 
@@ -1665,7 +1672,7 @@ void EntityAI::WhatIsVisible(TargetList& res, bool initialize)
         newTargetsPeriod = 5.0;
     }
 
-    float trackRange = floatMax(GetType()->GetIRScanRange(), TACTICAL_VISIBILITY);
+    float trackRange = floatMax(GetType()->GetIRScanRange(), AI_SIGHT_RANGE);
     float trackCoef = 1;
     if (unit->GetNearestEnemyDist2() > Square(trackRange))
     {
@@ -1712,7 +1719,7 @@ float VisibilityTracker::Value(const EntityAI* sensor, int weapon, float reserve
         {
             irRange = 0;
         }
-        float maxDistance2 = Square(floatMax(irRange, TACTICAL_VISIBILITY));
+        float maxDistance2 = Square(floatMax(irRange, AI_SIGHT_RANGE));
         float visible = 0;
         if (sensor->Position().Distance2(ai->Position()) < maxDistance2)
         {

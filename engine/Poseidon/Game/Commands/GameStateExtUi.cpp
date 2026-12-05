@@ -1811,6 +1811,7 @@ GameValue SetTerrainGrid(const GameState* state, GameValuePar oper1)
 GameValue SetViewDistance(const GameState* state, GameValuePar oper1)
 {
     float distance = oper1;
+    Squad::NoteScriptViewDistance(distance); // (the distance the mission was made for)
     SetVisibility(distance);
     GLandscape->FillCache(*GScene->GetCamera());
     return NOTHING;

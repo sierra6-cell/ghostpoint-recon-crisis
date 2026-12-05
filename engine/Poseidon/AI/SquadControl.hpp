@@ -38,6 +38,20 @@ bool IsStockMission();
 // scripts and its leader's waypoints as they were written (Yev 12-04).
 bool SquadPlayAllowed();
 
+// The stock missions' AI senses (Yev 12-05): they were made for the stock
+// game's, so in one (StockSenses: kept from Update, cheap to ask) a soldier
+// is seen and heard as the stock game had it: no farther standing up, nor
+// in a group, woods hiding as they did, shots and explosions heard as far as
+// they were, nothing unknown gone to look at. And nobody sees farther than
+// the view distance the mission was made for (StockSightLimit: its own
+// setViewDistance, else its Intel's, else 900 m; 0 outside a stock mission),
+// whatever the player's view distance: its "detected by" triggers, its
+// ambushes and its patrols as their maker saw them.
+bool StockSenses();
+float StockSightLimit();
+// setViewDistance from a mission's script (the distance it was made for).
+void NoteScriptViewDistance(float metres);
+
 // Moves the player into `target`, a living soldier of the player's own group.
 // Returns false (and changes nothing) when that is not possible.
 bool SwitchPlayerTo(AIUnit* target);

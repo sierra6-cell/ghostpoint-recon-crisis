@@ -168,7 +168,7 @@ int EntityAI::EstimateAttack(const Vector3& hPos, float height, const EntityAI* 
             irRange = 0;
         }
 
-        float maxDistance2 = Square(floatMax(irRange, TACTICAL_VISIBILITY));
+        float maxDistance2 = Square(floatMax(irRange, AI_SIGHT_RANGE));
         if (dist2 > maxDistance2)
         {
             return false; // too far to see it - cannot fire

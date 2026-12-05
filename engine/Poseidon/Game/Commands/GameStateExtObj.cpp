@@ -897,6 +897,81 @@ GameValue ObjIn(const GameState* state, GameValuePar oper1, GameValuePar oper2)
     return (unit->GetVehicle() == trans);
 }
 
+// Ghost Recon's weapons derive from the stock ones (GR_M16: M16, GR_AK74:
+// AK74, GR_M24: M21 ...), and the soldiers of the stock missions carry them,
+// so a mission's script asking for "M16" (aP ammo "M16" < 5, hasWeapon,
+// removeWeapon) would find nothing. When no weapon of that exact name is
+// there, one whose CfgWeapons class derives from it stands in (Yev 12-05).
+static bool WeaponKindOf(const char* actual, const char* stock)
+{
+    if (!actual || !stock)
+    {
+        return false;
+    }
+    if (stricmp(actual, stock) == 0)
+    {
+        return true;
+    }
+    const ParamEntry& weapons = Pars >> "CfgWeapons";
+    const ParamEntry* a = weapons.FindEntry(actual);
+    const ParamEntry* b = weapons.FindEntry(stock);
+    if (!a || !b || !a->IsClass() || !b->IsClass())
+    {
+        return false;
+    }
+    return static_cast<const ParamClass&>(*a).IsDerivedFrom(static_cast<const ParamClass&>(*b));
+}
+
+// The weapon `name` means: one of that name, else one derived from it.
+static const WeaponType* FindWeaponKind(EntityAI* ai, const char* name)
+{
+    for (int i = 0; i < ai->NWeaponSystems(); i++)
+    {
+        const WeaponType* weapon = ai->GetWeaponSystem(i);
+        if (weapon && stricmp(weapon->GetName(), name) == 0)
+        {
+            return weapon;
+        }
+    }
+    for (int i = 0; i < ai->NWeaponSystems(); i++)
+    {
+        const WeaponType* weapon = ai->GetWeaponSystem(i);
+        if (weapon && WeaponKindOf(weapon->GetName(), name))
+        {
+            return weapon;
+        }
+    }
+    return nullptr;
+}
+
+// The magazine slot of the muzzle `name`: of that name, else (a GR weapon in
+// a stock one's place) the own muzzle of a weapon derived from it.
+static const MagazineSlot* FindMuzzleSlot(EntityAI* ai, const char* name)
+{
+    for (int i = 0; i < ai->NMagazineSlots(); i++)
+    {
+        const MagazineSlot& slot = ai->GetMagazineSlot(i);
+        if (slot._muzzle && strcmpi(slot._muzzle->GetName(), name) == 0)
+        {
+            return &slot;
+        }
+    }
+    for (int i = 0; i < ai->NMagazineSlots(); i++)
+    {
+        const MagazineSlot& slot = ai->GetMagazineSlot(i);
+        if (!slot._muzzle || !slot._weapon || slot._weapon->_muzzles.Size() == 0 ||
+            slot._weapon->_muzzles[0] != slot._muzzle)
+        {
+            continue; // (not the weapon's own muzzle: its grenade launcher's)
+        }
+        if (WeaponKindOf(slot._weapon->GetName(), name))
+        {
+            return &slot;
+        }
+    }
+    return nullptr;
+}
+
 GameValue ObjAmmo(const GameState* state, GameValuePar oper1, GameValuePar oper2)
 {
     EntityAI* ai = dyn_cast<EntityAI>(GetObject(oper1));
@@ -905,20 +980,8 @@ GameValue ObjAmmo(const GameState* state, GameValuePar oper1, GameValuePar oper2
         return 0.0f;
     }
     GameStringType weapon = oper2;
-    for (int i = 0; i < ai->NMagazineSlots(); i++)
-    {
-        const MagazineSlot& slot = ai->GetMagazineSlot(i);
-        if (!slot._magazine)
-        {
-            continue;
-        }
-        if (strcmpi(slot._muzzle->GetName(), weapon) != 0)
-        {
-            continue;
-        }
-        return float(slot._magazine->_ammo);
-    }
-    return 0.0f;
+    const MagazineSlot* slot = FindMuzzleSlot(ai, weapon);
+    return slot && slot->_magazine ? float(slot->_magazine->_ammo) : 0.0f;
 }
 
 GameValue ObjMagazinesArray(const GameState* state, GameValuePar oper1)
@@ -1194,19 +1257,7 @@ GameValue ObjHasWeapon(const GameState* state, GameValuePar oper1, GameValuePar 
     }
 
     GameStringType name = oper2;
-    for (int i = 0; i < veh->NWeaponSystems(); i++)
-    {
-        const WeaponType* weapon = veh->GetWeaponSystem(i);
-        if (!weapon)
-        {
-            continue;
-        }
-        if (stricmp(weapon->GetName(), name) == 0)
-        {
-            return true;
-        }
-    }
-    return false;
+    return FindWeaponKind(veh, name) != nullptr;
 }
 
 GameValue ObjAddWeapon(const GameState* state, GameValuePar oper1, GameValuePar oper2)
@@ -1230,7 +1281,10 @@ GameValue ObjRemoveWeapon(const GameState* state, GameValuePar oper1, GameValueP
         return NOTHING;
     }
     GameStringType weapon = oper2;
-    ai->RemoveWeapon(weapon);
+    if (const WeaponType* kind = FindWeaponKind(ai, weapon))
+    {
+        ai->RemoveWeapon(kind);
+    }
     return NOTHING;
 }
 
