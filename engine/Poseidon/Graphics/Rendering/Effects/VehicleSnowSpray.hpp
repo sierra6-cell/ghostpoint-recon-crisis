@@ -59,7 +59,7 @@ inline void SimulateVehicleSnow(DustSource& mist, DustSource& clumps, Vector3Par
     if (snowK <= 0.01f || speedSize < 1.0f)
         return;
     const float d = std::clamp(speedSize / 14.0f, 0.0f, 1.0f) * snowK;
-    mist.SetColor(Color(1.0f, 1.0f, 1.03f));
+    mist.SetColor(Color(1.0f, 1.0f, 1.03f)); // (white: lit, it reads grey enough)
     mist.Simulate(pos + vehicle * 0.1f, vehicle * 0.3f, d, deltaT);
     clumps.SetColor(Color(1.0f, 1.0f, 1.02f));
     clumps.Simulate(pos + vehicle * 0.04f, vehicle * 0.55f + Vector3(0, 1.0f + speedSize * 0.06f, 0), d, deltaT);
