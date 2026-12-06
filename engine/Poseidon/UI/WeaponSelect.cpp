@@ -1630,7 +1630,11 @@ void Draw()
     const float bodyH = ImGui::GetContentRegionAvail().y - footer;
 
     // the squad
-    ImGui::BeginChild("squad", ImVec2(listW, bodyH), ImGuiChildFlags_None, ImGuiWindowFlags_NoBackground);
+    // (the scrollbars always there: one showing only once the list was long
+    // enough narrowed the tiles, which shortened the list and took it away
+    // again, flickering on the edge; Yev 12-05)
+    ImGui::BeginChild("squad", ImVec2(listW, bodyH), ImGuiChildFlags_None,
+                      ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_AlwaysVerticalScrollbar);
     {
         if (s_squadHeader)
         {
@@ -1797,7 +1801,8 @@ void Draw()
     ImGui::SameLine(0, ImGui::GetStyle().ItemSpacing.x * 4);
 
     // his loadout (or, picking a team's soldiers, the roster)
-    ImGui::BeginChild("loadout", ImVec2(0, bodyH), ImGuiChildFlags_None, ImGuiWindowFlags_NoBackground);
+    ImGui::BeginChild("loadout", ImVec2(0, bodyH), ImGuiChildFlags_None,
+                      ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_AlwaysVerticalScrollbar);
     if (s_rosterList && s_pickTeam > 0)
     {
         ImGui::SetWindowFontScale(1.3f);

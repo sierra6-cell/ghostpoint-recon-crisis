@@ -147,6 +147,15 @@ protected:
 	// damage: its sparks and the smoke off the metal by it)
 	bool _piercing = false;
 	bool WillPierce(Object *object) const;
+	// A hand grenade's fuse (its ammo's fuseTime[]={min,max}, seconds; for a
+	// thrower not of the West fuseTimeEast[]): it bounces off what it meets
+	// and comes to rest, and bursts where it is when the fuse runs out; 0: none
+	// (it bursts on impact).
+	float _fuse = 0;
+	bool _resting = false;
+	void FuseBurst(Vector3Par pos);
+	// it meets the ground (`normal` up) or an object: off it, slowed
+	void Bounce(Vector3Par normal);
 	// its speed leaving the muzzle (its first step), for EnergyFactor
 	float _muzzleSpeed = 0;
 

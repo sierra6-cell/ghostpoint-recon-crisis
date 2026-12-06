@@ -729,6 +729,63 @@ ShotShell::ShotShell(EntityAI* parent, const AmmoType* type) : base(parent, type
             _timeToLive = *entry;
         }
     }
+
+    // a hand grenade's fuse (Yev 12-05: M67 4-5 s, RGD-5 / F-1 3.2-4 s)
+    {
+        const ParamEntry* fuse = pars.FindEntry("fuseTime");
+        if (parent && parent->GetTargetSide() != TWest)
+        {
+            if (const ParamEntry* east = pars.FindEntry("fuseTimeEast"))
+            {
+                fuse = east;
+            }
+        }
+        if (fuse && fuse->IsArray() && fuse->GetSize() >= 2)
+        {
+            const float lo = (*fuse)[0];
+            const float hi = (*fuse)[1];
+            _fuse = lo + (hi - lo) * GRandGen.RandomValue();
+        }
+        else if (fuse && !fuse->IsArray())
+        {
+            _fuse = *fuse;
+        }
+    }
+}
+
+void ShotShell::Bounce(Vector3Par normal)
+{
+    // the part into the surface turned back at a third, the rest slowed by half
+    const float into = _speed.DotProduct(normal);
+    Vector3 along = _speed - normal * into;
+    _speed = along * 0.5f - normal * (into * 0.3f);
+    if (into > 0)
+    {
+        _speed = along * 0.5f + normal * (into * 0.3f); // (already leaving it)
+    }
+    if (_speed.SquareSize() < Square(0.6f))
+    {
+        _speed = VZero;
+        _resting = true;
+    }
+}
+
+void ShotShell::FuseBurst(Vector3Par pos)
+{
+    if (IsLocal())
+    {
+        float size = Type()->hit * 0.003;
+        saturate(size, MinExplosion, MaxExplosion);
+        Explosion* explosion = new Explosion(nullptr, _parent, size);
+        explosion->SetBig(BigBlast());
+        explosion->SetPosition(pos);
+        GLOB_WORLD->AddAnimal(explosion);
+        GetNetworkManager().CreateVehicle(explosion, VLTAnimal, "", -1);
+        SpawnBurstDust(_parent, Type(), pos);
+        NotePlayerImpact(_parent, pos);
+        GLandscape->ExplosionDammage(_parent, this, nullptr, pos, VUp, Type());
+    }
+    _delete = true;
 }
 
 bool ShotShell::Invisible() const
@@ -1292,7 +1349,28 @@ void ShotShell::Simulate(float deltaT, SimulationImportance prec)
     accel[1] -= _coefGravity * G_CONST;
 
     _initDelay -= deltaT;
-    if (_initDelay <= 0)
+    if (_fuse > 0 && _initDelay <= 0)
+    {
+        // a hand grenade: its fuse, not its time to live
+        _fuse -= deltaT;
+        if (_fuse <= 0)
+        {
+            FuseBurst(position);
+            return;
+        }
+        if (_resting)
+        {
+            // (on the ground: it follows it, should it sink or rise)
+            const float y = GLandscape->SurfaceYAboveWater(position.X(), position.Z());
+            if (position.Y() < y + 0.05f || position.Y() > y + 0.3f)
+            {
+                position[1] = y + 0.05f;
+                Move(position);
+            }
+            return;
+        }
+    }
+    else if (_initDelay <= 0)
     {
         _timeToLive -= deltaT;
         if (_timeToLive < 0)
@@ -1316,9 +1394,37 @@ void ShotShell::Simulate(float deltaT, SimulationImportance prec)
         // test collision with objects
         CollisionBuffer collision;
         GLandscape->ObjectCollision(collision, this, _parent, Position(), position, 0);
-        if (collision.Size() > 0)
+        if (collision.Size() > 0 && _fuse > 0)
+        {
+            // a hand grenade off a wall, a vehicle, a man: back the way it
+            // came, slowed (no damage: it bursts when its fuse runs out)
+            bool struck = false;
+            for (int i = 0; i < collision.Size(); i++)
+            {
+                if (collision[i].object && collision[i].object != _passed)
+                {
+                    struck = true;
+                }
+            }
+            if (struck)
+            {
+                const Vector3 step = position - Position();
+                if (step.SquareSize() > 1e-8f)
+                {
+                    Bounce(-step.Normalized());
+                }
+                _resting = false; // (falls on from there)
+                if (_speed.SquareSize() < Square(0.6f))
+                {
+                    _speed = VUp * -0.5f;
+                }
+                position = Position();
+            }
+        }
+        else if (collision.Size() > 0)
         {
             float minT = 1e10;
+
             int minI = -1;
 
             Texture* glass = GPreloadedTextures.New(TextureBlack);
@@ -1465,7 +1571,21 @@ void ShotShell::Simulate(float deltaT, SimulationImportance prec)
             {
                 position = isect;
 
-                if (IsLocal() && _travelled + (position - lPos).Size() >= _armDistance)
+                if (_fuse > 0)
+                {
+                    // a hand grenade on the ground: it bounces and rolls, and comes to rest
+                    float dX = 0, dZ = 0;
+                    GLandscape->SurfaceY(isect.X(), isect.Z(), &dX, &dZ);
+                    const Vector3 normal = Vector3(-dX, 1, -dZ).Normalized();
+                    Bounce(normal);
+                    position[1] += 0.05f;
+                    _travelled += (position - lPos).Size();
+                    Move(position);
+                    return;
+                }
+
+                if (IsLocal() && _travelled
+ + (position - lPos).Size() >= _armDistance)
                 {
                     Vector3 exploPos = position;
                     if (std::getenv("GPDBG_SHOT"))
