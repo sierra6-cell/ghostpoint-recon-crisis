@@ -26005,6 +26005,10 @@ std::array<float, 2> GhostTriUV(const std::array<float, 3>& p, int tri)
 // The rifleman's head kept (his first LOD's faces textured `headTexture`), or a
 // specialist's skin laid out as it and textured `ghostFace` (its hair and
 // scalp left as they are); the number of faces moved.
+// each specialist's head as laid on the Ghosts' (GhostHeadLayout): y times [0] plus [1], z plus [2]
+// (his mouth found where the rifleman's is, BuildSoldier)
+std::map<std::string, std::array<float, 3>> GOnGhost;
+
 int GhostHeadLayout(std::vector<Poseidon::Asset::Formats::MLOD::WriterLod>& lods, const std::string& name,
                     const std::set<std::string>& headTextures, const std::string& ghostFace)
 {
@@ -26099,6 +26103,7 @@ int GhostHeadLayout(std::vector<Poseidon::Asset::Formats::MLOD::WriterLod>& lods
     if (scale != 1)
         std::cout << "  " << name << ": features on the Ghosts', height x" << scale << " " << std::showpos << shift
                   << " m, depth " << depth << " m" << std::noshowpos << std::endl;
+    GOnGhost[name] = {scale, shift, depth};
     int moved = 0;
     for (auto& lod : lods)
     {
@@ -26834,6 +26839,99 @@ GR::Model BuildSoldier(const fs::path& chr, const std::string& name, const std::
                             }
                         }
                     }
+                }
+            }
+            // A specialist's head laid on the Ghosts' (GOnGhost): his mouth where
+            // the rifleman's is once his head is laid on it, not by the picture
+            // (his lip points would not all fall in its band; Yev 12-06): the
+            // lower lip within MouthNear of the rifleman's, each corner the
+            // point nearest the rifleman's.
+            static std::array<float, 6> lipBox{}; // x0 x1 y0 y1 z0 z1, the rifleman's lower lip
+            static std::array<std::array<float, 3>, 2> corners{};
+            static bool lipsKnown = false;
+            if (name == "us_rifleman" && l == 0 && !lipsKnown)
+            {
+                lipBox = {1e9f, -1e9f, 1e9f, -1e9f, 1e9f, -1e9f};
+                std::array<float, 3> sum[2] = {};
+                int n[2] = {0, 0}, nLip = 0;
+                for (int p : headPoints)
+                {
+                    const auto& q = lod.points[p];
+                    const float c[3] = {q.x, q.y, q.z};
+                    if (mouth[0].pointWeights[p] > 0)
+                    {
+                        nLip++;
+                        for (int k = 0; k < 3; k++)
+                        {
+                            lipBox[k * 2] = std::min(lipBox[k * 2], c[k]);
+                            lipBox[k * 2 + 1] = std::max(lipBox[k * 2 + 1], c[k]);
+                        }
+                    }
+                    for (int s = 0; s < 2; s++)
+                    {
+                        if (mouth[1 + s].pointWeights[p] > 0)
+                        {
+                            for (int k = 0; k < 3; k++)
+                                sum[s][k] += c[k];
+                            n[s]++;
+                        }
+                    }
+                }
+                lipsKnown = nLip > 0 && n[0] > 0 && n[1] > 0;
+                for (int s = 0; s < 2 && lipsKnown; s++)
+                {
+                    for (int k = 0; k < 3; k++)
+                        corners[s][k] = sum[s][k] / n[s];
+                }
+            }
+            if (const auto xf = GOnGhost.find(name); xf != GOnGhost.end() && lipsKnown)
+            {
+                const float MouthNear = l == 0 ? 0.004f : 0.007f; // m (coarser LODs: their points fewer)
+                auto onGhost = [&](int p) {
+                    const auto& q = lod.points[p];
+                    return std::array<float, 3>{q.x, xf->second[0] * q.y + xf->second[1], q.z + xf->second[2]};
+                };
+                for (auto& part : mouth)
+                {
+                    std::fill(part.pointWeights.begin(), part.pointWeights.end(), 0.0f);
+                }
+                int best[2] = {-1, -1};
+                float bestD[2] = {0.015f * 0.015f, 0.015f * 0.015f};
+                for (int p : headPoints)
+                {
+                    const auto g = onGhost(p);
+                    bool inside = true;
+                    for (int k = 0; k < 3; k++)
+                    {
+                        inside = inside && g[k] >= lipBox[k * 2] - MouthNear && g[k] <= lipBox[k * 2 + 1] + MouthNear;
+                    }
+                    if (inside)
+                    {
+                        mouth[0].pointWeights[p] = 1;
+                    }
+                    for (int s = 0; s < 2; s++)
+                    {
+                        float d2 = 0;
+                        for (int k = 0; k < 3; k++)
+                            d2 += (g[k] - corners[s][k]) * (g[k] - corners[s][k]);
+                        if (d2 < bestD[s])
+                        {
+                            bestD[s] = d2;
+                            best[s] = p;
+                        }
+                    }
+                }
+                for (int s = 0; s < 2; s++)
+                {
+                    if (best[s] >= 0)
+                    {
+                        mouth[1 + s].pointWeights[best[s]] = 1;
+                    }
+                }
+                if (l == 0)
+                {
+                    std::cout << "  " << name << ": mouth found where the rifleman's is (his head on the Ghosts')"
+                              << std::endl;
                 }
             }
             const auto found = std::count_if(mouth[0].pointWeights.begin(), mouth[0].pointWeights.end(),
