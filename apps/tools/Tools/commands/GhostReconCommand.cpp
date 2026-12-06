@@ -5004,11 +5004,18 @@ std::string GrFacesLine(const FacePool& pool)
 // snipers) the sniper faces, painted without one; the tank crew (a CVC helmet
 // over the ears) the model's own face (an empty grFaces[], overriding what the
 // class inherits)
-// Every other US model (the specialists: the officer, the Black Ops) wears its
-// own face, which may be laid out for a head of its own: an empty grFaces[]
-// too, or it would inherit SoldierWB's.
+// The specialists (the officer, the Black Ops, the British and German ones):
+// their skin laid out as the Ghosts' head (GhostHeadLayout), they wear the
+// Ghosts' faces too, strapped under a helmet, plain camouflage otherwise;
+// any other US model its own face (an empty grFaces[], or it would inherit
+// SoldierWB's).
+std::string SpecialistGhostFace(const std::string& model);
 std::string USFacesLine(const std::string& model)
 {
+    if (const std::string ghost = SpecialistGhostFace(model); !ghost.empty())
+    {
+        return GrFacesLine(ghost.find("gu_") != std::string::npos ? USFaces : USSniperFaces);
+    }
     static const std::set<std::string> helmeted = {"us_rifleman", "us_support", "us_demolition", "us_soldier"};
     static const std::set<std::string> unhelmeted = {"us_rifleman_it", "us_support_it", "us_demolition_it",
                                                      "us_sniper", "us_sniper_it"};
@@ -16375,7 +16382,9 @@ const VoiceSet VoiceSets[] = {{"Origmiss", "M_Voice_1", "tm1"},
                               {"Origmiss", "M_Voice_2", "tm2"},
                               {"Origmiss", "M_Voice_3", "tmp"},
                               {"Origmiss", "Russian_Voice", "em1"},
-                              {"Mp2", "Russian_voice", "ec1"}};
+                              {"Mp2", "Russian_voice", "ec1"},
+                              // the woman's (Galinsky's, the Resistance's hunter; Yev 12-06)
+                              {"Origmiss", "F_Voice_1", "tf1"}};
 // Voices soldiers get, by squad slot (engine side): the three men of the US
 // squad, and the Russian.
 const char* const USVoices = "\t\tgrVoices[]={\"tm1\",\"tm2\",\"tmp\"};\n";
@@ -16453,6 +16462,15 @@ std::string BuildVoices(const fs::path& grDir, const fs::path& staging)
             std::ofstream(staging / "v" / name, std::ios::binary)
                 .write(reinterpret_cast<const char*>(sound.data()), static_cast<std::streamsize>(sound.size()));
             lines[category == "roe_aac" ? "roe_acc" : category].push_back("\\gr\\v\\" + name);
+        }
+        // a voice without the go-ahead lines (the woman's) says her own
+        // "suppress" ones there, not a man's
+        for (const char* missing : {"rock_and_roll", "lock_and_load"})
+        {
+            if (!lines.count(missing) && lines.count("roe_suppress"))
+            {
+                lines[missing] = lines["roe_suppress"];
+            }
         }
         cfg << "\tclass " << voice.prefix << "\n\t{\n";
         for (const auto& [category, files] : lines)
@@ -25797,6 +25815,411 @@ bool AddPilotHelmet(Poseidon::Asset::Formats::MLOD::WriterLod& lod, const std::s
     return true;
 }
 
+// The specialists' heads (Yev 12-06): their own faces are laid out for heads of
+// their own, so the faces Ghost Recon deals the Ghosts (and the missions'
+// identity faces, CfgFaces' grTexture...) can't be worn on them as they are.
+// Their skin (below the top edge of the Ghosts' head, the line a helmet
+// covers, and lying on it) takes the Ghosts' head's layout instead: each
+// point's UV where the nearest point of the rifleman's head has it. Hair and
+// scalp above that line, and whatever crosses it, keep their own picture;
+// caps, helmets, berets and balaclavas are the body's (never touched).
+struct GhostHeadTri
+{
+    std::array<std::array<float, 3>, 3> p;
+    std::array<std::array<float, 2>, 3> uv;
+};
+std::vector<GhostHeadTri> GGhostHead; // the rifleman's, from his first LOD
+float GGhostHeadTop = 0;
+
+// a specialist's model: the Ghost faces it wears ("gr\gu_0.paa": with the
+// helmet's chin strap; "gr\gs_0.paa": without), "" none (own face kept)
+std::string SpecialistGhostFace(const std::string& model)
+{
+    static const std::set<std::string> strap = {"bo_gordon", "bo_jacobs", "bo_ramirez", "uk_tunney", "de_henkel"};
+    static const std::set<std::string> camo = {"bo_stone", "bo_ibrahim", "res_osadze", "us_gordon"};
+    if (strap.count(model))
+    {
+        return "gr\\gu_0.paa";
+    }
+    if (camo.count(model))
+    {
+        return "gr\\gs_0.paa";
+    }
+    return "";
+}
+
+// the point of triangle abc nearest p, as barycentric weights
+std::array<float, 3> NearestOnTriangle(const std::array<float, 3>& p, const std::array<float, 3>& a,
+                                       const std::array<float, 3>& b, const std::array<float, 3>& c)
+{
+    auto sub = [](const std::array<float, 3>& x, const std::array<float, 3>& y)
+    { return std::array<float, 3>{x[0] - y[0], x[1] - y[1], x[2] - y[2]}; };
+    auto dot = [](const std::array<float, 3>& x, const std::array<float, 3>& y)
+    { return x[0] * y[0] + x[1] * y[1] + x[2] * y[2]; };
+    const auto ab = sub(b, a), ac = sub(c, a), ap = sub(p, a);
+    const float d1 = dot(ab, ap), d2 = dot(ac, ap);
+    if (d1 <= 0 && d2 <= 0)
+        return {1, 0, 0};
+    const auto bp = sub(p, b);
+    const float d3 = dot(ab, bp), d4 = dot(ac, bp);
+    if (d3 >= 0 && d4 <= d3)
+        return {0, 1, 0};
+    const float vc = d1 * d4 - d3 * d2;
+    if (vc <= 0 && d1 >= 0 && d3 <= 0)
+    {
+        const float v = d1 / (d1 - d3);
+        return {1 - v, v, 0};
+    }
+    const auto cp = sub(p, c);
+    const float d5 = dot(ab, cp), d6 = dot(ac, cp);
+    if (d6 >= 0 && d5 <= d6)
+        return {0, 0, 1};
+    const float vb = d5 * d2 - d1 * d6;
+    if (vb <= 0 && d2 >= 0 && d6 <= 0)
+    {
+        const float w = d2 / (d2 - d6);
+        return {1 - w, 0, w};
+    }
+    const float va = d3 * d6 - d5 * d4;
+    if (va <= 0 && (d4 - d3) >= 0 && (d5 - d6) >= 0)
+    {
+        const float w = (d4 - d3) / ((d4 - d3) + (d5 - d6));
+        return {0, 1 - w, w};
+    }
+    const float denom = 1 / (va + vb + vc);
+    const float v = vb * denom, w = vc * denom;
+    return {1 - v - w, v, w};
+}
+
+// p's UV on the Ghosts' head (its nearest point's) and how far that is (m);
+// `tri` the triangle it lies on
+std::array<float, 2> GhostHeadUV(const std::array<float, 3>& p, float& distance, int& tri)
+{
+    float best = 1e9f;
+    std::array<float, 2> uv{0, 0};
+    tri = -1;
+    for (size_t t = 0; t < GGhostHead.size(); t++)
+    {
+        const auto& g = GGhostHead[t];
+        const auto w = NearestOnTriangle(p, g.p[0], g.p[1], g.p[2]);
+        float q[3], d2 = 0;
+        for (int k = 0; k < 3; k++)
+        {
+            q[k] = w[0] * g.p[0][k] + w[1] * g.p[1][k] + w[2] * g.p[2][k];
+            d2 += (q[k] - p[k]) * (q[k] - p[k]);
+        }
+        if (d2 < best)
+        {
+            best = d2;
+            tri = static_cast<int>(t);
+            uv = {w[0] * g.uv[0][0] + w[1] * g.uv[1][0] + w[2] * g.uv[2][0],
+                  w[0] * g.uv[0][1] + w[1] * g.uv[1][1] + w[2] * g.uv[2][1]};
+        }
+    }
+    distance = std::sqrt(best);
+    return uv;
+}
+
+// p's UV by triangle `tri`'s plane (barycentric, extrapolated a little): a
+// face's points kept on one side of the head's back seam
+std::array<float, 2> GhostTriUV(const std::array<float, 3>& p, int tri)
+{
+    const auto& g = GGhostHead[tri];
+    auto sub = [](const std::array<float, 3>& x, const std::array<float, 3>& y)
+    { return std::array<float, 3>{x[0] - y[0], x[1] - y[1], x[2] - y[2]}; };
+    auto dot = [](const std::array<float, 3>& x, const std::array<float, 3>& y)
+    { return x[0] * y[0] + x[1] * y[1] + x[2] * y[2]; };
+    const auto v0 = sub(g.p[1], g.p[0]), v1 = sub(g.p[2], g.p[0]), v2 = sub(p, g.p[0]);
+    const float d00 = dot(v0, v0), d01 = dot(v0, v1), d11 = dot(v1, v1), d20 = dot(v2, v0), d21 = dot(v2, v1);
+    const float den = d00 * d11 - d01 * d01;
+    if (std::fabs(den) < 1e-12f)
+        return g.uv[0];
+    float v = (d11 * d20 - d01 * d21) / den, w = (d00 * d21 - d01 * d20) / den;
+    v = std::clamp(v, -0.5f, 1.5f), w = std::clamp(w, -0.5f, 1.5f);
+    const float u = 1 - v - w;
+    return {u * g.uv[0][0] + v * g.uv[1][0] + w * g.uv[2][0], u * g.uv[0][1] + v * g.uv[1][1] + w * g.uv[2][1]};
+}
+
+// The rifleman's head kept (his first LOD's faces textured `headTexture`), or a
+// specialist's skin laid out as it and textured `ghostFace` (its hair and
+// scalp left as they are); the number of faces moved.
+int GhostHeadLayout(std::vector<Poseidon::Asset::Formats::MLOD::WriterLod>& lods, const std::string& name,
+                    const std::set<std::string>& headTextures, const std::string& ghostFace)
+{
+    auto isHead = [&](const std::string& texture) { return headTextures.count(Lower(texture)) > 0; };
+    if (name == "us_rifleman" && GGhostHead.empty() && !lods.empty())
+    {
+        const auto& lod = lods[0];
+        for (const auto& f : lod.faces)
+        {
+            if (!isHead(f.texture) || f.vertices.size() < 3)
+                continue;
+            for (size_t k = 1; k + 1 < f.vertices.size(); k++)
+            {
+                GhostHeadTri t;
+                const size_t idx[3] = {0, k, k + 1};
+                for (int j = 0; j < 3; j++)
+                {
+                    const auto& v = f.vertices[idx[j]];
+                    const auto& q = lod.points[v.point];
+                    t.p[j] = {q.x, q.y, q.z};
+                    t.uv[j] = {v.u, v.v};
+                    GGhostHeadTop = std::max(GGhostHeadTop, q.y);
+                }
+                GGhostHead.push_back(t);
+            }
+        }
+        return 0;
+    }
+    if (ghostFace.empty())
+        return 0;
+    if (GGhostHead.empty())
+        throw std::runtime_error("the Ghosts' head (us_rifleman) not built before " + name);
+    // (skin: below the Ghosts' head's top, a little short of it; on it, within 2.5 cm)
+    const float top = GGhostHeadTop - 0.004f;
+    constexpr float Near = 0.025f;
+    int moved = 0;
+    for (auto& lod : lods)
+    {
+        for (auto& f : lod.faces)
+        {
+            if (!isHead(f.texture) || f.vertices.empty())
+                continue;
+            bool skin = true;
+            std::array<float, 3> centre{0, 0, 0};
+            for (const auto& v : f.vertices)
+            {
+                const auto& q = lod.points[v.point];
+                skin = skin && q.y <= top;
+                centre[0] += q.x / f.vertices.size(), centre[1] += q.y / f.vertices.size(),
+                    centre[2] += q.z / f.vertices.size();
+            }
+            if (!skin)
+                continue;
+            float dc = 0;
+            int triC = -1;
+            const auto uvC = GhostHeadUV(centre, dc, triC);
+            if (dc > Near)
+                continue;
+            std::vector<std::array<float, 2>> uvs;
+            bool far = false, seam = false;
+            for (const auto& v : f.vertices)
+            {
+                const auto& q = lod.points[v.point];
+                float d = 0;
+                int tri = -1;
+                const auto uv = GhostHeadUV({q.x, q.y, q.z}, d, tri);
+                far = far || d > Near;
+                seam = seam || std::fabs(uv[0] - uvC[0]) > 0.25f || std::fabs(uv[1] - uvC[1]) > 0.25f;
+                uvs.push_back(uv);
+            }
+            if (far)
+                continue;
+            if (seam)
+            {
+                // (across the back seam: all by the centre's triangle)
+                for (size_t k = 0; k < f.vertices.size(); k++)
+                {
+                    const auto& q = lod.points[f.vertices[k].point];
+                    uvs[k] = GhostTriUV({q.x, q.y, q.z}, triC);
+                }
+            }
+            for (size_t k = 0; k < f.vertices.size(); k++)
+            {
+                f.vertices[k].u = uvs[k][0];
+                f.vertices[k].v = uvs[k][1];
+            }
+            f.texture = ghostFace;
+            moved++;
+        }
+    }
+    return moved;
+}
+
+// Bare forearms (Island Thunder's kits, Yev 12-06): their skin is painted with
+// the head's picture, on its bottom strip (the neck), so a face dealt to the
+// head (a Ghost's, painted) would colour them with its painted neck. They take
+// a picture of their own instead, <head>_arm.paa, out of the head's selection;
+// every face dealt has its own <face>_arm.paa beside it, the same arm
+// recoloured to that face's skin (MakeArmPictures), which the engine puts on
+// the "gr_arms" selection with the face. The heads' pictures the arms were
+// painted with (staging names, gr\...).
+std::set<std::string> GArmSources;
+
+// Faces of `lods` textured as the head (`headTextures`) that are forearms:
+// away from the Ghosts' head, every point on an arm's bone. They are retextured
+// <texture>_arm.paa and selected as "gr_arms"; how many.
+int SeparateArms(std::vector<Poseidon::Asset::Formats::MLOD::WriterLod>& lods,
+                 const std::set<std::string>& headTextures)
+{
+    if (GGhostHead.empty())
+        return 0;
+    static const std::set<std::string> armBones = {"lbicep", "lforearm", "lruka", "rbicep", "rforearm", "pruka"};
+    int count = 0;
+    for (auto& lod : lods)
+    {
+        std::vector<const Poseidon::Asset::Formats::MLOD::WriterSelection*> bones;
+        for (const auto& s : lod.selections)
+        {
+            if (armBones.count(Lower(s.name)) && s.pointWeights.size() == lod.points.size())
+                bones.push_back(&s);
+        }
+        if (bones.empty())
+            continue;
+        Poseidon::Asset::Formats::MLOD::WriterSelection arms;
+        arms.name = "gr_arms";
+        arms.pointWeights.assign(lod.points.size(), 0.0f);
+        arms.faces.assign(lod.faces.size(), false);
+        bool any = false;
+        for (size_t fi = 0; fi < lod.faces.size(); fi++)
+        {
+            auto& f = lod.faces[fi];
+            if (!headTextures.count(Lower(f.texture)) || f.vertices.empty())
+                continue;
+            bool onArm = true;
+            std::array<float, 3> centre{0, 0, 0};
+            for (const auto& v : f.vertices)
+            {
+                bool weighted = false;
+                for (const auto* b : bones)
+                    weighted = weighted || b->pointWeights[v.point] > 0;
+                onArm = onArm && weighted;
+                const auto& q = lod.points[v.point];
+                centre[0] += q.x / f.vertices.size(), centre[1] += q.y / f.vertices.size(),
+                    centre[2] += q.z / f.vertices.size();
+            }
+            if (!onArm)
+                continue;
+            float d = 0;
+            int tri = -1;
+            GhostHeadUV(centre, d, tri);
+            if (d < 0.08f)
+                continue;
+            const std::string& t = f.texture;
+            const size_t dot = t.find_last_of('.');
+            const std::string arm = (dot == std::string::npos ? t : t.substr(0, dot)) + "_arm.paa";
+            if (arm.size() > 31)
+            {
+                std::cerr << "  warning: " << arm << " longer than 31 characters, arm kept" << std::endl;
+                continue;
+            }
+            GArmSources.insert(Lower(t));
+            f.texture = arm;
+            arms.faces[fi] = true;
+            for (const auto& v : f.vertices)
+                arms.pointWeights[v.point] = 1;
+            any = true;
+            count++;
+        }
+        if (any)
+            lod.selections.push_back(std::move(arms));
+    }
+    return count;
+}
+
+// A face picture's skin colour: the middle of the face (cheeks, nose, brow),
+// its skin-coloured pixels (red over green over blue) averaged; all of them if
+// it has hardly any (painted all over).
+std::array<float, 3> SkinTone(const Poseidon::Image& face)
+{
+    const int w = face.width(), h = face.height();
+    const auto& px = face.data();
+    double sum[3] = {0, 0, 0}, all[3] = {0, 0, 0};
+    int n = 0, nAll = 0;
+    for (int y = static_cast<int>(h * 0.32f); y < static_cast<int>(h * 0.72f); y++)
+    {
+        for (int x = static_cast<int>(w * 0.40f); x < static_cast<int>(w * 0.60f); x++)
+        {
+            const uint8_t* p = &px[(static_cast<size_t>(y) * w + x) * 4];
+            for (int c = 0; c < 3; c++)
+                all[c] += p[c];
+            nAll++;
+            if (p[0] >= p[1] && p[1] >= p[2] && p[0] > 50 && p[0] - p[2] > 15)
+            {
+                for (int c = 0; c < 3; c++)
+                    sum[c] += p[c];
+                n++;
+            }
+        }
+    }
+    if (n < nAll / 10)
+        return {static_cast<float>(all[0] / std::max(nAll, 1)), static_cast<float>(all[1] / std::max(nAll, 1)),
+                static_cast<float>(all[2] / std::max(nAll, 1))};
+    return {static_cast<float>(sum[0] / n), static_cast<float>(sum[1] / n), static_cast<float>(sum[2] / n)};
+}
+
+// `arm` (the head picture the forearms were painted with) recoloured to
+// `face`'s skin: its shading (brightness against the arm strip's average, the
+// bottom third) kept, the colour the face's.
+void WriteArmPicture(const Poseidon::Image& arm, const Poseidon::Image& face, const fs::path& dst)
+{
+    const auto tone = SkinTone(face);
+    const int w = arm.width(), h = arm.height();
+    std::vector<uint8_t> out = arm.data();
+    auto lum = [](const uint8_t* p) { return 0.299f * p[0] + 0.587f * p[1] + 0.114f * p[2]; };
+    double mean = 0;
+    int n = 0;
+    for (int y = static_cast<int>(h * 0.70f); y < h; y++)
+    {
+        for (int x = 0; x < w; x++)
+        {
+            mean += lum(&out[(static_cast<size_t>(y) * w + x) * 4]);
+            n++;
+        }
+    }
+    mean = std::max(mean / std::max(n, 1), 1.0);
+    for (size_t i = 0; i + 3 < out.size(); i += 4)
+    {
+        const float k = std::clamp(static_cast<float>(lum(&out[i]) / mean), 0.0f, 1.8f);
+        for (int c = 0; c < 3; c++)
+            out[i + c] = static_cast<uint8_t>(std::clamp(tone[c] * k, 0.0f, 255.0f));
+        out[i + 3] = 255;
+    }
+    if (!Poseidon::PAAEncoder::WritePAA(dst.string(), Poseidon::Image::FromRGBA(w, h, std::move(out)),
+                                       Poseidon::PixelFormat::DXT1))
+    {
+        throw std::runtime_error("cannot write " + dst.string());
+    }
+}
+
+// The forearms' pictures (SeparateArms): each head's own (its arm in its own
+// skin) and every dealt face's (`faces`, staging pictures), from the first head.
+void MakeArmPictures(const fs::path& staging, const std::vector<fs::path>& faces)
+{
+    if (GArmSources.empty())
+        return;
+    Poseidon::Image first;
+    for (const std::string& t : GArmSources)
+    {
+        // (texture names use backslashes: the file name after the last)
+        const std::string name = t.substr(t.find_last_of('\\') + 1);
+        const fs::path src = staging / name;
+        Poseidon::Image head = Poseidon::Image::FromFile(src.string()).ToRGBA();
+        if (!head.valid())
+        {
+            std::cerr << "  warning: cannot read " << src.string() << " for the forearms" << std::endl;
+            continue;
+        }
+        const fs::path dst = staging / (src.stem().string() + "_arm.paa");
+        // (its own arm as it was)
+        if (!Poseidon::PAAEncoder::WritePAA(dst.string(), head, Poseidon::PixelFormat::DXT1))
+            throw std::runtime_error("cannot write " + dst.string());
+        std::cout << "  forearms: " << dst.filename().string() << std::endl;
+        if (!first.valid())
+            first = head;
+    }
+    if (!first.valid())
+        return;
+    for (const fs::path& f : faces)
+    {
+        Poseidon::Image face = Poseidon::Image::FromFile(f.string()).ToRGBA();
+        if (!face.valid())
+            continue;
+        WriteArmPicture(first, face, f.parent_path() / (f.stem().string() + "_arm.paa"));
+    }
+    std::cout << "Forearms: " << faces.size() << " faces' arm pictures" << std::endl;
+}
+
 GR::Model BuildSoldier(const fs::path& chr, const std::string& name, const std::string& prefix, const fs::path& staging,
                        GR::CamoPattern jacket = GR::CamoPattern::None, GR::CamoPattern trousers = GR::CamoPattern::None,
                        uint32_t camoSeed = 0)
@@ -25932,6 +26355,22 @@ GR::Model BuildSoldier(const fs::path& chr, const std::string& name, const std::
                 }
             }
         }
+    }
+    // the specialists' skin laid out as the Ghosts' head (GhostHeadLayout): their
+    // face selection that skin alone, worn with the Ghost faces (Yev 12-06)
+    {
+        const std::string ghostFace = SpecialistGhostFace(name);
+        const int moved = GhostHeadLayout(lods, name, faceTextures, ghostFace);
+        if (moved > 0)
+        {
+            faceTextures = {Lower(ghostFace)};
+            std::cout << "  " << name << ": " << moved << " face triangles on the Ghosts' head layout" << std::endl;
+        }
+    }
+    // bare forearms painted with the head's picture: their own (SeparateArms)
+    if (const int arms = SeparateArms(lods, faceTextures); arms > 0)
+    {
+        std::cout << "  " << name << ": " << arms << " forearm faces on their own picture (gr_arms)" << std::endl;
     }
     // The mouth, for the engine's lip sync and expressions, found on the face
     // picture (every Ghost Recon face is laid out alike, the mouth across the
@@ -26532,6 +26971,8 @@ void SetupMod(CLI::App& gr)
                                  c.camoSeed);
                 }
                 // the faces dealt to the US soldiers and the Russians, and their blinks
+                // (and each one's forearms, MakeArmPictures)
+                std::vector<fs::path> dealtFaces;
                 for (const FacePool* pool : {&USFaces, &USSniperFaces, &RussianFaces})
                 {
                     const std::vector<fs::path> faces = PoolFaces(grDir, *pool);
@@ -26543,6 +26984,7 @@ void SetupMod(CLI::App& gr)
                     {
                         const std::string name = pool->prefix + std::to_string(i);
                         ConvertTextureFile(faces[i], staging / (name + ".paa"), "", false, "soldiers");
+                        dealtFaces.push_back(staging / (name + ".paa"));
                         if (const fs::path blink = BlinkPicture(faces[i], faces[i].filename().string()); !blink.empty())
                         {
                             ConvertTextureFile(blink, staging / (name + "b.paa"), "", false, "soldiers");
@@ -26551,6 +26993,7 @@ void SetupMod(CLI::App& gr)
                     GFaceCounts[pool->prefix] = static_cast<int>(faces.size());
                     std::cout << "Faces: " << faces.size() << " from " << pool->folder << std::endl;
                 }
+                MakeArmPictures(staging, dealtFaces);
 
                 // Moves: plan every state of the game's CfgMovesMC.
                 fs::path configText = stagingRoot / "config_cwa.cpp";
@@ -27651,6 +28094,10 @@ void SetupMod(CLI::App& gr)
                              "\"CZ75Mag\",\"HandGrenade\",\"SmokeShell\"};\n\t\tcost=60000;\n\t};\n"
                              "\tclass GR_SoldierGHunter: SoldierGB\n\t{\n\t\tscope=2;\n\t\tdisplayName=\"Hunter\";\n"
                              "\t\tmodel=\"\\gr\\res_galinsky\";\n\t\tmoves=\"CfgMovesGR\";\n"
+                             // (her own face: a woman's, not the Ghosts' camouflaged men's; Yev 12-06)
+                             "\t\tgrFaceKind=\"\";\n\t\tgrFaces[]={};\n"
+                             // her voice: Ghost Recon's woman's
+                             "\t\tgrVoices[]={\"tf1\"};\n"
                           << GRCameraOffset
                           << "\t\tweapons[]={\"Kozlice\",\"CZ75\",\"Throw\",\"Put\"};\n"
                              "\t\tmagazines[]={\"KozliceBall\",\"KozliceBall\",\"KozliceBall\",\"KozliceBall\","

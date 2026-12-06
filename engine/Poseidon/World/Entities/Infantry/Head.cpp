@@ -190,6 +190,19 @@ void HeadType::Load(const ParamEntry& cfg)
     _rMouthRandom.Load(micro >> "rMouth");
 }
 
+// A face's picture of the bare forearms: its name with "_arm" before the
+// extension (gr\gu_0_arm.paa), if there is one.
+static Ref<Texture> GRArmTexture(const char* face)
+{
+    const char* dot = face ? strrchr(face, '.') : nullptr;
+    if (!dot)
+    {
+        return nullptr;
+    }
+    const RString arm = RString(face, static_cast<int>(dot - face)) + RString("_arm") + RString(dot);
+    return QIFStreamB::FileExist(arm) ? GlobLoadTexture(arm) : nullptr;
+}
+
 void HeadType::InitShape(const ParamEntry& cfg, LODShape* shape)
 {
     _personality.Init(shape, "osobnost", nullptr);
@@ -234,6 +247,33 @@ void HeadType::InitShape(const ParamEntry& cfg, LODShape* shape)
         }
         return text;
     };
+    // the bare forearms' (a section of their own too) and each face's picture of them
+    _grArms.Init(shape, "gr_arms", nullptr);
+    for (int level = 0; level < shape->NLevels(); level++)
+    {
+        Shape* lod = shape->Level(level);
+        const int si = _grArms.GetSelection(level);
+        if (lod && si >= 0)
+        {
+            NamedSelection& sel = lod->NamedSel(si);
+            sel.FaceOffsets(lod);
+            sel.RescanSections(lod);
+        }
+    }
+    _grArmsOrig = _grArms.GetSelection(0) >= 0 ? _grArms.GetTexture(shape) : nullptr;
+    auto armOf = [&](const Texture* face) -> Ref<Texture>
+    {
+        if (!face || !_grArmsOrig)
+        {
+            return nullptr;
+        }
+        Ref<Texture> text = GRArmTexture(face->GetName());
+        if (text)
+        {
+            shape->RegisterTexture(text, _grArms);
+        }
+        return text;
+    };
     _grFaceOrig = _grFace.GetSelection(0) >= 0 ? _grFace.GetTexture(shape) : nullptr;
     _grFaceOrigBlink = blinkOf(_grFaceOrig);
     _grFaces.Clear();
@@ -248,6 +288,7 @@ void HeadType::InitShape(const ParamEntry& cfg, LODShape* shape)
                 shape->RegisterTexture(text, _grFace);
                 _grFaces.Add(text);
                 _grFacesBlink.Add(blinkOf(text));
+                _grFacesArm.Add(armOf(text));
             }
         }
     }
@@ -371,6 +412,7 @@ void Head::Animate(const HeadType& type, LODShape* lShape, int level, bool isDea
         }
         _grFaceTexture = type._grFaces[type._grFaceNext % n];
         _grBlinkTexture = type._grFacesBlink[type._grFaceNext % n];
+        _grArmTexture = type._grFacesArm[type._grFaceNext % n];
         _grBlinkKnown = true;
         type._grFaceNext = (type._grFaceNext + 1) % n;
     }
@@ -397,6 +439,13 @@ void Head::Animate(const HeadType& type, LODShape* lShape, int level, bool isDea
     else if (_grBlinkTexture && type._grFaceOrig)
     {
         type._grFace.SetTexture(lShape, level, type._grFaceOrig); // (shared by every head of the model)
+    }
+
+    // the bare forearms: his face's, the model's own otherwise (shared by every
+    // head of the model, so always set)
+    if (type._grArmsOrig)
+    {
+        type._grArms.SetTexture(lShape, level, _grArmTexture ? _grArmTexture : type._grArmsOrig);
     }
 
     // glasses
@@ -944,6 +993,11 @@ bool Head::SetGRFace(const HeadType& type, LODShape* lShape, RString name, const
     lShape->RegisterTexture(text, type._grFace);
     _grFaceTexture = text;
     _grBlinkTexture = nullptr;
+    _grArmTexture = type._grArmsOrig ? GRArmTexture(textName) : nullptr;
+    if (_grArmTexture)
+    {
+        lShape->RegisterTexture(_grArmTexture, type._grArms);
+    }
     const char* dot = strrchr(textName, '.');
     if (dot)
     {

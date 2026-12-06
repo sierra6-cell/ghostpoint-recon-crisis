@@ -74,6 +74,12 @@ public:
 	AutoArray<Ref<Texture>> _grFacesBlink;
 	Ref<Texture> _grFaceOrig, _grFaceOrigBlink;
 	mutable int _grFaceNext = -1;
+	// the bare forearms (selection "gr_arms": Island Thunder's kits) wear their
+	// face's picture of them, <face>_arm.paa beside it (dealt with the face),
+	// the model's own otherwise
+	AnimationSection _grArms;
+	AutoArray<Ref<Texture>> _grFacesArm;
+	Ref<Texture> _grArmsOrig;
 
 	HeadType();
 	void Load(const ParamEntry &cfg);
@@ -120,6 +126,7 @@ public:
 	Ref<Texture> _grFaceTexture;
 	Ref<Texture> _grBlinkTexture;
 	bool _grBlinkKnown = false;
+	Ref<Texture> _grArmTexture; // (his face's forearms, if it has them)
 
 	Vector3 _lBrow, _mBrow, _rBrow;
 	Vector3 _lMouth, _mMouth, _rMouth;
