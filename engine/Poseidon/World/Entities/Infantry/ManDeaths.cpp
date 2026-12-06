@@ -189,6 +189,12 @@ void Man::SimulateRagdoll(float deltaT, SimulationImportance prec)
     _ragdoll->Step(deltaT, Transform(), &target, floatMax(drive, 0.0f), tone);
     // (let go of the animation: not flung on with all its speed, a thrown
     // death's leap ends where it lands)
+    // (while it is held, no more than a man's own falling speed, unless a
+    // blast threw him)
+    if (!_blasted && _ragdoll->Age() < release)
+    {
+        _ragdoll->LimitSpeed(4.0f);
+    }
     if (wasDriven && _ragdoll->Age() >= release)
     {
         _ragdoll->LimitSpeed(3.0f);

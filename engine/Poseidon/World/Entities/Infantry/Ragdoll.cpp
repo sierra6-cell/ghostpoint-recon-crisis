@@ -909,11 +909,25 @@ void Ragdoll::Step(float deltaT, const Matrix4& toWorld, const Matrix4Array* tar
         if (drive > 0)
         {
             const float k = 1 - expf(-deltaT * 18.0f * drive);
+            const bool prevOk = _tPrev.size() == size_t(NJoints);
             for (int i = 0; i < NJoints; i++)
             {
-                _x[i] += (t[i] - _x[i]) * k;
+                // (pulled along kinematically: being pulled gives him no speed of
+                // its own; he takes the animation's own speed, in proportion.
+                // Held longer (Yev 12-06), the pull against the ground built up
+                // speed and threw a shot man 2 m up when it let go)
+                const Vector3 corr = (t[i] - _x[i]) * k;
+                _x[i] += corr;
+                _xp[i] += corr;
+                if (prevOk)
+                {
+                    const Vector3 v = _x[i] - _xp[i];
+                    const Vector3 tv = (t[i] - _tPrev[i]) * (_hPrev / deltaT);
+                    _xp[i] = _x[i] - (v + (tv - v) * k);
+                }
             }
         }
+        _tPrev.assign(t, t + NJoints);
         // muscle tone: the animation's shape kept, wherever the body lies and
         // however it is turned: the legs and the waist as the animation has
         // them about the pelvis, the head and the arms about the chest. A body
