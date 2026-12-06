@@ -928,7 +928,10 @@ UnitWeaponsInfo::UnitWeaponsInfo(AIUnit* u)
     for (int i = 0; i < veh->NWeaponSystems(); i++)
     {
         WeaponType* weapon = const_cast<WeaponType*>(veh->GetWeaponSystem(i));
-        if (weapon->_scope < 2)
+        // (scope 1 kept too: the loadout screen's attachment variants, GR_M4_..., hidden
+        // from the editor; dropped, a pick made in the briefing left the man unarmed;
+        // Revenge, Yev 12-06)
+        if (weapon->_scope < 1)
         {
             continue;
         }
@@ -975,7 +978,7 @@ UnitWeaponsInfo::UnitWeaponsInfo(AIUnit* u)
             continue;
         }
         MagazineType* type = magazine->_type;
-        if (type->_scope < 2)
+        if (type->_scope < 1) // (as the weapons)
         {
             continue;
         }
