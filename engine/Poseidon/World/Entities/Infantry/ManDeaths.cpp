@@ -161,20 +161,26 @@ void Man::SimulateRagdoll(float deltaT, SimulationImportance prec)
     // GHOSTPOINT_RAGDOLL_TONE=0..2 scales the tone, 0 limp)
     static const float toneScale = std::getenv("GHOSTPOINT_RAGDOLL_TONE") ? float(atof(std::getenv("GHOSTPOINT_RAGDOLL_TONE"))) : 1.0f;
     const float age = _ragdoll->Age();
-    const float drive = age < 0.25f ? 1.0f : 1 - (age - 0.25f) / 0.35f;
+    // (the death animation plays longer before he goes limp, Yev 12-06:
+    // followed fully for 0.6 s, let go by 1.0 s; GHOSTPOINT_RAGDOLL_HOLD
+    // sets the full-follow time, the old 0.25)
+    static const float hold = std::getenv("GHOSTPOINT_RAGDOLL_HOLD") ? float(atof(std::getenv("GHOSTPOINT_RAGDOLL_HOLD"))) : 0.6f;
+    const float release = hold + 0.4f;
+    const float drive = age < hold ? 1.0f : 1 - (age - hold) / (release - hold);
     // (held through the fall, then let go between 1.0 and 1.6 s: kept on, it
     // pulled a lying body on towards a shape the ground wouldn't allow, and it
     // crept)
-    const float tone = 1.4f * toneScale * (age < 1.0f ? 1.0f : floatMax(0.0f, 1 - (age - 1.0f) / 0.6f));
+    const float toneAt = release + 0.4f;
+    const float tone = 1.4f * toneScale * (age < toneAt ? 1.0f : floatMax(0.0f, 1 - (age - toneAt) / 0.6f));
     MATRIX_4_ARRAY(target, 128);
     _ragdollBypass = true;
     PrepareMoveMatrices(target);
     _ragdollBypass = false;
-    const bool wasDriven = age < 0.6f;
+    const bool wasDriven = age < release;
     _ragdoll->Step(deltaT, Transform(), &target, floatMax(drive, 0.0f), tone);
     // (let go of the animation: not flung on with all its speed, a thrown
     // death's leap ends where it lands)
-    if (wasDriven && _ragdoll->Age() >= 0.6f)
+    if (wasDriven && _ragdoll->Age() >= release)
     {
         _ragdoll->LimitSpeed(3.0f);
     }
