@@ -71,6 +71,17 @@ float GScriptViewDistance = 0;
 void UpdateStockSenses()
 {
     GStockSenses = IsStockMission();
+    // (each mission's verdict in the log, once)
+    {
+        static RString logged;
+        const RString mission = GetMissionDirectory();
+        if (GWorld && stricmp(mission, logged) != 0)
+        {
+            logged = mission;
+            LOG_INFO(AI, "Squad: mission {} (campaign \"{}\", folder \"{}\"): stock mission {}", (const char*)mission,
+                     (const char*)CurrentCampaign, (const char*)GetBaseDirectory(), GStockSenses ? "yes" : "no");
+        }
+    }
     if (!GStockSenses)
     {
         GSightLimit = 0;
@@ -104,7 +115,9 @@ float StockSightLimit()
 
 bool StockAI(const AIGroup* group)
 {
-    return GStockSenses && group && !group->IsAnyPlayerGroup();
+    // (the player's own group too when he does not command it: its leader
+    // the mission's, as in the campaign's Training; Yev 12-06)
+    return GStockSenses && group && (!group->IsAnyPlayerGroup() || !SquadPlayAllowed());
 }
 
 bool StockAI(const AIUnit* unit)
@@ -133,6 +146,12 @@ bool IsStockMission()
         return false;
     }
     if (CurrentCampaign.GetLength() > 0)
+    {
+        return true;
+    }
+    // (a campaign's mission played from its saved progress or the mission
+    // list: the campaign's name not set, its folder is; Yev 12-06)
+    if (strnicmp(GetBaseDirectory(), "campaigns/", 10) == 0 || strnicmp(GetBaseDirectory(), "campaigns\\", 10) == 0)
     {
         return true;
     }
