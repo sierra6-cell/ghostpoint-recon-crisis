@@ -611,7 +611,7 @@ void EntityAI::AddNewTargets(TargetList& res, bool initialize)
     // (an aircraft: units by a marker of its side's (red smoke, an IR strobe)
     // taken on from as far as it can see the marker; Yev 12-02)
     std::vector<const SmokeShell*> markers;
-    if (GetType()->GetKind() == VAir)
+    if (GetType()->GetKind() == VAir && !Squad::StockSenses()) // (no markers in a stock mission; Yev 12-06)
     {
         ActiveMarkers(markers);
         if (std::getenv("GPDBG_MARKER")) { static float lg = -10; if (Glob.time.toFloat() - lg > 3) { lg = Glob.time.toFloat(); LOG_INFO(AI, "GPDBG addnew {} markers {}", (const char*)GetDebugName(), markers.size()); } }
@@ -903,7 +903,7 @@ void EntityAI::TrackTargets(TargetList& res, AIUnit* unit, int canSee, bool init
     saturateMax(maxDist, irRange);
     saturateMax(maxDist, AI_SIGHT_RANGE);
     // (an aircraft with a marker of its side out: as far as it can see that)
-    if (GetType()->GetKind() == VAir)
+    if (GetType()->GetKind() == VAir && !Squad::StockSenses()) // (no markers in a stock mission; Yev 12-06)
     {
         std::vector<const SmokeShell*> out;
         ActiveMarkers(out);
@@ -941,7 +941,7 @@ void EntityAI::TrackTargets(TargetList& res, AIUnit* unit, int canSee, bool init
         }
         else if (hasNV)
         {
-            saturateMin(night, 0.6f);
+            saturateMin(night, Squad::StockAI(CommanderUnit()) ? 0.75f : 0.6f); // (a stock mission's AI: the stock game's)
         }
         else
         {
@@ -951,7 +951,7 @@ void EntityAI::TrackTargets(TargetList& res, AIUnit* unit, int canSee, bool init
 
     // the target markers out (red smoke, IR strobes), for an aircraft's eyes
     std::vector<const SmokeShell*> markers;
-    if (GetType()->GetKind() == VAir)
+    if (GetType()->GetKind() == VAir && !Squad::StockSenses()) // (no markers in a stock mission; Yev 12-06)
     {
         ActiveMarkers(markers);
     }
@@ -1646,9 +1646,10 @@ void EntityAI::TrackNearTargets(TargetList& res)
     _trackNearTargetsTime = Glob.time;
 }
 
+// (never a stock mission's AI: its eyes and its scans as the stock game's; Yev 12-06)
 bool EntityAI::Searching() const
 {
-    return Glob.time.toFloat() < _searchUntil;
+    return Glob.time.toFloat() < _searchUntil && !Squad::StockAI(CommanderUnit());
 }
 
 // A group seen together is easier to make out: the more of it close round the

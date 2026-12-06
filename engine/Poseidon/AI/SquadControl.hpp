@@ -51,6 +51,14 @@ bool SquadPlayAllowed();
 // and its patrols as their maker saw them.
 bool StockSenses();
 float StockSightLimit();
+// An AI group (or a soldier of one) in a stock mission that has no player in it:
+// the stock game's AI, as its missions and cutscenes were made for (Yev 12-06),
+// but in COMBAT ours under fire (UnderFire: suppressing, returning fire,
+// pinned down; no moves of their own, retreats or contact drills), smoke
+// popped when pinned and at night flares over enemy it knows of
+// (StockGroupThink; Yev 12-06). The player's own group keeps all of ours.
+bool StockAI(const AIGroup* group);
+bool StockAI(const AIUnit* unit);
 // setViewDistance from a mission's script (the distance it was made for).
 void NoteScriptViewDistance(float metres);
 

@@ -1,3 +1,4 @@
+#include <Poseidon/AI/SquadControl.hpp>
 #include <Poseidon/Core/Application.hpp>
 #include <Poseidon/Graphics/Rendering/Effects/EffectTuning.hpp>
 #include <math.h>
@@ -292,7 +293,8 @@ static bool Leashed(AISubgroup* subgrp, Vector3Par pos)
     AIUnit* unit = subgrp->Leader();
     AIGroup* group = subgrp->GetGroup();
     AIUnit* leader = group ? group->Leader() : nullptr;
-    if (!unit || !leader || leader == unit || !unit->IsFreeSoldier() || leader->IsAnyPlayer() || !leader->GetVehicle())
+    if (!unit || !leader || leader == unit || !unit->IsFreeSoldier() || leader->IsAnyPlayer() || !leader->GetVehicle() ||
+        Squad::StockAI(group)) // (a stock mission's AI goes after its attacks as the stock game's; Yev 12-06)
     {
         return false;
     }
