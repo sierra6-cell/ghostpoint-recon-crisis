@@ -1042,6 +1042,7 @@ vec3 GpBodyDirt(vec2 uv, float lum) {
         // never a solid white or brown pad)
         vec2 cov = vec2(smoothstep(1.05 - amt.x * 0.6, 1.3 - amt.x * 0.6, v) * step(0.01, amt.x),
                         smoothstep(1.05 - amt.y * 0.6, 1.3 - amt.y * 0.6, v) * step(0.01, amt.y));
+        cov.x *= 1.0 - 0.5 * max(skySeason3.y, skySeason3.z); // (thaw slush on the white: half again, Yev 12-06)
         return vec3(cov * smoothstep(0.08, 0.4, r) * 0.6, 0.0);
     }
     // (a wheel found on the model: wet round its rim, as the thaw goes and in
