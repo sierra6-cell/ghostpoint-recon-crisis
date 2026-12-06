@@ -13,6 +13,9 @@
 #include <Poseidon/Graphics/Rendering/ValidateRenderPassDescriptor.hpp>
 
 #include <glad/gl.h>
+#include <cctype>
+#include <string>
+#include <unordered_map>
 
 void EngineGL33::CreateSamplerStates()
 {
@@ -688,6 +691,28 @@ void EngineGL33::SetTexture(const TextureGL33* tex, const Poseidon::render::Lega
         UploadPSConstant(PSConstants::SlotScreenRectA, a);
         UploadPSConstant(PSConstants::SlotScreenRectB, b);
         UploadPSConstant(PSConstants::SlotScreenLit, lit);
+    }
+    // (the seasons: a conifer's needles stay green whatever tree they are on)
+    {
+        static std::unordered_map<const TextureGL33*, bool> needles;
+        bool isNeedles = false;
+        if (tex)
+        {
+            auto it = needles.find(tex);
+            if (it == needles.end())
+            {
+                std::string n = tex->Name() ? tex->Name() : "";
+                for (char& c : n)
+                    c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+                bool hit = false;
+                for (const char* w : {"jehl", "smrk", "smrc", "borov", "jedl", "pine", "spruce", "conif", "needle", "kosodrev"})
+                    hit = hit || n.find(w) != std::string::npos;
+                it = needles.emplace(tex, hit).first;
+            }
+            isNeedles = it->second;
+        }
+        _seasonNeedles = isNeedles ? 1.0f : 0.0f;
+        UploadSeason();
     }
     // Snapshot the GL handle into the next TL draw's record so
     // the frame layer's `EmitDraw` can rebind without crossing the GL33 layering.

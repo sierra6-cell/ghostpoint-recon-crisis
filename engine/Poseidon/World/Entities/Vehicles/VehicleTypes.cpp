@@ -11,6 +11,11 @@
 #include <Poseidon/World/Entities/Vehicles/AllVehicles.hpp>
 #include <Poseidon/World/World.hpp>
 #include <Random/randomGen.hpp>
+#if __has_include(<Poseidon/World/Season.hpp>)
+#include <Poseidon/World/Season.hpp>
+#define GP_VARIANT_SEASON 1
+#endif
+#include <cctype>
 #include <algorithm>
 #include <map>
 #include <string>
@@ -517,6 +522,34 @@ bool CheckAccessCreate(const ParamEntry& entry)
     return true;
 }
 
+// The cold months (mid November to about 20 March): the lightly dressed soldier
+// models (the southern Russians, Island Thunder's Ghosts in their Cuba kit)
+// are left out of a class's variants then (Yev 12-01).
+static bool ColdMonths()
+{
+#ifdef GP_VARIANT_SEASON
+    const float d = SeasonDayOfYear();
+#else
+    const float d = std::clamp(Glob.clock.GetTimeInYear() * 365.0f, 0.0f, 364.99f);
+#endif
+    return d >= 319.0f || d < 80.0f;
+}
+
+static bool LightlyDressed(const EntityAIType* variant)
+{
+    const ParamEntry* model = variant ? variant->GetParamEntry().FindEntry("model") : nullptr;
+    if (!model)
+        return false;
+    std::string m = (const char*)RStringB(*model);
+    for (char& c : m)
+        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    if (m.size() > 4 && m.compare(m.size() - 4, 4, ".p3d") == 0)
+        m.resize(m.size() - 4);
+    const size_t slash = m.find_last_of("\\/");
+    const std::string base = slash == std::string::npos ? m : m.substr(slash + 1);
+    return base.rfind("rs_", 0) == 0 || (base.size() > 3 && base.compare(base.size() - 3, 3, "_it") == 0);
+}
+
 // A class that only inherits a variants[] list and its model (a subclass of
 // the class listing them: SoldierESaboteurPipe, the Bizon addon's
 // SoldierESaboteurBizon) stands in as its own subclass with the variant's
@@ -585,10 +618,27 @@ EntityAI* NewVehicle(EntityAIType* type, RString shapeName, bool fullCreate)
             {
                 it->second = std::min(n - 1, static_cast<int>(GRandGen.RandomValue() * n));
             }
-            const int pick = it->second % n;
+            int pick = it->second % n;
             it->second = (pick + 1) % n;
             RString name = (*variants)[pick];
             EntityAIType* variant = dynamic_cast<EntityAIType*>(VehicleTypes.New(name));
+            // (in the cold months the next warmly dressed one; all of them if
+            // the class has none)
+            if (n > 1 && LightlyDressed(variant) && ColdMonths())
+            {
+                for (int k = 1; k < n; k++)
+                {
+                    const int alt = (pick + k) % n;
+                    EntityAIType* other = dynamic_cast<EntityAIType*>(VehicleTypes.New(RString((*variants)[alt])));
+                    if (other && !LightlyDressed(other))
+                    {
+                        pick = alt;
+                        variant = other;
+                        it->second = (alt + 1) % n;
+                        break;
+                    }
+                }
+            }
             if (variant && variant != type && variant->IsKindOf(type))
             {
                 return NewVehicle(variant, shapeName, fullCreate);

@@ -378,6 +378,16 @@ class Engine : public IGraphicsEngine
     {
         _drawSway[0] = baseY, _drawSway[1] = invHeight, _drawSway[2] = amplitude, _drawSway[3] = frequency;
     }
+    // Seasons' colours (Season.hpp): what is drawn, its kind of tree (0 not one,
+    // 1 conifer, 2 turning yellow, 3 brown, 4 orange-red, 5 mixed, 6 bush, 7
+    // the flowering cherry, its blossom in the fraction), a number of its own
+    // 0..1 (trees turn at their own pace), how much its green browns with the
+    // grass (the ground's 0.45; men, vehicles and buildings 0)
+    float _drawSeason[3] = {0, 0, 0.45f};
+    void SetDrawSeason(float kind, float own, float grass)
+    {
+        _drawSeason[0] = kind, _drawSeason[1] = own, _drawSeason[2] = grass;
+    }
     // the scene's: the wind (x, z m/s) and the game time (s)
     float _swayScene[4] = {0, 0, 0, 0};
     void SetSwayScene(float windX, float windZ, float time) { _swayScene[0] = windX, _swayScene[1] = windZ, _swayScene[2] = time; }

@@ -86,7 +86,9 @@ struct alignas(16) PSConstants
         SlotThermal = 27, // FLIR: {heat of what is drawn, on, 0, 0}
         SlotScreenRectA = 28, // a cockpit screen's part of the texture bound
         SlotScreenRectB = 29,
-        SlotScreenLit = 30 // {on, brightness}
+        SlotScreenLit = 30, // {on, brightness}
+        SlotSeasonScene = 31, // the seasons' colours: {leaves turned, leaves gone, spring green, grass browned}
+        SlotSeasonObj = 32    // what is drawn: {kind of tree, its own number, how its green browns, needles}
     };
 
     float fogColor[4] = {0, 0, 0, 1};
@@ -1010,6 +1012,12 @@ class EngineGL33 : public Engine
     void UploadVSSway(const float draw[4], const float scene[28]);
     void UploadVSHot(const float hot[24]);
     void SetSectionHeat(float factor) override;
+    // the seasons' colours (Season.hpp): what the mesh being drawn is (its
+    // _drawSeason, kept as it is prepared, its sections drawn after), the
+    // texture bound a conifer's needles; uploaded (c31, c32) when they change
+    float _seasonMesh[3] = {0, 0, 0.45f};
+    float _seasonNeedles = 0;
+    void UploadSeason();
     void UploadVSMaterialConstants(const Poseidon::TLMaterial& mat, bool sunEnabled);
     void UploadVSLights(const LightList& lights, const Poseidon::TLMaterial& mat, float nightEffect);
     void UploadVSTexGenConstants(TexGenMode mode);

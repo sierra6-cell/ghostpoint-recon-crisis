@@ -39,6 +39,84 @@
 #include <Poseidon/Foundation/Types/RemoveLinks.hpp>
 #include <Poseidon/Foundation/platform.hpp>
 
+#include <Poseidon/World/Season.hpp>
+#include <algorithm>
+#include <cctype>
+#include <unordered_map>
+namespace
+{
+// a tree's or bush's kind for the season (Engine::SetDrawSeason), from its
+// model's name (Czech names first: the stock models are named in Czech), cached
+int SeasonKindOf(const Poseidon::LODShape* lod)
+{
+    using namespace Poseidon;
+    static std::unordered_map<const LODShape*, int> cache;
+    if (auto it = cache.find(lod); it != cache.end())
+    {
+        return it->second;
+    }
+    const MapType type = lod->GetMapType();
+    const bool tree = type == MapTree || type == MapSmallTree || type == MapForestBorder || type == MapForestTriangle ||
+                      type == MapForestSquare;
+    int kind = 0;
+    std::string name = lod->Name() ? lod->Name() : "";
+    for (char& c : name)
+    {
+        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    }
+    auto has = [&](std::initializer_list<const char*> words)
+    {
+        for (const char* w : words)
+        {
+            if (name.find(w) != std::string::npos)
+            {
+                return true;
+            }
+        }
+        return false;
+    };
+    const bool vegName = has({"str_", "strom", "tree", "krovi", "bush", "les_", "forest", "jehl"});
+    if (tree || type == MapBush || vegName)
+    {
+        // (conifers, and the evergreen box: green all winter)
+        if (has({"smrk", "smrc", "jedl", "borov", "jehl", "pine", "spruce", "fir_", "conif", "kosodrev", "buxus"}))
+        {
+            kind = 1;
+        }
+        else if (has({"briz", "birch", "topol", "poplar", "lip", "linden", "vrb", "willow", "jasan", "ash_", "habr",
+                      "modrin", "larch", "akat"}))
+        {
+            kind = 2;
+        }
+        else if (has({"dub", "oak", "olse", "alder"}))
+        {
+            kind = 3;
+        }
+        // (the flowering cherry: pink in its picture, green but for its
+        // blossom in the spring; Yev 12-02)
+        else if (has({"sakura"}))
+        {
+            kind = 7;
+        }
+        else if (has({"buk", "beech", "javor", "maple", "kastan", "chestnut", "tresn", "cherry", "jablon", "apple",
+                      "hrus", "pear", "ovoc", "fruit"}))
+        {
+            kind = 4;
+        }
+        else if (type == MapBush || has({"ker_", "bush", "krovi", "hedge"}))
+        {
+            kind = 6;
+        }
+        else if (tree || vegName)
+        {
+            kind = 5;
+        }
+    }
+    cache[lod] = kind;
+    return kind;
+}
+} // namespace
+
 extern bool DisableTextures;
 
 namespace Poseidon
@@ -167,9 +245,35 @@ void Shape::Draw(class IAnimator* matSource, const LightList& lights, ClipFlags 
                 }
                 engine->SetDrawHotspots(hot);
             }
+            // the season's colours: which kind of tree, how far along it is; the
+            // ground's own meshes (no object) brown with the grass, nothing else
+            {
+                const Object* obj = dynamic_cast<const Object*>(matSource);
+                const LODShape* lod = obj ? obj->GetShape() : nullptr;
+                const int kind = lod ? SeasonKindOf(lod) : 0;
+                float own = 0;
+                float kindF = static_cast<float>(kind);
+                if (obj && kind > 0)
+                {
+                    const Vector3 pos = obj->Position();
+                    const float h = std::sin(pos.X() * 12.9898f + pos.Z() * 78.233f) * 43758.5453f;
+                    own = h - std::floor(h);
+                    // (the flowering cherry's blossom, mid April to early May,
+                    // passed in its kind's fraction: 7 + 0.45 * blossom)
+                    if (kind == 7)
+                    {
+                        const float d = Season().day;
+                        const float in = std::clamp((d - 98.0f) / 6.0f, 0.0f, 1.0f);
+                        const float out = std::clamp((d - 118.0f) / 10.0f, 0.0f, 1.0f);
+                        kindF += 0.45f * in * (1.0f - out);
+                    }
+                }
+                engine->SetDrawSeason(kindF, own, obj ? 0.0f : 0.45f);
+            }
             GEngine->PrepareMeshTL(lights, transform, render::SplitLegacy(spec));
             // (uploaded: nothing drawn another way after it sways or is hot)
             engine->SetDrawSway(0, 0, 0, 0);
+            engine->SetDrawSeason(0, 0, 0.45f);
             {
                 const float none[24] = {};
                 engine->SetDrawHotspots(none);

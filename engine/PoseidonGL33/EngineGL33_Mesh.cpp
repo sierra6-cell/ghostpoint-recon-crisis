@@ -1,4 +1,5 @@
 #include <PoseidonGL33/EngineGL33.hpp>
+#include <Poseidon/World/Season.hpp>
 #include <Poseidon/Graphics/Core/MatrixConversion.hpp>
 #include <Poseidon/World/Scene/Scene.hpp>
 #include <Poseidon/Graphics/Rendering/Lighting/Lights.hpp>
@@ -150,6 +151,9 @@ void EngineGL33::PrepareMeshTLImpl(const FrameState& frame, const Matrix4& model
         memcpy(_psConstants.constColor, constColor, sizeof(constColor));
         UploadPSConstant(PSConstants::SlotConstColor, _psConstants.constColor);
     }
+    // the season's colours: what is drawn (its sections use it as they are drawn)
+    memcpy(_seasonMesh, _drawSeason, sizeof(_seasonMesh));
+    UploadSeason();
     // FLIR: what is drawn, its heat
     const bool thermalOn = ThermalScene();
     const float thermal[4] = {thermalOn ? _drawHeat : 0.0f, thermalOn ? 1.0f : 0.0f, 0.0f, 1.0f};
@@ -157,6 +161,25 @@ void EngineGL33::PrepareMeshTLImpl(const FrameState& frame, const Matrix4& model
     {
         memcpy(_psConstants.thermal, thermal, sizeof(thermal));
         UploadPSConstant(PSConstants::SlotThermal, _psConstants.thermal);
+    }
+}
+
+// the seasons' colours: the scene's (the date's) and what is drawn
+void EngineGL33::UploadSeason()
+{
+    const Poseidon::SeasonState& s = Poseidon::Season();
+    const float scene[4] = {s.autumn, s.leafLoss, s.springGreen, s.grassDry};
+    const float obj[4] = {_seasonMesh[0], _seasonMesh[1], _seasonMesh[2], _seasonNeedles};
+    static float sentScene[4] = {-1, -1, -1, -1}, sentObj[4] = {-1, -1, -1, -1};
+    if (memcmp(scene, sentScene, sizeof(scene)) != 0)
+    {
+        memcpy(sentScene, scene, sizeof(scene));
+        UploadPSConstant(PSConstants::SlotSeasonScene, scene);
+    }
+    if (memcmp(obj, sentObj, sizeof(obj)) != 0)
+    {
+        memcpy(sentObj, obj, sizeof(obj));
+        UploadPSConstant(PSConstants::SlotSeasonObj, obj);
     }
 }
 

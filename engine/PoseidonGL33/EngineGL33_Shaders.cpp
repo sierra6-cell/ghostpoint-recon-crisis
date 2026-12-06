@@ -257,6 +257,8 @@ layout(std140) uniform PSConstants {
     vec4 screenRectA;  // c28: a cockpit screen's part of the texture bound (u0 v0 u1 v1)
     vec4 screenRectB;  // c29: its second screen's
     vec4 screenLit;    // c30: {on, brightness}: those parts lit from within, as by day
+    vec4 seasonScene;  // c31: the seasons: {leaves turned, leaves gone, spring green, grass browned}
+    vec4 seasonObj;    // c32: what is drawn: {kind of tree, its own number, how its green browns, needles}
 };
 
 uniform sampler2D tex0;
@@ -272,6 +274,69 @@ in vec3 vWorldRel;
 
 out vec4 fragColor;
 
+// Seasons' colours (Season.hpp): the date's (seasonScene) and what is drawn
+// (seasonObj). A colour of the same brightness as c, of the hue of t
+vec3 GpRetint(vec3 c, vec3 t) {
+    const vec3 W = vec3(0.30, 0.59, 0.11);
+    return t * (dot(c, W) / max(dot(t, W), 0.02));
+}
+float GpSeasonHash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+// how green a texel is (leaves and grass against twigs, bark and soil)
+float GpGreenness(vec3 c) { return smoothstep(0.012, 0.07, c.g - 0.5 * (c.r + c.b)); }
+// Leaves through the year: fresh in spring, turning in the fall by the kind of
+// tree (each tree at its own pace, each leaf in turn), then brown and dead as
+// they would fall (not a conifer's needles)
+vec3 GpSeasonFoliage(vec3 c, vec2 uv) {
+    int kind = int(floor(seasonObj.x + 0.01));
+    if (thermal.y > 0.5 || kind <= 1 || seasonObj.w > 0.5) return c;
+    float own = seasonObj.y;
+    // (the flowering cherry (7): its picture pink all over; its leaves green
+    // but in its blossom (seasonObj.x's fraction), mid April to early May)
+    if (kind == 7) {
+        float blossom = clamp((seasonObj.x - 7.0) / 0.45, 0.0, 1.0);
+        float pink = smoothstep(0.015, 0.08, 0.5 * (c.r + c.b) - c.g);
+        if (pink > 0.0) c = mix(c, GpRetint(c, vec3(0.30, 0.56, 0.17)), pink * (1.0 - blossom));
+    }
+    float leafy = GpGreenness(c);
+    if (leafy <= 0.0) return c;
+    vec2 cell = floor(uv * 48.0); // (each leaf a cell of the texture, its own number)
+    float w = GpSeasonHash(cell + 5.1);
+    vec3 brown = vec3(0.45, 0.30, 0.14);
+    float a = clamp(seasonScene.x * 1.35 - own * 0.35, 0.0, 1.0);
+    if (a > 0.0) {
+        vec3 yellow = vec3(0.80, 0.66, 0.16), golden = vec3(0.86, 0.55, 0.12), orange = vec3(0.84, 0.38, 0.08);
+        vec3 red = vec3(0.64, 0.15, 0.07), russet = vec3(0.56, 0.33, 0.12);
+        vec3 t;
+        if (kind == 2) t = mix(yellow, golden, w);
+        else if (kind == 3) t = mix(brown, russet, w);
+        else if (kind == 4) t = mix(orange, red, w * 0.7);
+        else if (kind == 6) t = mix(red, brown, w);
+        else t = own < 0.4 ? mix(yellow, golden, w) : own < 0.75 ? mix(orange, brown, w) : mix(red, orange, w);
+        // (some leaves turn before the rest; the last ones on the tree are brown)
+        float aLeaf = clamp(a * 1.4 - (1.0 - w) * 0.4, 0.0, 1.0);
+        t = mix(t, brown, seasonScene.y * 0.6);
+        c = mix(c, GpRetint(c, t) * 1.08, aLeaf * leafy);
+    }
+    // the leaves gone (they don't fall here): dead, a dull brown, leaf by leaf
+    float dead = clamp(seasonScene.y * 1.2 - 0.1 + (own - 0.5) * 0.3, 0.0, 1.0);
+    float v = GpSeasonHash(cell + 0.37);
+    if (dead > 0.0) c = mix(c, GpRetint(c, brown) * 0.85, leafy * clamp((dead * 1.02 - v) * 4.0 + dead * 0.5, 0.0, 1.0));
+    // spring: fresh, light green
+    if (seasonScene.z > 0.0)
+        c = mix(c, GpRetint(c, vec3(0.42, 0.78, 0.22)) * 1.1, seasonScene.z * leafy * 0.6);
+    return c;
+}
+// grass and green ground through the year: browning in the fall, fresh in spring
+vec3 GpSeasonGrass(vec3 c) {
+    float k = seasonObj.z;
+    if (thermal.y > 0.5 || k <= 0.0) return c;
+    float g = GpGreenness(c);
+    if (g <= 0.0) return c;
+    c = mix(c, GpRetint(c, vec3(0.64, 0.56, 0.32)), seasonScene.w * k * g);
+    if (seasonScene.z > 0.0) c = mix(c, GpRetint(c, vec3(0.42, 0.74, 0.24)), seasonScene.z * 0.78 * k * g);
+    return c;
+}
+vec3 GpSeason(vec3 c, vec2 uv) { return seasonObj.x > 0.5 ? GpSeasonFoliage(c, uv) : GpSeasonGrass(c); }
 void main() {
     // No gl_FragDepth — opaque draws use DepthMode::Normal (stencil
     // ALWAYS+REPLACE 0).  Even if early-Z fires the stencil write
@@ -280,7 +345,9 @@ void main() {
     // accumulator pass) is idempotent.  Removing the late-test forcing
     // lets early-Z and hierarchical-Z work — meaningful perf win on
     // opaque-heavy scenes.
-    vec4 r0 = vColor * texture(tex0, vUV0);
+    vec4 t0s = texture(tex0, vUV0);
+    t0s.rgb = GpSeason(t0s.rgb, vUV0); // (the season's colours)
+    vec4 r0 = vColor * t0s;
     r0 *= constColor; // per-object IsColored tint (opacity + fade); white = no-op
     r0.rgb += vSpecColor.rgb;
 
@@ -407,6 +474,8 @@ layout(std140) uniform PSConstants {
     vec4 screenRectA;  // c28: a cockpit screen's part of the texture bound (u0 v0 u1 v1)
     vec4 screenRectB;  // c29: its second screen's
     vec4 screenLit;    // c30: {on, brightness}: those parts lit from within, as by day
+    vec4 seasonScene;  // c31: the seasons: {leaves turned, leaves gone, spring green, grass browned}
+    vec4 seasonObj;    // c32: what is drawn: {kind of tree, its own number, how its green browns, needles}
 };
 
 uniform sampler2D tex0;
@@ -423,9 +492,73 @@ in vec3 vWorldRel;
 
 out vec4 fragColor;
 
+// Seasons' colours (Season.hpp): the date's (seasonScene) and what is drawn
+// (seasonObj). A colour of the same brightness as c, of the hue of t
+vec3 GpRetint(vec3 c, vec3 t) {
+    const vec3 W = vec3(0.30, 0.59, 0.11);
+    return t * (dot(c, W) / max(dot(t, W), 0.02));
+}
+float GpSeasonHash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+// how green a texel is (leaves and grass against twigs, bark and soil)
+float GpGreenness(vec3 c) { return smoothstep(0.012, 0.07, c.g - 0.5 * (c.r + c.b)); }
+// Leaves through the year: fresh in spring, turning in the fall by the kind of
+// tree (each tree at its own pace, each leaf in turn), then brown and dead as
+// they would fall (not a conifer's needles)
+vec3 GpSeasonFoliage(vec3 c, vec2 uv) {
+    int kind = int(floor(seasonObj.x + 0.01));
+    if (thermal.y > 0.5 || kind <= 1 || seasonObj.w > 0.5) return c;
+    float own = seasonObj.y;
+    // (the flowering cherry (7): its picture pink all over; its leaves green
+    // but in its blossom (seasonObj.x's fraction), mid April to early May)
+    if (kind == 7) {
+        float blossom = clamp((seasonObj.x - 7.0) / 0.45, 0.0, 1.0);
+        float pink = smoothstep(0.015, 0.08, 0.5 * (c.r + c.b) - c.g);
+        if (pink > 0.0) c = mix(c, GpRetint(c, vec3(0.30, 0.56, 0.17)), pink * (1.0 - blossom));
+    }
+    float leafy = GpGreenness(c);
+    if (leafy <= 0.0) return c;
+    vec2 cell = floor(uv * 48.0); // (each leaf a cell of the texture, its own number)
+    float w = GpSeasonHash(cell + 5.1);
+    vec3 brown = vec3(0.45, 0.30, 0.14);
+    float a = clamp(seasonScene.x * 1.35 - own * 0.35, 0.0, 1.0);
+    if (a > 0.0) {
+        vec3 yellow = vec3(0.80, 0.66, 0.16), golden = vec3(0.86, 0.55, 0.12), orange = vec3(0.84, 0.38, 0.08);
+        vec3 red = vec3(0.64, 0.15, 0.07), russet = vec3(0.56, 0.33, 0.12);
+        vec3 t;
+        if (kind == 2) t = mix(yellow, golden, w);
+        else if (kind == 3) t = mix(brown, russet, w);
+        else if (kind == 4) t = mix(orange, red, w * 0.7);
+        else if (kind == 6) t = mix(red, brown, w);
+        else t = own < 0.4 ? mix(yellow, golden, w) : own < 0.75 ? mix(orange, brown, w) : mix(red, orange, w);
+        // (some leaves turn before the rest; the last ones on the tree are brown)
+        float aLeaf = clamp(a * 1.4 - (1.0 - w) * 0.4, 0.0, 1.0);
+        t = mix(t, brown, seasonScene.y * 0.6);
+        c = mix(c, GpRetint(c, t) * 1.08, aLeaf * leafy);
+    }
+    // the leaves gone (they don't fall here): dead, a dull brown, leaf by leaf
+    float dead = clamp(seasonScene.y * 1.2 - 0.1 + (own - 0.5) * 0.3, 0.0, 1.0);
+    float v = GpSeasonHash(cell + 0.37);
+    if (dead > 0.0) c = mix(c, GpRetint(c, brown) * 0.85, leafy * clamp((dead * 1.02 - v) * 4.0 + dead * 0.5, 0.0, 1.0));
+    // spring: fresh, light green
+    if (seasonScene.z > 0.0)
+        c = mix(c, GpRetint(c, vec3(0.42, 0.78, 0.22)) * 1.1, seasonScene.z * leafy * 0.6);
+    return c;
+}
+// grass and green ground through the year: browning in the fall, fresh in spring
+vec3 GpSeasonGrass(vec3 c) {
+    float k = seasonObj.z;
+    if (thermal.y > 0.5 || k <= 0.0) return c;
+    float g = GpGreenness(c);
+    if (g <= 0.0) return c;
+    c = mix(c, GpRetint(c, vec3(0.64, 0.56, 0.32)), seasonScene.w * k * g);
+    if (seasonScene.z > 0.0) c = mix(c, GpRetint(c, vec3(0.42, 0.74, 0.24)), seasonScene.z * 0.78 * k * g);
+    return c;
+}
+vec3 GpSeason(vec3 c, vec2 uv) { return seasonObj.x > 0.5 ? GpSeasonFoliage(c, uv) : GpSeasonGrass(c); }
 void main() {
     // No gl_FragDepth — see PSNormal.
     vec4 t0 = texture(tex0, vUV0);
+    t0.rgb = GpSeason(t0.rgb, vUV0); // (the season's colours)
     vec4 t1 = texture(tex1, vUV1);
     vec4 r0 = vColor * t0;
     r0 *= constColor; // per-object IsColored tint (opacity + fade); white = no-op
@@ -554,6 +687,8 @@ layout(std140) uniform PSConstants {
     vec4 screenRectA;  // c28: a cockpit screen's part of the texture bound (u0 v0 u1 v1)
     vec4 screenRectB;  // c29: its second screen's
     vec4 screenLit;    // c30: {on, brightness}: those parts lit from within, as by day
+    vec4 seasonScene;  // c31: the seasons: {leaves turned, leaves gone, spring green, grass browned}
+    vec4 seasonObj;    // c32: what is drawn: {kind of tree, its own number, how its green browns, needles}
 };
 
 uniform sampler2D tex0;
@@ -570,9 +705,73 @@ in vec3 vWorldRel;
 
 out vec4 fragColor;
 
+// Seasons' colours (Season.hpp): the date's (seasonScene) and what is drawn
+// (seasonObj). A colour of the same brightness as c, of the hue of t
+vec3 GpRetint(vec3 c, vec3 t) {
+    const vec3 W = vec3(0.30, 0.59, 0.11);
+    return t * (dot(c, W) / max(dot(t, W), 0.02));
+}
+float GpSeasonHash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+// how green a texel is (leaves and grass against twigs, bark and soil)
+float GpGreenness(vec3 c) { return smoothstep(0.012, 0.07, c.g - 0.5 * (c.r + c.b)); }
+// Leaves through the year: fresh in spring, turning in the fall by the kind of
+// tree (each tree at its own pace, each leaf in turn), then brown and dead as
+// they would fall (not a conifer's needles)
+vec3 GpSeasonFoliage(vec3 c, vec2 uv) {
+    int kind = int(floor(seasonObj.x + 0.01));
+    if (thermal.y > 0.5 || kind <= 1 || seasonObj.w > 0.5) return c;
+    float own = seasonObj.y;
+    // (the flowering cherry (7): its picture pink all over; its leaves green
+    // but in its blossom (seasonObj.x's fraction), mid April to early May)
+    if (kind == 7) {
+        float blossom = clamp((seasonObj.x - 7.0) / 0.45, 0.0, 1.0);
+        float pink = smoothstep(0.015, 0.08, 0.5 * (c.r + c.b) - c.g);
+        if (pink > 0.0) c = mix(c, GpRetint(c, vec3(0.30, 0.56, 0.17)), pink * (1.0 - blossom));
+    }
+    float leafy = GpGreenness(c);
+    if (leafy <= 0.0) return c;
+    vec2 cell = floor(uv * 48.0); // (each leaf a cell of the texture, its own number)
+    float w = GpSeasonHash(cell + 5.1);
+    vec3 brown = vec3(0.45, 0.30, 0.14);
+    float a = clamp(seasonScene.x * 1.35 - own * 0.35, 0.0, 1.0);
+    if (a > 0.0) {
+        vec3 yellow = vec3(0.80, 0.66, 0.16), golden = vec3(0.86, 0.55, 0.12), orange = vec3(0.84, 0.38, 0.08);
+        vec3 red = vec3(0.64, 0.15, 0.07), russet = vec3(0.56, 0.33, 0.12);
+        vec3 t;
+        if (kind == 2) t = mix(yellow, golden, w);
+        else if (kind == 3) t = mix(brown, russet, w);
+        else if (kind == 4) t = mix(orange, red, w * 0.7);
+        else if (kind == 6) t = mix(red, brown, w);
+        else t = own < 0.4 ? mix(yellow, golden, w) : own < 0.75 ? mix(orange, brown, w) : mix(red, orange, w);
+        // (some leaves turn before the rest; the last ones on the tree are brown)
+        float aLeaf = clamp(a * 1.4 - (1.0 - w) * 0.4, 0.0, 1.0);
+        t = mix(t, brown, seasonScene.y * 0.6);
+        c = mix(c, GpRetint(c, t) * 1.08, aLeaf * leafy);
+    }
+    // the leaves gone (they don't fall here): dead, a dull brown, leaf by leaf
+    float dead = clamp(seasonScene.y * 1.2 - 0.1 + (own - 0.5) * 0.3, 0.0, 1.0);
+    float v = GpSeasonHash(cell + 0.37);
+    if (dead > 0.0) c = mix(c, GpRetint(c, brown) * 0.85, leafy * clamp((dead * 1.02 - v) * 4.0 + dead * 0.5, 0.0, 1.0));
+    // spring: fresh, light green
+    if (seasonScene.z > 0.0)
+        c = mix(c, GpRetint(c, vec3(0.42, 0.78, 0.22)) * 1.1, seasonScene.z * leafy * 0.6);
+    return c;
+}
+// grass and green ground through the year: browning in the fall, fresh in spring
+vec3 GpSeasonGrass(vec3 c) {
+    float k = seasonObj.z;
+    if (thermal.y > 0.5 || k <= 0.0) return c;
+    float g = GpGreenness(c);
+    if (g <= 0.0) return c;
+    c = mix(c, GpRetint(c, vec3(0.64, 0.56, 0.32)), seasonScene.w * k * g);
+    if (seasonScene.z > 0.0) c = mix(c, GpRetint(c, vec3(0.42, 0.74, 0.24)), seasonScene.z * 0.78 * k * g);
+    return c;
+}
+vec3 GpSeason(vec3 c, vec2 uv) { return seasonObj.x > 0.5 ? GpSeasonFoliage(c, uv) : GpSeasonGrass(c); }
 void main() {
     // No gl_FragDepth — see PSNormal.
     vec4 t0 = texture(tex0, vUV0);
+    t0.rgb = GpSeasonGrass(t0.rgb); // (the season's colours)
     vec4 t1 = texture(tex1, vUV1);
 
     if (vFogTC < 0.0) discard;
@@ -880,7 +1079,7 @@ static GLuint LinkGLProgram(GLuint vs, GLuint fs, const char* name)
 }
 
 static float s_vsShadow[332] = {}; // 83 vec4 slots — through SlotLightVP (c66-c69), the sway's (c70-c76), the hot spots' (c77-c82)
-static float s_psShadow[124] = {}; // 31 vec4 slots (c28-c30 the cockpit screens) — c8-c23 cascadeVP[4], c24 splits, c25 ctl, c26 camFwd, c27 thermal
+static float s_psShadow[132] = {}; // 33 vec4 slots (c28-c30 the cockpit screens, c31-c32 the seasons) — c8-c23 cascadeVP[4], c24 splits, c25 ctl, c26 camFwd, c27 thermal
 
 static GLuint s_vsUBO = 0;
 static GLuint s_worldUBO = 0;

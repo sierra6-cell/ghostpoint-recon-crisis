@@ -69,6 +69,19 @@ void EngineGL33::Queue2DPoly(const TLVertex* v0, int n)
 void EngineGL33::FlushQueue(QueueGL33& queue, int index)
 {
     TriQueue& triq = queue._tri[index];
+    // (the queued draws, the ground among them: no tree, its green browning
+    // with the grass; the mesh being drawn its own again after)
+    struct SeasonGround
+    {
+        EngineGL33* e;
+        float saved[3];
+        SeasonGround(EngineGL33* engine, bool ground) : e(engine)
+        {
+            memcpy(saved, e->_seasonMesh, sizeof(saved));
+            e->_seasonMesh[0] = e->_seasonMesh[1] = 0, e->_seasonMesh[2] = ground ? 0.45f : 0.0f;
+        }
+        ~SeasonGround() { memcpy(e->_seasonMesh, saved, sizeof(saved)); }
+    } seasonGround(this, triq._passId != Poseidon::PassId::ScreenSpace); // (the 2D screen: none)
     int n = triq._triangleQueue.Size();
     if (n > 0)
     {
