@@ -6191,6 +6191,64 @@ int SelectLampsByTexture(std::vector<Poseidon::Asset::Formats::MLOD::WriterLod>&
 
 // The maker's logo (data\bis_klan) off a vehicle we built or edited: its faces
 // dropped, every LOD
+// A helicopter's blurred rotor discs ("velka vrtule blur", "mala vrtule blur")
+// seen from both sides (Yev 12-06: the AH-1's not from below, some AH-64s' not
+// from above): each disc face without its reverse gets one; how many added.
+int TwoSidedRotorBlur(std::vector<Poseidon::Asset::Formats::MLOD::WriterLod>& lods)
+{
+    int added = 0;
+    for (auto& lod : lods)
+    {
+        const size_t count = lod.faces.size();
+        std::vector<size_t> blur;
+        for (size_t s = 0; s < lod.selections.size(); s++)
+        {
+            const std::string n = Lower(lod.selections[s].name);
+            if ((n == "velka vrtule blur" || n == "mala vrtule blur") && lod.selections[s].faces.size() == count)
+                blur.push_back(s);
+        }
+        if (blur.empty())
+            continue;
+        // the faces by their points in order, from their lowest point (a face's
+        // reverse: the same points the other way round)
+        auto key = [](const auto& vertices, bool reversed)
+        {
+            std::vector<int> pts;
+            for (const auto& v : vertices)
+                pts.push_back(v.point);
+            if (reversed)
+                std::reverse(pts.begin(), pts.end());
+            std::rotate(pts.begin(), std::min_element(pts.begin(), pts.end()), pts.end());
+            return pts;
+        };
+        std::set<std::vector<int>> wound;
+        for (const auto& f : lod.faces)
+            wound.insert(key(f.vertices, false));
+        std::vector<size_t> from; // (each added face's original)
+        for (size_t f = 0; f < count; f++)
+        {
+            bool inBlur = false;
+            for (size_t s : blur)
+                inBlur = inBlur || lod.selections[s].faces[f];
+            if (!inBlur || !wound.insert(key(lod.faces[f].vertices, true)).second)
+                continue;
+            auto face = lod.faces[f];
+            std::reverse(face.vertices.begin(), face.vertices.end());
+            lod.faces.push_back(face);
+            from.push_back(f);
+        }
+        for (auto& s : lod.selections)
+        {
+            if (s.faces.size() != count)
+                continue;
+            for (size_t f : from)
+                s.faces.push_back(s.faces[f]);
+        }
+        added += static_cast<int>(from.size());
+    }
+    return added;
+}
+
 void DropMakerLogo(std::vector<Poseidon::Asset::Formats::MLOD::WriterLod>& lods)
 {
     for (auto& lod : lods)
@@ -11273,6 +11331,8 @@ bool BuildAh64d(const fs::path& cwaDir, const fs::path& data3d, const fs::path& 
     }
     CentreUnderRotor(lods, "AH-64D");
     DropMakerLogo(lods);
+    if (const int two = TwoSidedRotorBlur(lods); two > 0)
+        std::cout << "  " << outName << ": " << two << " rotor blur faces made two-sided" << std::endl;
     BuildWreckParts(outName, lods, data3d);
     const auto bytes = MLOD::WriteMlod(lods);
     std::ofstream(data3d / (std::string(outName) + ".p3d"), std::ios::binary | std::ios::trunc)
@@ -15235,6 +15295,8 @@ bool BuildEditedVehicle(const fs::path& cwaDir, const fs::path& data3d, const fs
         // the helicopters split into pieces sat tail-heavy again)
         CentreUnderRotor(lods, label);
     }
+    if (const int two = TwoSidedRotorBlur(lods); two > 0)
+        std::cout << "  " << label << ": " << two << " rotor blur faces made two-sided" << std::endl;
     BuildWreckParts(outName, lods, data3d);
     const auto bytes = MLOD::WriteMlod(lods);
     std::ofstream(data3d / (std::string(outName) + ".p3d"), std::ios::binary | std::ios::trunc)
@@ -25975,15 +26037,12 @@ int GhostHeadLayout(std::vector<Poseidon::Asset::Formats::MLOD::WriterLod>& lods
         return 0;
     if (GGhostHead.empty())
         throw std::runtime_error("the Ghosts' head (us_rifleman) not built before " + name);
-    // (skin: below the Ghosts' head's top, a little short of it; on it, within 2.5 cm)
-    const float top = GGhostHeadTop - 0.004f;
-    constexpr float Near = 0.025f;
     // His features where the Ghosts' are (Yev 12-06: on his head as it is, the
     // Ghost face sat a centimetre or two low, its mouth on his chin and eyes on
     // his cheekbones): his height scaled so his eyes and mouth (their lines on
     // his own face, measured on front views of him) come where the rifleman's
     // are, eyes 1.6275 m, mouth 1.565 m, before his skin takes the nearest
-    // point's UV. Which faces are skin is still decided where he is.
+    // point's UV.
     struct Features
     {
         const char* model;
@@ -26047,33 +26106,17 @@ int GhostHeadLayout(std::vector<Poseidon::Asset::Formats::MLOD::WriterLod>& lods
         {
             if (!isHead(f.texture) || f.vertices.empty())
                 continue;
-            bool skin = true;
+            // (all of his head's picture: the ears and the back and sides of the
+            // head too, Yev 12-06; his caps and helmets are the body's)
             std::array<float, 3> centre{0, 0, 0};
             for (const auto& v : f.vertices)
             {
                 const auto& q = lod.points[v.point];
-                skin = skin && scale * q.y + shift <= top; // (the Ghosts' helmet line, by his features)
                 centre[0] += q.x / f.vertices.size(), centre[1] += q.y / f.vertices.size(),
                     centre[2] += q.z / f.vertices.size();
             }
-            if (!skin)
-                continue;
             float dc = 0;
             int triC = -1;
-            GhostHeadUV(centre, dc, triC);
-            if (dc > Near)
-                continue;
-            bool far = false;
-            for (const auto& v : f.vertices)
-            {
-                const auto& q = lod.points[v.point];
-                float d = 0;
-                int tri = -1;
-                GhostHeadUV({q.x, q.y, q.z}, d, tri);
-                far = far || d > Near;
-            }
-            if (far)
-                continue;
             // its UVs from where it falls with his features on the Ghosts'
             const auto uvC = GhostHeadUV(onGhost(centre), dc, triC);
             std::vector<std::array<float, 2>> uvs;
@@ -26117,12 +26160,14 @@ int GhostHeadLayout(std::vector<Poseidon::Asset::Formats::MLOD::WriterLod>& lods
 // the "gr_arms" selection with the face. The heads' pictures the arms were
 // painted with (staging names, gr\...).
 std::set<std::string> GArmSources;
+// (the Island Thunder rifleman's bare forearms as found, every LOD, for ArmsOnItLayout)
+std::vector<GhostHeadTri> GItArm;
 
 // Faces of `lods` textured as the head (`headTextures`) that are forearms:
 // away from the Ghosts' head, every point on an arm's bone. They are retextured
 // <texture>_arm.paa and selected as "gr_arms"; how many.
 int SeparateArms(std::vector<Poseidon::Asset::Formats::MLOD::WriterLod>& lods,
-                 const std::set<std::string>& headTextures)
+                 const std::set<std::string>& headTextures, const std::string& name)
 {
     if (GGhostHead.empty())
         return 0;
@@ -26175,11 +26220,195 @@ int SeparateArms(std::vector<Poseidon::Asset::Formats::MLOD::WriterLod>& lods,
                 std::cerr << "  warning: " << arm << " longer than 31 characters, arm kept" << std::endl;
                 continue;
             }
+            if (name == "us_rifleman_it" && f.vertices.size() >= 3)
+            {
+                for (size_t k = 1; k + 1 < f.vertices.size(); k++)
+                {
+                    GhostHeadTri at;
+                    const size_t idx[3] = {0, k, k + 1};
+                    for (int j = 0; j < 3; j++)
+                    {
+                        const auto& v = f.vertices[idx[j]];
+                        const auto& q = lod.points[v.point];
+                        at.p[j] = {q.x, q.y, q.z};
+                        at.uv[j] = {v.u, v.v};
+                    }
+                    GItArm.push_back(at);
+                }
+            }
             GArmSources.insert(Lower(t));
             f.texture = arm;
             arms.faces[fi] = true;
             for (const auto& v : f.vertices)
                 arms.pointWeights[v.point] = 1;
+            any = true;
+            count++;
+        }
+        if (any)
+            lod.selections.push_back(std::move(arms));
+    }
+    return count;
+}
+
+// The Island Thunder rifleman's bare forearms (his first LOD's, as SeparateArms
+// finds them, with their UVs on the head picture's arm strip): a specialist's
+// own bare forearms (Buzz Gordon's, painted on his body's picture in his own
+// skin) take their layout and the forearm pictures, so they match his dealt
+// face's skin as the Ghosts' do (Yev 12-06).
+// p's UV on `tris` (its nearest point's) and how far that is (m)
+std::array<float, 2> NearestUV(const std::vector<GhostHeadTri>& tris, const std::array<float, 3>& p, float& distance)
+{
+    float best = 1e9f;
+    std::array<float, 2> uv{0, 0};
+    for (const auto& g : tris)
+    {
+        const auto w = NearestOnTriangle(p, g.p[0], g.p[1], g.p[2]);
+        float d2 = 0;
+        for (int k = 0; k < 3; k++)
+        {
+            const float q = w[0] * g.p[0][k] + w[1] * g.p[1][k] + w[2] * g.p[2][k];
+            d2 += (q - p[k]) * (q - p[k]);
+        }
+        if (d2 < best)
+        {
+            best = d2;
+            uv = {w[0] * g.uv[0][0] + w[1] * g.uv[1][0] + w[2] * g.uv[2][0],
+                  w[0] * g.uv[0][1] + w[1] * g.uv[1][1] + w[2] * g.uv[2][1]};
+        }
+    }
+    distance = std::sqrt(best);
+    return uv;
+}
+
+// A specialist's bare forearms painted on his clothes' picture (Buzz Gordon):
+// faces away from his body (every point 0.3 m out or more), on the Island
+// Thunder rifleman's forearms (every point within ArmNear of them: the same
+// body) and skin-coloured in their own picture (his gloves and sleeves are
+// not), and the skin joined to them, laid out as the rifleman's and textured `ghostFace`'s forearm picture
+// (gr\gs_0_arm.paa), in "gr_arms"; how many. `staging`: the pictures.
+int ArmsOnItLayout(std::vector<Poseidon::Asset::Formats::MLOD::WriterLod>& lods, const std::set<std::string>& headTextures,
+                   const std::string& ghostFace, const fs::path& staging)
+{
+    if (GItArm.empty() || ghostFace.empty())
+        return 0;
+    constexpr float ArmNear = 0.03f;
+    std::map<std::string, Poseidon::Image> pictures;
+    auto picture = [&](const std::string& texture) -> const Poseidon::Image& {
+        auto it = pictures.find(texture);
+        if (it == pictures.end())
+        {
+            const fs::path src = staging / texture.substr(texture.find_last_of('\\') + 1);
+            it = pictures
+                     .emplace(texture, fs::exists(src) ? Poseidon::Image::FromFile(src.string()).ToRGBA()
+                                                       : Poseidon::Image())
+                     .first;
+        }
+        return it->second;
+    };
+    // the face's picture under it, averaged: skin (red over green over blue)
+    auto skin = [&](const Poseidon::Asset::Formats::MLOD::WriterFace& f) {
+        const Poseidon::Image& img = picture(Lower(f.texture));
+        if (!img.valid() || f.vertices.size() < 3)
+            return false;
+        const int w = img.width(), h = img.height();
+        double sum[3] = {0, 0, 0};
+        int n = 0;
+        for (size_t k = 1; k + 1 < f.vertices.size(); k++)
+        {
+            const auto &a = f.vertices[0], &b = f.vertices[k], &c = f.vertices[k + 1];
+            for (int i = 0; i <= 4; i++)
+            {
+                for (int j = 0; i + j <= 4; j++)
+                {
+                    const float u = (a.u * i + b.u * j + c.u * (4 - i - j)) / 4;
+                    const float v = (a.v * i + b.v * j + c.v * (4 - i - j)) / 4;
+                    const int x = std::clamp(static_cast<int>((u - std::floor(u)) * w), 0, w - 1);
+                    const int y = std::clamp(static_cast<int>((v - std::floor(v)) * h), 0, h - 1);
+                    const uint8_t* p = &img.data()[(static_cast<size_t>(y) * w + x) * 4];
+                    for (int ch = 0; ch < 3; ch++)
+                        sum[ch] += p[ch];
+                    n++;
+                }
+            }
+        }
+        const double r = sum[0] / n, g = sum[1] / n, b = sum[2] / n;
+        return r > 90 && r - g >= 12 && r - b >= 30;
+    };
+    const size_t dot = ghostFace.find_last_of('.');
+    const std::string arm = ghostFace.substr(0, dot) + "_arm.paa";
+    int count = 0;
+    for (auto& lod : lods)
+    {
+        Poseidon::Asset::Formats::MLOD::WriterSelection arms;
+        arms.name = "gr_arms";
+        arms.pointWeights.assign(lod.points.size(), 0.0f);
+        arms.faces.assign(lod.faces.size(), false);
+        bool any = false;
+        // the skin out on his arms, and of it what lies on the rifleman's
+        // forearms; then all of that skin joined to it (the bare forearm up to
+        // the sleeve, which lies farther from the rifleman's than ArmNear)
+        std::vector<char> skinFace(lod.faces.size(), 0), taken(lod.faces.size(), 0);
+        std::vector<std::vector<size_t>> pointFaces(lod.points.size());
+        std::vector<size_t> queue;
+        for (size_t fi = 0; fi < lod.faces.size(); fi++)
+        {
+            const auto& f = lod.faces[fi];
+            if (f.vertices.empty() || headTextures.count(Lower(f.texture)) || Lower(f.texture) == Lower(ghostFace))
+                continue;
+            bool out = true, near = true;
+            for (const auto& v : f.vertices)
+            {
+                const auto& q = lod.points[v.point];
+                out = out && std::fabs(q.x) >= 0.3f;
+                if (!out)
+                    break;
+                float d = 0;
+                NearestUV(GItArm, {q.x, q.y, q.z}, d);
+                near = near && d < ArmNear;
+            }
+            if (!out || !skin(f))
+                continue;
+            skinFace[fi] = 1;
+            for (const auto& v : f.vertices)
+                pointFaces[v.point].push_back(fi);
+            if (near)
+            {
+                taken[fi] = 1;
+                queue.push_back(fi);
+            }
+        }
+        while (!queue.empty())
+        {
+            const size_t fi = queue.back();
+            queue.pop_back();
+            for (const auto& v : lod.faces[fi].vertices)
+            {
+                for (const size_t other : pointFaces[v.point])
+                {
+                    if (skinFace[other] && !taken[other])
+                    {
+                        taken[other] = 1;
+                        queue.push_back(other);
+                    }
+                }
+            }
+        }
+        for (size_t fi = 0; fi < lod.faces.size(); fi++)
+        {
+            if (!taken[fi])
+                continue;
+            auto& f = lod.faces[fi];
+            for (auto& v : f.vertices)
+            {
+                const auto& q = lod.points[v.point];
+                float d = 0;
+                const auto uv = NearestUV(GItArm, {q.x, q.y, q.z}, d);
+                v.u = uv[0];
+                v.v = uv[1];
+                arms.pointWeights[v.point] = 1;
+            }
+            f.texture = arm;
+            arms.faces[fi] = true;
             any = true;
             count++;
         }
@@ -26440,7 +26669,7 @@ GR::Model BuildSoldier(const fs::path& chr, const std::string& name, const std::
         }
     }
     // bare forearms painted with the head's picture: their own (SeparateArms)
-    if (const int arms = SeparateArms(lods, faceTextures); arms > 0)
+    if (const int arms = SeparateArms(lods, faceTextures, name); arms > 0)
     {
         std::cout << "  " << name << ": " << arms << " forearm faces on their own picture (gr_arms)" << std::endl;
     }
@@ -26683,9 +26912,7 @@ GR::Model BuildSoldier(const fs::path& chr, const std::string& name, const std::
         }
         std::cout << "  " << name << ": the stock pilot's helmet on " << on << " LODs" << std::endl;
     }
-    auto bytes = Poseidon::Asset::Formats::MLOD::WriteMlod(lods);
-    std::ofstream(staging / (name + ".p3d"), std::ios::binary)
-        .write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+    // (the pictures first: ArmsOnItLayout reads them)
     if (jacket != GR::CamoPattern::None || trousers != GR::CamoPattern::None)
     {
         // the re-camouflaged body texture goes first; ConvertTextures keeps it
@@ -26710,6 +26937,15 @@ GR::Model BuildSoldier(const fs::path& chr, const std::string& name, const std::
     {
         ConvertTextures(models[i], sources[i], staging.string(), prefix, true, "soldiers");
     }
+    // a specialist's bare forearms painted with his clothes' picture (Buzz Gordon, on the
+    // Island Thunder rifleman's body): his Ghost face's forearm picture (Yev 12-06)
+    if (const int arms = ArmsOnItLayout(lods, faceTextures, SpecialistGhostFace(name), staging); arms > 0)
+    {
+        std::cout << "  " << name << ": " << arms << " bare forearm faces on the Ghost face's arm picture" << std::endl;
+    }
+    auto bytes = Poseidon::Asset::Formats::MLOD::WriteMlod(lods);
+    std::ofstream(staging / (name + ".p3d"), std::ios::binary)
+        .write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
     // each face's blinking picture (<face>_blink, Island Thunder's
     // <face>_blink_cuba) beside it, its name with "b" added (the engine's rule)
     for (const auto& face : faceFiles)
