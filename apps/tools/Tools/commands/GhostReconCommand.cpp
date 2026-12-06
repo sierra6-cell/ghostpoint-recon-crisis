@@ -25978,6 +25978,68 @@ int GhostHeadLayout(std::vector<Poseidon::Asset::Formats::MLOD::WriterLod>& lods
     // (skin: below the Ghosts' head's top, a little short of it; on it, within 2.5 cm)
     const float top = GGhostHeadTop - 0.004f;
     constexpr float Near = 0.025f;
+    // His features where the Ghosts' are (Yev 12-06: on his head as it is, the
+    // Ghost face sat a centimetre or two low, its mouth on his chin and eyes on
+    // his cheekbones): his height scaled so his eyes and mouth (their lines on
+    // his own face, measured on front views of him) come where the rifleman's
+    // are, eyes 1.6275 m, mouth 1.565 m, before his skin takes the nearest
+    // point's UV. Which faces are skin is still decided where he is.
+    struct Features
+    {
+        const char* model;
+        float eyes, mouth; // m; mouth 0: none seen (a balaclava), only moved
+    };
+    static const Features features[] = {
+        {"bo_stone", 1.6350f, 0},          {"bo_ibrahim", 1.6490f, 1.5710f}, {"bo_ramirez", 1.6460f, 1.5675f},
+        {"bo_gordon", 1.6575f, 1.5850f},   {"bo_jacobs", 1.6425f, 1.5675f},  {"res_osadze", 1.6340f, 1.5675f},
+        {"uk_tunney", 1.6375f, 1.5775f},   {"de_henkel", 1.6350f, 1.5650f},  {"us_gordon", 1.6510f, 1.5775f},
+    };
+    constexpr float GhostEyes = 1.6275f, GhostMouth = 1.565f;
+    float scale = 1, shift = 0;
+    for (const Features& f : features)
+    {
+        if (name == f.model)
+        {
+            scale = f.mouth > 0 ? (GhostEyes - GhostMouth) / (f.eyes - f.mouth) : 1.0f;
+            shift = GhostEyes - scale * f.eyes;
+        }
+    }
+    // and his face brought forward or back so his nose's tip is on the
+    // rifleman's: the nearest point of the Ghosts' head is then the one in front
+    // of his, not one up or down their slopes (his face may lie 2 cm deeper)
+    float depth = 0;
+    if (scale != 1 && !lods.empty())
+    {
+        float his = 1e9f, ghosts = 1e9f;
+        const auto& lod = lods[0];
+        for (const auto& f : lod.faces)
+        {
+            if (!isHead(f.texture))
+                continue;
+            for (const auto& v : f.vertices)
+            {
+                const auto& q = lod.points[v.point];
+                const float y = scale * q.y + shift;
+                if (std::fabs(q.x) < 0.012f && y > GhostMouth && y < GhostEyes)
+                    his = std::min(his, q.z);
+            }
+        }
+        for (const auto& t : GGhostHead)
+        {
+            for (const auto& p : t.p)
+            {
+                if (std::fabs(p[0]) < 0.012f && p[1] > GhostMouth && p[1] < GhostEyes)
+                    ghosts = std::min(ghosts, p[2]);
+            }
+        }
+        if (his < 1e8f && ghosts < 1e8f)
+            depth = ghosts - his;
+    }
+    auto onGhost = [&](const std::array<float, 3>& p)
+    { return std::array<float, 3>{p[0], scale * p[1] + shift, p[2] + depth}; };
+    if (scale != 1)
+        std::cout << "  " << name << ": features on the Ghosts', height x" << scale << " " << std::showpos << shift
+                  << " m, depth " << depth << " m" << std::noshowpos << std::endl;
     int moved = 0;
     for (auto& lod : lods)
     {
@@ -25990,7 +26052,7 @@ int GhostHeadLayout(std::vector<Poseidon::Asset::Formats::MLOD::WriterLod>& lods
             for (const auto& v : f.vertices)
             {
                 const auto& q = lod.points[v.point];
-                skin = skin && q.y <= top;
+                skin = skin && scale * q.y + shift <= top; // (the Ghosts' helmet line, by his features)
                 centre[0] += q.x / f.vertices.size(), centre[1] += q.y / f.vertices.size(),
                     centre[2] += q.z / f.vertices.size();
             }
@@ -25998,30 +26060,40 @@ int GhostHeadLayout(std::vector<Poseidon::Asset::Formats::MLOD::WriterLod>& lods
                 continue;
             float dc = 0;
             int triC = -1;
-            const auto uvC = GhostHeadUV(centre, dc, triC);
+            GhostHeadUV(centre, dc, triC);
             if (dc > Near)
                 continue;
-            std::vector<std::array<float, 2>> uvs;
-            bool far = false, seam = false;
+            bool far = false;
             for (const auto& v : f.vertices)
             {
                 const auto& q = lod.points[v.point];
                 float d = 0;
                 int tri = -1;
-                const auto uv = GhostHeadUV({q.x, q.y, q.z}, d, tri);
+                GhostHeadUV({q.x, q.y, q.z}, d, tri);
                 far = far || d > Near;
-                seam = seam || std::fabs(uv[0] - uvC[0]) > 0.25f || std::fabs(uv[1] - uvC[1]) > 0.25f;
-                uvs.push_back(uv);
             }
             if (far)
                 continue;
+            // its UVs from where it falls with his features on the Ghosts'
+            const auto uvC = GhostHeadUV(onGhost(centre), dc, triC);
+            std::vector<std::array<float, 2>> uvs;
+            bool seam = false;
+            for (const auto& v : f.vertices)
+            {
+                const auto& q = lod.points[v.point];
+                float d = 0;
+                int tri = -1;
+                const auto uv = GhostHeadUV(onGhost({q.x, q.y, q.z}), d, tri);
+                seam = seam || std::fabs(uv[0] - uvC[0]) > 0.25f || std::fabs(uv[1] - uvC[1]) > 0.25f;
+                uvs.push_back(uv);
+            }
             if (seam)
             {
                 // (across the back seam: all by the centre's triangle)
                 for (size_t k = 0; k < f.vertices.size(); k++)
                 {
                     const auto& q = lod.points[f.vertices[k].point];
-                    uvs[k] = GhostTriUV({q.x, q.y, q.z}, triC);
+                    uvs[k] = GhostTriUV(onGhost({q.x, q.y, q.z}), triC);
                 }
             }
             for (size_t k = 0; k < f.vertices.size(); k++)
