@@ -9,6 +9,7 @@
 #include <Poseidon/AI/AIRadio.hpp>
 #include <Poseidon/World/World.hpp>
 #include <Poseidon/World/Terrain/Landscape.hpp>
+#include <Poseidon/AI/SquadControl.hpp>
 #include <Poseidon/World/Entities/Weapons/Shots.hpp>
 #include <Random/randomGen.hpp>
 #include <Poseidon/Foundation/Strings/Bstring.hpp>
@@ -1028,6 +1029,12 @@ float EntityAIType::GetIRScanRange() const
     float eyeRange = ENGINE_CONFIG.tacticalZ;
     float irRange = eyeRange * _irScanToEyeFactor;
     saturate(irRange, _irScanRangeMin, _irScanRangeMax);
+    // (a stock mission's: no farther than the view distance it was made
+    // for, its enemy vehicles not firing on what is out of sight; Yev 12-05)
+    if (Squad::StockSightLimit() > 0)
+    {
+        saturateMin(irRange, AI_SIGHT_RANGE);
+    }
     return irRange;
 }
 

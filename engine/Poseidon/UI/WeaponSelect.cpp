@@ -849,8 +849,30 @@ namespace
 bool Open(AIGroup* group, bool fromBriefing);
 }
 
+// Begin's once a mission (MissionLoaded, or the mission's clock gone back,
+// forgets it): the player's group looked at again later in the mission (it
+// was gone a moment, or a new one) opened the screen a second time over the
+// briefing's picks (Revenge; Yev 12-05).
+bool s_begun = false;
+float s_begunAt = 0;
+
+void MissionLoaded()
+{
+    s_begun = false;
+}
+
 void Begin(AIGroup* group)
 {
+    const float now = Glob.time.toFloat();
+    if (s_begun && now >= s_begunAt)
+    {
+        return;
+    }
+    if (group)
+    {
+        s_begun = true;
+        s_begunAt = now;
+    }
     if (s_briefing)
     {
         s_briefing = false; // picked in the briefing (its gear section)
@@ -1379,6 +1401,25 @@ bool OpenCrate(EntityAI* player, EntityAI* crate)
     if (s_open || !group || !crate || !GWorld || GWorld->GetMode() == GModeNetware)
     {
         return false;
+    }
+    // the weapon in his hands resupplied at once: magazines for it (the
+    // muzzle he has up: his rifle's, or his grenade launcher's rounds) as
+    // many as he can carry (Yev 12-05)
+    if (const int held = person->SelectedWeapon(); held >= 0 && held < person->NMagazineSlots())
+    {
+        const MagazineSlot& slot = person->GetMagazineSlot(held);
+        const MagazineType* rounds = slot._muzzle && slot._muzzle->_typicalMagazine ? slot._muzzle->_typicalMagazine.GetRef() : nullptr;
+        int added = 0;
+        while (rounds && added < 20 && person->AddMagazine(rounds->GetName()) >= 0)
+        {
+            added++;
+        }
+        if (added > 0)
+        {
+            person->AutoReloadAll();
+            LOG_INFO(AI, "Weapon select: {} resupplied from the crate ({} x {})", (const char*)person->GetDebugName(),
+                     added, (const char*)rounds->GetName());
+        }
     }
     const CrateGear gear = GearOf(crate);
     Entry entry;

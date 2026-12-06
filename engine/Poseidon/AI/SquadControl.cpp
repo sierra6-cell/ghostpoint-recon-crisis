@@ -126,7 +126,18 @@ bool IsStockMission()
     {
         return true;
     }
-    return GetBaseDirectory().GetLength() == 0 && stricmp(GetBaseSubdirectory(), "missions/") == 0;
+    if (GetBaseDirectory().GetLength() > 0 || (GWorld && GWorld->GetMode() == GModeNetware))
+    {
+        return false;
+    }
+    // A single mission: packed, its subdirectory is "missions/"; unpacked, the
+    // Missions folder of whichever game or mod folder has it (an absolute
+    // path), so it is told by its name: the mod's own are gp_ and gr_
+    // (gp_campaign, gr_squad, gr_test). (Only "missions/" was taken before,
+    // so the unpacked stock missions were not counted; Yev 12-05.)
+    const char* name = Glob.header.filename;
+    return name && *name && strnicmp(name, "gp_", 3) != 0 && strnicmp(name, "gr_", 3) != 0 &&
+           strnicmp(name, "__", 2) != 0;
 }
 
 bool SquadPlayAllowed()
@@ -340,12 +351,15 @@ bool FightsOn()
 {
     // (not in a stock mission the player does not lead: there he falls as in
     // the stock game, its scripts waiting on his death; Yev 12-04)
-    return SquadPlayAllowed() && NextInSquad() != nullptr;
+    // (nor in any stock mission: its scripts wait on the soldier it made him
+    // (aP in the helicopter, aP alive), and a mission went on with nobody to
+    // fulfil them, Clean Sweep's helicopter never lifting off; Yev 12-05)
+    return SquadPlayAllowed() && !IsStockMission() && NextInSquad() != nullptr;
 }
 
 bool ContinueAfterDeath()
 {
-    if (!SquadPlayAllowed())
+    if (!SquadPlayAllowed() || IsStockMission())
     {
         return false;
     }

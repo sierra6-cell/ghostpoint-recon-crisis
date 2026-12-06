@@ -1,4 +1,5 @@
 
+#include <Poseidon/AI/SquadControl.hpp>
 #include <Poseidon/Core/Config/UserConfig.hpp>
 #include <Poseidon/World/World.hpp>
 #include <Poseidon/World/Entities/Vehicles/Transport.hpp>
@@ -1384,7 +1385,7 @@ void InGameUI::DrawHUD(const Camera& camera, EntityAI* vehicle, CameraType cam)
         }
         // (the box only where there is a radar to show it: the Longbow's FCR, the
         // Shilka's; Yev 12-02)
-        canSeeTD = (canSee & CanSeeRadar) != 0 && transport->GetType()->HasRadar();
+        canSeeTD = (canSee & CanSeeRadar) != 0 && (transport->GetType()->HasRadar() || Squad::StockSenses());
         canSeeCompass = (canSee & CanSeeCompass) != 0;
     }
     bool td =
