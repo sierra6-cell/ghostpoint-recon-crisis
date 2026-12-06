@@ -975,7 +975,7 @@ void Ragdoll::Step(float deltaT, const Matrix4& toWorld, const Matrix4Array* tar
         // (Verlet: the travel of the step before, rescaled to this step's length)
         // (once it has fallen, more and more drag: the small rolls a body
         // makes on the ground die out within a second or two)
-        const float drag = _age < 0.8f ? 0.995f : _age < 2.5f ? 0.985f : 0.97f;
+        const float drag = _age < 0.8f ? 0.99f : _age < 2.5f ? 0.98f : 0.97f; // (calmer, Yev 12-06)
         const float scale = h / _hPrev * drag;
         for (int i = 0; i < NJoints; i++)
         {
@@ -999,7 +999,7 @@ void Ragdoll::Step(float deltaT, const Matrix4& toWorld, const Matrix4Array* tar
         {
             static const float limbDamp = std::getenv("GHOSTPOINT_RAGDOLL_DAMP")
                                               ? float(atof(std::getenv("GHOSTPOINT_RAGDOLL_DAMP")))
-                                              : 0.07f;
+                                              : 0.12f; // (less flop, Yev 12-06)
             const Vector3 hipV = ((_x[JHipL] - _xp[JHipL]) + (_x[JHipR] - _xp[JHipR])) * 0.5f;
             const Vector3 chestV = ((_x[JShL] - _xp[JShL]) + (_x[JShR] - _xp[JShR]) + (_x[JChest] - _xp[JChest])) *
                                    (1.0f / 3);
