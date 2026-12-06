@@ -9,6 +9,8 @@
 #include <Poseidon/Foundation/Time/Time.hpp>
 #include <Poseidon/World/Entities/Infantry/Person.hpp>
 #include <Poseidon/World/Entities/Weapons/Weapons.hpp>
+#include <Poseidon/World/Entities/Weapons/Shots.hpp>
+#include <Poseidon/Audio/SoundScene.hpp>
 #include <Poseidon/World/Terrain/Landscape.hpp>
 #include <Poseidon/World/Entities/Infantry/SoldierOld.hpp>
 #include <Poseidon/Graphics/Rendering/Effects/EffectTuning.hpp>
@@ -64,9 +66,17 @@ Vector3 OnGround(Vector3 p, float above = 0)
     return p;
 }
 
+// (in a stock mission only in COMBAT: out of it its AI groups are the stock
+// game's, Squad::StockAI; in it they suppress, return fire and take the fire
+// to heart, but go nowhere their scripts did not send them: Steer, and the
+// group's retreat and contact drill, stay off; Yev 12-06)
 // An AI soldier on foot, alive, in an AI group: he reacts.
 bool Eligible(const AIUnit* unit)
 {
+    if (Squad::StockSenses() && !(unit && unit->GetCombatMode() == CMCombat))
+    {
+        return false;
+    }
     if (!unit || unit->GetLifeState() != AIUnit::LSAlive || unit->IsAnyPlayer() || !unit->IsFreeSoldier())
     {
         return false;
@@ -536,6 +546,172 @@ void ArtilleryBlast(Vector3Par pos, float radius)
     }
 }
 
+namespace
+{
+// A stock mission's AI soldier (Squad::StockAI): the stock game's own, but in
+// COMBAT and free to fire he keeps up fire on enemy lately seen where they
+// went to ground (covering fire: suppressing them), as ours do (Yev 12-06).
+void StockThink(AIUnit* unit, UnitState& st)
+{
+    const float now = Now();
+    if (now < st.nextThink)
+    {
+        return;
+    }
+    st.nextThink = now + ThinkEvery;
+    st.attention = 0;
+    const EntityAI* veh = unit->GetVehicle();
+    const bool on = unit->GetLifeState() == AIUnit::LSAlive && unit->IsFreeSoldier() && veh &&
+                    !veh->IsDammageDestroyed() && veh->IsLocal() && unit->GetCombatMode() == CMCombat &&
+                    !unit->IsHoldingFire();
+    if (on)
+    {
+        unit->SetCoveringFireTolerance(AIUnit::CoveringFireDefaultTolerance);
+        if (!unit->IsCoveringFire())
+        {
+            unit->SetCoveringFire(true);
+            st.coveringSet = true;
+        }
+    }
+    else
+    {
+        SetCovering(unit, st, false);
+    }
+}
+
+// A stock mission's flares: at night an AI group in COMBAT with a grenadier
+// free to fire puts one up over enemy it knows of near him (made out in the
+// last StockFlareSeen s), StockFlareEvery s apart, StockFlaresMax a group.
+constexpr float StockFlareRange = 350;  // m from the grenadier
+constexpr float StockFlareHeight = 200; // m it bursts at
+constexpr float StockFlareEvery = 60;   // s (one burns about half a minute)
+constexpr float StockFlareSeen = 15;    // s
+constexpr int StockFlaresMax = 4;
+
+bool HasGrenadeLauncher(const EntityAI* ai)
+{
+    for (int i = 0; ai && i < ai->NMagazineSlots(); i++)
+    {
+        const MagazineSlot& slot = ai->GetMagazineSlot(i);
+        const WeaponModeType* mode = ai->GetWeaponMode(i);
+        if (slot._magazine && mode && mode->_ammo && mode->_ammo->_simulation == AmmoShotShell &&
+            slot._magazine->_type->_initSpeed >= 30)
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+void PutUpFlare(EntityAI* owner, Vector3Par from, Vector3Par over)
+{
+    Ref<MagazineType> flare = MagazineTypes.New("Flare");
+    const AmmoType* ammo = flare && flare->_modes.Size() > 0 ? flare->_modes[0]->_ammo.GetRef() : nullptr;
+    if (!ammo)
+    {
+        return;
+    }
+    const float up = std::sqrt(2 * 9.8f * StockFlareHeight), rise = up / 9.8f;
+    const Vector3 speed((over.X() - from.X()) / rise, up, (over.Z() - from.Z()) / rise);
+    const Vector3 dir = speed.Normalized();
+    Entity* shot = NewShot(owner, ammo, nullptr);
+    shot->SetOrient(dir, std::fabs(dir.Y()) > 0.95f ? VForward : VUp);
+    shot->SetSpeed(speed);
+    shot->SetPosition(from);
+    GLOB_WORLD->AddFastVehicle(shot);
+    if (GSoundScene)
+    {
+        GSoundScene->OpenAndPlayOnce("weapons\M16GrenadeLaunch", from, VZero, 1.0f, 1.0f);
+    }
+}
+
+// A stock mission's smoke: an AI group in COMBAT whose men are pinned by fire
+// (one of them at PinnedSuppression, someone firing on it lately) has its
+// smoke throwers pop a screen, StockSmokeEvery s apart, StockSmokesMax times.
+constexpr float StockSmokeEvery = 90; // s
+constexpr int StockSmokesMax = 3;
+
+void StockSmoke(AIGroup* group, GroupState& gs, float now)
+{
+    if (now < gs.smokeNext || gs.smokes >= StockSmokesMax || RecentShooters(gs, now) == 0)
+    {
+        return;
+    }
+    const std::vector<AIUnit*> men = Men(group); // (in COMBAT: Eligible)
+    const AIUnit* pinned = nullptr;
+    for (const AIUnit* u : men)
+    {
+        if (Suppression(u->UnderFireState().stress, now) >= PinnedSuppression && ThreatFresh(u->UnderFireState(), now))
+        {
+            pinned = u;
+        }
+    }
+    if (!pinned)
+    {
+        return;
+    }
+    int thrown = 0;
+    for (AIUnit* u : SmokeThrowers(men, pinned->UnderFireState().threat))
+    {
+        thrown += ThrowSmoke(u) ? 1 : 0;
+    }
+    if (thrown > 0)
+    {
+        gs.smokes++;
+        gs.smokeNext = now + StockSmokeEvery;
+        LOG_INFO(AI, "UnderFire: a stock mission's group pinned down pops smoke ({} of {})", gs.smokes, StockSmokesMax);
+    }
+}
+
+void StockGroupThink(AIGroup* group)
+{
+    GroupState& gs = group->UnderFireState();
+    const float now = Now();
+    if (now < gs.nextThink)
+    {
+        return;
+    }
+    gs.nextThink = now + 2.0f;
+    StockSmoke(group, gs, now);
+    if (now < gs.flareNext || gs.flares >= StockFlaresMax || !GScene || !GScene->MainLight() ||
+        GScene->MainLight()->NightEffect() < 0.5f)
+    {
+        return;
+    }
+    AICenter* center = group->GetCenter();
+    const TargetList& list = group->GetTargetList();
+    if (!center)
+    {
+        return;
+    }
+    for (int u = 0; u < MAX_UNITS_PER_GROUP; u++)
+    {
+        AIUnit* unit = group->UnitWithID(u + 1);
+        EntityAI* man = unit ? unit->GetVehicle() : nullptr;
+        if (!unit || !man || unit->GetLifeState() != AIUnit::LSAlive || !unit->IsFreeSoldier() || !man->IsLocal() ||
+            unit->GetCombatMode() != CMCombat || unit->IsHoldingFire() || !HasGrenadeLauncher(man))
+        {
+            continue;
+        }
+        for (int i = 0; i < list.Size(); i++)
+        {
+            const Target* t = list[i];
+            EntityAI* contact = t ? t->idExact.GetLink() : nullptr;
+            if (contact && t->IsKnown() && !t->destroyed && Glob.time - t->lastSeen < StockFlareSeen &&
+                center->IsEnemy(contact->GetTargetSide()) && man->Position().Distance(t->position) < StockFlareRange)
+            {
+                PutUpFlare(man, man->Position() + VUp * 1.6f, t->position);
+                gs.flares++;
+                gs.flareNext = now + StockFlareEvery;
+                LOG_INFO(AI, "UnderFire: a stock mission's grenadier puts up a flare ({} of {} for his group)", gs.flares,
+                         StockFlaresMax);
+                return;
+            }
+        }
+    }
+}
+} // namespace
+
 void Think(AIUnit* unit)
 {
     if (!unit)
@@ -547,6 +723,11 @@ void Think(AIUnit* unit)
     if (!Eligible(unit))
     {
         Reset(unit, st);
+        if (Squad::StockAI(unit))
+        {
+            StockThink(unit, st);
+            return;
+        }
         // (the player's soldiers: their eyes drawn to the fire all the same)
         if (now >= st.nextThink && !unit->IsAnyPlayer())
         {
@@ -825,6 +1006,10 @@ float SuppressionOf(const EntityAI* soldier)
 
 float AttentionCoef(const AIUnit* unit, Vector3Par target)
 {
+    if (Squad::StockAI(unit))
+    {
+        return 1.0f; // (a stock mission's AI: its eyes as they were)
+    }
     const UnitState* st = unit ? &unit->UnderFireState() : nullptr;
     if (!st || st->attention < 0.02f)
     {
@@ -842,7 +1027,7 @@ float AttentionCoef(const AIUnit* unit, Vector3Par target)
 
 Stance WantedStance(const AIUnit* unit)
 {
-    if (!unit)
+    if (!unit || Squad::StockAI(unit))
     {
         return Stance::Auto;
     }
@@ -1772,6 +1957,11 @@ void EndRetreat(GroupState& gs, const std::vector<AIUnit*>& men, float now)
 
 bool GroupThink(AIGroup* group, bool wouldFlee)
 {
+    if (Squad::StockAI(group))
+    {
+        StockGroupThink(group); // (the stock game's, with its flares at night in COMBAT; Yev 12-06)
+        return false;
+    }
     if (!group || group->IsAnyPlayerGroup() || Squad::StockSenses()) // (a stock mission's groups: their scripts' moves only; Yev 12-05)
     {
         return false;

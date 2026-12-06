@@ -1,3 +1,4 @@
+#include <Poseidon/AI/SquadControl.hpp>
 #include <Poseidon/Game/Scripting/Scripts.hpp>
 #include <Poseidon/AI/CrewServed.hpp>
 #include <Poseidon/Core/Application.hpp>
@@ -2313,7 +2314,9 @@ float EntityAI::VisibleMovement() const
 
     saturateMax(vis, _shootVisible); // firing target is better visible
     // moving any way, crossing the view included
-    float rSpeed = std::sqrt(Square(ModelSpeed().X()) + Square(ModelSpeed().Z())) * 3;
+    // (a stock mission: forward and back only, as the stock game's; Yev 12-06)
+    float rSpeed = Squad::StockSenses() ? fabs(ModelSpeed().Z()) * 3
+                                        : std::sqrt(Square(ModelSpeed().X()) + Square(ModelSpeed().Z())) * 3;
     if (rSpeed > vis * GetRadius())
     { // moving target is better visible
         float relSpeed = rSpeed / GetRadius();

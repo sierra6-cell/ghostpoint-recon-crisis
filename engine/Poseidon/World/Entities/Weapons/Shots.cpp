@@ -13,6 +13,7 @@
 #include <Poseidon/World/Scene/Camera/Camera.hpp>
 #include <Poseidon/AI/VehicleAI.hpp>
 #include <Poseidon/AI/AI.hpp>
+#include <Poseidon/AI/SquadControl.hpp>
 #include <Poseidon/World/Entities/Weapons/Weapons.hpp>
 #include <Poseidon/World/Entities/Infantry/SoldierOld.hpp>
 #include <Poseidon/World/Entities/Vehicles/Transport.hpp>
@@ -1793,6 +1794,13 @@ void ShotBullet::SupersonicCrack(Vector3Par before)
         AIGroup* group = unit ? unit->GetGroup() : nullptr;
         if (!group)
         {
+            continue;
+        }
+        if (Squad::StockAI(group))
+        {
+            // a stock mission's AI: as the stock game's, which a round past did not
+            // tell where the shooter is (Yev 12-06); its suppression noted all the same
+            UnderFire::NearMiss(unit, shooter, passed, seg, passDistance, caliber);
             continue;
         }
         if (!unit->IsDanger())

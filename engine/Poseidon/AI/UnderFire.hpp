@@ -124,6 +124,10 @@ struct GroupState
     int drillStep = 0;          // searching: the leg it is on
     float drillRest = -1e9f;    // no investigating before then
     float laserRest = -1e9f;    // no going after a laser seen (through night vision) before then
+    float flareNext = -1e9f; // a stock mission's group: its next flare (StockGroupThink), and how many it put up
+    int flares = 0;
+    float smokeNext = -1e9f; // and its next smoke (StockSmoke), and how many
+    int smokes = 0;
     // the enemies who fired at it lately (only told apart, never followed) and when
     const void* shooters[8] = {};
     float shotAt[8] = {};

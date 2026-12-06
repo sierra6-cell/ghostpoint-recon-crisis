@@ -746,7 +746,7 @@ bool EntityAI::LockPossible(const AmmoType* ammo) const
         // m/s, hovering or creeping)
         const bool gun = ammo->_simulation == AmmoShotBullet;
         const float slow = ammo->slowAirLock > 0 ? ammo->slowAirLock : ammo->manualControl ? 45.0f : 0.0f;
-        if (!ammo->airLock && !gun && !(slow > 0 && Speed().Size() < slow))
+        if (!ammo->airLock && (Squad::StockSenses() || (!gun && !(slow > 0 && Speed().Size() < slow)))) // (a stock mission: as the stock game's)
         {
             return false;
         }

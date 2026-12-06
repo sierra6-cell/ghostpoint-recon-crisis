@@ -1,5 +1,6 @@
 #include <Poseidon/AI/GhostReconVoice.hpp>
 #include <Poseidon/AI/UnderFire.hpp>
+#include <Poseidon/AI/SquadControl.hpp>
 #include <Poseidon/World/Entities/Infantry/SoldierOldCommon.hpp>
 #include <Poseidon/Graphics/Rendering/Effects/EffectTuning.hpp>
 #include <Poseidon/Core/Application.hpp>
@@ -1978,7 +1979,8 @@ void Soldier::AIPilot(float deltaT, SimulationImportance prec)
         // team on hold or covering would otherwise keep firing the way it
         // happened to face when it stopped)
         if (_fire._fireMode >= 0 && _fire._fireTarget && _fire._fireTarget->idExact &&
-            _fire._fireTarget->IsKnownBy(unit) && unit->IsFireEnabled(_fire._fireTarget))
+            _fire._fireTarget->IsKnownBy(unit) && unit->IsFireEnabled(_fire._fireTarget) &&
+            !Squad::StockAI(unit)) // (a stock mission's AI holds its heading, its cutscenes as made; Yev 12-06)
         {
             Vector3 aimDir = PositionWorldToModel(_fire._fireTarget->LandAimingPosition());
             headChange = atan2(aimDir.X(), aimDir.Z());
@@ -2271,7 +2273,8 @@ void Soldier::AIPilot(float deltaT, SimulationImportance prec)
     // crawling only when pinned down or keeping out of sight: on the move
     // otherwise he goes crouched (lying down where he stops)
     if (_unitPos == UPAuto && maxPos == ManPosLying && fabs(speedWanted) > 0.5f && unit->GetCombatMode() != CMStealth &&
-        !_hideBehind && UnderFire::SuppressionOf(this) < UnderFire::PinnedSuppression && IsAbleToStand())
+        !_hideBehind && UnderFire::SuppressionOf(this) < UnderFire::PinnedSuppression && IsAbleToStand() &&
+        !Squad::StockAI(unit)) // (a stock mission's AI: the stock game's stances)
     {
         minPos = maxPos = ManPosCombat;
     }

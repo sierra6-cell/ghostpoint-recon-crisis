@@ -1,3 +1,4 @@
+#include <Poseidon/AI/SquadControl.hpp>
 #include <Poseidon/Core/Application.hpp>
 #include <Poseidon/Graphics/Rendering/Effects/EffectTuning.hpp>
 #include <Poseidon/AI/AI.hpp>
@@ -1224,7 +1225,7 @@ void AIUnit::SetWatch()
         FireResult result;
         Vector3 pos;
         const AIUnit* leader = grp->Leader();
-        const bool leashed = IsFreeSoldier() && leader && leader != this && leader->GetVehicle();
+        const bool leashed = IsFreeSoldier() && leader && leader != this && leader->GetVehicle() && !Squad::StockAI(grp);
         if (veh->AttackThink(result, pos) &&
             !(leashed && pos.DistanceXZ2(leader->GetVehicle()->Position()) > Square(EffectTuning::AttackLeash)))
         {

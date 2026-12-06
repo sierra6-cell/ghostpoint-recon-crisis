@@ -102,6 +102,16 @@ float StockSightLimit()
     return GSightLimit;
 }
 
+bool StockAI(const AIGroup* group)
+{
+    return GStockSenses && group && !group->IsAnyPlayerGroup();
+}
+
+bool StockAI(const AIUnit* unit)
+{
+    return GStockSenses && unit && !unit->IsAnyPlayer() && StockAI(unit->GetGroup());
+}
+
 void NoteScriptViewDistance(float metres)
 {
     GScriptViewMission = GetMissionDirectory();

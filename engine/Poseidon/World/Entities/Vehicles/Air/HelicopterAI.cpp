@@ -2443,7 +2443,7 @@ void HelicopterAuto::AIPilot(AIUnit* unit, float deltaT)
         // a gunship on the lookout (aware or in combat): no faster than it can
         // stop in once it makes out armour (about 2 km off), or it is carried
         // into the guns' reach before it can hold off
-        if (unit->GetCombatMode() >= CMAware && HasAttackWeapons(this))
+        if (unit->GetCombatMode() >= CMAware && HasAttackWeapons(this) && !Squad::StockSenses())
         {
             saturateMin(speedWanted, EffectTuning::HeliCombatCruise);
         }
