@@ -161,10 +161,19 @@ void Man::SimulateRagdoll(float deltaT, SimulationImportance prec)
     // GHOSTPOINT_RAGDOLL_TONE=0..2 scales the tone, 0 limp)
     static const float toneScale = std::getenv("GHOSTPOINT_RAGDOLL_TONE") ? float(atof(std::getenv("GHOSTPOINT_RAGDOLL_TONE"))) : 1.0f;
     const float age = _ragdoll->Age();
-    // (the death animation plays longer before he goes limp, Yev 12-06:
-    // followed fully for 0.6 s, let go by 1.0 s; GHOSTPOINT_RAGDOLL_HOLD
-    // sets the full-follow time, the old 0.25)
-    static const float hold = std::getenv("GHOSTPOINT_RAGDOLL_HOLD") ? float(atof(std::getenv("GHOSTPOINT_RAGDOLL_HOLD"))) : 0.6f;
+    // (the death animation plays before he goes limp for as long as it is,
+    // Yev 12-06: followed fully for 70% of its length (0.3 to 1.6 s), let go
+    // over 0.4 s after; GHOSTPOINT_RAGDOLL_HOLD=<fraction> sets the 70%)
+    static const float holdK = std::getenv("GHOSTPOINT_RAGDOLL_HOLD") ? float(atof(std::getenv("GHOSTPOINT_RAGDOLL_HOLD"))) : 0.7f;
+    float animLen = 0.9f;
+    {
+        const MoveInfo* info = Type()->GetMoveInfo(_deathMove >= 0 ? MoveId(_deathMove) : _primaryMove.id);
+        if (info && info->GetSpeed() > 1e-3f && info->GetSpeed() < 1e5f)
+        {
+            animLen = 1.0f / info->GetSpeed();
+        }
+    }
+    const float hold = floatMin(floatMax(animLen * holdK, 0.3f), 1.6f);
     const float release = hold + 0.4f;
     const float drive = age < hold ? 1.0f : 1 - (age - hold) / (release - hold);
     // (held through the fall, then let go between 1.0 and 1.6 s: kept on, it
