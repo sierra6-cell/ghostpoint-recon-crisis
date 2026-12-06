@@ -682,6 +682,10 @@ void Think(AIUnit* unit)
 
 bool Steer(AIUnit* unit, Vector3& pos, Vector3& watch, float& precision)
 {
+    if (Squad::StockSenses())
+    {
+        return false; // (a stock mission's soldiers go where its scripts send them; Yev 12-05)
+    }
     if (!unit)
     {
         return false;
@@ -1768,7 +1772,7 @@ void EndRetreat(GroupState& gs, const std::vector<AIUnit*>& men, float now)
 
 bool GroupThink(AIGroup* group, bool wouldFlee)
 {
-    if (!group || group->IsAnyPlayerGroup())
+    if (!group || group->IsAnyPlayerGroup() || Squad::StockSenses()) // (a stock mission's groups: their scripts' moves only; Yev 12-05)
     {
         return false;
     }

@@ -1,4 +1,5 @@
 
+#include <Poseidon/AI/SquadControl.hpp>
 #include <Poseidon/Core/Global.hpp>
 #include <SDL3/SDL_scancode.h>
 #include <Poseidon/Core/Config/UserConfig.hpp>
@@ -901,7 +902,8 @@ void InGameUI::DrawTacticalDisplay(const Camera& camera, AIUnit* unit, const Tar
     PackedColor color;
     // (what the crew has made out, fading as it is lost: no radar picture of
     // everything about, whether seen or not; Yev 12-02)
-    bool modeRadar = false;
+    // (a stock mission's: the stock game's radar picture; Yev 12-05)
+    bool modeRadar = Squad::StockSenses();
 #if _ENABLE_CHEATS
     if (_showAll)
         modeRadar = false;

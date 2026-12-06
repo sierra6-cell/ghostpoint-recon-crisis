@@ -1287,7 +1287,17 @@ void Soldier::FireWeaponEffects(int weapon, const Magazine* magazine, EntityAI* 
             {
                 Vector3 dir = GetWeaponDirection(weapon);
                 Vector3 pos = PositionModelToWorld(GetWeaponPoint(weapon)) + dir * EffectTuning::MuzzleFlashOffset;
-                GLOB_WORLD->AddCloudlet(_muzzleFlash.Drop(pos, Speed()));
+                // (the flame sprite tilted along the barrel, its base at the muzzle
+                // and its tip out ahead, one frame of it held, as a tank gun's;
+                // it had stood upright; Yev 12-05)
+                Cloudlet* flash = _muzzleFlash.Drop(pos, Speed());
+                const float length = EffectTuning::MuzzleFlashSize * 1.3f;
+                flash->SetLean(dir);
+                flash->SetGrowUp(0, length);
+                flash->SetPosition(pos + dir * length);
+                flash->SetFlipbookLoop(0, GRandGen.RandomValue());
+                flash->SetExact(true);
+                GLOB_WORLD->AddCloudlet(flash);
             }
             _mGunFire.Start(0.05f, 0.004f, true);
             _mGunFireFrames = 1;

@@ -25134,7 +25134,11 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
     const std::string ammoHead = "class CfgAmmo\n{\n\tclass Default\n\t{\n\t};\n";
     const std::string arming = "\tclass Grenade: Default\n\t{\n\t\tarmDistance[]={14,27};\n\t};\n"
                                "\tclass GR_VOG17: Grenade\n\t{\n\t\tarmDistance[]={10,60};\n\t};\n"
-                               "\tclass GrenadeHand: Grenade\n\t{\n\t\tarmDistance=0;\n\t};\n"
+                               // (a hand grenade's fuse: thrown, it bounces and rests, and
+                               // bursts as it runs out: the M67 4-5 s, the RGD-5 and F-1
+                               // 3.2-4 s; Yev 12-05)
+                               "\tclass GrenadeHand: Grenade\n\t{\n\t\tarmDistance=0;\n"
+                               "\t\tfuseTime[]={4,5};\n\t\tfuseTimeEast[]={3.2,4};\n\t};\n"
                                "\tclass MortarShell: Grenade\n\t{\n\t\tarmDistance=0;\n\t};\n"
                                "\tclass Flare: Grenade\n\t{\n\t\tarmDistance=0;\n\t};\n";
     if (const size_t at = attachmentMenu.find(ammoHead); at != std::string::npos)

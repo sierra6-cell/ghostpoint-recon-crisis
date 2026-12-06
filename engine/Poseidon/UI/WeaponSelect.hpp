@@ -23,6 +23,8 @@ namespace WeaponSelect
 // Opens the screen for the player's squad at the start of a mission (unless a
 // briefing was shown: its gear section opens it).
 void Begin(AIGroup* group);
+// A mission (re)loaded: Begin opens the screen once more.
+void MissionLoaded();
 // The briefing: shown (call when it opens); its gear section opens the screen
 // (true when it did); whether picks were made there (its own weapon pool must
 // then be taken from the soldiers before it applies it).

@@ -1,6 +1,7 @@
 #include <Poseidon/World/Terrain/GroundClutter.hpp>
 #include <Poseidon/AI/GhostReconVoice.hpp>
 #include <Poseidon/AI/SquadControl.hpp>
+#include <Poseidon/AI/SquadControl.hpp>
 #include <Poseidon/AI/UnderFire.hpp>
 #include <Poseidon/Core/Application.hpp>
 #include <Poseidon/Core/Config/UserConfig.hpp>
@@ -119,8 +120,9 @@ static bool HasCitv(const EntityAIType* type)
 // A stock mission's vehicle crews (Squad::StockSenses; Yev 12-05): the stock
 // game's, its missions made for them: a radar wherever there is a scanner,
 // night vision as it was, none of our sights' and crews' extras (thermal
-// sights, the CITV, the aircraft's sights, a jet pilot's eyes, seeing who
-// fires on them). Its infantry keep ours.
+// sights, the CITV, a jet pilot's eyes). Kept from ours: an aircraft's sights on a vehicle and anyone
+// seeing who fires on him (Yev 12-05: his gunner had not seen the vehicles
+// close by firing on him).
 static bool StockCrew(const EntityAI* who)
 {
     return Squad::StockSenses() && !who->GetType()->IsKindOf(GWorld->Preloaded(VTypeMan));
@@ -1136,7 +1138,9 @@ void EntityAI::TrackTargets(TargetList& res, AIUnit* unit, int canSee, bool init
         // alert (UnderFire::IsAlert): watching for the enemy, he makes them out
         // farther (about AlertRangeFactor times as far, as he engages)
         const float alertSpot =
-            UnderFire::IsAlert(CommanderUnit()) || Searching() ? Square(UnderFire::AlertRangeFactor) : 1.0f;
+            !Squad::StockSenses() && (UnderFire::IsAlert(CommanderUnit()) || Searching()) // (not a stock mission's)
+                ? Square(UnderFire::AlertRangeFactor)
+                : 1.0f;
         // and his eyes drawn the way fire comes from (UnderFire::AttentionCoef)
         const float attend = UnderFire::AttentionCoef(CommanderUnit(), ai->Position());
         visibleAccuracy *= alertSpot * attend;
@@ -1146,7 +1150,7 @@ void EntityAI::TrackTargets(TargetList& res, AIUnit* unit, int canSee, bool init
         // and tell whose it is from as far as they fire their missiles (Yev
         // 11-29: holding off armour at its guns' reach, they saw only "a
         // vehicle" out there and never fired)
-        if (!stockCrew && GetType()->GetKind() == VAir && ai->GetType()->GetKind() != VAir &&
+        if (GetType()->GetKind() == VAir && ai->GetType()->GetKind() != VAir &&
             !ai->GetType()->IsKindOf(GWorld->Preloaded(VTypeMan)))
         {
             visibleAccuracy *= IsJet(this) ? EffectTuning::JetSightSpotting : EffectTuning::HeliSightSpotting;
@@ -1266,14 +1270,14 @@ void EntityAI::TrackTargets(TargetList& res, AIUnit* unit, int canSee, bool init
             float spotOptics = floatMax(opticsZoom * 0.5, 1);
             spotCoef = movement * spotOptics * GetType()->_sensitivity * OpticsSight();
             spotCoef *= lightCoef;
-            spotCoef *= hidden * hidden; // (woods and bushes hide more than they did)
+            spotCoef *= Squad::StockSenses() ? hidden : hidden * hidden; // (woods and bushes hide more than they did; a stock mission's as they did)
             delayCoef = 1.0f;
         }
         else if (cosFiEye > cosEyeAdjusted)
         {
             spotCoef = movement * GetType()->_sensitivity * EyeSight();
             spotCoef *= lightCoef;
-            spotCoef *= hidden * hidden; // (woods and bushes hide more than they did)
+            spotCoef *= Squad::StockSenses() ? hidden : hidden * hidden; // (woods and bushes hide more than they did; a stock mission's as they did)
             delayCoef = 1.5f;
         }
         else
@@ -1303,14 +1307,17 @@ void EntityAI::TrackTargets(TargetList& res, AIUnit* unit, int canSee, bool init
         }
         // firing on it: the crew see where it comes from, the flash, the
         // tracers, the hits, wherever they were looking (Yev 12-02)
-        if (!stockCrew && ai->FiredAt() == this && Glob.time - ai->GetLastShotTime() < 5)
+        if (ai->FiredAt() == this && Glob.time - ai->GetLastShotTime() < 5)
         {
             spotCoef = std::max(spotCoef, GetType()->_sensitivity * hidden) * 3;
             delayCoef = std::min(delayCoef, 0.7f);
         }
         actSpotabilityEye *= spotCoef;
         actSpotabilityEye *= alertSpot * attend;
-        actSpotabilityEye *= GroupConspicuity(ai);
+        if (!Squad::StockSenses()) // (a stock mission: its soldiers seen as it was made for, Yev 12-05)
+        {
+            actSpotabilityEye *= GroupConspicuity(ai);
+        }
         // (a jet's pilot: no radar, his eyes the better for it; Yev 12-02)
         if (!stockCrew && IsJet(this) && ai->GetType()->GetKind() != VAir)
         {
@@ -1318,6 +1325,7 @@ void EntityAI::TrackTargets(TargetList& res, AIUnit* unit, int canSee, bool init
         }
         // standing, a man shows far more than lying: seen about three times as far as
         // the stock game saw him, crouched less, lying as before
+        if (!Squad::StockSenses())
         actSpotabilityEye *= 1.0f + (EffectTuning::StandingSeenBoost - 1) * std::clamp((ai->StanceSize() - 0.3f) / 0.7f, 0.0f, 1.0f);
         actSpotabilityEar *= aiAudible * sensitivityEar;
 

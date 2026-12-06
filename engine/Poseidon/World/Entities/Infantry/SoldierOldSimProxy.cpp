@@ -2004,6 +2004,12 @@ MoveInfo::MoveInfo(MotionType* motion, const ParamEntry& entry)
     {
         _speed = -1 / _speed;
     }
+    // Ghost Recon's blast deaths (GRDie_*_exp_*: thrown by an explosion)
+    // played twice as fast, as quick as a blast throws a man (Yev 12-05)
+    if (const char* state = entry.GetName(); strnicmp(state, "GRDie_", 6) == 0 && strstr(state, "_exp_"))
+    {
+        _speed *= 2;
+    }
     _duty = entry >> "duty";
     _soundEnabled = entry >> "soundEnabled";
 

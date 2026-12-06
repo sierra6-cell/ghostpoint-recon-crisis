@@ -1,4 +1,5 @@
 #include <Poseidon/Core/Application.hpp>
+#include <Poseidon/UI/WeaponSelect.hpp>
 #include <Poseidon/UI/Locale/Stringtable/CodepageTranscode.hpp>
 #include <Poseidon/Core/Config/EngineConfig.hpp>
 #include <Poseidon/Foundation/Logging/Logging.hpp>
@@ -1097,6 +1098,7 @@ void World::CleanUpInit()
 #endif
 
     Glob.time = Poseidon::Foundation::Time(0);
+    WeaponSelect::MissionLoaded(); // (its start-of-mission screen once more)
     _channelChanged = UITIME_MIN;
 
 #ifdef _WIN32
