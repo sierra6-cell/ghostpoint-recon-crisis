@@ -1038,9 +1038,11 @@ vec3 GpBodyDirt(vec2 uv, float lum) {
         float v = r * 0.65 + nz * 0.45;
         vec2 amt = vec2(max(seasonObj2.x * lyingR, seasonObj2.y * kneelR) / max(r, 0.02),
                         max(seasonObj2.z * lyingR, seasonObj2.w * kneelR) / max(r, 0.02));
-        vec2 cov = vec2(smoothstep(1.05 - amt.x * 0.85, 1.2 - amt.x * 0.85, v) * step(0.01, amt.x),
-                        smoothstep(1.05 - amt.y * 0.85, 1.2 - amt.y * 0.85, v) * step(0.01, amt.y));
-        return vec3(cov * smoothstep(0.08, 0.4, r), 0.0);
+        // (subtler, Yev 12-05: smaller patches with softer edges, and see-through,
+        // never a solid white or brown pad)
+        vec2 cov = vec2(smoothstep(1.05 - amt.x * 0.6, 1.3 - amt.x * 0.6, v) * step(0.01, amt.x),
+                        smoothstep(1.05 - amt.y * 0.6, 1.3 - amt.y * 0.6, v) * step(0.01, amt.y));
+        return vec3(cov * smoothstep(0.08, 0.4, r) * 0.6, 0.0);
     }
     // (a wheel found on the model: wet round its rim, as the thaw goes and in
     // the mud; Yev 12-01)
