@@ -8415,11 +8415,12 @@ void UpdateDefend(float now)
             LOG_INFO(Mission, "Campaign: the counterattack is here ({} of {} left)", alive, s_defendStart);
         }
     }
-    // nothing near a long while with many of them still up (Yev 12-07: they
-    // never came, and the defence was won): those left sent on again, each
-    // group straight at the site, twice before it counts as broken
+    // none of them ever near, a long while, with many still up (Yev 12-07: once
+    // they never came, and the defence was won): those left sent on again, each
+    // group straight at the site, twice before it counts as broken. (An attack
+    // that came and was beaten off ends as before.)
     const bool quiet = now - s_defendSince > DefendPatience && now - s_lastAttackerNear > DefendQuiet;
-    if (quiet && alive * 2 > s_defendStart && s_defendPushes < 2)
+    if (quiet && !s_assaultMusic && alive * 2 > s_defendStart && s_defendPushes < 2)
     {
         s_defendPushes++;
         s_lastAttackerNear = now;
