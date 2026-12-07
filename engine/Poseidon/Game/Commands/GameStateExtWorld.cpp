@@ -152,6 +152,49 @@ GameValue VehCreate(const GameState* state, GameValuePar oper1, GameValuePar ope
     return GameValueExt(veh.GetRef());
 }
 
+// type createVehicleFlying [x, z, height]: an aircraft made in the air as a
+// mission's "flying" vehicle (level, engines and rotors running, at least the
+// height it flies at), heading north; anything else as createVehicle. A
+// helicopter made by createVehicle and moved up falls out of the sky (the
+// campaign cutscene's Chinooks, Yev 12-07).
+GameValue VehCreateFlying(const GameState* state, GameValuePar oper1, GameValuePar oper2)
+{
+    GameStringType type = oper1;
+    Vector3 pos;
+    if (!GetPos(state, pos, oper2))
+    {
+        return OBJECT_NULL;
+    }
+    Ref<Entity> veh = NewNonAIVehicle(type, nullptr);
+    EntityAI* air = dyn_cast<EntityAI>(veh.GetRef());
+    if (!air)
+    {
+        return VehCreate(state, oper1, oper2);
+    }
+    Matrix3 dir;
+    dir.SetUpAndDirection(VUp, VForward);
+    Matrix4 transform;
+    transform.SetOrientation(dir);
+    transform.SetPosition(pos);
+    air->SetTransform(transform);
+    const float ground = GLOB_LAND->SurfaceYAboveWater(pos[0], pos[2]);
+    const float airborne = air->MakeAirborne();
+    if (airborne <= 0)
+    {
+        return VehCreate(state, oper1, oper2); // (not an aircraft)
+    }
+    pos[1] = std::max(pos[1], ground + airborne);
+    transform.SetPosition(pos);
+    air->SetTransform(transform);
+    air->Init(transform);
+    GWorld->AddVehicle(air);
+    if (GWorld->GetMode() == GModeNetware)
+    {
+        GetNetworkManager().CreateVehicle(air, VLTVehicle, "", -1);
+    }
+    return GameValueExt(veh.GetRef());
+}
+
 void CreateUnit(AIGroup* group, RString type, Vector3Par position, RString init, float skill, Rank rank)
 {
     if (group->NUnits() >= MAX_UNITS_PER_GROUP)

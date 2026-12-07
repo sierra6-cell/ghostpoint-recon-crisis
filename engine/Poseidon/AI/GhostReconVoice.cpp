@@ -55,7 +55,7 @@ const SentenceLines Table[] = {
 };
 
 // The player's own sentences with a Ghost Recon line of their own: the rules
-// of engagement and "go", and the campaign's calls of his (radio classes). The
+// of engagement and "go". The
 // other orders take the nearest thing Ghost Recon has (PlayerFallback):
 // Ghost Recon has no lines naming a place or a team.
 const SentenceLines CommanderTable[] = {
@@ -69,17 +69,8 @@ const SentenceLines CommanderTable[] = {
     {"SentOpenFire", {"roe_suppress"}},
     {"SentOpenFireInCombat", {"roe_suppress"}},
     {"SentEngageNoTarget", {"rock_and_roll", "lock_and_load"}},
-    {"GP_CallHq", {"orders_generic"}},
-    {"GP_InPosition", {"path_end"}},
-    {"GP_AlphaAwaiting", {"path_end"}},
-    {"GP_ReadyToEngage", {"lock_and_load", "orders_generic"}},
-    {"GP_PlanA", {"path_new"}},
-    {"GP_WeaponsFree", {"roe_suppress"}},
-    {"GP_EngageWhenReady", {"roe_suppress", "rock_and_roll"}},
-    {"GP_MoveOut", {"path_new"}},
-    {"GP_HostilesSpotted", {"detect_generic", "detected"}},
-    {"GP_FirstObjective", {"path_end"}},
-    {"GP_HoldTheHill", {"orders_generic"}},
+    // (the campaign's scripted calls, GP_*, keep their Cold War Assault
+    // recordings: the blue radio lines in ArmA voices; Yev 12-07)
 };
 
 bool StartsWith(const char* text, const char* prefix)

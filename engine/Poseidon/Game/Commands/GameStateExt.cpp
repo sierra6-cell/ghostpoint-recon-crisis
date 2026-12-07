@@ -825,6 +825,7 @@ GameValue VehCommandMove(const GameState* state, GameValuePar oper1, GameValuePa
 GameValue VehCommandTarget(const GameState* state, GameValuePar oper1, GameValuePar oper2);
 GameValue VehCommandWatch(const GameState* state, GameValuePar oper1, GameValuePar oper2);
 GameValue VehCreate(const GameState* state, GameValuePar oper1, GameValuePar oper2);
+GameValue VehCreateFlying(const GameState* state, GameValuePar oper1, GameValuePar oper2);
 GameValue VehDoFire(const GameState* state, GameValuePar oper1, GameValuePar oper2);
 GameValue VehDoFollow(const GameState* state, GameValuePar oper1, GameValuePar oper2);
 GameValue VehDoMove(const GameState* state, GameValuePar oper1, GameValuePar oper2);
@@ -1341,6 +1342,9 @@ static const GameOperator* GetExtBinary(int& count)
         GameOperator(GameNothing, "addMagazineCargo", function, ObjAddMagazineCargo, GameObject, GameArray),
 
         GameOperator(GameObject, "createVehicle", function, VehCreate, GameString, GameArray),
+        // (the campaign's cutscenes: an aircraft made in the air, engines running,
+        // [x, z, height above the ground]; createVehicle puts it on the ground)
+        GameOperator(GameObject, "createVehicleFlying", function, VehCreateFlying, GameString, GameArray),
         GameOperator(GameNothing, "createUnit", function, UnitCreate, GameString, GameArray),
 
         GameOperator(GameNothing, "fadeMusic", function, SetMusicVolume, GameScalar, GameScalar),

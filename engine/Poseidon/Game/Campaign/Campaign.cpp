@@ -192,6 +192,8 @@ struct Lift
     std::string afterUnload;   // run for the cargo group (gpcampgroup) once out
     Pos lz, exit;
     bool landing = false, unloaded = false, ordered = false, leaving = false;
+    bool boat = false; // a Mark II boat putting its men ashore at `lz` (the water off a beach)
+    float madeAt = 0;
     float landingAt = 0, unloadedAt = 0, nextGetOut = 0, leftAt = 0;
     float nextNudge = 0;     // a stalled pilot is ordered on directly, at most this often
     float nextLandOrder = 0; // and one that has not landed is told to again
@@ -220,6 +222,9 @@ struct Aircraft
     Pos from;
     float leaveAt = 0;
     std::vector<OLink<EntityAI>> targets;
+    std::vector<Pos> askedAt; // (the request's grids and kinds: looked over again when it runs out)
+    std::vector<int> askedKinds;
+    float nextScan = 0;
     size_t next = 0;
     float nextLog = 0;
     float engagedAt = 0;
@@ -367,6 +372,7 @@ bool s_assaultMusic = false; // the assault's track has played
 // the defence of a site (UpdateDefend)
 int s_defendStart = 0;        // attackers put on the map
 float s_defendSince = 0;      // the mission's start (s_clock)
+int s_defendPushes = 0;       // the attackers sent on again after a quiet while (UpdateDefend)
 float s_lastAttackerNear = 0; // an attacker last within 400 m
 float s_objectiveLostSince = -1; // they on it, none of ours round it
 constexpr float DefendPatience = 480; // s, before a quiet defence can end
@@ -1030,6 +1036,120 @@ float InsertionCost(const MissionOffer& o, Pos p)
         return InsertionUnusable;
     }
     return WoodsDistance(p, 400);
+}
+
+// The sea at `p`, deep enough for a boat.
+bool OpenWater(Pos p)
+{
+    if (!GLandscape)
+    {
+        return false;
+    }
+    const float size = LandSize;
+    if (p.x < 50 || p.z < 50 || p.x > size - 50 || p.z > size - 50)
+    {
+        return false;
+    }
+    return GLandscape->GetGeography(int(p.x / LandGrid), int(p.z / LandGrid)).u.waterDepth >= 2 &&
+           GLandscape->SurfaceY(p.x, p.z) < -1.5f;
+}
+
+// The landing whose LZ found no open, dry ground out of the enemy's hearing
+// (an objective on the coast: PlaceInsertions left it in the sea, and the
+// Black Hawks hung over the water): the team is put ashore by boats on a
+// beach, as far from the enemy as there is one 0.7-2.1 km from the
+// objective, coming in from the open sea off it. With no beach: a Black Hawk
+// LZ on open ground as far from the enemy as one can be found.
+void PlaceBoatLandings(std::vector<MissionOffer>& offers)
+{
+    for (MissionOffer& o : offers)
+    {
+        o.boat = false;
+        if (!o.landing || InsertionCost(o, o.insertion) < InsertionUnusable)
+        {
+            continue;
+        }
+        auto enemyDistance = [](Pos p)
+        {
+            float d = 1e9f;
+            for (const Unit& u : s_state.units)
+            {
+                if (u.side == Side::East && u.strength > 0)
+                {
+                    d = std::min(d, Distance(u.pos, p));
+                }
+            }
+            return d;
+        };
+        float bestBeach = 1e9f, bestLz = 1e9f;
+        Pos beach, seaward, lz;
+        for (const float r : {1500.f, 1200.f, 1800.f, 900.f, 2100.f, 700.f})
+        {
+            for (int k = 0; k < 36; k++)
+            {
+                const float a = k * 0.17453f; // 10 degrees
+                const Pos p{o.objective.x + r * std::sin(a), o.objective.z + r * std::cos(a)};
+                if (!StandingGround(p))
+                {
+                    continue;
+                }
+                const float enemy = enemyDistance(p);
+                const float cost = std::fabs(r - LandingStandoff) / 10 + std::max(0.f, LandingClear - enemy) / 4;
+                if (LandingGround(p) && cost < bestLz)
+                {
+                    bestLz = cost;
+                    lz = p;
+                }
+                // a beach: the sea within 200 m, open sea on out to 800 m
+                if (enemy < 500 || cost >= bestBeach)
+                {
+                    continue;
+                }
+                for (int j = 0; j < 12; j++)
+                {
+                    const float b = j * 0.5236f; // 30 degrees
+                    const Pos dir{std::sin(b), std::cos(b)};
+                    auto out = [&](float m) { return Pos{p.x + dir.x * m, p.z + dir.z * m}; };
+                    if ((OpenWater(out(100)) || OpenWater(out(200))) && OpenWater(out(400)) && OpenWater(out(800)))
+                    {
+                        bestBeach = cost;
+                        beach = p;
+                        seaward = OpenWater(out(1500)) ? out(1500) : out(800);
+                        break;
+                    }
+                }
+            }
+        }
+        if (bestBeach < 1e9f)
+        {
+            o.boat = true;
+            o.insertion = beach;
+            o.seaward = seaward;
+            const std::string heli = "Two Black Hawks put", down = " down short of ";
+            if (o.brief.rfind(heli, 0) == 0)
+            {
+                o.brief.replace(0, heli.size(), "Boats put");
+            }
+            if (const size_t at = o.brief.find(down); at != std::string::npos)
+            {
+                o.brief.replace(at, down.size(), " ashore on a beach short of ");
+            }
+        }
+        else if (bestLz < 1e9f)
+        {
+            o.insertion = lz;
+        }
+        else
+        {
+            continue;
+        }
+        // (the mission area as an assault's: CampaignModel's Finish)
+        o.centre = {(o.insertion.x + o.objective.x) / 2, (o.insertion.z + o.objective.z) / 2};
+        o.boundary = Distance(o.insertion, o.objective) / 2 + 350;
+        LOG_INFO(Mission, "Campaign: '{}': no LZ out of the enemy's hearing; {} at {:.0f}, {:.0f}, {:.0f} m from "
+                 "the objective", o.title, o.boat ? "boats put the team ashore" : "the Black Hawks land", o.insertion.x,
+                 o.insertion.z, Distance(o.insertion, o.objective));
+    }
 }
 
 // --- the island's sites -----------------------------------------------------
@@ -1725,6 +1845,38 @@ bool ClearOfObjects(Pos p, float radius)
     return true;
 }
 
+// No building, wall or tree of the map reaching within `radius` of `p`
+// (by its size, not only where it stands: a camo net beside a house in a
+// town went into its walls, Yev 12-07).
+bool ClearOfBuildings(Pos p, float radius)
+{
+    if (!GLandscape)
+    {
+        return true;
+    }
+    const float grid = LandGrid;
+    const int range = LandRange;
+    const float reach = radius + 25; // (the biggest houses' half size)
+    for (int cz = std::max(0, int((p.z - reach) / grid)); cz <= std::min(range - 1, int((p.z + reach) / grid)); cz++)
+    {
+        for (int cx = std::max(0, int((p.x - reach) / grid)); cx <= std::min(range - 1, int((p.x + reach) / grid));
+             cx++)
+        {
+            const ObjectList& list = GLandscape->GetObjects(cz, cx);
+            for (int o = 0; o < list.Size(); o++)
+            {
+                const Object* obj = list[o];
+                if (obj && obj->GetType() == Primary &&
+                    Distance(ToPos(obj->Position()), p) < radius + 0.7f * obj->GetRadius())
+                {
+                    return false;
+                }
+            }
+        }
+    }
+    return true;
+}
+
 // A static object (tent, sandbags, crate) or an empty vehicle exactly at
 // `p`, facing `degrees` (createVehicle would slide it wherever it found
 // room, which scattered an outpost's layout).
@@ -1804,9 +1956,9 @@ std::vector<Post> BuildOutpost(Pos at, Pos threat)
         {"Fortress2", 12, 16, 35, 4, Manned},      {"CampEast", -7, -12, 0, 5, Plain},
         {"CampEast", 7, -12, 0, 5, Plain},         {"CampEastC", 0, -24, 0, 5, Plain},
         {"Tablemap", -4, -18, 0, 2, Intel},        {"Radio", -5.5f, -18, 0, 0, Plain},
-        {"ReammoBoxEast", 5, -19, 0, 1.5f, Plain}, {"ShedSmall", 5, -19, 0, 0, Covering},
+        {"ReammoBoxEast", 5, -19, 0, 1.5f, Plain}, {"ShedSmall", 5, -19, 0, 3, Covering},
         {"Barrels", 7, -21, 0, 1.5f, Plain},       {"UAZ", 15, -27, 180, 4, Plain},
-        {"Shed", 15, -27, 180, 0, Covering},       {"VideoTable", 12, -14, 0, 1.5f, Plain},
+        {"Shed", 15, -27, 180, 6, Covering},       {"VideoTable", 12, -14, 0, 1.5f, Plain},
         // (the TV's screen is on the side its model faces away from: turned
         // to the threat, it faces the two sitting on the ground behind it)
         {nullptr, 11, -16.5f, 0, 0, Seat},         {nullptr, 13, -16.5f, 0, 0, Seat},
@@ -1820,7 +1972,7 @@ std::vector<Post> BuildOutpost(Pos at, Pos threat)
         const Pos p = spot(prop.right, prop.ahead);
         // (a net only over the piece before it; a seat only by the TV, the
         // piece before the seats)
-        if (prop.role == Covering ? !placed
+        if (prop.role == Covering ? !placed || !ClearOfBuildings(p, prop.room)
                                   : ((prop.role == Seat && !placed) || !StandingGround(p) ||
                                      (prop.room > 0 && !ClearOfObjects(p, prop.room))))
         {
@@ -1962,7 +2114,7 @@ void MarkMission()
     FixedMarker("gpc_objective", s_mission.objective, assault ? "Destroy" : defend ? "Flag1" : "Unknown",
                 defend ? "ColorBlue" : "ColorRed", objective);
     FixedMarker("gpc_insertion", s_mission.insertion, "Start", "ColorGreen",
-                s_mission.landing ? "LZ" : defend ? "Start" : assault ? "Insertion" : "Insertion and return point");
+                s_mission.landing ? (s_mission.boat ? "Beach" : "LZ") : defend ? "Start" : assault ? "Insertion" : "Insertion and return point");
     if (const Intel* attack = defend ? s_state.FindIntel(s_mission.targetUnitId) : nullptr)
     {
         FixedMarker("gpc_formingup", attack->pos, "Destroy", "ColorRed",
@@ -2035,7 +2187,9 @@ bool SpawnLift(Pos from, Pos lz, Pos exit, const std::vector<OLink<EntityAI>>& c
     {
         return false;
     }
-    // as a mission's "flying" vehicle: level, rotors turning, at its height
+    // a boat on the water (its crew a boat's: SoldierWB), else as a
+    // mission's "flying" vehicle: level, rotors turning, at its height
+    const bool boat = std::string(heliClass) == "BoatW";
     const float dir = std::atan2(lz.x - from.x, lz.z - from.z);
     Matrix3 orient;
     orient.SetUpAndDirection(VUp, Vector3(std::sin(dir), 0, std::cos(dir)));
@@ -2043,7 +2197,7 @@ bool SpawnLift(Pos from, Pos lz, Pos exit, const std::vector<OLink<EntityAI>>& c
     transform.SetOrientation(orient);
     transform.SetPosition(Vector3(from.x, 0, from.z));
     heli->SetTransform(transform);
-    const float y = GLandscape->SurfaceYAboveWater(from.x, from.z) + heli->MakeAirborne();
+    const float y = GLandscape->SurfaceYAboveWater(from.x, from.z) + (boat ? 0.f : heli->MakeAirborne());
     transform.SetPosition(Vector3(from.x, y, from.z));
     heli->SetTransform(transform);
     heli->Init(transform);
@@ -2058,10 +2212,14 @@ bool SpawnLift(Pos from, Pos lz, Pos exit, const std::vector<OLink<EntityAI>>& c
     lift.afterUnload = afterUnload;
     lift.lz = lz;
     lift.exit = exit;
+    lift.boat = boat;
+    lift.madeAt = s_clock;
     const std::string h = "gpcampheli" + std::to_string(lift.index);
     GWorld->GetGameState()->VarSet(h.c_str(), GameValueExt(static_cast<Object*>(heli)));
-    // the pilot is made on the LZ (dry ground) and moved in at once
-    ::CreateUnit(crew, side == TWest ? "SoldierWPilot" : "SoldierEPilot", ToVector(lz), "", 0.7f, RankLieutnant);
+    // the pilot is made on the LZ (dry ground; a boat's on the beach behind
+    // the water it comes in to) and moved in at once
+    ::CreateUnit(crew, boat ? "SoldierWB" : side == TWest ? "SoldierWPilot" : "SoldierEPilot",
+                 ToVector(boat ? Away(lz, from, 60) : lz), "", 0.7f, RankLieutnant);
     // a door gunner (the Mi-8's NSV): his own group, firing as it comes in
     if (std::string(heliClass) == "GR_Mi8")
     {
@@ -2074,7 +2232,7 @@ bool SpawnLift(Pos from, Pos lz, Pos exit, const std::vector<OLink<EntityAI>>& c
     }
     Waypoints(crew, "(leader gpcampgroup) moveInDriver " + h + "; (leader gpcampgroup) setCaptive true; "
                     "gpcampgroup setBehaviour \"CARELESS\"; gpcampgroup setCombatMode \"BLUE\"; " +
-                        h + " flyInHeight 45; gpcampwp = gpcampgroup addWaypoint [" + ScriptPos(lz) +
+                        (boat ? std::string() : h + " flyInHeight 45; ") + "gpcampwp = gpcampgroup addWaypoint [" + ScriptPos(lz) +
                         ", 0]; gpcampwp setWaypointType \"MOVE\"");
     // (setting the type is what gets a group with no waypoints left going
     // again: addWaypoint alone leaves it hanging where it is)
@@ -2086,7 +2244,10 @@ bool SpawnLift(Pos from, Pos lz, Pos exit, const std::vector<OLink<EntityAI>>& c
             Exec("gpcampman moveInCargo " + h);
         }
     }
-    Exec("gpcampobj = \"HeliHEmpty\" createVehicle " + ScriptPos(lz));
+    if (!boat)
+    {
+        Exec("gpcampobj = \"HeliHEmpty\" createVehicle " + ScriptPos(lz));
+    }
     s_lifts.push_back(std::move(lift));
     return true;
 }
@@ -2118,6 +2279,27 @@ int ReleaseFromCargo(const std::vector<OLink<EntityAI>>& cargo)
 
 bool TeamInConvoy();
 
+// A helicopter's (or boat's) pilot free to go: its landing over and no one
+// listed as getting in or out (the script's land "NONE" puts the pilot back
+// into Stopping, and a man still listed held him there: the Black Hawks that
+// sat on their LZ until they were removed, Yev 12-07).
+void ReleasePilot(EntityAI* veh)
+{
+    Transport* t = dyn_cast<Transport>(veh);
+    if (!t)
+    {
+        return;
+    }
+    t->LandFinished();
+    t->WhoIsGettingIn().Clear();
+    t->WhoIsGettingOut().Clear();
+    AIUnit* pilot = t->PilotUnit();
+    if (pilot && (pilot->GetState() == AIUnit::Stopping || pilot->GetState() == AIUnit::Stopped))
+    {
+        pilot->SetState(AIUnit::Wait);
+    }
+}
+
 // Brings each helicopter in, lands it, puts its soldiers out and sends it
 // away. The team is on the ground (s_onGround) once its helicopter (or
 // vehicles, UpdateConvoys) is empty.
@@ -2148,17 +2330,43 @@ void UpdateLifts()
         // hanging in the air on the way: order the pilot on directly
         if ((!lift.landing || lift.leaving) && std::fabs(EvalFloat("speed " + h)) < 10 && s_clock >= lift.nextNudge)
         {
+            if (lift.leaving)
+            {
+                ReleasePilot(lift.heli.GetLink());
+            }
             Exec("(driver " + h + ") doMove " + ScriptPos(lift.leaving ? lift.exit : lift.lz));
             lift.nextNudge = s_clock + 8;
         }
         if (!lift.landing && Distance(at, lift.lz) < 400)
         {
-            Exec(h + " land \"GET OUT\"");
+            if (!lift.boat)
+            {
+                Exec(h + " land \"GET OUT\"");
+            }
             lift.landing = true;
             lift.landingAt = s_clock;
             lift.nextLandOrder = s_clock + 15;
         }
-        if (lift.landing && !lift.unloaded)
+        if (lift.boat && lift.landing && !lift.unloaded)
+        {
+            // a boat: in to the beach, its men out once it is there or has
+            // stopped short of it (grounded in the shallows), or after 90 s
+            const float speed = std::fabs(EvalFloat("speed " + h));
+            const float to = Distance(at, lift.lz);
+            if (to < 40 || (to < 250 && speed < 3 && s_clock - lift.landingAt > 8) || s_clock - lift.landingAt > 90)
+            {
+                lift.unloaded = true;
+                lift.unloadedAt = s_clock;
+                lift.nextGetOut = s_clock;
+                LOG_INFO(Mission, "Campaign: boat {} in, {:.0f} m from the beach", h, to);
+            }
+            else if (s_clock >= lift.nextLandOrder)
+            {
+                Exec("(driver " + h + ") doMove " + ScriptPos(lift.lz));
+                lift.nextLandOrder = s_clock + 10;
+            }
+        }
+        if (!lift.boat && lift.landing && !lift.unloaded)
         {
             const float height = EvalFloat("(getPos " + h + ") select 2");
             const float speed = std::fabs(EvalFloat("speed " + h));
@@ -2173,7 +2381,9 @@ void UpdateLifts()
             {
                 // a minute hovering near its LZ without getting down (the
                 // pilot found nowhere to land): set it on the ground there
-                const Pos p = Nearest(at, 80, LandingGround);
+                // (over the sea or no clearing near: the nearest dry ground to its LZ)
+                Pos p = Nearest(at, 80, LandingGround);
+                p = LandingGround(p) ? p : Nearest(lift.lz, 300, StandingGround);
                 Exec(h + " setPos " + ScriptPos(p));
                 LOG_INFO(Mission, "Campaign: {} could not land; set down at {:.0f}, {:.0f}", h, p.x, p.z);
                 lift.unloaded = true;
@@ -2248,7 +2458,11 @@ void UpdateLifts()
                         }
                     }
                 }
-                Exec(h + " land \"NONE\"; " + h + " flyInHeight 60");
+                ReleasePilot(lift.heli.GetLink());
+                if (!lift.boat)
+                {
+                    Exec(h + " flyInHeight 60");
+                }
                 Waypoints(lift.crew, "gpcampwp = gpcampgroup addWaypoint [" + ScriptPos(lift.exit) +
                                          ", 0]; gpcampwp setWaypointType \"MOVE\"");
                 lift.leaving = true;
@@ -2257,8 +2471,8 @@ void UpdateLifts()
             }
         }
         // gone: at its exit, after three minutes, or still sitting by its LZ
-        // 45 s after it was sent off (a pilot that will not take off again)
-        const bool stuck = lift.leaving && s_clock - lift.leftAt > 45 && Distance(at, lift.lz) < 300;
+        // 75 s after it was sent off (a pilot that will not take off again)
+        const bool stuck = lift.leaving && s_clock - lift.leftAt > 75 && Distance(at, lift.lz) < 300;
         if (lift.leaving && (Distance(at, lift.exit) < 400 || s_clock - lift.leftAt > 180 || stuck) &&
             (!aboard || lift.cargoGroup))
         {
@@ -2306,6 +2520,7 @@ void SpawnSquadVehicle(SquadVehicle v, Pos at, const std::string& squad)
     }
     Matrix4 transform(MIdentity);
     transform.SetPosition(Vector3(p.x, GLandscape->SurfaceYAboveWater(p.x, p.z), p.z));
+    veh->PlaceOnSurface(transform); // (on a slope: level with it, not half into it)
     veh->SetTransform(transform);
     veh->Init(transform);
     GWorld->AddVehicle(veh);
@@ -2461,6 +2676,36 @@ InsertionPlan MissionInsertion(const MissionOffer& offer)
     return PlanInsertion(s_state, offer, TeamMen(), GroundFor(offer));
 }
 
+// A boat landing's men put aboard Mark II boats (6 each) out on the open
+// sea off the beach (s_mission.seaward), run in to the water's edge in front
+// of the insertion point, `sideways` metres along the beach. False when no
+// boat could be made.
+bool SpawnBoats(const std::vector<OLink<EntityAI>>& men, AIGroup* group, float sideways)
+{
+    const Pos beach = s_mission.insertion;
+    const float d = std::max(1.f, Distance(beach, s_mission.seaward));
+    const Pos out{(s_mission.seaward.x - beach.x) / d, (s_mission.seaward.z - beach.z) / d};
+    const Pos along{out.z, -out.x};
+    bool made = false;
+    for (size_t first = 0, boat = 0; first < men.size(); first += 6, boat++)
+    {
+        const float side = sideways + 25.f * boat;
+        const Pos shore{beach.x + along.x * side, beach.z + along.z * side};
+        // the water's edge off this stretch of beach, a few metres out
+        Pos lz = shore;
+        for (int m = 0; m <= 400 && DryLand(lz); m += 10)
+        {
+            lz = {shore.x + out.x * m, shore.z + out.z * m};
+        }
+        lz = {lz.x + out.x * 10, lz.z + out.z * 10};
+        const Pos from{s_mission.seaward.x + along.x * side, s_mission.seaward.z + along.z * side};
+        const std::vector<OLink<EntityAI>> aboard(men.begin() + first, men.begin() + std::min(men.size(), first + 6));
+        // (an AI squad's orders once the first boat's men are out)
+        made = SpawnLift(from, lz, from, aboard, group, "", "BoatW") || made;
+    }
+    return made;
+}
+
 // The team put aboard the plan's vehicles where they set out (a town of ours
 // within a kilometre, else a few hundred metres back from the insertion
 // point, away from the objective), driven to the insertion point. False when
@@ -2509,6 +2754,7 @@ bool SpawnConvoy(const InsertionPlan& plan)
         Matrix4 transform;
         transform.SetOrientation(orient);
         transform.SetPosition(Vector3(at.x, GLandscape ? GLandscape->SurfaceYAboveWater(at.x, at.z) : 0, at.z));
+        veh->PlaceOnSurface(transform);
         veh->SetTransform(transform);
         veh->Init(transform);
         GWorld->AddVehicle(veh);
@@ -3127,6 +3373,72 @@ Treeline TreelineNear(Pos want, Pos town)
     return best;
 }
 
+// Where the task force's base of operations stands by the landing's site
+// (Yev 12-07: hidden at the edge of the woods near it, on level ground, not
+// on the hill: the beachhead's Chinooks set down on a slope and blew up):
+// a level, open 50 m square beside woods, the nearest to the site within
+// 800 m, its treeline `edge` (the camp's tents and sandbags) looking out
+// over `open` (where the helicopters set down, the vehicles park). With no
+// such square: the site's own treeline, open ground as it is.
+struct BaseCamp
+{
+    Treeline line;
+    Pos open;
+};
+BaseCamp BaseCampAt(Pos site)
+{
+    BaseCamp best{TreelineNear(site, site), site};
+    if (!GLandscape)
+    {
+        return best;
+    }
+    const float grid = LandGrid;
+    auto level = [&](Pos p)
+    {
+        if (!DryLand(p) || Woods(p))
+        {
+            return false;
+        }
+        const GeographyInfo g = GLandscape->GetGeography(int(p.x / grid), int(p.z / grid));
+        return g.u.gradient <= 2 && g.u.howManyObjects == 0;
+    };
+    float bestD = 1e9f;
+    for (float dz = -800; dz <= 800; dz += grid)
+    {
+        for (float dx = -800; dx <= 800; dx += grid)
+        {
+            const Pos p{(std::floor((site.x + dx) / grid) + 0.5f) * grid, (std::floor((site.z + dz) / grid) + 0.5f) * grid};
+            const float d = Distance(p, site);
+            if (d > 800 || d >= bestD || !level(p))
+            {
+                continue;
+            }
+            // the square and its neighbours round it level and open (room
+            // for the camp and two Chinooks), woods on one side
+            int open = 0;
+            const Pos* trees = nullptr;
+            const Pos around[] = {{p.x + grid, p.z}, {p.x - grid, p.z}, {p.x, p.z + grid}, {p.x, p.z - grid}};
+            for (const Pos& o : around)
+            {
+                open += level(o);
+                trees = !trees && Woods(o) ? &o : trees;
+            }
+            if (!trees || open < 2)
+            {
+                continue;
+            }
+            const Pos edge{trees->x + (p.x - trees->x) * 0.35f, trees->z + (p.z - trees->z) * 0.35f};
+            if (!StandingGround(edge))
+            {
+                continue;
+            }
+            best = {{edge, std::atan2(p.x - trees->x, p.z - trees->z) * 57.29578f, true}, p};
+            bestD = d;
+        }
+    }
+    return best;
+}
+
 // A defence line in the treeline: sandbags at the edge of the woods, its men
 // prone behind them looking out, a tent (an A-tent) and a fire deeper in
 // (lit when it is not on alert), and a pair walking the edge.
@@ -3257,7 +3569,8 @@ void SpawnOurPresence()
     }
     if (base && inArea(base->pos) && base->id != s_mission.siteId)
     {
-        const Treeline camp = TreelineNear(base->pos, enemy ? enemy->pos : s_mission.objective);
+        // (hidden at the edge of the woods near the site, on level ground)
+        const Treeline camp = BaseCampAt(base->pos).line;
         // looking out of the woods towards the enemy
         const float a = camp.facing / 57.29578f;
         const Pos ahead{std::sin(a), std::cos(a)}, right{std::cos(a), -std::sin(a)};
@@ -3330,6 +3643,23 @@ void SpawnOurPresence()
         Walk(patrol, Circle(site.pos, 120, 6));
         s_spawned.push_back(std::move(patrol));
         patrols++;
+        // a town of ours on its supply road: an ammo crate in it, with
+        // launchers (Yev 12-07), on open ground clear of the houses
+        if (Supplied(s_state, site.id))
+        {
+            Pos box = Nearest(Away(site.pos, s_mission.objective, 25), 60, StandingGround);
+            for (int tries = 0; tries < 8 && !(StandingGround(box) && ClearOfObjects(box, 3)); tries++)
+            {
+                box = Nearest(Away(site.pos, s_mission.objective, 25.f + 10.f * tries), 60, StandingGround);
+            }
+            if (StandingGround(box) && ClearOfObjects(box, 3))
+            {
+                Exec("gpcampbox = \"ReammoBoxWest\" createVehicle " + ScriptPos(box) + "; gpcampbox setPos " + ScriptPos(box) +
+                     "; gpcampbox addWeaponCargo [\"GR_AT4\", 3]; gpcampbox addWeaponCargo [\"LAWLauncher\", 4]; "
+                     "gpcampbox addMagazineCargo [\"LAWLauncher\", 8]");
+                LOG_INFO(Mission, "Campaign: an ammo crate with launchers in {} (supplied)", site.name);
+            }
+        }
     }
 }
 
@@ -3477,6 +3807,7 @@ void SpawnNightPicket()
     Matrix4 transform;
     transform.SetOrientation(orient);
     transform.SetPosition(Vector3(at.x, GLandscape->SurfaceYAboveWater(at.x, at.z), at.z));
+    veh->PlaceOnSurface(transform); // (on a slope: level with it, not half into it)
     veh->SetTransform(transform);
     veh->Init(transform);
     GWorld->AddVehicle(veh);
@@ -3530,6 +3861,7 @@ EntityAI* SpawnEnemyVehicle(const char* cls, Pos at, Pos facingTo, AIGroup*& cre
     Matrix4 transform;
     transform.SetOrientation(orient);
     transform.SetPosition(Vector3(at.x, GLandscape->SurfaceYAboveWater(at.x, at.z), at.z));
+    veh->PlaceOnSurface(transform); // (on a slope: level with it, not half into it)
     veh->SetTransform(transform);
     veh->Init(transform);
     GWorld->AddVehicle(veh);
@@ -3938,7 +4270,7 @@ void SpawnDefence(int& budget, bool night)
         if (g < trucks)
         {
             AIGroup* crew = nullptr;
-            if (EntityAI* truck = SpawnEnemyVehicle("Ural", Away(at, objective, 20), objective, crew, 1))
+            if (EntityAI* truck = SpawnEnemyVehicle("Ural", Nearest(Away(at, objective, 45), 40, StandingGround), objective, crew, 1))
             {
                 for (const auto& man : group.soldiers)
                 {
@@ -4185,6 +4517,7 @@ void BuildMission()
     s_ourGroupGone.clear();
     s_defendStart = 0;
     s_defendSince = s_lastAttackerNear = s_clock;
+    s_defendPushes = 0;
     s_objectiveLostSince = -1;
     s_lifts.clear();
     s_aircraft.clear();
@@ -4332,6 +4665,10 @@ void BuildMission()
                                                                 : 0;
     LOG_INFO(Mission, "Campaign: {}", InsertionText(insertion, TeamMen()));
     if (insertion.ride == Ride::Blackhawk && SpawnLift(from, s_mission.insertion, from, s_team, nullptr, ""))
+    {
+        s_onGround = false;
+    }
+    else if (insertion.ride == Ride::Boats && SpawnBoats(s_team, nullptr, 0))
     {
         s_onGround = false;
     }
@@ -4520,7 +4857,12 @@ void BuildMission()
         // all in one Black Hawk, coming in behind the first on its own line,
         // so the two never meet on the approach
         const Pos from2 = Away(lz, s_mission.objective, 3300);
-        if (!s_onGround)
+        // (a boat landing: their boats beside the team's, along the beach)
+        if (!s_onGround && s_mission.boat)
+        {
+            SpawnBoats(aboard, s_squads.front().group, 60);
+        }
+        else if (!s_onGround)
         {
             SpawnLift(from2, lz, from2, aboard, s_squads.front().group, "");
         }
@@ -4584,7 +4926,8 @@ void BuildMission()
     WriteBriefing();
     CenterMap(s_mission.centre);
     Hint(s_onGround ? s_mission.title + ": " + s_mission.brief
-                    : s_mission.title + ": the Black Hawks are inbound to the LZ. The objective and the mission "
+                    : s_mission.title + (s_mission.boat ? ": the boats are running in to the beach. The objective and the mission "
+                                                        : ": the Black Hawks are inbound to the LZ. The objective and the mission ") +
                                         "area are on your map.");
     // on the ground already: the opening calls in a few seconds (a landing's
     // at its touchdown)
@@ -5283,7 +5626,7 @@ const std::vector<const char*> MusicNightRecon = {"Track3", "Track7", "Track5"};
 const std::vector<const char*> MusicDayRecon = {"Track5", "Track11"};            // Secret, Hunt
 const std::vector<const char*> MusicAssaultStart = {"Track9", "Track2"};          // Decisions, Walk
 const std::vector<const char*> MusicBigAssault = {"Track1", "Track10", "Track13"}; // Main Theme, March Hell, Suppression
-const std::vector<const char*> MusicSmallAssault = {"Track13", "Track11"};       // Suppression, Hunt
+const std::vector<const char*> MusicSmallAssault = {"Track13"}; // Suppression (Hunt is for stealth: the recons)
 const std::vector<const char*> MusicReconDone = {"Track7", "Track3"};             // Heroes, Slow Blades
 const std::vector<const char*> MusicVictory = {"Track7", "Track16"};              // Heroes, Amen
 const std::vector<const char*> MusicDefeat = {"Track4", "Track12"};               // The Fallen, Casualties Of War
@@ -5816,6 +6159,13 @@ void UpdateWalkers()
         AIGroup* group = w.group;
         AIUnit* leader = group ? group->Leader() : nullptr;
         if (w.stopped || !leader || !leader->GetPerson())
+        {
+            continue;
+        }
+        // (still riding in: a counterattack's truck, a helicopter. Ordered on
+        // foot and out of the get-in, its men jumped out of the moving
+        // truck, and died of it: Yev 12-07's counterattack that never came)
+        if (std::any_of(w.soldiers.begin(), w.soldiers.end(), [](const OLink<EntityAI>& man) { return Aboard(man); }))
         {
             continue;
         }
@@ -7167,7 +7517,8 @@ void UpdateFire()
 Pos Towards(Pos from, Pos to, float metres);
 
 constexpr float CasThreatReach = 1500; // m round the targets: known AA this close keeps an aircraft away
-constexpr float CasTargetReach = 150;  // m round a line's grid: what is there is its target
+constexpr float CasTargetReach = 300;  // m round a line's grid: what is there is its target
+constexpr float CasKindReach = 600;    // ... and the kind it asked for (vehicles move a lot), this far
 constexpr float CasOnStation = 180;    // s over the targets before it goes back
 constexpr float CasRunIn = 1500;      // a helicopter's initial point, out from the target
 constexpr float CasRelease = 450;     // ... and where it breaks away, short of it
@@ -7382,7 +7733,7 @@ std::vector<OLink<EntityAI>> CasTargets(CasAircraft a, const std::vector<Pos>& t
     {
         for (EntityAI* e : enemies)
         {
-            if (Distance(ToPos(e->Position()), targets[r]) < CasTargetReach && CasKindIs(e, kinds[r]))
+            if (Distance(ToPos(e->Position()), targets[r]) < CasKindReach && CasKindIs(e, kinds[r]))
             {
                 add(e);
             }
@@ -7456,6 +7807,9 @@ void SpawnCas(CasAircraft a, const std::vector<Pos>& targets, const std::vector<
     // (a helicopter longer: its attack runs take a minute each)
     entry.leaveAt = s_clock + CasOnStation * (plane ? 1.f : 5.f / 3.f) + Distance(from, over) / (plane ? 120.f : 50.f);
     entry.targets = CasTargets(a, targets, kinds);
+    entry.askedAt = targets;
+    entry.askedKinds = kinds;
+    entry.nextScan = s_clock + 15;
     entry.attackFrom = attackFrom;
     const std::string h = "gpcampair" + std::to_string(s_aircraft.size());
     entry.var = h;
@@ -7517,6 +7871,30 @@ void UpdateCas()
             air.run = 0;
             air.runSince = 0;
             air.runs = 0;
+        }
+        // none left (or none found when it set out): the grids looked over
+        // again for what has moved into reach since
+        if (air.next >= air.targets.size() && s_clock >= air.nextScan)
+        {
+            air.nextScan = s_clock + 15;
+            std::vector<OLink<EntityAI>> found = CasTargets(CasAircraft(air.cas), air.askedAt, air.askedKinds);
+            found.erase(std::remove_if(found.begin(), found.end(), [](const OLink<EntityAI>& t) { return CasTargetDone(t); }),
+                        found.end());
+            if (!found.empty())
+            {
+                LOG_INFO(Mission, "Campaign: CAS {}: {} new targets by the grids", air.name, found.size());
+                air.targets = found;
+                air.next = 0;
+                air.engaged = false;
+                air.run = 0;
+                air.runSince = 0;
+                air.runs = 0;
+                for (const auto& t : air.targets)
+                {
+                    GWorld->GetGameState()->VarSet("gpcamptgt", GameValueExt(static_cast<Object*>(t.GetLink())));
+                    Waypoints(air.crew, "gpcampgroup reveal gpcamptgt");
+                }
+            }
         }
         if (s_clock >= air.nextLog)
         {
@@ -8037,10 +8415,37 @@ void UpdateDefend(float now)
             LOG_INFO(Mission, "Campaign: the counterattack is here ({} of {} left)", alive, s_defendStart);
         }
     }
+    // nothing near a long while with many of them still up (Yev 12-07: they
+    // never came, and the defence was won): those left sent on again, each
+    // group straight at the site, twice before it counts as broken
+    const bool quiet = now - s_defendSince > DefendPatience && now - s_lastAttackerNear > DefendQuiet;
+    if (quiet && alive * 2 > s_defendStart && s_defendPushes < 2)
+    {
+        s_defendPushes++;
+        s_lastAttackerNear = now;
+        for (Walker& w : s_walkers)
+        {
+            AIUnit* leader = w.group ? w.group->Leader() : nullptr;
+            if (!w.reinforcing || !leader || !leader->GetPerson() || CountAlive(w.soldiers) == 0)
+            {
+                continue;
+            }
+            const Pos from = ToPos(leader->GetPerson()->Position());
+            w.stopped = false;
+            w.holding = false;
+            w.wasRetreating = false;
+            w.points = {Nearest(Towards(s_mission.objective, from, 80), 40, StandingGround)};
+            w.next = 0;
+            w.nextOrder = 0;
+            w.noHoldUntil = s_clock + 90;
+            Waypoints(w.group, "gpcampgroup setBehaviour \"AWARE\"; gpcampgroup setCombatMode \"RED\"");
+        }
+        LOG_INFO(Mission, "Campaign: the counterattack sent on again ({} of {} left, none near)", alive, s_defendStart);
+        return;
+    }
     // (broken: two-thirds of his men down and his armour gone, or nothing
     // near a long while)
-    if ((alive * 3 <= s_defendStart && !EnemyArmourActive()) ||
-        (now - s_defendSince > DefendPatience && now - s_lastAttackerNear > DefendQuiet))
+    if ((alive * 3 <= s_defendStart && !EnemyArmourActive()) || quiet)
     {
         Hint("The counterattack is broken. " + name + " holds.");
         LOG_INFO(Mission, "Campaign: the counterattack is broken ({} of {} left)", alive, s_defendStart);
@@ -8368,9 +8773,52 @@ void BuildIntercept()
 {
     const Unit* scout = s_state.FindUnit(s_mission.targetUnitId);
     const int men = scout ? std::max(1, scout->strength) : 3;
-    const Pos at = Nearest(scout ? scout->pos : s_mission.objective, 150, StandingGround);
-    const Site* home = NearestOwnedSite(at, Side::East);
-    s_crewGoal = home ? home->pos : Away(at, s_mission.insertion, 3000);
+    // (Yev 12-07: seen by the helicopter, it goes slowly, by the woods: not
+    // far on from where it was seen, 400 m at most, on its way to its lines.
+    // It was put where the campaign had it, up to 1.5 km on, outside the
+    // mission area: it "got away" the moment the mission began)
+    const Pos seen = s_mission.objective;
+    const Site* home = NearestOwnedSite(scout ? scout->pos : seen, Side::East);
+    s_crewGoal = home ? home->pos : Away(seen, s_mission.insertion, 3000);
+    const Pos at = Nearest(Towards(seen, s_crewGoal, std::min(400.f, Distance(seen, s_crewGoal) * 0.3f)), 150,
+                           StandingGround);
+    // the mission area: the insertion, the patrol, and its way home as far as
+    // 1.5 km on (or 300 m short of its lines); out of it, it has got away
+    const Pos far = Towards(at, s_crewGoal, std::max(0.f, std::min(1500.f, Distance(at, s_crewGoal) - 300)));
+    s_mission.centre = {(s_mission.insertion.x + far.x) / 2, (s_mission.insertion.z + far.z) / 2};
+    s_mission.boundary = std::max({Distance(s_mission.centre, s_mission.insertion), Distance(s_mission.centre, at),
+                                   Distance(s_mission.centre, far), Distance(s_mission.centre, seen)}) +
+                         400;
+    // its way home: by the woods, a leg every 300 m (the nearest trees within
+    // 200 m of the straight line)
+    std::string route;
+    for (float d = 300; d < Distance(at, s_crewGoal) - 150; d += 300)
+    {
+        const Pos on = Towards(at, s_crewGoal, d);
+        Pos leg = on;
+        float best = 1e9f;
+        for (float dz = -200; dz <= 200; dz += 50)
+        {
+            for (float dx = -200; dx <= 200; dx += 50)
+            {
+                const Pos q{on.x + dx, on.z + dz};
+                if (Woods(q) && StandingGround(q) && Distance(q, on) < best)
+                {
+                    best = Distance(q, on);
+                    leg = q;
+                }
+            }
+        }
+        route += "gpcampwp = gpcampgroup addWaypoint [" + ScriptPos(leg) + ", 0]; gpcampwp setWaypointType \"MOVE\"; ";
+    }
+    route += "gpcampwp = gpcampgroup addWaypoint [" + ScriptPos(s_crewGoal) + ", 0]; gpcampwp setWaypointType \"MOVE\"";
+    // a HMMWV left for the team at the insertion point (the patrol is well
+    // out from it)
+    const Pos car = Nearest({s_mission.insertion.x + 8, s_mission.insertion.z + 8}, 60, StandingGround);
+    if (StandingGround(car) && ClearOfObjects(car, 4))
+    {
+        SpawnProp("HMMWV", car, std::atan2(at.x - car.x, at.z - car.z) * 57.29578f);
+    }
     AIGroup* group = NewGroup(TEast, at);
     s_crew.clear();
     s_crewState.clear();
@@ -8386,8 +8834,7 @@ void BuildIntercept()
         }
         ApplySquadWeaponLooks(group);
         Waypoints(group, "gpcampgroup setBehaviour \"STEALTH\"; gpcampgroup setSpeedMode \"LIMITED\"; "
-                         "gpcampgroup setCombatMode \"GREEN\"; gpcampwp = gpcampgroup addWaypoint [" +
-                             ScriptPos(s_crewGoal) + ", 0]; gpcampwp setWaypointType \"MOVE\"");
+                         "gpcampgroup setCombatMode \"GREEN\"; " + route);
         for (int id = 1; id <= MAX_UNITS_PER_GROUP; id++)
         {
             if (AIUnit* unit = group->UnitWithID(id))
@@ -8401,9 +8848,10 @@ void BuildIntercept()
             GiveWeapon(s_crew[0].GetLink(), "Binocular");
         }
     }
-    s_nextSighting = s_clock + 60;
-    LOG_INFO(Mission, "Campaign: intercept: a patrol of {} {:.0f} m from where it was seen, making for its lines {:.0f} m off",
-             s_crew.size(), Distance(at, s_mission.objective), Distance(at, s_crewGoal));
+    s_nextSighting = s_clock + 30;
+    LOG_INFO(Mission, "Campaign: intercept: a patrol of {} {:.0f} m from where it was seen, making for its lines {:.0f} m "
+             "off, by the woods; the area {:.0f} m across",
+             s_crew.size(), Distance(at, s_mission.objective), Distance(at, s_crewGoal), s_mission.boundary * 2);
 }
 
 int CrewCount(CrewState state, bool alive)
@@ -8834,6 +9282,7 @@ void BuildSaboteurs()
             ::CreateUnit(group, i == men - 1 ? "SoldierESniper" : "SoldierESaboteurPipe", ToVector(p), "", 0.85f,
                          i == 0 ? RankLieutnant : RankSergeant);
         }
+        ApplySquadWeaponLooks(group); // (the Spetsnaz' own AKMs and AKS-74Us, not the stock kit)
         for (int id = 1; id <= MAX_UNITS_PER_GROUP; id++)
         {
             if (AIUnit* unit = group->UnitWithID(id))
@@ -11565,10 +12014,8 @@ void WriteCutsceneScripts()
     std::ofstream(folder / "gpcut_beachhead.sqs", std::ios::binary)
         << CutsceneOpen
         << R"(_g = createGroup west
-_h1 = "Ch47D" createVehicle [gpcutfx, gpcutfz, 0]
-_h1 setPos [gpcutfx, gpcutfz, 90]
-_h2 = "Ch47D" createVehicle [gpcutfx + 60, gpcutfz + 40, 0]
-_h2 setPos [gpcutfx + 60, gpcutfz + 40, 100]
+_h1 = "Ch47D" createVehicleFlying [gpcutfx, gpcutfz, 90]
+_h2 = "Ch47D" createVehicleFlying [gpcutfx + 60, gpcutfz + 40, 100]
 _o = _o + [_h1, _h2]
 "SoldierWPilot" createUnit [[gpcutfx, gpcutfz, 0], _g, "gpcutp1 = this", 0.7, "LIEUTENANT"]
 "SoldierWPilot" createUnit [[gpcutfx, gpcutfz, 0], _g, "gpcutp2 = this", 0.7, "SERGEANT"]
@@ -11581,8 +12028,8 @@ _h1 flyInHeight 60
 _h2 flyInHeight 60
 _h1 setVelocity [gpcutvx * 50, gpcutvz * 50, 0]
 _h2 setVelocity [gpcutvx * 50, gpcutvz * 50, 0]
-_h1 doMove [_bx - 50, _bz, 0]
-_h2 doMove [_bx + 50, _bz + 20, 0]
+_h1 doMove [_bx, _bz, 0]
+_h2 doMove [gpcutl2x, gpcutl2z, 0]
 _c camSetPos [gpcutc1x, gpcutc1z, gpcutc1h]
 _c camSetTarget _h1
 gpcuttrack = _h1
@@ -11595,8 +12042,8 @@ _c camCommit 8
 ~8
 titleCut ["", "BLACK OUT", 1]
 ~1.1
-_h1 setPos [_bx - 50, _bz, 0]
-_h2 setPos [_bx + 50, _bz + 20, 0]
+_h1 setPos [_bx, _bz, 0]
+_h2 setPos [gpcutl2x, gpcutl2z, 0]
 _h1 setVelocity [0, 0, 0]
 _h2 setVelocity [0, 0, 0]
 _h1 land "LAND"
@@ -11685,8 +12132,8 @@ _cls = gpcutcls
 ?_i == 1: _cls = gpcutcls2
 _px = gpcutfx + _i * 25 * gpcutvz
 _pz = gpcutfz - _i * 25 * gpcutvx
-_v = _cls createVehicle [_px, _pz, 0]
-?gpcutn == 1: _v setPos [_px, _pz, 70]
+?gpcutn == 1: _v = _cls createVehicleFlying [_px, _pz, 70]
+?gpcutn != 1: _v = _cls createVehicle [_px, _pz, 0]
 gpcutcrew createUnit [[_px, _pz, 0], _g, "gpcutm = this", 0.7, "SERGEANT"]
 gpcutm moveInDriver _v
 _v engineOn true
@@ -12054,8 +12501,28 @@ bool CameraGlideClear(Pos a, float ha, Pos b, float hb, Pos target)
 }
 
 // One cutscene begun: its script's values, its music and radio call.
-void StartCutscene(const Cutscene& c)
+void StartCutscene(const Cutscene& given)
 {
+    // the beachhead where the base of operations stands: the level, open
+    // ground by the woods near the landing's site (BaseCampAt), the second
+    // Chinook on the open square beside the first's
+    Cutscene c = given;
+    Pos land2{c.pos.x + 50, c.pos.z + 30};
+    if (c.kind == CutsceneKind::Beachhead)
+    {
+        const BaseCamp camp = BaseCampAt(given.pos);
+        c.pos = camp.open;
+        land2 = Away(camp.open, camp.line.edge, 45);
+        for (const Pos& o : {Pos{c.pos.x + 50, c.pos.z}, Pos{c.pos.x - 50, c.pos.z}, Pos{c.pos.x, c.pos.z + 50},
+                             Pos{c.pos.x, c.pos.z - 50}})
+        {
+            if (LandingGround(o))
+            {
+                land2 = o;
+                break;
+            }
+        }
+    }
     WriteCutsceneScripts();
     s_phase = Phase::Cutscene;
     s_cutStart = s_clock;
@@ -12217,6 +12684,7 @@ void StartCutscene(const Cutscene& c)
          "; gpcutwest = " + (west ? "true" : "false") + "; gpcutcls = " + quoted(cls) + "; gpcutcls2 = " + quoted(cls2) +
          "; gpcutcrew = " + quoted(crew) + "; gpcuttext = " + quoted(text) + "; gpcutepilogue = " + quoted(epilogue) +
          "; gpcutax = " + Num(c.at.x) + "; gpcutaz = " + Num(c.at.z) + "; gpcutfacing = " + Num(facing) +
+         "; gpcutl2x = " + Num(land2.x) + "; gpcutl2z = " + Num(land2.z) +
          "; gpcutc1x = " + Num(c1.x) + "; gpcutc1z = " + Num(c1.z) + "; gpcutc1h = " + Num(h1) +
          "; gpcutc2x = " + Num(c2.x) + "; gpcutc2z = " + Num(c2.z) + "; gpcutc2h = " + Num(h2) +
          "; gpcutc3x = " + Num(c3.x) + "; gpcutc3z = " + Num(c3.z) + "; gpcutc3h = " + Num(h3) +
@@ -12331,6 +12799,8 @@ void OpenScreen()
     // never an insertion in the sea, a forest or a village; on the base's
     // side of the objective; a recon's off the roads, by woods
     PlaceInsertions(s_offers, InsertionCost);
+    // (a landing left in the sea: boats onto a beach)
+    PlaceBoatLandings(s_offers);
     BuildIslandMap();
     s_selected = 0;
     // the mission restarted: picked again
@@ -12866,7 +13336,8 @@ void Draw()
                 {
                     bool m2 = o.m2Team;
                     const std::string label = std::string("Send ") + M2Callsign + ", the support team (" +
-                                              std::to_string(M2TeamCost) + " manpower), with";
+                                              std::to_string(M2TeamCost) + " manpower" +
+                                              (o.m2DropsTeam ? ", in place of a fire team" : "") + "), with";
                     if (ImGui::Checkbox(label.c_str(), &m2))
                     {
                         s_offers[i].m2Team = m2;
@@ -12879,10 +13350,31 @@ void Draw()
                                                                       "a TOW: anti-tank, overlooking the objective"};
                     ImGui::SameLine();
                     ImGui::SetNextItemWidth(260);
-                    int kind = o.deltaKind;
-                    if (ImGui::Combo("##deltakind", &kind, kinds, DeltaKindCount))
+                    // (the mortar and the TOW once bought in the armory)
+                    auto owned = [](int k)
                     {
-                        s_offers[i].deltaKind = kind;
+                        return k == int(DeltaKind::Mortar) ? Unlocked(s_state, "delta_mortar")
+                               : k == int(DeltaKind::TOW)  ? Unlocked(s_state, "delta_tow")
+                                                           : true;
+                    };
+                    if (!owned(o.deltaKind))
+                    {
+                        s_offers[i].deltaKind = int(DeltaKind::M2);
+                    }
+                    if (ImGui::BeginCombo("##deltakind", kinds[std::clamp(s_offers[i].deltaKind, 0, DeltaKindCount - 1)]))
+                    {
+                        for (int k = 0; k < DeltaKindCount; k++)
+                        {
+                            ImGui::BeginDisabled(!owned(k));
+                            const std::string label =
+                                std::string(kinds[k]) + (owned(k) ? "" : " (the armory sells it)");
+                            if (ImGui::Selectable(label.c_str(), k == s_offers[i].deltaKind))
+                            {
+                                s_offers[i].deltaKind = k;
+                            }
+                            ImGui::EndDisabled();
+                        }
+                        ImGui::EndCombo();
                     }
                 }
                 // a Master Sergeant's vehicle with Bravo or Charlie
@@ -13046,6 +13538,11 @@ void Draw()
                 s_offers[s_selected].casBought = s_offers[s_selected].casAvailable;
             }
             s_mission = s_offers[s_selected];
+            // (Delta in place of a fire team: the manpower for one or the other)
+            if (s_mission.m2Team && s_mission.m2DropsTeam)
+            {
+                s_mission.friendlySupport = std::max(0, s_mission.friendlySupport - FireTeam);
+            }
             CloseScreen(true);
             // the team's gear picked first (the mission waits), on soldiers
             // still standing where the mission began: built once it closes

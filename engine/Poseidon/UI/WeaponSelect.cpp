@@ -1046,6 +1046,7 @@ bool Open(AIGroup* group, bool fromBriefing)
     // a stock campaign's mission: what its requisition has bought, as the
     // dynamic campaign's armory (StockRequisition; Yev 12-04)
     const bool stockArmory = !s_allowed && !s_options && !s_kits && StockRequisition::Active();
+    const bool dynamicCampaign = s_allowed != nullptr && !s_crate; // (OpenFor: the dynamic campaign's armory)
     if (stockArmory)
     {
         s_allowed = StockRequisition::WeaponAllowed;
@@ -1097,10 +1098,36 @@ bool Open(AIGroup* group, bool fromBriefing)
                 }
             }
             const bool otherKit = entry.kit != entry.ownKit;
+            // (the dynamic campaign: the squad leader may take the Specialist's
+            // launchers too, whatever his class; Yev 12-07)
+            const bool leaderAT = dynamicCampaign && unit == group->Leader();
             for (int k = 0; k < KindCount; k++)
             {
-                FillSlot(entry.slots[k], pool->FindEntry(Kinds[k].pool), person, WeaponIn(person, Kinds[k].mask),
-                         Kinds[k].optional, otherKit, Kinds[k].magazines);
+                const ParamEntry* list = pool->FindEntry(Kinds[k].pool);
+                const ParamEntry* specialist = sidePools->FindEntry("Specialist");
+                const ParamEntry* extra = specialist ? specialist->FindEntry(Kinds[k].pool) : nullptr;
+                if (leaderAT && Kinds[k].mask == MaskSlotSecondary && extra && extra->IsArray())
+                {
+                    std::vector<std::string> names;
+                    for (const ParamEntry* from : {list, extra})
+                    {
+                        for (int i = 0; from && from->IsArray() && i < from->GetSize(); i++)
+                        {
+                            const std::string name = (const char*)(RStringB)(*from)[i];
+                            if (std::find(names.begin(), names.end(), name) == names.end())
+                            {
+                                names.push_back(name);
+                            }
+                        }
+                    }
+                    FillSlotFrom(entry.slots[k], names, person, WeaponIn(person, Kinds[k].mask), Kinds[k].optional,
+                                 otherKit, Kinds[k].magazines);
+                }
+                else
+                {
+                    FillSlot(entry.slots[k], list, person, WeaponIn(person, Kinds[k].mask), Kinds[k].optional,
+                             otherKit, Kinds[k].magazines);
+                }
                 // and his weapons from it, each where it is still on offer
                 // (as a version of one of the slot's weapons: its attachments)
                 Slot& slot = entry.slots[k];
@@ -1121,9 +1148,17 @@ bool Open(AIGroup* group, bool fromBriefing)
                     slot.weapons[w] = want;
                     slot.labels[w] = Label(want);
                     slot.choice = static_cast<int>(w);
-                    slot.counts = want == slot.current               ? slot.currentCounts
-                                  : k < int(before->counts.size()) && !want.empty() ? before->counts[k]
-                                                                    : std::vector<int>();
+                    // (the rounds he was given last time, not what he has left:
+                    // a LAW fired or magazines spent are made up between missions)
+                    auto any = [](const std::vector<int>& c) { return std::any_of(c.begin(), c.end(), [](int n) { return n > 0; }); };
+                    const bool picked = k < int(before->counts.size()) && !want.empty() && any(before->counts[k]);
+                    slot.counts = picked                  ? before->counts[k]
+                                  : want == slot.current ? slot.currentCounts
+                                                         : std::vector<int>();
+                    if (!want.empty() && !any(slot.counts))
+                    {
+                        slot.counts = DefaultCounts(want, {}, Kinds[k].magazines);
+                    }
                     break;
                 }
             }
