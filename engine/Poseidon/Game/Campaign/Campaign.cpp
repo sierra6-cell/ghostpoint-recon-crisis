@@ -222,6 +222,9 @@ struct Aircraft
     Pos from;
     float leaveAt = 0;
     std::vector<OLink<EntityAI>> targets;
+    std::vector<Pos> askedAt; // (the request's grids and kinds: looked over again when it runs out)
+    std::vector<int> askedKinds;
+    float nextScan = 0;
     size_t next = 0;
     float nextLog = 0;
     float engagedAt = 0;
@@ -3640,6 +3643,23 @@ void SpawnOurPresence()
         Walk(patrol, Circle(site.pos, 120, 6));
         s_spawned.push_back(std::move(patrol));
         patrols++;
+        // a town of ours on its supply road: an ammo crate in it, with
+        // launchers (Yev 12-07), on open ground clear of the houses
+        if (Supplied(s_state, site.id))
+        {
+            Pos box = Nearest(Away(site.pos, s_mission.objective, 25), 60, StandingGround);
+            for (int tries = 0; tries < 8 && !(StandingGround(box) && ClearOfObjects(box, 3)); tries++)
+            {
+                box = Nearest(Away(site.pos, s_mission.objective, 25.f + 10.f * tries), 60, StandingGround);
+            }
+            if (StandingGround(box) && ClearOfObjects(box, 3))
+            {
+                Exec("gpcampbox = \"ReammoBoxWest\" createVehicle " + ScriptPos(box) + "; gpcampbox setPos " + ScriptPos(box) +
+                     "; gpcampbox addWeaponCargo [\"GR_AT4\", 3]; gpcampbox addWeaponCargo [\"LAWLauncher\", 4]; "
+                     "gpcampbox addMagazineCargo [\"LAWLauncher\", 8]");
+                LOG_INFO(Mission, "Campaign: an ammo crate with launchers in {} (supplied)", site.name);
+            }
+        }
     }
 }
 
@@ -5606,7 +5626,7 @@ const std::vector<const char*> MusicNightRecon = {"Track3", "Track7", "Track5"};
 const std::vector<const char*> MusicDayRecon = {"Track5", "Track11"};            // Secret, Hunt
 const std::vector<const char*> MusicAssaultStart = {"Track9", "Track2"};          // Decisions, Walk
 const std::vector<const char*> MusicBigAssault = {"Track1", "Track10", "Track13"}; // Main Theme, March Hell, Suppression
-const std::vector<const char*> MusicSmallAssault = {"Track13", "Track11"};       // Suppression, Hunt
+const std::vector<const char*> MusicSmallAssault = {"Track13"}; // Suppression (Hunt is for stealth: the recons)
 const std::vector<const char*> MusicReconDone = {"Track7", "Track3"};             // Heroes, Slow Blades
 const std::vector<const char*> MusicVictory = {"Track7", "Track16"};              // Heroes, Amen
 const std::vector<const char*> MusicDefeat = {"Track4", "Track12"};               // The Fallen, Casualties Of War
@@ -7497,7 +7517,8 @@ void UpdateFire()
 Pos Towards(Pos from, Pos to, float metres);
 
 constexpr float CasThreatReach = 1500; // m round the targets: known AA this close keeps an aircraft away
-constexpr float CasTargetReach = 150;  // m round a line's grid: what is there is its target
+constexpr float CasTargetReach = 300;  // m round a line's grid: what is there is its target
+constexpr float CasKindReach = 600;    // ... and the kind it asked for (vehicles move a lot), this far
 constexpr float CasOnStation = 180;    // s over the targets before it goes back
 constexpr float CasRunIn = 1500;      // a helicopter's initial point, out from the target
 constexpr float CasRelease = 450;     // ... and where it breaks away, short of it
@@ -7712,7 +7733,7 @@ std::vector<OLink<EntityAI>> CasTargets(CasAircraft a, const std::vector<Pos>& t
     {
         for (EntityAI* e : enemies)
         {
-            if (Distance(ToPos(e->Position()), targets[r]) < CasTargetReach && CasKindIs(e, kinds[r]))
+            if (Distance(ToPos(e->Position()), targets[r]) < CasKindReach && CasKindIs(e, kinds[r]))
             {
                 add(e);
             }
@@ -7786,6 +7807,9 @@ void SpawnCas(CasAircraft a, const std::vector<Pos>& targets, const std::vector<
     // (a helicopter longer: its attack runs take a minute each)
     entry.leaveAt = s_clock + CasOnStation * (plane ? 1.f : 5.f / 3.f) + Distance(from, over) / (plane ? 120.f : 50.f);
     entry.targets = CasTargets(a, targets, kinds);
+    entry.askedAt = targets;
+    entry.askedKinds = kinds;
+    entry.nextScan = s_clock + 15;
     entry.attackFrom = attackFrom;
     const std::string h = "gpcampair" + std::to_string(s_aircraft.size());
     entry.var = h;
@@ -7847,6 +7871,30 @@ void UpdateCas()
             air.run = 0;
             air.runSince = 0;
             air.runs = 0;
+        }
+        // none left (or none found when it set out): the grids looked over
+        // again for what has moved into reach since
+        if (air.next >= air.targets.size() && s_clock >= air.nextScan)
+        {
+            air.nextScan = s_clock + 15;
+            std::vector<OLink<EntityAI>> found = CasTargets(CasAircraft(air.cas), air.askedAt, air.askedKinds);
+            found.erase(std::remove_if(found.begin(), found.end(), [](const OLink<EntityAI>& t) { return CasTargetDone(t); }),
+                        found.end());
+            if (!found.empty())
+            {
+                LOG_INFO(Mission, "Campaign: CAS {}: {} new targets by the grids", air.name, found.size());
+                air.targets = found;
+                air.next = 0;
+                air.engaged = false;
+                air.run = 0;
+                air.runSince = 0;
+                air.runs = 0;
+                for (const auto& t : air.targets)
+                {
+                    GWorld->GetGameState()->VarSet("gpcamptgt", GameValueExt(static_cast<Object*>(t.GetLink())));
+                    Waypoints(air.crew, "gpcampgroup reveal gpcamptgt");
+                }
+            }
         }
         if (s_clock >= air.nextLog)
         {
@@ -9234,6 +9282,7 @@ void BuildSaboteurs()
             ::CreateUnit(group, i == men - 1 ? "SoldierESniper" : "SoldierESaboteurPipe", ToVector(p), "", 0.85f,
                          i == 0 ? RankLieutnant : RankSergeant);
         }
+        ApplySquadWeaponLooks(group); // (the Spetsnaz' own AKMs and AKS-74Us, not the stock kit)
         for (int id = 1; id <= MAX_UNITS_PER_GROUP; id++)
         {
             if (AIUnit* unit = group->UnitWithID(id))

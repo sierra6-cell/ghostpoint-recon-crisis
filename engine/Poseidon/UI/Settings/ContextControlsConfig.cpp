@@ -12,7 +12,7 @@ namespace Poseidon
 {
 namespace
 {
-constexpr int kContextControlsVersion = 4;
+constexpr int kContextControlsVersion = 5;
 constexpr int kGamepadButtonA = 0;
 constexpr int kGamepadButtonB = 1;
 constexpr int kGamepadButtonX = 2;
@@ -183,6 +183,34 @@ void ApplyDriverGamepadDefaults(InputProfile& profile)
     BindButton(profile, UAFire, kGamepadButtonLB);
 }
 
+// `key` off `action` (its other bindings kept, in order)
+void UnbindKey(InputProfile& profile, UserAction action, SDL_Scancode key)
+{
+    std::vector<InputBinding> kept;
+    for (const InputBinding& b : profile.GetBindingEntries(action))
+    {
+        if (b.code.raw != InputCode::Key(key).raw)
+            kept.push_back(b);
+    }
+    profile.ClearBindings(action);
+    for (const InputBinding& b : kept)
+        profile.Bind(action, b);
+}
+
+// On foot (Yev 12-07): C and X no longer turn (the mouse does), C kneels
+// (MoveUp's stance change) in place of Q, and Q and E are freed from slow
+// forward and sprint (sprint is W with Shift) for leaning.
+void ApplyInfantryKeyDefaults(InputProfile& profile)
+{
+    UnbindKey(profile, UAMoveLeft, SDL_SCANCODE_X);
+    UnbindKey(profile, UAMoveRight, SDL_SCANCODE_C);
+    UnbindKey(profile, UAMoveUp, SDL_SCANCODE_Q);
+    UnbindKey(profile, UAMoveUp, SDL_SCANCODE_C);
+    profile.Bind(UAMoveUp, InputCode::Key(SDL_SCANCODE_C));
+    UnbindKey(profile, UAMoveSlowForward, SDL_SCANCODE_Q);
+    UnbindKey(profile, UAMoveFastForward, SDL_SCANCODE_E);
+}
+
 void ApplyContextDefaults(InputContext ctx, InputProfile& profile)
 {
     ApplyCommonGamepadDefaults(profile);
@@ -192,6 +220,7 @@ void ApplyContextDefaults(InputContext ctx, InputProfile& profile)
         case InputContext::Infantry:
             ApplyInfantryGamepadDefaults(profile);
             ApplyFreelookDefaults(profile);
+            ApplyInfantryKeyDefaults(profile);
             break;
         case InputContext::CarDriver:
             ApplyDriverGamepadDefaults(profile);
@@ -296,6 +325,11 @@ bool ContextControlsConfig::Load(const std::string& path)
                 for (const InputBinding& b : kept)
                     profile.Bind(action, b);
             }
+        }
+        // Version 5: on foot, C kneels and Q and E are freed (ApplyInfantryKeyDefaults)
+        if (version < 5 && ctx == InputContext::Infantry)
+        {
+            ApplyInfantryKeyDefaults(profile);
         }
     }
 

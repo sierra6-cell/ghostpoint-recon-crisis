@@ -2280,7 +2280,7 @@ TEST_CASE("Saboteurs: our assets he knows of, his Spetsnaz put down after one, s
     s.eastAir = 2;
     s.mostTaken = 2; // (on guard)
     const std::vector<Asset> assets = OurAssets(s);
-    CHECK(assets.size() == AssetKindCount - 2); // (all at the base: no military base or fuel station of ours; no roads, no convoys; the Scud his alone)
+    CHECK(assets.size() == AssetKindCount - 3); // (all at the base: no military base or fuel station of ours; no roads, no convoys; the Scud and General Guba his alone)
     for (const Asset& a : assets)
     {
         CHECK_FALSE(AssetKnown(s, a));
@@ -2294,6 +2294,13 @@ TEST_CASE("Saboteurs: our assets he knows of, his Spetsnaz put down after one, s
     // the base seen by a patrol of his: all of it known; a team put down
     s.eastKnows = {1};
     std::vector<std::string> lines;
+    // (by day: none; they come by night)
+    s.minutes = s.minutes / 1440 * 1440 + 9 * 60;
+    for (int k = 0; k < 20; k++)
+    {
+        CHECK(SpetsnazOps(s).empty());
+    }
+    s.minutes += 12 * 60; // 21:00
     for (int k = 0; k < 20 && lines.empty(); k++)
     {
         lines = SpetsnazOps(s);
@@ -2548,13 +2555,16 @@ TEST_CASE("Campaign: HQ assets: his found by recon, raided or shelled; each loss
     }
     s.sites[1].features |= FeatureMilitaryBase;
     const std::vector<Asset> his = EnemyAssets(s);
-    REQUIRE(his.size() == 3);
+    REQUIRE(his.size() == 4); // (General Guba with them)
     const Asset* post = nullptr;
     const Asset* track = nullptr;
     const Asset* scud = nullptr;
     for (const Asset& a : his)
     {
-        (a.kind == AssetKind::CommandPost ? post : a.kind == AssetKind::Scud ? scud : track) = &a;
+        if (a.kind != AssetKind::Commander)
+        {
+            (a.kind == AssetKind::CommandPost ? post : a.kind == AssetKind::Scud ? scud : track) = &a;
+        }
     }
     REQUIRE(scud);
     CHECK(scud->siteId == 5); // (his rearmost)
@@ -2585,11 +2595,11 @@ TEST_CASE("Campaign: HQ assets: his found by recon, raided or shelled; each loss
     const auto lines = EnemyAssetDestroyed(s, AssetKind::CommandTrack, "destroyed");
     CHECK_FALSE(lines.empty());
     CHECK(EastReinforceSlow(s));
-    CHECK(EnemyAssets(s).size() == 2);
+    CHECK(EnemyAssets(s).size() == 3); // (and General Guba)
     // his command post's: his radio net down
     EnemyAssetDestroyed(s, AssetKind::CommandPost, "destroyed");
     CHECK(EastRadioDown(s));
-    CHECK(EnemyAssets(s).size() == 1);
+    CHECK(EnemyAssets(s).size() == 2);
     // his Scud: in play while we can hunt it; strikes only a site of ours he knows of
     s.lastScudTurn = -100;
     s.mostTaken = 5;
@@ -2604,11 +2614,11 @@ TEST_CASE("Campaign: HQ assets: his found by recon, raided or shelled; each loss
     CHECK_FALSE(ScudStrikes(s).empty());
     s.lastScudTurn = -100;
     EnemyAssetDestroyed(s, AssetKind::Scud, "destroyed");
-    CHECK(EnemyAssets(s).empty());
+    CHECK(EnemyAssets(s).size() == 1); // (General Guba alone)
     CHECK(ScudStrikes(s).empty());
     // replaced once it is over
     s.turn += ScudReplaceTurns + 2;
-    CHECK(EnemyAssets(s).size() == 3);
+    CHECK(EnemyAssets(s).size() == 4);
     // saved and read back
     CampaignState back;
     REQUIRE(Load(Save(s), back));

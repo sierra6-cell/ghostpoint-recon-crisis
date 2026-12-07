@@ -314,7 +314,7 @@ constexpr float ReportSlack = 100;
 // share of it for part of the team).
 constexpr int RequisitionPerKill = 5;
 constexpr int RequisitionTeamBack = 25;
-constexpr int ReportReward = 15;
+constexpr int ReportReward = 60; // (4x the first 15: plenty to spend it on now)
 constexpr int ReportPaidLines = 6;
 constexpr float ReportReach = 300;
 
@@ -404,7 +404,7 @@ constexpr int ManpowerForSite = 40;
 constexpr int ManpowerPerTurn = 3;
 // A recon done brings in ReconManpower, and every roughly right line of its
 // report more (ReportLineManpower), up to ReportManpowerMax in all.
-constexpr int ReconManpower = 5;
+constexpr int ReconManpower = 8;
 constexpr int ReportManpowerMax = 18;
 
 // Callsigns: the player's team, and the fire teams sent with it (the first

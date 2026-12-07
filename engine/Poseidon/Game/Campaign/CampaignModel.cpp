@@ -5580,8 +5580,12 @@ std::vector<std::string> SpetsnazOps(CampaignState& state)
     // a new team: once he is on guard, with helicopters, and one of our
     // assets known (the helicopters, the command post and the officer the
     // likeliest, then the trucks and the M113)
-    if (!state.landed || EnemyPosture(state) < 1 || state.eastAir <= 0 ||
-        state.turn - state.lastSpetsnazTurn < SpetsnazCooldown || Rand01(state) >= 0.5f)
+    // (by night only: put down in the dark, the job done before first light;
+    // the hunt for them starts PlanningMinutes on)
+    const int64_t minuteOfDay = (state.minutes + PlanningMinutes) % 1440;
+    const bool dark = minuteOfDay >= 20 * 60 || minuteOfDay < 4 * 60;
+    if (!state.landed || EnemyPosture(state) < 1 || state.eastAir <= 0 || !dark ||
+        state.turn - state.lastSpetsnazTurn < SpetsnazCooldown || Rand01(state) >= 0.6f)
     {
         return lines;
     }
@@ -5619,7 +5623,12 @@ std::vector<std::string> SpetsnazOps(CampaignState& state)
     }
     // put down on the side his lines are, well short of it
     const Unit* from = NearestGarrison(state, target.pos, -1);
-    const Pos lz = from ? Towards(target.pos, from->pos, SpetsnazInsert) : Towards(target.pos, {0, 0}, SpetsnazInsert);
+    // (a different spot each time: up to 60 degrees either side of the line
+    // to his lines, 1100 to 1900 m out)
+    const Pos away = from ? from->pos : Pos{0, 0};
+    const float bearing = std::atan2(away.x - target.pos.x, away.z - target.pos.z) + (Rand01(state) - 0.5f) * 2.1f;
+    const float out = SpetsnazInsert + (Rand01(state) - 0.5f) * 800;
+    const Pos lz{target.pos.x + std::sin(bearing) * out, target.pos.z + std::cos(bearing) * out};
     const Pos rough{lz.x + (Rand01(state) - 0.5f) * 400, lz.z + (Rand01(state) - 0.5f) * 400};
     Unit& team = AddUnit(state, Side::East, UnitKind::Spetsnaz, SpetsnazMen, lz, -1);
     team.route = target.pos;
