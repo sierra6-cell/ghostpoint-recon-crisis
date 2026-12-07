@@ -1243,9 +1243,12 @@ std::vector<MissionOffer> Offers(const CampaignState& state)
         // (a multi-prong attack's location: its share only)
         const int manpower = o.allotManpower >= 0 ? o.allotManpower : state.manpower;
         const int requisition = o.allotRequisition >= 0 ? o.allotRequisition : state.requisition;
-        o.m2Available = o.type == MissionType::Assault && !o.landing && SitesHeld(state) >= M2TeamSites &&
+        o.m2Available = (o.type == MissionType::Assault || o.type == MissionType::Defend) && !o.landing && SitesHeld(state) >= M2TeamSites &&
                         state.rank >= DeltaRank &&
-                        manpower >= o.friendlySupport / FireTeam * SupportTeamCost + M2TeamCost;
+                        manpower >= std::max(0, o.friendlySupport / FireTeam - 1) * SupportTeamCost + M2TeamCost;
+        // (all the manpower allotted to the fire teams, a multi-prong attack's or
+        // an offensive's: Delta goes in place of one of them, Yev 12-07)
+        o.m2DropsTeam = o.m2Available && manpower < o.friendlySupport / FireTeam * SupportTeamCost + M2TeamCost;
         // the air war: a Cobra of ours to go with it (the player's choice); a
         // Hind of theirs to a strategic site (always once they are on guard,
         // else half the time), or out hunting our downed crew (half the time)
@@ -4520,6 +4523,11 @@ std::vector<std::string> EnemyTurn(CampaignState& state)
         const std::vector<std::string> scuds = EastLeaderless(state) ? std::vector<std::string>() : ScudStrikes(state);
         lines.insert(lines.end(), scuds.begin(), scuds.end());
     }
+    // our HQ moved once he knows where it is (after a strike, MoveHq already)
+    {
+        const std::vector<std::string> moved = MoveHq(state, false);
+        lines.insert(lines.end(), moved.begin(), moved.end());
+    }
     // our multi-prong attack broken up: we have his to answer, a
     // counterattack on our staging site, or his saboteurs hit it
     if (CampaignState::ProngPlan& ours = state.westProng; ours.staging >= 0)
@@ -5105,13 +5113,15 @@ std::vector<Asset> OurAssets(const CampaignState& state)
         const float a = 0.8f * k + 0.3f, r = 70.f + 12.f * k + (kind == AssetKind::Officer ? 6.f : 0.f);
         assets.push_back({at.id * 16 + int(kind), kind, at.id, {at.pos.x + r * std::sin(a), at.pos.z + r * std::cos(a)}});
     };
-    add(AssetKind::CommandPost, *base);
-    add(AssetKind::Officer, *base);
-    add(AssetKind::CommandTrack, *base);
-    add(AssetKind::AmmoCrates, *base);
+    // (the HQ where it stands now: moved away from the front, HqSite)
+    const Site* hq = HqSite(state);
+    add(AssetKind::CommandPost, *hq);
+    add(AssetKind::Officer, *hq);
+    add(AssetKind::CommandTrack, *hq);
+    add(AssetKind::AmmoCrates, *hq);
     if (state.westAir > 0)
     {
-        add(AssetKind::Helicopter, *base);
+        add(AssetKind::Helicopter, *hq);
     }
     add(AssetKind::AmmoTruck, military ? *military : *base);
     add(AssetKind::RepairTruck, military ? *military : *base);
@@ -5442,29 +5452,104 @@ std::vector<std::string> ScudStrikes(CampaignState& state)
     {
         return lines;
     }
-    // (a site of ours he knows of: the base first, else the one worth most)
-    const Site* base = nullptr;
-    for (int id : state.eastKnows)
+    // aimed at our HQ where he knows it to be, else where he last knew it
+    // (Yev 12-07: the HQ moves after each hit, and the next Scud misses until
+    // his recon finds it again and gets away)
+    const Site* hq = HqSite(state);
+    if (hq && HqKnown(state, *hq))
     {
-        const Site* s = state.FindSite(id);
-        if (s && s->owner == Side::West &&
-            (!base || id == state.baseSiteId ||
-             (base->id != state.baseSiteId && SiteValue(s->features) > SiteValue(base->features))))
-        {
-            base = s;
-        }
+        state.scudAim = hq->id;
     }
-    if (!base)
+    const Site* aim = state.FindSite(state.scudAim);
+    if (!aim)
     {
         return lines;
     }
     state.lastScudTurn = state.turn;
+    if (!hq || aim->id != hq->id)
+    {
+        lines.push_back("Papa Bear: a Scud came down on " + aim->name +
+                        ", where our HQ was. It has moved since: no harm done.");
+        state.scudAim = -1; // (he saw it miss)
+        return lines;
+    }
     state.manpower = std::max(0, state.manpower - ScudStrikeManpower);
     state.requisition = std::max(0, state.requisition - ScudStrikeRequisition);
-    lines.push_back("Papa Bear: a Scud hit " + base->name + " (-" + std::to_string(ScudStrikeManpower) + " manpower, -" +
-                    std::to_string(ScudStrikeRequisition) +
+    lines.push_back("Papa Bear: a Scud hit our HQ at " + hq->name + " (-" + std::to_string(ScudStrikeManpower) +
+                    " manpower, -" + std::to_string(ScudStrikeRequisition) +
                     " requisition). Find the launcher: recon his rear, then raid it or call a fire mission.");
-    state.cutscenes.push_back({CutsceneKind::Sabotage, Side::East, base->pos, 1, "a Scud strike on " + base->name});
+    state.cutscenes.push_back({CutsceneKind::Sabotage, Side::East, hq->pos, 1, "a Scud strike on " + hq->name});
+    const std::vector<std::string> moved = MoveHq(state, true);
+    lines.insert(lines.end(), moved.begin(), moved.end());
+    return lines;
+}
+
+const Site* HqSite(const CampaignState& state)
+{
+    const Site* hq = state.FindSite(state.hqSiteId);
+    return hq && hq->owner == Side::West ? hq : state.FindSite(state.baseSiteId);
+}
+
+bool HqKnown(const CampaignState& state, const Site& hq)
+{
+    if (std::find(state.eastKnows.begin(), state.eastKnows.end(), hq.id) != state.eastKnows.end())
+    {
+        return true;
+    }
+    for (const AssetKind k : {AssetKind::CommandPost, AssetKind::Officer, AssetKind::CommandTrack, AssetKind::AmmoCrates})
+    {
+        if (std::find(state.eastAssets.begin(), state.eastAssets.end(), hq.id * 16 + int(k)) != state.eastAssets.end())
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+std::vector<std::string> MoveHq(CampaignState& state, bool afterStrike)
+{
+    std::vector<std::string> lines;
+    const Site* hq = HqSite(state);
+    if (!hq || (!afterStrike && !HqKnown(state, *hq)))
+    {
+        return lines;
+    }
+    // where: a site of ours he does not know of, as far from his nearest site
+    // (the front) as there is one
+    auto front = [&](const Site& s)
+    {
+        float d = 1e9f;
+        for (const Site& e : state.sites)
+        {
+            if (e.owner == Side::East)
+            {
+                d = std::min(d, Distance(e.pos, s.pos));
+            }
+        }
+        return d;
+    };
+    const Site* to = nullptr;
+    for (const Site& s : state.sites)
+    {
+        if (s.owner == Side::West && s.id != hq->id && !HqKnown(state, s) && front(s) >= 1500 &&
+            (!to || front(s) > front(*to)))
+        {
+            to = &s;
+        }
+    }
+    if (!to)
+    {
+        if (!afterStrike)
+        {
+            return lines;
+        }
+        lines.push_back("Papa Bear: there is nowhere for the HQ to go that the enemy does not know of; it stays at " +
+                        hq->name + ".");
+        return lines;
+    }
+    lines.push_back(std::string("Papa Bear: ") + (afterStrike ? "after the Scud" : "the enemy knows where our HQ is") +
+                    ", the HQ moves from " + hq->name + " to " + to->name + ", away from the front.");
+    state.hqSiteId = to->id;
     return lines;
 }
 
@@ -6268,6 +6353,7 @@ std::string Save(const CampaignState& s)
     o << "landed " << (s.landed ? 1 : 0) << "\n";
     o << "mosttaken " << s.mostTaken << "\n";
     o << "base " << s.baseSiteId << "\n";
+    o << "hq " << s.hqSiteId << " " << s.scudAim << "\n";
     o << "lastcounter " << s.lastCounterattackTurn << "\n";
     o << "hqassets " << s.eastRadioDownUntil << " " << s.eastReinforceSlowUntil << " " << s.westRadioDownUntil << " "
       << s.westReinforceSlowUntil << " " << s.eastHqLost << " " << s.eastReconLost << " " << s.lastHqFireTurn << "\n";
@@ -6498,6 +6584,10 @@ bool Load(const std::string& text, CampaignState& out)
         else if (key == "mosttaken")
         {
             ls >> s.mostTaken;
+        }
+        else if (key == "hq")
+        {
+            ls >> s.hqSiteId >> s.scudAim;
         }
         else if (key == "base")
         {
@@ -6933,6 +7023,12 @@ const std::vector<ArmoryItem>& Armory()
         {"carlgustaf", "Carl Gustaf", "The 84 mm recoilless rifle for the demolitions man.", 200, 2, "",
          {"CarlGustavLauncher"}, {}, {}},
         {"stinger", "Stinger", "Shoulder-fired anti-aircraft missiles.", 200, 3, "", {"AALauncher"}, {}, {}},
+        // Delta's crew-served weapons: sent with a mission as Delta once bought
+        // (the M2 and the Stingers are there from the start)
+        {"delta_mortar", "M252 mortar section", "The 81 mm M252 and its crew for Delta: fire missions on call, "
+         "ammunition for four.", 300, 2, "", {}, {}, {}},
+        {"delta_tow", "TOW section", "The TOW launcher and its crew for Delta: anti-tank, overlooking the "
+         "objective.", 400, 3, "", {}, {}, {}},
     };
     return items;
 }
@@ -7098,6 +7194,8 @@ const char* RideName(Ride ride)
             return "an M2A2";
         case Ride::Blackhawk:
             return "a UH-60";
+        case Ride::Boats:
+            return "boats";
         default:
             return "foot";
     }
@@ -7117,6 +7215,8 @@ const char* RideClass(Ride ride)
             return "Bradley";
         case Ride::Blackhawk:
             return "UH60";
+        case Ride::Boats:
+            return "BoatW";
         default:
             return "";
     }
@@ -7136,6 +7236,8 @@ int RideSeats(Ride ride)
             return 6;
         case Ride::Blackhawk:
             return 12;
+        case Ride::Boats:
+            return 6;
         default:
             return 0;
     }
@@ -7164,10 +7266,10 @@ InsertionPlan PlanInsertion(const CampaignState& state, const MissionOffer& offe
         plan.why = why;
         return plan;
     };
-    // the landing: flown in, as ever
+    // the landing: flown in, or put ashore by boats on a coast
     if (offer.landing)
     {
-        return ride(Ride::Blackhawk);
+        return ride(offer.boat ? Ride::Boats : Ride::Blackhawk);
     }
     const bool helicopter = state.westAir > 0 && !ground.airDefence;
     // a downed crew: a Black Hawk if no AA is near, else driven or walked
@@ -7233,6 +7335,11 @@ std::string InsertionText(const InsertionPlan& plan, int men)
     if (plan.ride == Ride::Humvees)
     {
         return text + "by " + std::to_string(plan.vehicles) + (plan.vehicles == 1 ? " HMMWV" : " HMMWVs");
+    }
+    if (plan.ride == Ride::Boats)
+    {
+        return text + "by " + std::to_string(plan.vehicles) + (plan.vehicles == 1 ? " boat" : " boats") +
+               " (no landing zone out of the enemy's hearing)";
     }
     if (plan.vehicles > 1)
     {

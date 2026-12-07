@@ -217,6 +217,7 @@ struct MissionOffer
     int lossCost = 5;          // manpower a man lost costs (less with a hospital held)
     bool m2Available = false;  // the M2 team may go with it (the player chooses)
     bool m2Team = false;       // ... and goes
+    bool m2DropsTeam = false;  // ... in place of a fire team (no manpower for both)
     int deltaKind = 0;         // ... as which (DeltaKind)
     // a Master Sergeant's vehicle with Bravo or Charlie (SquadVehicle; -1: none)
     int squadVehicle = -1;
@@ -226,6 +227,11 @@ struct MissionOffer
     int secondaryUnitId = -1;
     Pos secondary;
     bool landing = false;    // the campaign's first mission: seize the landing zone
+    // ... put ashore by boats (no dry ground out of the enemy's hearing for
+    // the Black Hawks: a coastal objective); `seaward` out on the open sea
+    // off the beach, where the boats come in from
+    bool boat = false;
+    Pos seaward;
     int64_t start = 0;       // campaign clock (minutes) at insertion
     std::string title;
     std::string brief;
@@ -541,6 +547,11 @@ struct CampaignState
     bool landed = false;
     int mostTaken = 0; // the most sites taken since the landing held at any time (EnemyPosture)
     int baseSiteId = -1; // the main base (the landing's site): the enemy never counterattacks it
+    // the HQ (its command post, officer, command track, ammo crates, helicopter):
+    // at the base, moved away from the front after a Scud hit or once the
+    // enemy knows where it is (-1: the base); his Scuds aimed where he last
+    // knew it to be (-1: nowhere yet)
+    int hqSiteId = -1, scudAim = -1;
     int lastCounterattackTurn = -100;
     std::vector<int> landingSites; // choices for the first mission
     std::vector<Site> sites;
@@ -935,6 +946,14 @@ bool EastLeaderless(const CampaignState& state);
 constexpr int ScudCooldown = 3, ScudReplaceTurns = 6, EnemyScudReward = 100;
 constexpr int ScudStrikeManpower = 8, ScudStrikeRequisition = 40;
 std::vector<std::string> ScudStrikes(CampaignState& state);
+// The site the HQ stands at (the base, or where it moved: hqSiteId).
+const Site* HqSite(const CampaignState& state);
+// Whether the enemy knows where the HQ at `hq` is (the site, or its assets).
+bool HqKnown(const CampaignState& state, const Site& hq);
+// The HQ moved to the site of ours furthest from the front that the enemy
+// does not know of, once he knows where it is (or a Scud hit it): the lines
+// for the log.
+std::vector<std::string> MoveHq(CampaignState& state, bool afterStrike);
 bool ScudInPlay(const CampaignState& state);
 constexpr int HqFireCost = 100;       // requisition, a fire mission on one of his HQ assets
 constexpr int HqFireCooldown = 2;     // turns between them
@@ -1152,6 +1171,7 @@ enum class Ride
     M113,
     M2A2,
     Blackhawk,
+    Boats, // the landing on a coast (MissionOffer::boat): Mark II boats, 6 men each
 };
 const char* RideName(Ride ride);  // "a truck", "an M113", "HMMWVs"...
 const char* RideClass(Ride ride); // its vehicle's class ("" on foot)
