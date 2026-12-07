@@ -62,6 +62,29 @@ std::vector<uint8_t> ReadFile(const fs::path& path)
     return std::vector<uint8_t>(std::istreambuf_iterator<char>(in), {});
 }
 
+// A PCM .wav's length in seconds (its data chunk over the fmt chunk's byte
+// rate); 3 when it cannot be read.
+float WavSeconds(const std::vector<uint8_t>& wav)
+{
+    auto u32 = [&](size_t at)
+    { return uint32_t(wav[at]) | uint32_t(wav[at + 1]) << 8 | uint32_t(wav[at + 2]) << 16 | uint32_t(wav[at + 3]) << 24; };
+    uint32_t byteRate = 0;
+    for (size_t at = 12; at + 8 <= wav.size();)
+    {
+        const uint32_t size = u32(at + 4);
+        if (std::memcmp(&wav[at], "fmt ", 4) == 0 && at + 20 <= wav.size())
+        {
+            byteRate = u32(at + 16);
+        }
+        else if (std::memcmp(&wav[at], "data", 4) == 0 && byteRate > 0)
+        {
+            return float(size) / float(byteRate);
+        }
+        at += 8 + size + (size & 1);
+    }
+    return 3.0f;
+}
+
 std::string Lower(std::string s)
 {
     std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
@@ -16588,6 +16611,31 @@ std::string BuildVoices(const fs::path& grDir, const fs::path& staging)
             }
             cfg << "};\n";
         }
+        // the mission openings, by Ghost Recon mission: one man says
+        // <voice>_start<N>-1, another answers -2 (engine: the campaign's
+        // opening, after HQ's radio); each with its length in seconds
+        cfg << "\t\tclass startLines\n\t\t{\n";
+        for (int m = 1; m <= 15; m++)
+        {
+            std::ostringstream entry;
+            bool both = true;
+            for (int part = 1; part <= 2 && both; part++)
+            {
+                const std::string name =
+                    std::string(voice.prefix) + "_start" + std::to_string(m) + "-" + std::to_string(part) + ".wav";
+                const fs::path path = folder / name;
+                both = fs::exists(path);
+                if (both)
+                {
+                    entry << (part > 1 ? "," : "") << "\"\\gr\\v\\" << name << "\"," << WavSeconds(ReadFile(path));
+                }
+            }
+            if (both)
+            {
+                cfg << "\t\t\tm" << m << "[]={" << entry.str() << "};\n";
+            }
+        }
+        cfg << "\t\t};\n";
         cfg << "\t};\n";
     }
     cfg << "};\n";

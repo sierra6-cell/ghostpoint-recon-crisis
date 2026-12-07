@@ -5,6 +5,7 @@
 #include <Poseidon/AI/AI.hpp>
 #include <Poseidon/AI/AICenter.hpp>
 #include <Poseidon/AI/CrewServed.hpp>
+#include <Poseidon/AI/GhostReconVoice.hpp>
 #include <Poseidon/AI/UnderFire.hpp>
 #include <Poseidon/Audio/SoundScene.hpp>
 #include <Poseidon/AI/Path/AITypes.hpp>
@@ -383,6 +384,13 @@ constexpr float DefendQuiet = 180;    // s, with no attacker near
 float s_radioStartAt = -1;
 bool s_radioHoldSent = false, s_warnedOut = false, s_radioAloneSent = false;
 float s_nextChatter = 0;
+// Ghost Recon's mission opening after HQ's radio (Yev 12-07): two men of the
+// team, one saying a Ghost Recon mission's start line and another its answer
+// (<voice>_start<N>-1, -2); when the next is due (-1: none), which pair, the
+// next part, and who said the first (the answer from another voice)
+float s_grStartAt = -1;
+int s_grStartMission = 0, s_grStartPart = 0;
+OLink<EntityAI> s_grStartFirst;
 // the objective's command post (an outpost's map table): its documents
 Pos s_documentsAt;
 bool s_hasDocuments = false, s_documentsTaken = false;
@@ -4572,6 +4580,9 @@ void BuildMission()
     s_sightingMarkers = 0;
     s_radioStartAt = -1;
     s_radioHoldSent = s_warnedOut = s_radioAloneSent = false;
+    s_grStartAt = -1;
+    s_grStartPart = 0;
+    s_grStartFirst = nullptr;
     s_nextChatter = 0;
     Exec("showRadio true"); // the radio on the map: the fire teams' call is on it
     // the stock callsigns, which the radio lines name: the team Alpha (the
@@ -4936,34 +4947,182 @@ void BuildMission()
 
 // The opening calls: Alpha checks in with Papa Bear (or Papa Bear asks), then
 // the player's orders to the fire teams and their answers.
-void RadioStart()
+// The calls it sends (they play one after another).
+int RadioStartCalls()
 {
     EntityAI* player = GWorld->PlayerOn();
+    int calls = 0;
     // (a recon team is not there to engage)
     if (s_mission.type == MissionType::Recon || PickLine({"hq", "player"})[0] == 'h')
     {
         RadioHq(PickLine({"GP_HqReport", "GP_HqRadioCheck", "GP_HqPositions"}));
         RadioFrom(player, PickLine({"GP_InPosition", "GP_AlphaAwaiting"}));
+        calls += 2;
     }
     else
     {
         RadioFrom(player, "GP_CallHq");
         RadioHq("GP_HqStatus");
         RadioFrom(player, "GP_ReadyToEngage");
+        calls += 3;
     }
     RadioHq(s_mission.type == MissionType::Recon ? PickLine({"GP_HqBeCareful", "GP_HqUnderstood"})
                                                  : PickLine({"GP_HqGoodLuck", "GP_HqBeCareful", "GP_HqUnderstood"}));
+    calls++;
     // (every other mission: the orders to the fire teams are the same words)
     const char* order = s_squads.empty() ? "" : PickLine({"GP_PlanA", ""});
     if (!*order)
     {
-        return;
+        return calls;
     }
     RadioFrom(player, order);
+    calls++;
     for (size_t i = 0; i < s_squads.size(); i++)
     {
         RadioFrom(SquadVoice(s_squads[i]), i == 0 ? PickLine({"GP_WilcoOnWay", "GP_Wilco", "GP_Roger", "GP_Acknowledged"})
                                                   : PickLine({"GP_Wilco", "GP_Roger2", "GP_YesSir"}));
+        calls++;
+    }
+    return calls;
+}
+
+// Ghost Recon's mission openings (<voice>_start<N>-1 and -2, Yev 12-07), by
+// what they say (transcribed: "Radio and voice lines.txt", part 2) matched to
+// the mission's moment:
+//  1 "Seems quiet enough." / "Too quiet."                       any
+//  2 "No moon, that's good." / "Going to night vision."         night, no moon
+//  3 "Recon reports Russian armor just past the ridge." /
+//    "This could get ugly."                                     a defence with his armour coming
+//  5 "The sooner that chopper gets here, the better." /
+//    "Couldn't agree more."                                     one of our helicopters coming
+//  7 "We're short on time, let's move out." / "I hear you."     a hunt, an intercept, saboteurs
+//  8 "Now I know how a nail feels." / "Waiting for the hammer?" a defence
+//  9 "Can't see squat, this fog." /
+//    "We can't see them, they can't see us."                    fog
+// 11 "Think they're expecting us?" / "Probably baked a cake."   an assault or raid, him on guard
+// 12 "Mmm, fresh seafood." / "Keep it quiet."                   put ashore by the boats
+// 13 "The gate's unguarded." / "Maybe they all went home."      a raid
+// 15 "We're close, just a couple of blocks." / "Watch your backs." an assault on a town
+// Left out: 4 (the UN's blue helmets), 6 ("Welcome to Russia"), 10 (a
+// trashed city), 14 (the cold). A pair that fits the moment is picked over
+// the any-mission one two to one.
+int GrStartPair()
+{
+    std::vector<int> pairs;
+    const MissionType type = s_mission.type;
+    const bool defend = type == MissionType::Defend;
+    if (s_night)
+    {
+        const LightSun* sun = GScene ? GScene->MainLight() : nullptr;
+        const float phase = sun ? sun->MoonPhase() : 0.5f; // (0.5 full, 0 and 1 new)
+        if (phase < 0.2f || phase > 0.8f)
+        {
+            pairs.push_back(2);
+        }
+    }
+    if (defend)
+    {
+        pairs.push_back(8);
+        const std::vector<EnemyVehicle> vehicles = CounterattackVehicles(s_state);
+        if (std::any_of(vehicles.begin(), vehicles.end(), [](EnemyVehicle v) { return v != EnemyVehicle::Truck; }))
+        {
+            pairs.push_back(3);
+        }
+    }
+    if (s_mission.airSupport)
+    {
+        pairs.push_back(5);
+    }
+    if (type == MissionType::Hunt || type == MissionType::Intercept || type == MissionType::Saboteurs)
+    {
+        pairs.push_back(7);
+    }
+    if (EvalFloat("fog") >= 0.4f)
+    {
+        pairs.push_back(9);
+    }
+    if ((type == MissionType::Assault || type == MissionType::Raid) && EnemyPosture(s_state) >= 1)
+    {
+        pairs.push_back(11);
+    }
+    if (s_mission.boat)
+    {
+        pairs.push_back(12);
+    }
+    if (type == MissionType::Raid)
+    {
+        pairs.push_back(13);
+    }
+    const Site* site = type == MissionType::Assault ? s_state.FindSite(s_mission.siteId) : nullptr;
+    if (site && (site->kind == SiteKind::Capital || site->kind == SiteKind::City || site->kind == SiteKind::Village))
+    {
+        pairs.push_back(15);
+    }
+    pairs.insert(pairs.end(), pairs.begin(), pairs.end()); // (two to one)
+    pairs.push_back(1);
+    return pairs[size_t(GRandGen.RandomValue() * pairs.size()) % pairs.size()];
+}
+
+void RadioStart()
+{
+    const int calls = RadioStartCalls();
+    // the team's own opening once the radio has had its say (about 3 s a call)
+    s_grStartMission = GrStartPair();
+    s_grStartPart = 1;
+    s_grStartAt = s_clock + 3.0f * calls + 2.0f;
+}
+
+// Two men of the team with Ghost Recon voices, near the player: the first
+// says the line, another (of another voice when there is one) answers.
+void UpdateGrStart()
+{
+    if (s_grStartAt < 0 || s_clock < s_grStartAt)
+    {
+        return;
+    }
+    s_grStartAt = -1;
+    EntityAI* player = GWorld->PlayerOn();
+    if (!player)
+    {
+        return;
+    }
+    const RString firstVoice =
+        s_grStartFirst ? GhostReconVoice::VoiceName(s_grStartFirst->CommanderUnit()) : RString();
+    // those who can say it: the answer's of another voice first (not every
+    // voice has the lines: tmp has none)
+    std::vector<EntityAI*> other, same;
+    for (const auto& ai : s_team)
+    {
+        EntityAI* man = ai.GetLink();
+        const AIUnit* unit = man && Alive(man) && man != player ? man->CommanderUnit() : nullptr;
+        if (!unit || man == s_grStartFirst.GetLink() || Distance(ToPos(man->Position()), ToPos(player->Position())) > 60)
+        {
+            continue;
+        }
+        const RString voice = GhostReconVoice::VoiceName(unit);
+        if (voice.GetLength() > 0)
+        {
+            (s_grStartPart == 2 && voice == firstVoice ? same : other).push_back(man);
+        }
+    }
+    other.insert(other.end(), same.begin(), same.end());
+    EntityAI* speaker = nullptr;
+    float length = -1;
+    for (EntityAI* man : other)
+    {
+        length = GhostReconVoice::SayStart(man->CommanderUnit(), man->Position(), s_grStartMission, s_grStartPart);
+        if (length >= 0)
+        {
+            speaker = man;
+            break;
+        }
+    }
+    LOG_INFO(Mission, "Campaign: Ghost Recon opening start{}-{} ({:.1f} s)", s_grStartMission, s_grStartPart, length);
+    if (length >= 0 && s_grStartPart == 1)
+    {
+        s_grStartFirst = speaker;
+        s_grStartPart = 2;
+        s_grStartAt = s_clock + length + 0.4f;
     }
 }
 
@@ -8301,6 +8460,7 @@ void UpdateRadio()
         s_radioStartAt = -1;
         RadioStart();
     }
+    UpdateGrStart();
     EntityAI* me = GWorld->PlayerOn();
     for (Squad& squad : s_squads)
     {

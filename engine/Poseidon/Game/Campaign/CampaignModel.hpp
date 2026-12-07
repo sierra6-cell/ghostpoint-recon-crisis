@@ -10,6 +10,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -561,6 +562,17 @@ struct CampaignState
     std::vector<int> eastKnows;  // our sites his recon patrols have seen and reported (ScoutPatrols)
     std::vector<int> eastAssets; // our assets he has learned of otherwise (Asset::id)
     int lastSpetsnazTurn = -100; // his last sabotage operation
+    // what he has given up on (ScoutGiveUp, ...): our sites his recon patrols
+    // were stopped going to and our assets his saboteurs were stopped going
+    // for (id, how many); our sites his counterattacks were beaten off at
+    // (site id: how many, the biggest one's men)
+    std::map<int, int> scoutsStopped, saboteursStopped;
+    struct Retake
+    {
+        int failed = 0;
+        int men = 0;
+    };
+    std::map<int, Retake> retakes;
     // the HQ assets lost (each side's command post and command track): a
     // command post's loss cuts that side's radio reports until ...RadioDownUntil,
     // a command track's slows its reinforcements until ...ReinforceSlowUntil;
@@ -1088,6 +1100,22 @@ constexpr int ReinforceCap = 10;             // (assaults are only offered on wh
 constexpr float RearDistance = 4000;         // a garrison this far from any site of ours is in the rear
 constexpr int GiveUpMax = 6;                 // only a garrison this weak gives up its town
 constexpr int Rearguard = 2;
+// What he gives up on (Yev 12-07): a site of ours after ScoutGiveUp of his
+// recon patrols going to it were stopped (no more sent there), one of our
+// assets after SaboteurGiveUp of his saboteur teams going for it were, and
+// retaking a site of ours once RetakeGiveUp of his counterattacks on it were
+// beaten off (his men's morale gone), or after one beaten off when the
+// garrisons near it cannot send more men than it had (nothing to escalate
+// with). A site's records go once it is his again.
+constexpr int ScoutGiveUp = 3, SaboteurGiveUp = 2, RetakeGiveUp = 2;
+bool GaveUpScouting(const CampaignState& state, int siteId);
+bool GaveUpSabotage(const CampaignState& state, int assetId);
+bool GaveUpRetaking(const CampaignState& state, int siteId, int men);
+// A counterattack of `men` on `siteId` beaten off; lines for the debriefing
+// when he gives up on it.
+void RetakeFailed(CampaignState& state, int siteId, int men, std::vector<std::string>& lines);
+// Forgets what he gave up on at the sites of ours he holds again (EnemyTurn).
+void ForgetGivenUp(CampaignState& state);
 constexpr int DefendReward = 100;            // requisition for holding a site
 const Unit* PendingCounterattack(const CampaignState& state);
 std::vector<std::string> EnemyTurn(CampaignState& state);
