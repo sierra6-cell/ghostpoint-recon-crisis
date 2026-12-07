@@ -735,6 +735,7 @@ class Man : public Person
 
     ManPos _posWanted;
     Foundation::Time _posWantedTime;
+    Foundation::Time _stanceHeldUntil; // (ours) a calm man keeps a kneel or stand till then
 
     MotionPath _queueMove; // shortest path to desired move; desired move is last element
     float _primaryFactor;  // blend weight between primary and secondary animation

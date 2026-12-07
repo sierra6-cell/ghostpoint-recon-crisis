@@ -674,7 +674,7 @@ Man::Man(VehicleType* name, bool fullCreate)
 
       _upDegreeChangeTime(Glob.time - 5), _upDegreeStable(ManPosStand),
 
-      _posWanted(ManPosStand), _posWantedTime(TIME_MAX),
+      _posWanted(ManPosStand), _posWantedTime(TIME_MAX), _stanceHeldUntil(Glob.time),
 
       _primaryFactor(1), _primaryTime(0), _secondaryTime(0),
 

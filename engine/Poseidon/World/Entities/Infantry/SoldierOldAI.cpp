@@ -1345,16 +1345,25 @@ float Soldier::GetFieldCost(const GeographyInfo& info) const
         saturate(modeIndex, 0, 3);
     }
 
+    // the player's own men (not in a stock mission) go where he sends them
+    // the short way: in stealth or combat the stock costs (roads half as dear
+    // again, woods half price) took them far round through the trees and off
+    // the roads in a recon (Yev 12-07); roads and woods weigh a little only
+    AIGroup* group = unit ? unit->GetGroup() : nullptr;
+    const bool players = group && !Squad::StockSenses() && group->IsAnyPlayerGroup();
+    static const float PlayersRoadPenalty[4] = {1.0f / 1.5f, 1.0f / 1.2f, 1.1f, 1.1f};
+    static const float PlayersForestPenalty[4] = {1.5f, 1.2f, 0.9f, 0.85f};
+
     float cost = 1;
     // road fields are expected to be slightly faster
     if (info.u.road || info.u.track)
     {
-        cost *= RoadPenalty[modeIndex];
+        cost *= players ? PlayersRoadPenalty[modeIndex] : RoadPenalty[modeIndex];
     }
 
     if (info.u.forestOuter)
     {
-        cost *= ForestPenalty[modeIndex];
+        cost *= players ? PlayersForestPenalty[modeIndex] : ForestPenalty[modeIndex];
     }
     else
     {
@@ -2325,6 +2334,23 @@ void Soldier::AIPilot(float deltaT, SimulationImportance prec)
     ManAction selAction = ManActN;
 
     int upDegree = map ? map->GetUpDegree() : ManPosStand;
+
+    // A calm man standing about keeps a kneel or a stand for a while: ranges that
+    // flick between the two (a formation shuffle, a speed near a threshold, a
+    // combat-mode change) had idle men bobbing up and down all the time.
+    // (not in a stock mission, not under fire or in danger, not running off)
+    const bool calmStance = _unitPos == UPAuto && !Squad::StockAI(unit) && fabs(speedWanted) < 2.0f &&
+                            !unit->IsDanger() && UnderFire::WantedStance(unit) == UnderFire::Stance::Auto &&
+                            !(sg && sg->GetMode() == AISubgroup::DirectGo) && !(g && g->GetFlee());
+    const ManPos stanceBefore = _posWanted;
+    if (calmStance && Glob.time < _stanceHeldUntil &&
+        ((_posWanted == ManPosCrouch && minPos == ManPosCombat) ||
+         (_posWanted == ManPosCombat && maxPos == ManPosCrouch)))
+    {
+        minPos = std::min(minPos, _posWanted);
+        maxPos = std::max(maxPos, _posWanted);
+    }
+
     if (_posWanted < minPos || _posWantedTime > Glob.time + 30)
     {
         _posWanted = minPos;
@@ -2334,6 +2360,11 @@ void Soldier::AIPilot(float deltaT, SimulationImportance prec)
     {
         _posWanted = maxPos;
         _posWantedTime = Glob.time + (GetInvAbility() * delay + delay * 0.5f) * GRandGen.RandomValue();
+    }
+
+    if (_posWanted != stanceBefore)
+    {
+        _stanceHeldUntil = Glob.time + 8 + 4 * GRandGen.RandomValue();
     }
 
     int primaryIndex = FindWeaponType(MaskSlotPrimary);

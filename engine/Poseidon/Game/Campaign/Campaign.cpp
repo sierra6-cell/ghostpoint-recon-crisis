@@ -369,6 +369,7 @@ bool s_assaultMusic = false; // the assault's track has played
 // the defence of a site (UpdateDefend)
 int s_defendStart = 0;        // attackers put on the map
 float s_defendSince = 0;      // the mission's start (s_clock)
+int s_defendPushes = 0;       // the attackers sent on again after a quiet while (UpdateDefend)
 float s_lastAttackerNear = 0; // an attacker last within 400 m
 float s_objectiveLostSince = -1; // they on it, none of ours round it
 constexpr float DefendPatience = 480; // s, before a quiet defence can end
@@ -2516,6 +2517,7 @@ void SpawnSquadVehicle(SquadVehicle v, Pos at, const std::string& squad)
     }
     Matrix4 transform(MIdentity);
     transform.SetPosition(Vector3(p.x, GLandscape->SurfaceYAboveWater(p.x, p.z), p.z));
+    veh->PlaceOnSurface(transform); // (on a slope: level with it, not half into it)
     veh->SetTransform(transform);
     veh->Init(transform);
     GWorld->AddVehicle(veh);
@@ -2749,6 +2751,7 @@ bool SpawnConvoy(const InsertionPlan& plan)
         Matrix4 transform;
         transform.SetOrientation(orient);
         transform.SetPosition(Vector3(at.x, GLandscape ? GLandscape->SurfaceYAboveWater(at.x, at.z) : 0, at.z));
+        veh->PlaceOnSurface(transform);
         veh->SetTransform(transform);
         veh->Init(transform);
         GWorld->AddVehicle(veh);
@@ -3784,6 +3787,7 @@ void SpawnNightPicket()
     Matrix4 transform;
     transform.SetOrientation(orient);
     transform.SetPosition(Vector3(at.x, GLandscape->SurfaceYAboveWater(at.x, at.z), at.z));
+    veh->PlaceOnSurface(transform); // (on a slope: level with it, not half into it)
     veh->SetTransform(transform);
     veh->Init(transform);
     GWorld->AddVehicle(veh);
@@ -3837,6 +3841,7 @@ EntityAI* SpawnEnemyVehicle(const char* cls, Pos at, Pos facingTo, AIGroup*& cre
     Matrix4 transform;
     transform.SetOrientation(orient);
     transform.SetPosition(Vector3(at.x, GLandscape->SurfaceYAboveWater(at.x, at.z), at.z));
+    veh->PlaceOnSurface(transform); // (on a slope: level with it, not half into it)
     veh->SetTransform(transform);
     veh->Init(transform);
     GWorld->AddVehicle(veh);
@@ -4245,7 +4250,7 @@ void SpawnDefence(int& budget, bool night)
         if (g < trucks)
         {
             AIGroup* crew = nullptr;
-            if (EntityAI* truck = SpawnEnemyVehicle("Ural", Away(at, objective, 20), objective, crew, 1))
+            if (EntityAI* truck = SpawnEnemyVehicle("Ural", Nearest(Away(at, objective, 45), 40, StandingGround), objective, crew, 1))
             {
                 for (const auto& man : group.soldiers)
                 {
@@ -4492,6 +4497,7 @@ void BuildMission()
     s_ourGroupGone.clear();
     s_defendStart = 0;
     s_defendSince = s_lastAttackerNear = s_clock;
+    s_defendPushes = 0;
     s_objectiveLostSince = -1;
     s_lifts.clear();
     s_aircraft.clear();
@@ -6133,6 +6139,13 @@ void UpdateWalkers()
         AIGroup* group = w.group;
         AIUnit* leader = group ? group->Leader() : nullptr;
         if (w.stopped || !leader || !leader->GetPerson())
+        {
+            continue;
+        }
+        // (still riding in: a counterattack's truck, a helicopter. Ordered on
+        // foot and out of the get-in, its men jumped out of the moving
+        // truck, and died of it: Yev 12-07's counterattack that never came)
+        if (std::any_of(w.soldiers.begin(), w.soldiers.end(), [](const OLink<EntityAI>& man) { return Aboard(man); }))
         {
             continue;
         }
@@ -8354,10 +8367,37 @@ void UpdateDefend(float now)
             LOG_INFO(Mission, "Campaign: the counterattack is here ({} of {} left)", alive, s_defendStart);
         }
     }
+    // nothing near a long while with many of them still up (Yev 12-07: they
+    // never came, and the defence was won): those left sent on again, each
+    // group straight at the site, twice before it counts as broken
+    const bool quiet = now - s_defendSince > DefendPatience && now - s_lastAttackerNear > DefendQuiet;
+    if (quiet && alive * 2 > s_defendStart && s_defendPushes < 2)
+    {
+        s_defendPushes++;
+        s_lastAttackerNear = now;
+        for (Walker& w : s_walkers)
+        {
+            AIUnit* leader = w.group ? w.group->Leader() : nullptr;
+            if (!w.reinforcing || !leader || !leader->GetPerson() || CountAlive(w.soldiers) == 0)
+            {
+                continue;
+            }
+            const Pos from = ToPos(leader->GetPerson()->Position());
+            w.stopped = false;
+            w.holding = false;
+            w.wasRetreating = false;
+            w.points = {Nearest(Towards(s_mission.objective, from, 80), 40, StandingGround)};
+            w.next = 0;
+            w.nextOrder = 0;
+            w.noHoldUntil = s_clock + 90;
+            Waypoints(w.group, "gpcampgroup setBehaviour \"AWARE\"; gpcampgroup setCombatMode \"RED\"");
+        }
+        LOG_INFO(Mission, "Campaign: the counterattack sent on again ({} of {} left, none near)", alive, s_defendStart);
+        return;
+    }
     // (broken: two-thirds of his men down and his armour gone, or nothing
     // near a long while)
-    if ((alive * 3 <= s_defendStart && !EnemyArmourActive()) ||
-        (now - s_defendSince > DefendPatience && now - s_lastAttackerNear > DefendQuiet))
+    if ((alive * 3 <= s_defendStart && !EnemyArmourActive()) || quiet)
     {
         Hint("The counterattack is broken. " + name + " holds.");
         LOG_INFO(Mission, "Campaign: the counterattack is broken ({} of {} left)", alive, s_defendStart);
@@ -8685,9 +8725,52 @@ void BuildIntercept()
 {
     const Unit* scout = s_state.FindUnit(s_mission.targetUnitId);
     const int men = scout ? std::max(1, scout->strength) : 3;
-    const Pos at = Nearest(scout ? scout->pos : s_mission.objective, 150, StandingGround);
-    const Site* home = NearestOwnedSite(at, Side::East);
-    s_crewGoal = home ? home->pos : Away(at, s_mission.insertion, 3000);
+    // (Yev 12-07: seen by the helicopter, it goes slowly, by the woods: not
+    // far on from where it was seen, 400 m at most, on its way to its lines.
+    // It was put where the campaign had it, up to 1.5 km on, outside the
+    // mission area: it "got away" the moment the mission began)
+    const Pos seen = s_mission.objective;
+    const Site* home = NearestOwnedSite(scout ? scout->pos : seen, Side::East);
+    s_crewGoal = home ? home->pos : Away(seen, s_mission.insertion, 3000);
+    const Pos at = Nearest(Towards(seen, s_crewGoal, std::min(400.f, Distance(seen, s_crewGoal) * 0.3f)), 150,
+                           StandingGround);
+    // the mission area: the insertion, the patrol, and its way home as far as
+    // 1.5 km on (or 300 m short of its lines); out of it, it has got away
+    const Pos far = Towards(at, s_crewGoal, std::max(0.f, std::min(1500.f, Distance(at, s_crewGoal) - 300)));
+    s_mission.centre = {(s_mission.insertion.x + far.x) / 2, (s_mission.insertion.z + far.z) / 2};
+    s_mission.boundary = std::max({Distance(s_mission.centre, s_mission.insertion), Distance(s_mission.centre, at),
+                                   Distance(s_mission.centre, far), Distance(s_mission.centre, seen)}) +
+                         400;
+    // its way home: by the woods, a leg every 300 m (the nearest trees within
+    // 200 m of the straight line)
+    std::string route;
+    for (float d = 300; d < Distance(at, s_crewGoal) - 150; d += 300)
+    {
+        const Pos on = Towards(at, s_crewGoal, d);
+        Pos leg = on;
+        float best = 1e9f;
+        for (float dz = -200; dz <= 200; dz += 50)
+        {
+            for (float dx = -200; dx <= 200; dx += 50)
+            {
+                const Pos q{on.x + dx, on.z + dz};
+                if (Woods(q) && StandingGround(q) && Distance(q, on) < best)
+                {
+                    best = Distance(q, on);
+                    leg = q;
+                }
+            }
+        }
+        route += "gpcampwp = gpcampgroup addWaypoint [" + ScriptPos(leg) + ", 0]; gpcampwp setWaypointType \"MOVE\"; ";
+    }
+    route += "gpcampwp = gpcampgroup addWaypoint [" + ScriptPos(s_crewGoal) + ", 0]; gpcampwp setWaypointType \"MOVE\"";
+    // a HMMWV left for the team at the insertion point (the patrol is well
+    // out from it)
+    const Pos car = Nearest({s_mission.insertion.x + 8, s_mission.insertion.z + 8}, 60, StandingGround);
+    if (StandingGround(car) && ClearOfObjects(car, 4))
+    {
+        SpawnProp("HMMWV", car, std::atan2(at.x - car.x, at.z - car.z) * 57.29578f);
+    }
     AIGroup* group = NewGroup(TEast, at);
     s_crew.clear();
     s_crewState.clear();
@@ -8703,8 +8786,7 @@ void BuildIntercept()
         }
         ApplySquadWeaponLooks(group);
         Waypoints(group, "gpcampgroup setBehaviour \"STEALTH\"; gpcampgroup setSpeedMode \"LIMITED\"; "
-                         "gpcampgroup setCombatMode \"GREEN\"; gpcampwp = gpcampgroup addWaypoint [" +
-                             ScriptPos(s_crewGoal) + ", 0]; gpcampwp setWaypointType \"MOVE\"");
+                         "gpcampgroup setCombatMode \"GREEN\"; " + route);
         for (int id = 1; id <= MAX_UNITS_PER_GROUP; id++)
         {
             if (AIUnit* unit = group->UnitWithID(id))
@@ -8718,9 +8800,10 @@ void BuildIntercept()
             GiveWeapon(s_crew[0].GetLink(), "Binocular");
         }
     }
-    s_nextSighting = s_clock + 60;
-    LOG_INFO(Mission, "Campaign: intercept: a patrol of {} {:.0f} m from where it was seen, making for its lines {:.0f} m off",
-             s_crew.size(), Distance(at, s_mission.objective), Distance(at, s_crewGoal));
+    s_nextSighting = s_clock + 30;
+    LOG_INFO(Mission, "Campaign: intercept: a patrol of {} {:.0f} m from where it was seen, making for its lines {:.0f} m "
+             "off, by the woods; the area {:.0f} m across",
+             s_crew.size(), Distance(at, s_mission.objective), Distance(at, s_crewGoal), s_mission.boundary * 2);
 }
 
 int CrewCount(CrewState state, bool alive)
