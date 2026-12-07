@@ -44,5 +44,14 @@ enum class Bark
     Spotted,
 };
 void Say(const AIUnit* unit, Vector3Par at, Bark bark);
+
+// A mission's opening, Ghost Recon's: `unit` says line `part` (1, or 2 the
+// answer) of Ghost Recon mission `mission`'s pair (<voice>_start<N>-<part>,
+// CfgGhostReconVoices >> voice >> startLines >> m<N>), heard where he is.
+// Its length in seconds, or -1 when he has no such line.
+float SayStart(const AIUnit* unit, Vector3Par at, int mission, int part);
+
+// The unit's Ghost Recon voice ("tm1", ...), or empty.
+RString VoiceName(const AIUnit* unit);
 } // namespace GhostReconVoice
 } // namespace Poseidon

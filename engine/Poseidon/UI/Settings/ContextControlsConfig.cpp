@@ -209,6 +209,10 @@ void ApplyInfantryKeyDefaults(InputProfile& profile)
     profile.Bind(UAMoveUp, InputCode::Key(SDL_SCANCODE_C));
     UnbindKey(profile, UAMoveSlowForward, SDL_SCANCODE_Q);
     UnbindKey(profile, UAMoveFastForward, SDL_SCANCODE_E);
+    UnbindKey(profile, UALeanLeft, SDL_SCANCODE_Q);
+    UnbindKey(profile, UALeanRight, SDL_SCANCODE_E);
+    profile.Bind(UALeanLeft, InputCode::Key(SDL_SCANCODE_Q));
+    profile.Bind(UALeanRight, InputCode::Key(SDL_SCANCODE_E));
 }
 
 void ApplyContextDefaults(InputContext ctx, InputProfile& profile)

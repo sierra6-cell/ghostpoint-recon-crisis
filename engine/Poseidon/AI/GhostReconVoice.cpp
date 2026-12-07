@@ -10,6 +10,7 @@
 #include <Poseidon/Audio/SoundScene.hpp>
 
 #include <cstring>
+#include <string>
 #include <iterator>
 #include <unordered_map>
 
@@ -147,6 +148,34 @@ RString Line(const AIUnit* unit, const char* category)
     }
     const int pick = toIntFloor(GRandGen.RandomValue() * lines->GetSize());
     return GetSoundName((*lines)[pick < lines->GetSize() ? pick : lines->GetSize() - 1].GetValue());
+}
+
+RString VoiceName(const AIUnit* unit)
+{
+    return VoiceOf(unit);
+}
+
+float SayStart(const AIUnit* unit, Vector3Par at, int mission, int part)
+{
+    if (!unit || !GSoundScene || part < 1 || part > 2)
+    {
+        return -1;
+    }
+    RString voice = VoiceOf(unit);
+    if (voice.GetLength() == 0)
+    {
+        return -1;
+    }
+    const ParamEntry* voices = (Pars >> "CfgGhostReconVoices").FindEntry(voice);
+    const ParamEntry* starts = voices ? voices->FindEntry("startLines") : nullptr;
+    const ParamEntry* pair = starts ? starts->FindEntry(("m" + std::to_string(mission)).c_str()) : nullptr;
+    if (!pair || pair->GetSize() < 4)
+    {
+        return -1;
+    }
+    const int i = (part - 1) * 2;
+    GSoundScene->OpenAndPlayOnce(GetSoundName((*pair)[i].GetValue()), at, VZero, 1.0f, 1.0f);
+    return float((*pair)[i + 1]);
 }
 
 void Say(const AIUnit* unit, Vector3Par at, Bark bark)

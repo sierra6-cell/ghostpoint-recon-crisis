@@ -2987,6 +2987,10 @@ std::vector<std::string> Apply(CampaignState& state, const MissionOffer& offer, 
         if (result.objectiveDone)
         {
             lines.push_back(siteName + " held: the counterattack is broken.");
+            if (attack)
+            {
+                RetakeFailed(state, attack->guards, attack->startStrength, lines);
+            }
             if (attack && attack->strength > 0)
             {
                 Unit* refuge = NearestGarrison(state, attack->pos, -1);
@@ -3028,6 +3032,19 @@ std::vector<std::string> Apply(CampaignState& state, const MissionOffer& offer, 
                 {
                     const std::vector<std::string> cost = AssetDestroyed(state, a);
                     lines.insert(lines.end(), cost.begin(), cost.end());
+                }
+            }
+        }
+        else if (team && result.objectiveDone)
+        {
+            // stopped: after SaboteurGiveUp teams lost going for it he
+            // leaves that asset of ours alone
+            for (const Asset& a : OurAssets(state))
+            {
+                if (a.id == team->guards && ++state.saboteursStopped[a.id] == SaboteurGiveUp)
+                {
+                    lines.push_back("Papa Bear: that is " + std::to_string(SaboteurGiveUp) + " of his saboteur teams stopped going for " +
+                                    AssetName(a.kind) + ": he has given up on it.");
                 }
             }
         }
@@ -3082,6 +3099,15 @@ std::vector<std::string> Apply(CampaignState& state, const MissionOffer& offer, 
         if (scout)
         {
             scout->strength = std::max(0, scout->strength - result.crewCaptured - result.crewKilled);
+            // stopped: one more of his patrols to that site of ours lost;
+            // after ScoutGiveUp he sends no more there
+            const int to = scout->guards >= 0 ? scout->guards : scout->guards <= -2 ? -2 - scout->guards : -1;
+            const Site* toSite = to >= 0 ? state.FindSite(to) : nullptr;
+            if (scout->strength == 0 && toSite && toSite->owner == Side::West && ++state.scoutsStopped[to] == ScoutGiveUp)
+            {
+                lines.push_back("Papa Bear: that is " + std::to_string(ScoutGiveUp) + " of his recon patrols stopped on their way to " +
+                                toSite->name + ": he has given up scouting it.");
+            }
         }
         const Unit* home = scout ? NearestGarrison(state, scout->pos, -1) : nullptr;
         if (result.crewCaptured > 0)
@@ -4217,7 +4243,9 @@ std::vector<EnemyMove> EnemyMoves(CampaignState& state, const std::vector<int>& 
                 continue;
             }
             const int men = CounterattackForce(state, site, cap, nullptr);
-            if (men >= CounterattackMin)
+            // (beaten off there before: not again with no more men, nor
+            // once his men there have lost heart)
+            if (men >= CounterattackMin && !GaveUpRetaking(state, site.id, men))
             {
                 const float ratio = float(men) / CounterattackMin;
                 const bool known = std::find(state.eastKnows.begin(), state.eastKnows.end(), site.id) != state.eastKnows.end();
@@ -4287,6 +4315,7 @@ std::vector<std::string> EnemyTurn(CampaignState& state)
     }
     const int lossCost = HeldFeature(state, FeatureHospital) ? HospitalLossCost : SupportLossCost;
     ArmourTurn(state); // (his vehicles repaired, made good)
+    ForgetGivenUp(state); // (a site of ours he holds again: a fresh start there)
 
     // the counterattack nobody came to stop goes in
     for (size_t k = 0; k < state.units.size(); k++)
@@ -4314,6 +4343,7 @@ std::vector<std::string> EnemyTurn(CampaignState& state)
                 }
                 lines.push_back(site->name + " held against his attack (" + std::to_string(holders) + " of ours against " +
                                 std::to_string(attack.strength) + "; -" + std::to_string(cost) + " manpower).");
+                RetakeFailed(state, site->id, attack.startStrength, lines);
                 attack.strength = 0;
                 continue;
             }
@@ -4344,6 +4374,7 @@ std::vector<std::string> EnemyTurn(CampaignState& state)
                 state.manpower = std::max(0, state.manpower - cost);
                 lines.push_back(site->name + ", cut off, held on its own against the counterattack (-" +
                                 std::to_string(cost) + " manpower).");
+                RetakeFailed(state, site->id, attack.startStrength, lines);
                 continue;
             }
         }
@@ -4951,8 +4982,10 @@ std::vector<std::string> ScoutPatrols(CampaignState& state)
     std::map<int, bool> wideGap; // (our site: the gap to it wide enough for a Spetsnaz team)
     for (const Site& ours : state.sites)
     {
+        // (nor where too many of his patrols were stopped: he has given up on it)
         if (ours.owner != Side::West ||
-            std::find(state.eastKnows.begin(), state.eastKnows.end(), ours.id) != state.eastKnows.end())
+            std::find(state.eastKnows.begin(), state.eastKnows.end(), ours.id) != state.eastKnows.end() ||
+            GaveUpScouting(state, ours.id))
         {
             continue;
         }
@@ -5553,6 +5586,55 @@ std::vector<std::string> MoveHq(CampaignState& state, bool afterStrike)
     return lines;
 }
 
+bool GaveUpScouting(const CampaignState& state, int siteId)
+{
+    auto it = state.scoutsStopped.find(siteId);
+    return it != state.scoutsStopped.end() && it->second >= ScoutGiveUp;
+}
+
+bool GaveUpSabotage(const CampaignState& state, int assetId)
+{
+    auto it = state.saboteursStopped.find(assetId);
+    return it != state.saboteursStopped.end() && it->second >= SaboteurGiveUp;
+}
+
+bool GaveUpRetaking(const CampaignState& state, int siteId, int men)
+{
+    auto it = state.retakes.find(siteId);
+    return it != state.retakes.end() && it->second.failed > 0 &&
+           (it->second.failed >= RetakeGiveUp || men <= it->second.men);
+}
+
+void RetakeFailed(CampaignState& state, int siteId, int men, std::vector<std::string>& lines)
+{
+    const Site* site = state.FindSite(siteId);
+    if (!site)
+    {
+        return;
+    }
+    CampaignState::Retake& r = state.retakes[siteId];
+    r.failed++;
+    r.men = std::max(r.men, men);
+    if (r.failed >= RetakeGiveUp)
+    {
+        lines.push_back("Papa Bear: " + std::to_string(r.failed) + " counterattacks on " + site->name +
+                        " beaten off: his men there have no stomach for another. He has given up retaking it.");
+    }
+}
+
+// Forgets what he gave up on at a site of ours he holds again.
+void ForgetGivenUp(CampaignState& state)
+{
+    for (const Site& s : state.sites)
+    {
+        if (s.owner != Side::West)
+        {
+            state.scoutsStopped.erase(s.id);
+            state.retakes.erase(s.id);
+        }
+    }
+}
+
 std::vector<std::string> SpetsnazOps(CampaignState& state)
 {
     std::vector<std::string> lines;
@@ -5601,7 +5683,7 @@ std::vector<std::string> SpetsnazOps(CampaignState& state)
     };
     for (const Asset& a : OurAssets(state))
     {
-        if (AssetKnown(state, a))
+        if (AssetKnown(state, a) && !GaveUpSabotage(state, a.id)) // (not what he has given up on)
         {
             known.push_back(a);
             total += weight(a.kind);
@@ -6015,7 +6097,7 @@ std::vector<std::string> EastProngTurn(CampaignState& state)
             Site* site = state.FindSite(id);
             std::vector<std::pair<int, int>> taken;
             const int men = CounterattackForce(state, *site, cap, &taken);
-            if (men < CounterattackMin)
+            if (men < CounterattackMin || GaveUpRetaking(state, id, men))
             {
                 continue;
             }
@@ -6054,7 +6136,8 @@ std::vector<std::string> EastProngTurn(CampaignState& state)
     std::vector<const Site*> ours;
     for (const Site& s : state.sites)
     {
-        if (s.owner == Side::West && s.id != state.baseSiteId && !OutOfReach(state, s.id))
+        if (s.owner == Side::West && s.id != state.baseSiteId && !OutOfReach(state, s.id) &&
+            !GaveUpRetaking(state, s.id, 1 << 20)) // (not where his men have lost heart)
         {
             ours.push_back(&s);
         }
@@ -6362,6 +6445,18 @@ std::string Save(const CampaignState& s)
     o << "landed " << (s.landed ? 1 : 0) << "\n";
     o << "mosttaken " << s.mostTaken << "\n";
     o << "base " << s.baseSiteId << "\n";
+    for (const auto& [id, n] : s.scoutsStopped)
+    {
+        o << "scoutsstopped " << id << " " << n << "\n";
+    }
+    for (const auto& [id, n] : s.saboteursStopped)
+    {
+        o << "saboteursstopped " << id << " " << n << "\n";
+    }
+    for (const auto& [id, r] : s.retakes)
+    {
+        o << "retake " << id << " " << r.failed << " " << r.men << "\n";
+    }
     o << "hq " << s.hqSiteId << " " << s.scudAim << "\n";
     o << "lastcounter " << s.lastCounterattackTurn << "\n";
     o << "hqassets " << s.eastRadioDownUntil << " " << s.eastReinforceSlowUntil << " " << s.westRadioDownUntil << " "
@@ -6630,6 +6725,19 @@ bool Load(const std::string& text, CampaignState& out)
                 ls >> id;
                 s.eastAssets.push_back(id);
             }
+        }
+        else if (key == "scoutsstopped" || key == "saboteursstopped")
+        {
+            int id = -1, n = 0;
+            ls >> id >> n;
+            (key == "scoutsstopped" ? s.scoutsStopped : s.saboteursStopped)[id] = n;
+        }
+        else if (key == "retake")
+        {
+            int id = -1;
+            CampaignState::Retake r;
+            ls >> id >> r.failed >> r.men;
+            s.retakes[id] = r;
         }
         else if (key == "eastknows")
         {
@@ -7032,12 +7140,14 @@ const std::vector<ArmoryItem>& Armory()
         {"carlgustaf", "Carl Gustaf", "The 84 mm recoilless rifle for the demolitions man.", 200, 2, "",
          {"CarlGustavLauncher"}, {}, {}},
         {"stinger", "Stinger", "Shoulder-fired anti-aircraft missiles.", 200, 3, "", {"AALauncher"}, {}, {}},
-        // Delta's crew-served weapons: sent with a mission as Delta once bought
-        // (the M2 and the Stingers are there from the start)
-        {"delta_mortar", "M252 mortar section", "The 81 mm M252 and its crew for Delta: fire missions on call, "
-         "ammunition for four.", 300, 2, "", {}, {}, {}},
-        {"delta_tow", "TOW section", "The TOW launcher and its crew for Delta: anti-tank, overlooking the "
-         "objective.", 400, 3, "", {}, {}, {}},
+        // crew-served weapons for the player's own team to carry in parts and
+        // set up (Delta has its own from the start; Yev 12-07)
+        {"m252", "M252 mortar", "The 81 mm M252 for your team, carried in parts: tube, mount with sight, base "
+         "plate, and the ammunition packs.", 300, 2, "", {"GR_M252Tube", "GR_M252Mount", "GR_M252BasePlate", "GR_M252Ammo"},
+         {}, {}},
+        {"tow", "TOW", "The M220 TOW for your team, carried in parts: traverse with the launch tube, tripod, "
+         "sight and battery, and the missiles.", 400, 3, "", {"GR_TOWTraverse", "GR_TOWTripod", "GR_TOWSight", "GR_TOWMissiles"},
+         {}, {}},
     };
     return items;
 }

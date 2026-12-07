@@ -62,6 +62,29 @@ std::vector<uint8_t> ReadFile(const fs::path& path)
     return std::vector<uint8_t>(std::istreambuf_iterator<char>(in), {});
 }
 
+// A PCM .wav's length in seconds (its data chunk over the fmt chunk's byte
+// rate); 3 when it cannot be read.
+float WavSeconds(const std::vector<uint8_t>& wav)
+{
+    auto u32 = [&](size_t at)
+    { return uint32_t(wav[at]) | uint32_t(wav[at + 1]) << 8 | uint32_t(wav[at + 2]) << 16 | uint32_t(wav[at + 3]) << 24; };
+    uint32_t byteRate = 0;
+    for (size_t at = 12; at + 8 <= wav.size();)
+    {
+        const uint32_t size = u32(at + 4);
+        if (std::memcmp(&wav[at], "fmt ", 4) == 0 && at + 20 <= wav.size())
+        {
+            byteRate = u32(at + 16);
+        }
+        else if (std::memcmp(&wav[at], "data", 4) == 0 && byteRate > 0)
+        {
+            return float(size) / float(byteRate);
+        }
+        at += 8 + size + (size & 1);
+    }
+    return 3.0f;
+}
+
 std::string Lower(std::string s)
 {
     std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
@@ -2943,6 +2966,7 @@ struct StatePlan
     std::string stockRtm;        // a vehicle pose: the stock animation, retargeted (RetargetRtm)
     // the part of the animation it plays (fractions; a throw is two states)
     float from = 0, to = 1;
+    bool holdPeak = false; // keep only the pose furthest from its first (a peek's lean, held)
 };
 
 // States with an animation of their own in Ghost Recon: stance changes, raising
@@ -2957,6 +2981,7 @@ struct SpecialState
     bool travel;
     float rate;
     const char* hands = nullptr; // upper body from another animation
+    bool holdPeak = false;       // StatePlan::holdPeak
 };
 
 const SpecialState SpecialStates[] = {
@@ -3031,6 +3056,14 @@ const SpecialState SpecialStates[] = {
     {"GRHandGunStandIdleE", "2023_tum_idle_pst_e", false, false, false, 1},
     {"GRHandGunCrouchIdleA", "2069_tcm_idle_pst_a", false, false, false, 1},
     {"GRHandGunCrouchIdleB", "2070_tcm_idle_pst_b", false, false, false, 1},
+    // leaning out (Q / E, AddLeanMoves): Ghost Recon's peeks, standing,
+    // kneeling and prone, each held at its furthest
+    {"GRCombatLeanL", "2030_tum_pk_l", true, false, false, 1, nullptr, true},
+    {"GRCombatLeanR", "2031_tum_pk_r", true, false, false, 1, nullptr, true},
+    {"GRCrouchLeanL", "2086_tcm_pk_l", true, false, false, 1, nullptr, true},
+    {"GRCrouchLeanR", "2087_tcm_pk_r", true, false, false, 1, nullptr, true},
+    {"GRLyingLeanL", "2131_tpa_pk_l", true, false, false, 1, nullptr, true},
+    {"GRLyingLeanR", "2132_tpa_pk_r", true, false, false, 1, nullptr, true},
     // relaxed (aware, weapon lowered)
     {"CombatRelaxed", "089_tsm_base", true, false, false, 1},
     {"CombatRelaxedStill", "089_tsm_idle2", true, false, false, 1},
@@ -3216,6 +3249,7 @@ StatePlan PlanState(const std::string& state)
             plan.hands = special.hands ? special.hands : "";
             plan.travel = special.travel;
             plan.rate = special.rate;
+            plan.holdPeak = special.holdPeak;
             plan.weapons.rifleInHands = special.rifleInHands;
             plan.weapons.launcherInHands = special.launcherInHands;
             if (std::string(special.legs).rfind("089_tsm", 0) == 0)
@@ -3667,6 +3701,38 @@ void AddIdleMoves(std::vector<std::string>& lines)
             states.push_back("\t\t};");
         }
         FindMoveState(lines, set.stance, open, close);
+        lines.insert(lines.begin() + close + 1, states.begin(), states.end());
+    }
+}
+
+// Leaning out (Yev 12-07): GR<stance>Lean<L|R>, Ghost Recon's peeks held
+// (SpecialStates), each a state of its stance's (its actions: moving or
+// changing stance goes on from it as from the stance) blended to and from the
+// stance; the engine plays it in place of the stance while Q or E is held,
+// the soldier still (SoldierOldActions).
+void AddLeanMoves(std::vector<std::string>& lines)
+{
+    for (const char* stance : {"Combat", "Crouch", "Lying"})
+    {
+        size_t open = 0, close = 0;
+        if (!FindMoveState(lines, stance, open, close))
+        {
+            throw std::runtime_error(std::string("no move state ") + stance);
+        }
+        std::vector<std::string> states;
+        for (const char* side : {"L", "R"})
+        {
+            const std::string name = std::string("GR") + stance + "Lean" + side;
+            states.push_back("\t\tclass " + name + ": " + stance);
+            states.push_back("\t\t{");
+            states.push_back("\t\t\tlooped=1;");
+            states.push_back("\t\t\tequivalentTo=\"" + name + "\";");
+            states.push_back("\t\t\tvariantsAI[]={};");
+            states.push_back("\t\t\tvariantsPlayer[]={};");
+            states.push_back(std::string("\t\t\tinterpolateWith[]={\"") + stance + "\",1};");
+            states.push_back("\t\t\tinterpolationSpeed=4;");
+            states.push_back("\t\t};");
+        }
         lines.insert(lines.begin() + close + 1, states.begin(), states.end());
     }
 }
@@ -4600,7 +4666,7 @@ std::string MakeMovesConfig(const std::vector<std::string>& lines, const std::ma
                     if (!speedWritten)
                     {
                         auto d = durations.find(plan->rtm);
-                        if (d != durations.end() && !plan->holdEnd)
+                        if (d != durations.end() && !plan->holdEnd && !plan->holdPeak)
                         {
                             out << indent << "speed=" << -d->second / (IsMovementState(state) ? MoveAnimSpeed : 1.0f)
                                 << ";\n";
@@ -4665,7 +4731,7 @@ std::string MakeMovesConfig(const std::vector<std::string>& lines, const std::ma
                 {
                     float speed = std::strtof(t.c_str() + 6, nullptr);
                     auto d = durations.find(plan->rtm);
-                    if (std::fabs(speed) < 1e5f && d != durations.end() && !plan->holdEnd)
+                    if (std::fabs(speed) < 1e5f && d != durations.end() && !plan->holdEnd && !plan->holdPeak)
                     {
                         out << "\t\t\tspeed=" << -d->second / (IsMovementState(state) ? MoveAnimSpeed : 1.0f)
                             << ";\n";
@@ -5288,8 +5354,10 @@ struct WeaponPool
 #define GR_EAST_LAUNCHERS R"("GR_RPG29","RPGLauncher","AT4Launcher","9K32Launcher")"
 #define GR_RES_LAUNCHERS R"("RPGLauncher","LAWLauncher","GR_RPG29")"
 // the crew-served weapons' loads (BuildCrewServedParts): the Carl Gustav
-// assistant's rounds, the M2's three parts
-#define GR_WEST_CREW R"("GR_CarlGustavRounds","GR_M2Receiver","GR_M2Tripod","GR_M2Ammo")"
+// assistant's rounds, the M2's, the M252's and the TOW's parts (the last two bought in the campaign's armory)
+#define GR_WEST_CREW R"("GR_CarlGustavRounds","GR_M2Receiver","GR_M2Tripod","GR_M2Ammo",)" \
+    R"("GR_M252Tube","GR_M252Mount","GR_M252BasePlate","GR_M252Ammo",)" \
+    R"("GR_TOWTraverse","GR_TOWTripod","GR_TOWSight","GR_TOWMissiles")"
 const WeaponPool WeaponPools[] = {
     {"West", "Rifleman",
      R"("GR_M16","GR_M4","GR_M4CCO","GR_M16GL","GR_SA80","GR_OICW","GR_OICWGL","GR_MP5","GR_MP5SD")", GR_WEST_PISTOLS,
@@ -16436,7 +16504,7 @@ void BuildFoliage(const fs::path& grDir, const fs::path& cwaDir, const fs::path&
 // category in CfgGhostReconVoices.
 struct VoiceSet
 {
-    const char* mod;    // under Mods: Origmiss, Mp2 (Desert Siege)
+    const char* mod;    // under Mods: Origmiss only (the main game's voices; Yev 12-07)
     const char* folder; // under its Sound
     const char* prefix; // file prefix, also the voice's name
 };
@@ -16444,13 +16512,12 @@ const VoiceSet VoiceSets[] = {{"Origmiss", "M_Voice_1", "tm1"},
                               {"Origmiss", "M_Voice_2", "tm2"},
                               {"Origmiss", "M_Voice_3", "tmp"},
                               {"Origmiss", "Russian_Voice", "em1"},
-                              {"Mp2", "Russian_voice", "ec1"},
                               // the woman's (Galinsky's, the Resistance's hunter; Yev 12-06)
                               {"Origmiss", "F_Voice_1", "tf1"}};
 // Voices soldiers get, by squad slot (engine side): the three men of the US
 // squad, and the Russian.
 const char* const USVoices = "\t\tgrVoices[]={\"tm1\",\"tm2\",\"tmp\"};\n";
-const char* const RussianVoices = "\t\tgrVoices[]={\"em1\",\"ec1\"};\n";
+const char* const RussianVoices = "\t\tgrVoices[]={\"em1\"};\n";
 
 std::string BuildVoices(const fs::path& grDir, const fs::path& staging)
 {
@@ -16544,6 +16611,31 @@ std::string BuildVoices(const fs::path& grDir, const fs::path& staging)
             }
             cfg << "};\n";
         }
+        // the mission openings, by Ghost Recon mission: one man says
+        // <voice>_start<N>-1, another answers -2 (engine: the campaign's
+        // opening, after HQ's radio); each with its length in seconds
+        cfg << "\t\tclass startLines\n\t\t{\n";
+        for (int m = 1; m <= 15; m++)
+        {
+            std::ostringstream entry;
+            bool both = true;
+            for (int part = 1; part <= 2 && both; part++)
+            {
+                const std::string name =
+                    std::string(voice.prefix) + "_start" + std::to_string(m) + "-" + std::to_string(part) + ".wav";
+                const fs::path path = folder / name;
+                both = fs::exists(path);
+                if (both)
+                {
+                    entry << (part > 1 ? "," : "") << "\"\\gr\\v\\" << name << "\"," << WavSeconds(ReadFile(path));
+                }
+            }
+            if (both)
+            {
+                cfg << "\t\t\tm" << m << "[]={" << entry.str() << "};\n";
+            }
+        }
+        cfg << "\t\t};\n";
         cfg << "\t};\n";
     }
     cfg << "};\n";
@@ -27421,6 +27513,7 @@ void SetupMod(CLI::App& gr)
                 }
                 AddHandGunMoves(lines);
                 AddIdleMoves(lines);
+                AddLeanMoves(lines);
                 AddLauncherMoves(lines);
                 AddDeathMoves(lines);
                 AppendAddonMoves(lines, cwaDir, stagingRoot);
@@ -28084,6 +28177,35 @@ void SetupMod(CLI::App& gr)
                         last.time = 0;
                         rtm.phases = {last};
                     }
+                    if (plan.holdPeak && rtm.phases.size() > 1)
+                    {
+                        // (a peek leans out and back: its pose furthest from the
+                        // first, every bone's matrix together, is the lean)
+                        const GR::RtmPhase& first = rtm.phases.front();
+                        size_t peak = 0;
+                        float most = -1;
+                        for (size_t p = 0; p < rtm.phases.size(); p++)
+                        {
+                            float d = 0;
+                            const auto& ms = rtm.phases[p].matrices;
+                            for (size_t b = 0; b < ms.size() && b < first.matrices.size(); b++)
+                            {
+                                for (size_t e = 0; e < std::size(ms[b].m); e++)
+                                {
+                                    const float x = ms[b].m[e] - first.matrices[b].m[e];
+                                    d += x * x;
+                                }
+                            }
+                            if (d > most)
+                            {
+                                most = d;
+                                peak = p;
+                            }
+                        }
+                        GR::RtmPhase held = rtm.phases[peak];
+                        held.time = 0;
+                        rtm.phases = {held};
+                    }
                     if (plan.from > 0 || plan.to < 1)
                     {
                         // a part of it (phase times run 0..1): its frames, retimed
@@ -28218,7 +28340,9 @@ void SetupMod(CLI::App& gr)
                                "STR_USRACT_TEAM_BOUND,Teams: bound to where I look\n"
                                "STR_USRACT_TEAM_CHARLIE,Select Charlie team\n"
                                "STR_USRACT_SIGHT_RANGE_UP,Sight range up (100 m)\n"
-                               "STR_USRACT_SIGHT_RANGE_DOWN,Sight range down (100 m)\n";
+                               "STR_USRACT_SIGHT_RANGE_DOWN,Sight range down (100 m)\n"
+                               "STR_USRACT_LEAN_LEFT,Lean left\n"
+                               "STR_USRACT_LEAN_RIGHT,Lean right\n";
                 }
 
                 // Weapons.

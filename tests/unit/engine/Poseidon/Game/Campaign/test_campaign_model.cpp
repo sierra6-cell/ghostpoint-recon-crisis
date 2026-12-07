@@ -2626,3 +2626,41 @@ TEST_CASE("Campaign: HQ assets: his found by recon, raided or shelled; each loss
     CHECK(back.eastReinforceSlowUntil == s.eastReinforceSlowUntil);
     CHECK(back.eastHqLost == 1);
 }
+
+TEST_CASE("Campaign: the enemy gives up scouting, sabotage and retaking where he keeps failing", "[campaign]")
+{
+    CampaignState s = Front();
+    // recon patrols: after ScoutGiveUp stopped going to Base
+    s.scoutsStopped[1] = ScoutGiveUp - 1;
+    CHECK_FALSE(GaveUpScouting(s, 1));
+    s.scoutsStopped[1] = ScoutGiveUp;
+    CHECK(GaveUpScouting(s, 1));
+    // saboteurs: after SaboteurGiveUp stopped going for an asset
+    s.saboteursStopped[7] = SaboteurGiveUp;
+    CHECK(GaveUpSabotage(s, 7));
+    CHECK_FALSE(GaveUpSabotage(s, 8));
+    // counterattacks: once beaten off, only a bigger one comes; after
+    // RetakeGiveUp none
+    std::vector<std::string> lines;
+    CHECK_FALSE(GaveUpRetaking(s, 1, 10));
+    RetakeFailed(s, 1, 12, lines);
+    CHECK(GaveUpRetaking(s, 1, 12));
+    CHECK_FALSE(GaveUpRetaking(s, 1, 16));
+    CHECK(lines.empty());
+    RetakeFailed(s, 1, 16, lines);
+    CHECK(GaveUpRetaking(s, 1, 24));
+    CHECK(lines.size() == 1);
+    // saved
+    CampaignState back;
+    REQUIRE(Load(Save(s), back));
+    CHECK(GaveUpScouting(back, 1));
+    CHECK(GaveUpSabotage(back, 7));
+    CHECK(back.retakes[1].failed == 2);
+    CHECK(back.retakes[1].men == 16);
+    CHECK(Save(back) == Save(s));
+    // the site his again: forgotten
+    s.sites[0].owner = Side::East;
+    ForgetGivenUp(s);
+    CHECK_FALSE(GaveUpScouting(s, 1));
+    CHECK_FALSE(GaveUpRetaking(s, 1, 8));
+}
