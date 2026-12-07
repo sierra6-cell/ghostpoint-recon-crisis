@@ -13,6 +13,7 @@
 namespace Poseidon
 {
 class AIUnit;
+class AIGroup;
 
 namespace GhostReconVoice
 {
@@ -42,8 +43,14 @@ enum class Bark
     ManDown,
     Grenade,
     Spotted,
+    Detected, // the enemy has seen us: "We've been made" (SquadDetected)
 };
 void Say(const AIUnit* unit, Vector3Par at, Bark bark);
+
+// The enemy has made out a man of `group` (the player's squad) at `where`:
+// the man of it nearest him, not the player, says so in his Ghost Recon voice
+// ("We've been made", <voice>_detected); once every 90 s at most a squad.
+void SquadDetected(const AIGroup* group, Vector3Par where);
 
 // A mission's opening, Ghost Recon's: `unit` says line `part` (1, or 2 the
 // answer) of Ghost Recon mission `mission`'s pair (<voice>_start<N>-<part>,

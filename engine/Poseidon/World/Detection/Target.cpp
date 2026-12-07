@@ -1388,6 +1388,14 @@ void EntityAI::TrackTargets(TargetList& res, AIUnit* unit, int canSee, bool init
                 group->GetCenter()->IsEnemy(target->side))
             {
                 GhostReconVoice::Say(unit, Position() + VUp * 1.6f, GhostReconVoice::Bark::Spotted);
+                // a man of the player's squad made out: the squad knows it
+                // ("We've been made": Ghost Recon's _detected lines)
+                const AIUnit* seen = ai->CommanderUnit();
+                const AIGroup* theirs = seen ? seen->GetGroup() : nullptr;
+                if (theirs && theirs->IsAnyPlayerGroup())
+                {
+                    GhostReconVoice::SquadDetected(theirs, ai->Position());
+                }
             }
             target->sideChecked = true;
             target->sideAccuracy = newSideAccuracy;
