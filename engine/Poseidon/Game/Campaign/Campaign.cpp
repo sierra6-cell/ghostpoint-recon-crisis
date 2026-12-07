@@ -11156,6 +11156,46 @@ void SyncSquad()
             it = s_soldierUnit.erase(it);
         }
     }
+    // numbered by fire team (Yev 12-07): after the leader Alpha-1's men, then
+    // Alpha-2's, then Alpha-3's; the squad made again when its numbers are not so
+    std::vector<const RosterEntry*> order;
+    for (int team = 1; team <= 3; team++)
+    {
+        for (const RosterEntry& r : s_state.roster)
+        {
+            if (r.team == team && !r.leader)
+            {
+                order.push_back(&r);
+            }
+        }
+    }
+    {
+        const int playerId = player->Brain() ? player->Brain()->ID() : 1;
+        int expect = 1;
+        bool numbered = true;
+        for (const RosterEntry* r : order)
+        {
+            expect += expect == playerId ? 1 : 0;
+            auto it = s_soldierUnit.find(r->id);
+            Person* man = it != s_soldierUnit.end() && keep.count(it->second.GetLink()) ? dyn_cast<Person>(it->second.GetLink())
+                                                                                       : nullptr;
+            AIUnit* unit = man ? man->Brain() : nullptr;
+            numbered = numbered && unit && unit->ID() == expect;
+            expect++;
+        }
+        if (!numbered)
+        {
+            for (const RosterEntry* r : order)
+            {
+                auto it = s_soldierUnit.find(r->id);
+                if (it != s_soldierUnit.end())
+                {
+                    keep.erase(it->second.GetLink());
+                    s_soldierUnit.erase(it);
+                }
+            }
+        }
+    }
     for (int id = 1; id <= MAX_UNITS_PER_GROUP; id++)
     {
         AIUnit* unit = group->UnitWithID(id);
@@ -11170,12 +11210,13 @@ void SyncSquad()
         s_soldierUnit[leader->id] = OLink<EntityAI>(player);
         player->GetInfo()._name = leader->name.c_str();
     }
-    // the others out with a team: made where they are not yet
+    // the others out with a team: made where they are not yet, in team order
     const Vector3 at = player->Position();
     int n = 0;
-    for (const RosterEntry& r : s_state.roster)
+    for (const RosterEntry* rp : order)
     {
-        if (r.team <= 0 || r.leader || s_soldierUnit.count(r.id))
+        const RosterEntry& r = *rp;
+        if (s_soldierUnit.count(r.id))
         {
             continue;
         }
@@ -13351,29 +13392,16 @@ void Draw()
                                                                       "a TOW: anti-tank, overlooking the objective"};
                     ImGui::SameLine();
                     ImGui::SetNextItemWidth(260);
-                    // (the mortar and the TOW once bought in the armory)
-                    auto owned = [](int k)
-                    {
-                        return k == int(DeltaKind::Mortar) ? Unlocked(s_state, "delta_mortar")
-                               : k == int(DeltaKind::TOW)  ? Unlocked(s_state, "delta_tow")
-                                                           : true;
-                    };
-                    if (!owned(o.deltaKind))
-                    {
-                        s_offers[i].deltaKind = int(DeltaKind::M2);
-                    }
+                    // (all of them Delta's from the start; Yev 12-07: only the
+                    // player's own team buys the mortar and the TOW)
                     if (ImGui::BeginCombo("##deltakind", kinds[std::clamp(s_offers[i].deltaKind, 0, DeltaKindCount - 1)]))
                     {
                         for (int k = 0; k < DeltaKindCount; k++)
                         {
-                            ImGui::BeginDisabled(!owned(k));
-                            const std::string label =
-                                std::string(kinds[k]) + (owned(k) ? "" : " (the armory sells it)");
-                            if (ImGui::Selectable(label.c_str(), k == s_offers[i].deltaKind))
+                            if (ImGui::Selectable(kinds[k], k == s_offers[i].deltaKind))
                             {
                                 s_offers[i].deltaKind = k;
                             }
-                            ImGui::EndDisabled();
                         }
                         ImGui::EndCombo();
                     }

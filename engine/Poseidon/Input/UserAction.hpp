@@ -27,6 +27,8 @@ UAMoveForward, UAMoveBack, UATurnLeft, UATurnRight, UAMoveUp, UAMoveDown, UAMove
     UATeamHold, UATeamAdvance, UATeamRegroup, UATeamRules, UATeamBound, UATeamCharlie,
     // the sights' range (iron sights and plain scopes): up or down 100 m
     UASightRangeUp, UASightRangeDown,
+    // leaning out (Ghost Recon's peeks), on foot
+    UALeanLeft, UALeanRight,
 #if _ENABLE_CHEATS
     UACheat1, UACheat2,
 #endif

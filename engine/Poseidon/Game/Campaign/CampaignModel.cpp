@@ -7032,12 +7032,14 @@ const std::vector<ArmoryItem>& Armory()
         {"carlgustaf", "Carl Gustaf", "The 84 mm recoilless rifle for the demolitions man.", 200, 2, "",
          {"CarlGustavLauncher"}, {}, {}},
         {"stinger", "Stinger", "Shoulder-fired anti-aircraft missiles.", 200, 3, "", {"AALauncher"}, {}, {}},
-        // Delta's crew-served weapons: sent with a mission as Delta once bought
-        // (the M2 and the Stingers are there from the start)
-        {"delta_mortar", "M252 mortar section", "The 81 mm M252 and its crew for Delta: fire missions on call, "
-         "ammunition for four.", 300, 2, "", {}, {}, {}},
-        {"delta_tow", "TOW section", "The TOW launcher and its crew for Delta: anti-tank, overlooking the "
-         "objective.", 400, 3, "", {}, {}, {}},
+        // crew-served weapons for the player's own team to carry in parts and
+        // set up (Delta has its own from the start; Yev 12-07)
+        {"m252", "M252 mortar", "The 81 mm M252 for your team, carried in parts: tube, mount with sight, base "
+         "plate, and the ammunition packs.", 300, 2, "", {"GR_M252Tube", "GR_M252Mount", "GR_M252BasePlate", "GR_M252Ammo"},
+         {}, {}},
+        {"tow", "TOW", "The M220 TOW for your team, carried in parts: traverse with the launch tube, tripod, "
+         "sight and battery, and the missiles.", 400, 3, "", {"GR_TOWTraverse", "GR_TOWTripod", "GR_TOWSight", "GR_TOWMissiles"},
+         {}, {}},
     };
     return items;
 }

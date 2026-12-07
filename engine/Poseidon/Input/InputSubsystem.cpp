@@ -1282,6 +1282,8 @@ UserActionDesc* InputSubsystem::GetUserActionDesc()
         UserActionDesc("TeamCharlie", IDS_USRACT_TEAM_CHARLIE, -1, -1), // also on the map screen
         UserActionDesc("SightRangeUp", IDS_USRACT_SIGHT_RANGE_UP, -1, -1), // (down the sights the mouse wheel)
         UserActionDesc("SightRangeDown", IDS_USRACT_SIGHT_RANGE_DOWN, -1, -1),
+        UserActionDesc("LeanLeft", IDS_USRACT_LEAN_LEFT, -1, -1), // (on foot Q: ContextControlsConfig)
+        UserActionDesc("LeanRight", IDS_USRACT_LEAN_RIGHT, -1, -1), // (on foot E)
 #if _ENABLE_CHEATS
         UserActionDesc("Cheat1", IDS_USRACT_CHEAT_1, SDL_SCANCODE_RGUI, -1),
         UserActionDesc("Cheat2", IDS_USRACT_CHEAT_2, SDL_SCANCODE_RALT, -1),

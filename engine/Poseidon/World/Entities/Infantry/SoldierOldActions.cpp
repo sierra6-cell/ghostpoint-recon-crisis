@@ -781,6 +781,33 @@ void Soldier::KeyboardPilot(float deltaT, SimulationImportance prec)
 
     MoveId moveWanted = map ? map->GetAction(selAction) : GetDefaultMove();
 
+    // Leaning out (Q / E on foot; Yev 12-07): standing still with the rifle,
+    // kneeling or prone, the stance's lean (Ghost Recon's peek, held: the gr
+    // mod's GR<stance>Lean<L|R> states, in place of the stance's own). A soldier
+    // whose moves have none (the stock ones) does not lean.
+    if (selAction == ManActStop && !forceAction && map && moveWanted != MoveIdNone)
+    {
+        const int lean = (input.GetAction(UALeanRight) > 0 ? 1 : 0) - (input.GetAction(UALeanLeft) > 0 ? 1 : 0);
+        if (lean != 0)
+        {
+            const char* name = Type()->GetMoveName(moveWanted);
+            const char* stance = !name                         ? nullptr
+                                 : !stricmp(name, "Combat") ? "Combat"
+                                 : !stricmp(name, "Crouch") ? "Crouch"
+                                 : !stricmp(name, "Lying")  ? "Lying"
+                                                            : nullptr;
+            if (stance)
+            {
+                const MoveId leanMove =
+                    Type()->GetMoveId(RStringB(RString("GR") + RString(stance) + RString(lean < 0 ? "LeanL" : "LeanR")));
+                if (leanMove != MoveIdNone)
+                {
+                    moveWanted = leanMove;
+                }
+            }
+        }
+    }
+
     if (_forceMove.id != MoveIdNone)
     {
         SetMoveQueue(_forceMove, prec <= SimulateVisibleFar);
