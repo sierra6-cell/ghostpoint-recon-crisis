@@ -1,6 +1,7 @@
 #include <Poseidon/AI/GhostReconVoice.hpp>
 
 #include <Poseidon/AI/AI.hpp>
+#include <Poseidon/AI/AIGroup.hpp>
 #include <Poseidon/Core/Global.hpp>
 #include <Poseidon/IO/ParamFile/ParamFile.hpp>
 #include <Poseidon/IO/ParamFileExt.hpp>
@@ -38,11 +39,13 @@ const SentenceLines Table[] = {
     {"SentJoinCompleted", {"path_end"}},
     {"SentCommandFailed", {"path_off"}},
     {"SentDestinationUnreacheable", {"path_off", "blocked_water"}},
-    {"SentEnemyDetected", {"detect_generic", "detected"}},
-    {"SentEnemyDetectedFar", {"detect_generic", "detected"}},
-    {"SentEnemyDetectedSimple", {"detect_generic", "detected"}},
-    {"SentEnemyDetectedSimpleFar", {"detect_generic", "detected"}},
-    {"SentContact", {"detected", "detect_generic"}},
+    // (our men seeing the enemy: detect_generic, "Enemy sighted", "Contact";
+    // "detected", "We've been made", is for the enemy seeing us: SquadDetected)
+    {"SentEnemyDetected", {"detect_generic"}},
+    {"SentEnemyDetectedFar", {"detect_generic"}},
+    {"SentEnemyDetectedSimple", {"detect_generic"}},
+    {"SentEnemyDetectedSimpleFar", {"detect_generic"}},
+    {"SentContact", {"detect_generic"}},
     {"SentUnderFire", {"underfire_light", "underfire_heavy", "curse"}},
     {"SentObjectDestroyed", {"enemy_killed_generic"}},
     {"SentObjectDestroyedUnknown", {"enemy_killed_generic"}},
@@ -192,13 +195,15 @@ void Say(const AIUnit* unit, Vector3Par at, Bark bark)
     static const char* const DyingLines[] = {"killed_self", "killed", nullptr};
     static const char* const ManDownLines[] = {"killed_team", "curse", nullptr};
     static const char* const GrenadeLines[] = {"grenade", nullptr};
-    static const char* const SpottedLines[] = {"detect_generic", "detected", "detect_guard", nullptr};
+    static const char* const SpottedLines[] = {"detect_generic", "detect_guard", nullptr};
+    static const char* const DetectedLines[] = {"detected", nullptr};
     const char* const* lines = bark == Bark::UnderFire ? UnderFireLines
                                : bark == Bark::Pinned  ? PinnedLines
                                : bark == Bark::Wounded ? WoundedLines
                                : bark == Bark::Dying   ? DyingLines
                                : bark == Bark::ManDown ? ManDownLines
                                : bark == Bark::Grenade ? GrenadeLines
+                               : bark == Bark::Detected ? DetectedLines
                                                        : SpottedLines;
     // a man every few seconds at most, and one man at a time (his dying
     // breath always)
@@ -228,6 +233,45 @@ void Say(const AIUnit* unit, Vector3Par at, Bark bark)
         anyone = now;
         GSoundScene->OpenAndPlayOnce(file, at, VZero, 1.0f, GRandGen.PlusMinus(1, 0.03f));
         return;
+    }
+}
+
+void SquadDetected(const AIGroup* group, Vector3Par where)
+{
+    if (!group)
+    {
+        return;
+    }
+    // once a minute and a half at most for a squad (he makes out its men one
+    // by one: one call for all of them)
+    static std::unordered_map<const AIGroup*, float> last;
+    const float now = Glob.time.toFloat();
+    auto it = last.find(group);
+    if (it != last.end() && now - it->second < 90.0f)
+    {
+        return;
+    }
+    if (last.size() > 256)
+    {
+        last.clear();
+    }
+    // the man of his nearest the one seen (not the player: he says nothing)
+    const AIUnit* speaker = nullptr;
+    float best = Square(150.0f);
+    for (int i = 1; i <= MAX_UNITS_PER_GROUP; i++)
+    {
+        const AIUnit* unit = group->UnitWithID(i);
+        if (unit && !unit->IsAnyPlayer() && unit->GetLifeState() == AIUnit::LSAlive && VoicesOf(unit) &&
+            unit->Position().Distance2(where) < best)
+        {
+            best = unit->Position().Distance2(where);
+            speaker = unit;
+        }
+    }
+    if (speaker && Line(speaker, "detected").GetLength() > 0)
+    {
+        last[group] = now;
+        Say(speaker, speaker->Position() + VUp * 1.6f, Bark::Detected);
     }
 }
 
