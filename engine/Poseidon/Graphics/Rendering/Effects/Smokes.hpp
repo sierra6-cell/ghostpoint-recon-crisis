@@ -383,6 +383,10 @@ class SmokeSource: public CloudletSource
 	// overlapping rather than flying apart into clumps)
 	void SetRise(float up, float spread) {_speed[1] = up; _spread = spread;}
 	float _spread = 1;
+	// (a column: its puffs born within `across` of the source sideways (1 as it
+	// was), carried by `wind` of the wind (0.5 as it was))
+	void SetColumn(float across, float wind) {_across = across; _wind = wind;}
+	float _across = 1, _wind = 0.5f;
 	void SetSourceSize(float sourceSize)
 	{
 		_sourceSize = sourceSize;
