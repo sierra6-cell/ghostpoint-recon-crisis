@@ -1361,7 +1361,8 @@ bool UnknownNear(AIGroup* group, Vector3Par from, Vector3& at)
 }
 
 // An enemy's IR laser seen by one of `men` wearing his night vision goggles
-// (the beam's first stretch in his sight, within EffectTuning::LaserSeenRange):
+// (the beam's first stretch in his sight, within EffectTuning::LaserSeenRange),
+// or his light (Man::ShownLight; an infrared one only through goggles):
 // about where it came from (off by up to LaserSeenGuess).
 bool LaserSeen(AIGroup* group, const std::vector<AIUnit*>& men, Vector3& at)
 {
@@ -1374,19 +1375,38 @@ bool LaserSeen(AIGroup* group, const std::vector<AIUnit*>& men, Vector3& at)
     for (AIUnit* u : men)
     {
         Man* watcher = dyn_cast<Man>(u->GetPerson());
-        if (!watcher || !watcher->IsNVWanted())
+        if (!watcher)
         {
             continue;
         }
+        const bool goggles = watcher->IsNVWanted();
         const Vector3 eye = watcher->Position() + VUp * 1.6f;
         for (int i = 0; i < GWorld->NVehicles(); i++)
         {
             const Man* other = dyn_cast<Man>(GWorld->GetVehicle(i));
-            Vector3 from, to;
             if (!other || other == watcher || !center->IsEnemy(other->GetTargetSide()) ||
-                other->Position().Distance2(eye) > Square(LaserSeenRange) || !other->LaserBeam(from, to))
+                other->Position().Distance2(eye) > Square(LaserSeenRange))
             {
                 continue;
+            }
+            // his laser (through goggles), or his light (Yev 12-08): a white or
+            // red one seen by anyone, an infrared one through goggles; each as
+            // far as it shows
+            Vector3 from, to;
+            if (!(goggles && other->LaserBeam(from, to)))
+            {
+                Vector3 pos, dir;
+                const Man::GearLight light = other->ShownLight(pos, dir);
+                const float range = light == Man::GearLight::White ? FlashlightSeenRange
+                                    : light == Man::GearLight::Red ? RedLightSeenRange
+                                    : Man::Infrared(light) && goggles ? IRLightSeenRange
+                                                                      : 0.0f;
+                if (range <= 0 || other->Position().Distance2(eye) > Square(range))
+                {
+                    continue;
+                }
+                from = other->PositionModelToWorld(pos);
+                to = from + other->DirectionModelToWorld(dir) * 16.0f;
             }
             // a point a few metres down the beam, in sight
             const Vector3 along = from + (to - from).Normalized() * std::min(8.0f, from.Distance(to) * 0.5f);
@@ -1602,13 +1622,13 @@ void DrillThink(AIGroup* group, GroupState& gs, const std::vector<AIUnit*>& men,
             }
             else if (Vector3 laser; gs.drill == Drill::None && now > gs.laserRest && LaserSeen(group, men, laser))
             {
-                // a laser through their goggles: on alert, and go and look where it was
+                // a laser through their goggles, or a light: on alert, and go and look where it was
                 gs.drillHome = centre;
                 gs.drillEnemy = laser;
                 gs.laserRest = now + EffectTuning::LaserSeenRest;
                 gs.drillRest = now + 300;
                 group->SetCombatModeMajor(CMAware);
-                LOG_INFO(AI, "UnderFire: {} saw a laser {:.0f} m off: on alert, searching", (const char*)group->GetDebugName(),
+                LOG_INFO(AI, "UnderFire: {} saw a laser or light {:.0f} m off: on alert, searching", (const char*)group->GetDebugName(),
                          centre.DistanceXZ(laser));
                 EnterDrill(group, gs, Drill::Search, men, now);
             }

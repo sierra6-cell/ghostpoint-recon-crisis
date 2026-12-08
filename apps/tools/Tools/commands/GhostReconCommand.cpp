@@ -1864,6 +1864,26 @@ GR::Model ReadBlend(const fs::path& blend, const fs::path& work,
             model.points.push_back(point);
         }
     }
+    // an attachment Blender renamed on a copy ("att_ub_foregrip.001", Yev's
+    // M4.blend 12-08): its own name back, if no other part has it
+    for (auto& obj : model.objects)
+    {
+        const size_t dot = obj.name.size() > 4 ? obj.name.size() - 4 : std::string::npos;
+        if (Lower(obj.name).rfind("att_", 0) != 0 || dot == std::string::npos || obj.name[dot] != '.' ||
+            !std::all_of(obj.name.begin() + static_cast<std::ptrdiff_t>(dot) + 1, obj.name.end(),
+                         [](char c) { return c >= '0' && c <= '9'; }))
+        {
+            continue;
+        }
+        const std::string plain = obj.name.substr(0, dot);
+        const bool taken = std::any_of(model.objects.begin(), model.objects.end(),
+                                       [&](const auto& o) { return Lower(o.name) == Lower(plain); });
+        if (!taken)
+        {
+            std::cout << "  " << blend.filename().string() << ": " << obj.name << " taken as " << plain << std::endl;
+            obj.name = plain;
+        }
+    }
     // vertices no face uses (left over from editing) left out: one stray point
     // far off would stretch the model's bounds
     for (auto& obj : model.objects)
@@ -18903,7 +18923,14 @@ const std::vector<AttachmentSlot> RifleSlots = {
       {"g", "M203", {"att_ub_m203"}},
       // (special forces only)
       {"k", "MasterKey", {"att_ub_masterkey", "att_ob_heatshield"}, nullptr, "BlackOps"}}},
-    {"Rail", {{"", "None", {"att_leftbarrel_heatshield", "att_leftbarrel_shield"}}, {"l", "PEQ-2", {"att_leftbarrel_peq"}}}},
+    // (the PEQ-2 or a flashlight on the left rail, Yev 12-08: white, red or
+    // infrared, all to anyone from the start)
+    {"Rail",
+     {{"", "None", {"att_leftbarrel_heatshield", "att_leftbarrel_shield"}},
+      {"l", "PEQ-2", {"att_leftbarrel_peq"}},
+      {"w", "Flashlight", {"att_leftbarrel_flashlight"}, "\t\tflashlight=1;\n"},
+      {"e", "Flashlight (red)", {"att_leftbarrel_flashlight"}, "\t\tflashlight=2;\n"},
+      {"x", "Flashlight (IR)", {"att_leftbarrel_flashlight"}, "\t\tflashlight=3;\n"}}},
     {"Magazine", {{"", "Single", {"magazine_stanag"}}, {"d", "Double", {"magazine_doublemag"}}}}};
 // The scoped rifles and the M240 (the user's M24, SR-25, M82A1 and M240
 // .blends): their own sights or an ACOG or AN/PVS-4; the M24's and SR-25's

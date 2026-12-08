@@ -300,6 +300,13 @@ constexpr float ComGunRange = 1200.0f, ComGunSeen = 10.0f, ComGunStay = 15.0f;
 // night (NightEffect over IRNight) with the headlights off, seen only through
 // night vision.
 constexpr float IRNight = 0.5f, IRBrightness = 1.2f, IRAngle = 0.35f;
+// A weapon's flashlight (Yev 12-08: white, red or infrared) and the IR
+// illuminator on a soldier's goggles: their brightness (as the reflectors'),
+// the size of the glow drawn at the lamp, and how far off an enemy notices one
+// (the infrared ones only through his goggles), going to look where it was.
+constexpr float FlashlightWhite = 0.35f, FlashlightRed = 0.12f, FlashlightIR = 0.35f, GogglesIR = 0.15f;
+constexpr float FlashlightGlow = 0.15f;
+constexpr float FlashlightSeenRange = 600.0f, RedLightSeenRange = 250.0f, IRLightSeenRange = 500.0f;
 // A shouldered seeker (Stinger, Strela): it locks by itself onto an aircraft
 // held within SeekerCircle degrees of the sight's centre, in range (the
 // missile's guidance range), for SeekerLockTime seconds; a lock holds while it

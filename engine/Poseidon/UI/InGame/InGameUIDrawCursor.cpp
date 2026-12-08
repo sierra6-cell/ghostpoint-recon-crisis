@@ -2,6 +2,7 @@
 #include <Poseidon/AI/SquadControl.hpp>
 #include <Poseidon/Core/Config/UserConfig.hpp>
 #include <Poseidon/World/World.hpp>
+#include <Poseidon/World/Entities/Infantry/SoldierOld.hpp>
 #include <Poseidon/World/Entities/Vehicles/Transport.hpp>
 #include <Poseidon/World/Entities/Vehicles/Air/Helicopter.hpp>
 #include <Poseidon/AI/AI.hpp>
@@ -1197,6 +1198,16 @@ void InGameUI::DrawHUD(const Camera& camera, EntityAI* vehicle, CameraType cam)
             if (weapon && weapon->_laser)
             {
                 add(UAHeadlights, "IR laser");
+            }
+            else if (weapon && weapon->_flashlight > 0)
+            {
+                add(UAHeadlights, weapon->_flashlight == 1   ? "Flashlight"
+                                  : weapon->_flashlight == 2 ? "Flashlight (red)"
+                                                             : "Flashlight (IR)");
+            }
+            else if (const Man* man = dyn_cast<Man>(vehicle); man && man->IsNVEnabled())
+            {
+                add(UAHeadlights, "Goggles' IR illuminator");
             }
             // (in his sights their zoom; his pistol, if he has one; leading a
             // squad, its teams' orders: Yev 11-22)

@@ -670,6 +670,143 @@ bool Man::LaserBeam(Vector3& from, Vector3& to) const
     return true;
 }
 
+namespace
+{
+// A soldier's light, out as soon as he is dead or in a vehicle (no longer
+// simulated there, he would carry it on inside)
+class ManGearLight : public LightReflectorOnVehicle
+{
+public:
+    using LightReflectorOnVehicle::LightReflectorOnVehicle;
+    void UpdatePosition() override
+    {
+        LightReflectorOnVehicle::UpdatePosition();
+        Object* obj = _vehicle;
+        const Man* man = dynamic_cast<const Man*>(obj);
+        if (!man || man->IsDammageDestroyed() || (man->Brain() && man->Brain()->GetVehicleIn()))
+        {
+            Switch(false);
+        }
+    }
+};
+} // namespace
+
+Man::GearLight Man::ShownLight(Vector3& pos, Vector3& dir) const
+{
+    if (_isDead || (Brain() && Brain()->GetVehicleIn()))
+    {
+        return GearLight::None;
+    }
+    const WeaponType* weapon = nullptr;
+    if (_currentWeapon >= 0 && _currentWeapon < NMagazineSlots())
+    {
+        weapon = GetMagazineSlot(_currentWeapon)._weapon;
+    }
+    const bool manual = QIsManual();
+    if (weapon && weapon->_flashlight > 0)
+    {
+        const GearLight kind = weapon->_flashlight == 1   ? GearLight::White
+                               : weapon->_flashlight == 2 ? GearLight::Red
+                                                          : GearLight::InfraredWeapon;
+        if (manual)
+        {
+            if (!_pilotLight)
+            {
+                return GearLight::None;
+            }
+        }
+        else
+        {
+            // (AI: only an infrared one, as their lasers: at night, aware or in combat)
+            const AIUnit* unit = Brain();
+            if (kind != GearLight::InfraredWeapon || !unit ||
+                GScene->MainLight()->NightEffect() < EffectTuning::LaserAINight)
+            {
+                return GearLight::None;
+            }
+            const CombatMode mode = unit->GetCombatMode();
+            if (mode != CMAware && mode != CMCombat)
+            {
+                return GearLight::None;
+            }
+        }
+        dir = GetWeaponRelDirection(_currentWeapon);
+        dir.Normalize();
+        pos = GetWeaponPoint(_currentWeapon);
+        // out of the lamp itself (the model's Flashlight_Origin), not the muzzle
+        if (weapon->_hasFlashlightPos && (weapon->_weaponType & MaskSlotPrimary) && Type()->_priWeaponIndex >= 0)
+        {
+            const ProxyObject& proxy = _shape->MemoryLevel()->Proxy(Type()->_priWeaponIndex);
+            const Matrix4 weaponFrame = AnimateProxyMatrix(_shape->FindMemoryLevel(), proxy);
+            pos = weaponFrame.FastTransform(weapon->_flashlightPos);
+        }
+        return kind;
+    }
+    // (the lights key is the laser's)
+    if (weapon && weapon->_laser)
+    {
+        return GearLight::None;
+    }
+    // his goggles' illuminator: where his head looks (freelook too)
+    if (manual && _pilotLight && _hasNVG)
+    {
+        dir = GunTransform().Rotate(_headTrans.Direction());
+        dir.Normalize();
+        pos = GetHeadCenter() + VUp * 0.08f + dir * 0.12f;
+        return GearLight::InfraredGoggles;
+    }
+    return GearLight::None;
+}
+
+void Man::SimulateGearLight()
+{
+    using namespace EffectTuning;
+    Vector3 pos = VZero, dir = VForward;
+    const GearLight kind = ShownLight(pos, dir);
+    // (an infrared one lights the scene only for a viewer in night vision)
+    const bool on = kind != GearLight::None && (!Infrared(kind) || GEngine->GetNightVision());
+    if (_gearLight.Size() == 0)
+    {
+        if (!on)
+        {
+            return;
+        }
+        LightReflectorOnVehicle* light =
+            new ManGearLight(GLOB_SCENE->Preloaded(CobraLight), Color(1, 1, 1), Color(0, 0, 0), this, pos,
+                                        dir, IRAngle, FlashlightGlow);
+        GScene->AddLight(light);
+        _gearLight.Add(light);
+    }
+    LightReflectorOnVehicle* light = _gearLight[0];
+    if (on)
+    {
+        Color color(1.0f, 0.97f, 0.9f);
+        float brightness = FlashlightWhite;
+        switch (kind)
+        {
+            case GearLight::Red:
+                color = Color(1.0f, 0.12f, 0.08f);
+                brightness = FlashlightRed;
+                break;
+            case GearLight::InfraredWeapon:
+                color = Color(0.9f, 0.9f, 0.85f);
+                brightness = FlashlightIR;
+                break;
+            case GearLight::InfraredGoggles:
+                color = Color(0.9f, 0.9f, 0.85f);
+                brightness = GogglesIR;
+                break;
+            default:
+                break;
+        }
+        light->SetDiffuse(color);
+        light->SetAmbient(color * 0.03f);
+        light->SetBrightness(brightness);
+        light->SetAttachedPos(pos, dir);
+    }
+    light->Switch(on);
+}
+
 // Scope picture-in-picture: the scope's aperture, in fractions of the screen
 // height (the stock scope overlays' clear circle, drawn round, reaches about
 // half the height), and the fade from the scope to the view around it.
