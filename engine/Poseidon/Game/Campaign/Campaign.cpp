@@ -367,6 +367,11 @@ bool s_radioOffered = false; // the call to send them in is on the radio
 // back from the objective; the team reaching it ends the mission, failed
 bool s_fallBackOffered = false;
 bool s_fallingBack = false;
+// a recon withdrawing to our lines instead of the insertion point (Yev 12-08:
+// the enemy may overrun it): offered, under way, to which site of ours
+bool s_withdrawOffered = false, s_withdrawing = false;
+int s_withdrawSite = -1;
+constexpr float WithdrawReach = 400; // metres from the site of ours: home
 Pos s_rallyPoint;
 bool s_assaulting = false;   // the fire teams have been sent in
 bool s_assaultMusic = false; // the assault's track has played
@@ -3077,6 +3082,8 @@ void WriteBriefing()
     std::ofstream(folder / "gpcampmortar.sqs", std::ios::binary) << "gpcampmortar = true\n";
     // the CAS request's form from the action menu
     std::ofstream(folder / "gpcampcas.sqs", std::ios::binary) << "gpcampcas = true\n";
+    // a recon's call to withdraw to our lines, from the action menu
+    std::ofstream(folder / "gpcampwithdraw.sqs", std::ios::binary) << "gpcampwithdraw = true\n";
     // the call to fall back, from the action menu
     std::ofstream(folder / "gpcampfallback.sqs", std::ios::binary) << "gpcampfallback = true\n";
     // the end of a mission, done: the camera once round the objective at
@@ -4673,6 +4680,8 @@ void BuildMission()
     s_m2 = Squad();
     s_radioOffered = false;
     s_fallBackOffered = false;
+    s_withdrawOffered = s_withdrawing = false;
+    s_withdrawSite = -1;
     s_fallingBack = false;
     s_assaulting = false;
     s_assaultMusic = false;
@@ -8550,6 +8559,59 @@ Pos RallyPoint(Pos team)
     return best;
 }
 
+// A recon's way home on foot (Yev 12-08): rather than the insertion point
+// (the enemy may be all over it), the team withdraws to the nearest site of
+// ours, on the map's radio (Foxtrot) or the action menu. The mission area no
+// longer holds it; within WithdrawReach of that site it is home (done if the
+// objective was looked at).
+const Site* NearestOwnedSite(Pos p, Side side, int except); // (below)
+void UpdateWithdraw()
+{
+    if (s_mission.type != MissionType::Recon || !s_onGround)
+    {
+        return;
+    }
+    Person* player = GWorld->PlayerOn();
+    if (!player)
+    {
+        return;
+    }
+    if (!s_withdrawOffered)
+    {
+        s_withdrawOffered = true;
+        Exec("gpcampwithdraw = false; gpcampwdtrig = createTrigger [\"EmptyDetector\", " + ScriptPos(s_mission.insertion) +
+             "]; gpcampwdtrig setTriggerActivation [\"FOXTROT\", \"PRESENT\", false]; gpcampwdtrig setTriggerText "
+             "\"Withdraw to our lines\"; gpcampwdtrig setTriggerStatements [\"this\", \"gpcampwithdraw = true\", \"\"]; "
+             "6 setRadioMsg \"Withdraw to our lines\"; gpcampwdact = player addAction [\"Withdraw to our lines\", "
+             "\"gpcampwithdraw.sqs\"]");
+    }
+    if (!s_withdrawing && EvalBool("gpcampwithdraw"))
+    {
+        Exec("gpcampwithdraw = false; 6 setRadioMsg \"NULL\"; player removeAction gpcampwdact");
+        const Site* home = NearestOwnedSite(ToPos(player->Position()), Side::West, -1);
+        if (!home)
+        {
+            Hint("There are no lines of ours to withdraw to: make for the insertion point.");
+            return;
+        }
+        s_withdrawing = true;
+        s_withdrawSite = home->id;
+        FixedMarker("gpc_withdraw", home->pos, "Flag", "ColorGreen", "Our lines: " + home->name);
+        Exec("deleteMarker \"gpc_insertion\"");
+        static const char* compass[] = {"north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west"};
+        const Pos me = ToPos(player->Position());
+        const float deg = std::atan2(home->pos.x - me.x, home->pos.z - me.z) * 57.29578f;
+        char km[16];
+        snprintf(km, sizeof km, "%.1f km", Distance(me, home->pos) / 1000);
+        Hint("Withdrawing to our lines at " + home->name + ", " + km + " " +
+             compass[int(std::lround((deg < 0 ? deg + 360 : deg) / 45)) % 8] + ": get within " + std::to_string(int(WithdrawReach)) +
+             " m of it. The insertion point is no longer used.");
+        RadioHq("GP_HqComeBack");
+        LOG_INFO(Mission, "Campaign: the recon withdraws to {} ({:.0f} m)", home->name,
+                 Distance(ToPos(player->Position()), home->pos));
+    }
+}
+
 // An assault's call to fall back (radio Delta's slot 4, and the action menu):
 // the fire teams and the team back to the rally point; there, the mission ends,
 // failed.
@@ -10550,6 +10612,7 @@ void UpdateRunning()
     UpdateCollapse();
     UpdateRadio();
     UpdateFallBack();
+    UpdateWithdraw();
     UpdateAir();
     if (s_phase != Phase::Running)
     {
@@ -10568,7 +10631,8 @@ void UpdateRunning()
     const Pos at = ToPos(player->Position());
 
     // the mission area
-    const float out = Distance(at, s_mission.centre) - s_mission.boundary;
+    // (a recon withdrawing to our lines: the mission area no longer holds it)
+    const float out = s_withdrawing ? 0.f : Distance(at, s_mission.centre) - s_mission.boundary;
     if (out > OutsideFail)
     {
         Hint("You left the mission area. Mission failed.");
@@ -10814,6 +10878,19 @@ void UpdateRunning()
         }
         return;
     }
+    // a recon withdrawn to our lines: home (done if it looked at the objective)
+    if (s_withdrawing)
+    {
+        const Site* home = s_state.FindSite(s_withdrawSite);
+        if (home && Distance(at, home->pos) < WithdrawReach)
+        {
+            Hint(std::string("You are back in our lines at ") + home->name + "." +
+                 (s_reconSeen ? "" : " The objective was never looked at."));
+            RadioHq(s_reconSeen ? (s_night ? "GP_HqIntoTheTrees" : "GP_HqGreatWork") : "GP_HqUnderstood");
+            Finish(s_reconSeen);
+            return;
+        }
+    }
     // recon: see the garrison (or that there is none), then get back out
     if (!s_reconSeen)
     {
@@ -10832,7 +10909,8 @@ void UpdateRunning()
             ObjectiveStatus(0, "DONE");
             Hint(std::string(seen ? "Enemy at the objective spotted." : "No enemy at the objective.") +
                  " Send your recon report (radio Bravo, on the map's radio, or the action menu) and return to the "
-                 "insertion point.");
+                 "insertion point" +
+                 std::string(s_withdrawing ? "" : " (or withdraw to our lines: radio Foxtrot, or the action menu)") + ".");
         }
     }
     else if (Distance(at, s_mission.insertion) < 75)
