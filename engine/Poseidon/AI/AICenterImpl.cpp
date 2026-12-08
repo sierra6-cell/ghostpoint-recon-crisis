@@ -1753,7 +1753,10 @@ static void ApplySpetsnazWeapon(Person* man)
     }
     const int n = list->GetSize();
     const RStringB weapon = (*list)[std::min(n - 1, static_cast<int>(GRandGen.RandomValue() * n))];
-    const RStringB magazine = strnicmp(weapon, "GR_AK47", 7) ? "GR_AKS74U" : "GR_AK47";
+    // (the VSS / AS Val its own 9x39 magazines)
+    const RStringB magazine = !strnicmp(weapon, "GR_VSS", 6)   ? "GR_VSS"
+                              : !strnicmp(weapon, "GR_AK47", 7) ? "GR_AK47"
+                                                                 : "GR_AKS74U";
     int count = 0;
     for (int w = man->NWeaponSystems() - 1; w >= 0; w--)
     {
@@ -1767,7 +1770,7 @@ static void ApplySpetsnazWeapon(Person* man)
     {
         Magazine* magazineHeld = man->GetMagazine(m);
         const char* name = magazineHeld && magazineHeld->_type ? (const char*)magazineHeld->_type->GetName() : "";
-        if (!strnicmp(name, "GR_AK", 5) || !stricmp(name, "AK74") || !stricmp(name, "AK47") || !strnicmp(name, "GR_Bizon", 8) ||
+        if (!strnicmp(name, "GR_VSS", 6) || !strnicmp(name, "GR_AK", 5) || !stricmp(name, "AK74") || !stricmp(name, "AK47") || !strnicmp(name, "GR_Bizon", 8) ||
             !strnicmp(name, "Bizon", 5))
         {
             man->RemoveMagazine(magazineHeld);
@@ -1797,6 +1800,7 @@ void ApplySquadWeaponLooks(AIGroup* grp)
         return;
     }
     const float pick = GRandGen.RandomValue();
+    const bool night = GScene && GScene->MainLight() && GScene->MainLight()->NightEffect() > 0.5f;
     for (int id = 1; id <= MAX_UNITS_PER_GROUP; id++)
     {
         AIUnit* unit = grp->UnitWithID(id);
@@ -1813,6 +1817,16 @@ void ApplySquadWeaponLooks(AIGroup* grp)
             if (!looks || !looks->IsArray() || looks->GetSize() == 0)
             {
                 continue;
+            }
+            // the squad leader's at night: with a flashlight, an infrared one
+            // if he has goggles (Yev 12-08; on and off as Man::ShownLight has it)
+            if (unit == grp->Leader() && night)
+            {
+                const ParamEntry* lit = entry->FindEntry(man->IsNVEnabled() ? "irLooks" : "lightLooks");
+                if (lit && lit->IsArray() && lit->GetSize() == looks->GetSize())
+                {
+                    looks = lit;
+                }
             }
             const int n = looks->GetSize();
             const RStringB look = (*looks)[std::min(n - 1, static_cast<int>(pick * n))];
