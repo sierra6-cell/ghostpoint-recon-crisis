@@ -384,6 +384,15 @@ class Engine : public IGraphicsEngine
     // 0..1 (trees turn at their own pace), how much its green browns with the
     // grass (the ground's 0.45; men, vehicles and buildings 0)
     float _drawSeason[3] = {0, 0, 0.45f};
+    // the snow (Season.hpp) on what is drawn: whether it takes any (the ground
+    // and what stands still; not men or vehicles), its bottom and top (world
+    // y; a building's snow on its roof, not its floors), its kind (0 the
+    // ground, 1 a tree or bush, 2 another object)
+    float _drawSnow[4] = {1, 0, 0, 0};
+    void SetDrawSnow(float take, float bottom, float top, float kind)
+    {
+        _drawSnow[0] = take, _drawSnow[1] = bottom, _drawSnow[2] = top, _drawSnow[3] = kind;
+    }
     void SetDrawSeason(float kind, float own, float grass)
     {
         _drawSeason[0] = kind, _drawSeason[1] = own, _drawSeason[2] = grass;

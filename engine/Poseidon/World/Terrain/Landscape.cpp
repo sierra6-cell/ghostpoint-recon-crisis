@@ -1,3 +1,4 @@
+#include <Poseidon/World/Season.hpp>
 #include <Poseidon/Core/Application.hpp>
 #include <Poseidon/Core/Config/EngineConfig.hpp>
 #include <Poseidon/Graphics/Rendering/Lighting/Lights.hpp>
@@ -575,7 +576,8 @@ void Weather::MoveClouds(float deltaT)
         _rainDensity += delta;
         saturate(_rainDensity, 0, 1);
         const float thold = 0.4;
-        if (maxRain >= thold)
+        // (winter: snow, and a snowstorm brings no thunder)
+        if (maxRain >= thold && !Poseidon::Season().snowPrecip)
         {
             // there is a chance of thunderbolt
             float thunderBoltDensity = (maxRain - thold) * (1 / (1 - thold));
@@ -653,7 +655,9 @@ void Weather::MoveClouds(float deltaT)
 
     {
         // night and weather visibility
-        float rainVisibility = (1 - _rainDensity) * TACTICAL_VISIBILITY + 350 * _rainDensity;
+        // (snow hides more than rain: a heavy snowstorm down to about 150 m)
+        const float precipFar = Poseidon::Season().snowPrecip ? 150.0f : 350.0f;
+        float rainVisibility = (1 - _rainDensity) * TACTICAL_VISIBILITY + precipFar * _rainDensity;
         // night: very limited visibility
         const LightSun* sun = GLOB_SCENE->MainLight();
         float nightVisibility = sun->GetDiffuse().R() * 4;

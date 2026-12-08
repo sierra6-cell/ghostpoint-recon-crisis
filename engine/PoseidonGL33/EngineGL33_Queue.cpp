@@ -74,13 +74,20 @@ void EngineGL33::FlushQueue(QueueGL33& queue, int index)
     struct SeasonGround
     {
         EngineGL33* e;
-        float saved[3];
+        float saved[3], savedSnow[4];
         SeasonGround(EngineGL33* engine, bool ground) : e(engine)
         {
             memcpy(saved, e->_seasonMesh, sizeof(saved));
+            memcpy(savedSnow, e->_snowMesh, sizeof(savedSnow));
             e->_seasonMesh[0] = e->_seasonMesh[1] = 0, e->_seasonMesh[2] = ground ? 0.45f : 0.0f;
+            // (the snow: on the ground's own, as the ground)
+            e->_snowMesh[0] = ground ? 1.0f : 0.0f, e->_snowMesh[1] = e->_snowMesh[2] = e->_snowMesh[3] = 0;
         }
-        ~SeasonGround() { memcpy(e->_seasonMesh, saved, sizeof(saved)); }
+        ~SeasonGround()
+        {
+            memcpy(e->_seasonMesh, saved, sizeof(saved));
+            memcpy(e->_snowMesh, savedSnow, sizeof(savedSnow));
+        }
     } seasonGround(this, triq._passId != Poseidon::PassId::ScreenSpace); // (the 2D screen: none)
     int n = triq._triangleQueue.Size();
     if (n > 0)

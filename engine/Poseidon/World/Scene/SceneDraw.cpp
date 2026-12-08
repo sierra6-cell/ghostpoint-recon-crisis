@@ -1,3 +1,4 @@
+#include <Poseidon/World/Season.hpp>
 #include <Poseidon/Core/Application.hpp>
 #include <Poseidon/Core/Config/EngineConfig.hpp>
 #include <Poseidon/Core/Global.hpp>
@@ -374,6 +375,29 @@ void Scene::DrawRain()
         float xOffset = atan2(dir.X(), dir.Z()) * 0.3f;
         float yDensity = 0.3f + fabs(dir.Y()) + speed;
         saturate(yDensity, 0.1f, 1);
+        // (winter: snow, ported from the graphics build, Yev 12-08: the rain's
+        // streaks cut into short flakes (the picture tiled many times down),
+        // falling slowly, drifting with the wind and swaying, at three depths,
+        // each at its own pace)
+        if (Poseidon::Season().snowPrecip)
+        {
+            static float snowOffset;
+            snowOffset += deltaRT;
+            const Vector3 wind = GetLandscape()->GetWind();
+            const Vector3 right(dir.Z(), 0, -dir.X());
+            const float across = (wind * right) * 0.02f;
+            const float t = Glob.time.toFloat();
+            const float flake = yDensity * 7.0f;
+            const float a = density * 0.32f;
+            static const float depths[3] = {14, 6, 2.5f}, falls[3] = {0.05f, 0.09f, 0.16f};
+            for (int i = 0; i < 3; i++)
+            {
+                const float sway = 0.04f * std::sin(t * (0.5f + 0.2f * i) + i * 1.7f);
+                DrawRainLevel(a * (i == 2 ? 0.7f : 1.0f), flake, xOffset + across * snowOffset * (i + 1) + sway + i * 0.31f,
+                              -fastFmod(snowOffset * falls[i] + i * 0.37f, 1), depths[i]);
+            }
+            return;
+        }
         // draw all levels
         density *= 0.2f;
         DrawRainLevel(density, yDensity, xOffset, yOffset, 8);

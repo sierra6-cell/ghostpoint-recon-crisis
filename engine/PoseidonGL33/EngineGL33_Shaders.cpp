@@ -53,6 +53,8 @@ out vec2 vUV0;
 out vec2 vUV1;
 out float vFogTC;
 out vec3 vWorldRel;
+out vec3 vNormalW;  // (the snow: none on screen draws)
+out vec3 vWorldAbs;
 
 void main() {
     float w = 1.0 / aRhw;
@@ -66,6 +68,8 @@ void main() {
     vUV1 = aUV1;
     vFogTC = aSpecular.a;
     vWorldRel = vec3(0.0); // screen draws are never shadow-mapped
+    vNormalW = vec3(0.0);
+    vWorldAbs = vec3(0.0);
 }
 )";
 
@@ -122,6 +126,8 @@ out vec2 vUV0;
 out vec2 vUV1;
 out float vFogTC;
 out vec3 vWorldRel;
+out vec3 vNormalW;  // the snow (Season.hpp): which way it faces, where it is in the world
+out vec3 vWorldAbs;
 
 void main() {
     vec4 worldPos    = worldArr[gl_InstanceID] * vec4(pos, 1.0);
@@ -156,6 +162,8 @@ void main() {
     vec4 viewPos     = view * worldPos;
     gl_Position      = proj * viewPos;
     vWorldRel        = worldPos.xyz; // camera-relative world pos for cascade shadow lookup
+    vNormalW         = worldNormal;
+    vWorldAbs        = worldPos.xyz + swayCamera.xyz;
 
     float NdotL = max(0.0, dot(worldNormal, -sunDir.xyz));
     vec4 litColor;
@@ -259,6 +267,8 @@ layout(std140) uniform PSConstants {
     vec4 screenLit;    // c30: {on, brightness}: those parts lit from within, as by day
     vec4 seasonScene;  // c31: the seasons: {leaves turned, leaves gone, spring green, grass browned}
     vec4 seasonObj;    // c32: what is drawn: {kind of tree, its own number, how its green browns, needles}
+    vec4 seasonSnow;   // c33: the snow: {lying 0..1, melting now, the spring thaw, on}
+    vec4 snowObj;      // c34: what is drawn: {takes snow, its bottom (world y), its top, 0 ground 1 plant 2 object}
 };
 
 uniform sampler2D tex0;
@@ -271,6 +281,8 @@ in float vFogTC;
 
 uniform sampler2DArray shadowMap; // unit 2 — cascade depth-map array (unused unless shadowCtl.x>0.5)
 in vec3 vWorldRel;
+in vec3 vNormalW;
+in vec3 vWorldAbs;
 
 out vec4 fragColor;
 
@@ -337,6 +349,63 @@ vec3 GpSeasonGrass(vec3 c) {
     return c;
 }
 vec3 GpSeason(vec3 c, vec2 uv) { return seasonObj.x > 0.5 ? GpSeasonFoliage(c, uv) : GpSeasonGrass(c); }
+
+// Snow lying (Season.hpp), ported from the graphics build on the campaign's
+// renderer (Yev 12-08): on what faces up, the deeper the snow the steeper the
+// slope it holds on (thin only on the flat, deep to about 60 degrees); patchy
+// while thin, the texture's dark hollows first; clumps on a tree's and bush's
+// tops; a building's roof, not its floors inside (no cover map here: on a
+// tall object only its upper part); melting greyer and broken, the spring
+// thaw taking the thin snow first, the drifts last. Not on men, vehicles,
+// glass, the screen or through the FLIR.
+float GpSnowNoise(vec2 p) {
+    vec2 i = floor(p), f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    float a = GpSeasonHash(i), b = GpSeasonHash(i + vec2(1.0, 0.0));
+    float c = GpSeasonHash(i + vec2(0.0, 1.0)), d = GpSeasonHash(i + vec2(1.0, 1.0));
+    return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+}
+float GpSnowCover(vec2 uv, float lum) {
+    float S = seasonSnow.x;
+    if (seasonSnow.w < 0.5 || snowObj.x < 0.5 || S <= 0.002 || thermal.y > 0.5) return 0.0;
+    if (dot(vNormalW, vNormalW) < 0.25 || dot(vWorldRel, vWorldRel) <= 0.0) return 0.0;
+    vec3 n = normalize(vNormalW);
+    vec3 wp = vWorldAbs;
+    int kind = int(snowObj.w + 0.5);
+    if (kind == 2) {
+        // (a building: its roof; its floors inside are below its upper part)
+        float H = snowObj.z - snowObj.y;
+        if (H > 3.0 && wp.y - snowObj.y < max(2.2, 0.55 * H)) return 0.0;
+    }
+    bool plant = kind == 1;
+    vec2 q = plant ? uv * 9.0 + seasonObj.y * 37.0 : wp.xz;
+    float nz = GpSnowNoise(q * 0.35) * 0.6 + GpSnowNoise(q * 2.7 + 3.0) * 0.4;
+    float cov;
+    if (plant) {
+        float clump = smoothstep(0.35, 0.75, GpSnowNoise(q * 0.7)) * smoothstep(0.2, 0.6, GpSnowNoise(q * 2.3 + 1.7)) * 0.8;
+        cov = smoothstep(0.1, 0.6, n.y) * clump * smoothstep(0.05, 0.5, S) * 0.85;
+    } else {
+        float thr = mix(0.80, 0.42, S);
+        float slope = smoothstep(thr - 0.05, thr + 0.07, n.y + (nz - 0.5) * 0.14);
+        float depth = smoothstep(0.0, 0.3, S * 1.25 + (nz - 0.5) * 0.5 - (lum - 0.4) * 0.25);
+        cov = slope * depth;
+    }
+    if (cov <= 0.0) return 0.0;
+    if (seasonSnow.y > 0.0) cov *= 1.0 - seasonSnow.y * smoothstep(0.55, 0.85, nz + 0.3 * (1.0 - S));
+    float thaw = seasonSnow.z;
+    if (thaw > 0.0 && !plant) {
+        float cn = GpSnowNoise(wp.xz * 0.11 + 11.0) * 0.6 + GpSnowNoise(wp.xz * 0.55 + 5.0) * 0.3 + nz * 0.1;
+        float t = 0.05 + 0.75 * pow(thaw, 0.8);
+        cov *= smoothstep(t, t + 0.08, cn);
+    }
+    return clamp(cov, 0.0, 1.0);
+}
+// the snow's own colour: a cold white, greyer as it melts, the texture's grain
+// faintly through it
+vec3 GpSnowColour(vec3 tex) {
+    vec3 sn = vec3(0.90, 0.92, 0.96) * (0.93 + 0.14 * dot(tex, vec3(0.30, 0.59, 0.11)));
+    return mix(sn, sn * vec3(0.78, 0.79, 0.80), seasonSnow.y * 0.6);
+}
 void main() {
     // No gl_FragDepth — opaque draws use DepthMode::Normal (stencil
     // ALWAYS+REPLACE 0).  Even if early-Z fires the stencil write
@@ -349,6 +418,10 @@ void main() {
     t0s.rgb = GpSeason(t0s.rgb, vUV0); // (the season's colours)
     vec4 r0 = vColor * t0s;
     r0 *= constColor; // per-object IsColored tint (opacity + fade); white = no-op
+    {
+        float sc = GpSnowCover(vUV0, dot(t0s.rgb, vec3(0.30, 0.59, 0.11))); // (the snow lying)
+        if (sc > 0.0) r0.rgb = mix(r0.rgb, vColor.rgb * constColor.rgb * GpSnowColour(t0s.rgb), sc);
+    }
     r0.rgb += vSpecColor.rgb;
 
     if (shadowCtl.x > 0.5) {
@@ -476,6 +549,8 @@ layout(std140) uniform PSConstants {
     vec4 screenLit;    // c30: {on, brightness}: those parts lit from within, as by day
     vec4 seasonScene;  // c31: the seasons: {leaves turned, leaves gone, spring green, grass browned}
     vec4 seasonObj;    // c32: what is drawn: {kind of tree, its own number, how its green browns, needles}
+    vec4 seasonSnow;   // c33: the snow: {lying 0..1, melting now, the spring thaw, on}
+    vec4 snowObj;      // c34: what is drawn: {takes snow, its bottom (world y), its top, 0 ground 1 plant 2 object}
 };
 
 uniform sampler2D tex0;
@@ -489,6 +564,8 @@ in float vFogTC;
 
 uniform sampler2DArray shadowMap; // unit 2 — cascade depth-map array (unused unless shadowCtl.x>0.5)
 in vec3 vWorldRel;
+in vec3 vNormalW;
+in vec3 vWorldAbs;
 
 out vec4 fragColor;
 
@@ -555,6 +632,63 @@ vec3 GpSeasonGrass(vec3 c) {
     return c;
 }
 vec3 GpSeason(vec3 c, vec2 uv) { return seasonObj.x > 0.5 ? GpSeasonFoliage(c, uv) : GpSeasonGrass(c); }
+
+// Snow lying (Season.hpp), ported from the graphics build on the campaign's
+// renderer (Yev 12-08): on what faces up, the deeper the snow the steeper the
+// slope it holds on (thin only on the flat, deep to about 60 degrees); patchy
+// while thin, the texture's dark hollows first; clumps on a tree's and bush's
+// tops; a building's roof, not its floors inside (no cover map here: on a
+// tall object only its upper part); melting greyer and broken, the spring
+// thaw taking the thin snow first, the drifts last. Not on men, vehicles,
+// glass, the screen or through the FLIR.
+float GpSnowNoise(vec2 p) {
+    vec2 i = floor(p), f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    float a = GpSeasonHash(i), b = GpSeasonHash(i + vec2(1.0, 0.0));
+    float c = GpSeasonHash(i + vec2(0.0, 1.0)), d = GpSeasonHash(i + vec2(1.0, 1.0));
+    return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+}
+float GpSnowCover(vec2 uv, float lum) {
+    float S = seasonSnow.x;
+    if (seasonSnow.w < 0.5 || snowObj.x < 0.5 || S <= 0.002 || thermal.y > 0.5) return 0.0;
+    if (dot(vNormalW, vNormalW) < 0.25 || dot(vWorldRel, vWorldRel) <= 0.0) return 0.0;
+    vec3 n = normalize(vNormalW);
+    vec3 wp = vWorldAbs;
+    int kind = int(snowObj.w + 0.5);
+    if (kind == 2) {
+        // (a building: its roof; its floors inside are below its upper part)
+        float H = snowObj.z - snowObj.y;
+        if (H > 3.0 && wp.y - snowObj.y < max(2.2, 0.55 * H)) return 0.0;
+    }
+    bool plant = kind == 1;
+    vec2 q = plant ? uv * 9.0 + seasonObj.y * 37.0 : wp.xz;
+    float nz = GpSnowNoise(q * 0.35) * 0.6 + GpSnowNoise(q * 2.7 + 3.0) * 0.4;
+    float cov;
+    if (plant) {
+        float clump = smoothstep(0.35, 0.75, GpSnowNoise(q * 0.7)) * smoothstep(0.2, 0.6, GpSnowNoise(q * 2.3 + 1.7)) * 0.8;
+        cov = smoothstep(0.1, 0.6, n.y) * clump * smoothstep(0.05, 0.5, S) * 0.85;
+    } else {
+        float thr = mix(0.80, 0.42, S);
+        float slope = smoothstep(thr - 0.05, thr + 0.07, n.y + (nz - 0.5) * 0.14);
+        float depth = smoothstep(0.0, 0.3, S * 1.25 + (nz - 0.5) * 0.5 - (lum - 0.4) * 0.25);
+        cov = slope * depth;
+    }
+    if (cov <= 0.0) return 0.0;
+    if (seasonSnow.y > 0.0) cov *= 1.0 - seasonSnow.y * smoothstep(0.55, 0.85, nz + 0.3 * (1.0 - S));
+    float thaw = seasonSnow.z;
+    if (thaw > 0.0 && !plant) {
+        float cn = GpSnowNoise(wp.xz * 0.11 + 11.0) * 0.6 + GpSnowNoise(wp.xz * 0.55 + 5.0) * 0.3 + nz * 0.1;
+        float t = 0.05 + 0.75 * pow(thaw, 0.8);
+        cov *= smoothstep(t, t + 0.08, cn);
+    }
+    return clamp(cov, 0.0, 1.0);
+}
+// the snow's own colour: a cold white, greyer as it melts, the texture's grain
+// faintly through it
+vec3 GpSnowColour(vec3 tex) {
+    vec3 sn = vec3(0.90, 0.92, 0.96) * (0.93 + 0.14 * dot(tex, vec3(0.30, 0.59, 0.11)));
+    return mix(sn, sn * vec3(0.78, 0.79, 0.80), seasonSnow.y * 0.6);
+}
 void main() {
     // No gl_FragDepth — see PSNormal.
     vec4 t0 = texture(tex0, vUV0);
@@ -563,6 +697,10 @@ void main() {
     vec4 r0 = vColor * t0;
     r0 *= constColor; // per-object IsColored tint (opacity + fade); white = no-op
     r0.rgb *= t1.a * 2.0;
+    {
+        float sc = GpSnowCover(vUV0, dot(t0.rgb, vec3(0.30, 0.59, 0.11))); // (the snow lying)
+        if (sc > 0.0) r0.rgb = mix(r0.rgb, vColor.rgb * constColor.rgb * GpSnowColour(t0.rgb) * mix(1.0, t1.a * 2.0, 0.25), sc);
+    }
     r0.rgb += vSpecColor.rgb; // (its alpha: the FLIR's hot spots)
 
     if (shadowCtl.x > 0.5) {
@@ -689,6 +827,8 @@ layout(std140) uniform PSConstants {
     vec4 screenLit;    // c30: {on, brightness}: those parts lit from within, as by day
     vec4 seasonScene;  // c31: the seasons: {leaves turned, leaves gone, spring green, grass browned}
     vec4 seasonObj;    // c32: what is drawn: {kind of tree, its own number, how its green browns, needles}
+    vec4 seasonSnow;   // c33: the snow: {lying 0..1, melting now, the spring thaw, on}
+    vec4 snowObj;      // c34: what is drawn: {takes snow, its bottom (world y), its top, 0 ground 1 plant 2 object}
 };
 
 uniform sampler2D tex0;
@@ -702,6 +842,8 @@ in float vFogTC;
 
 uniform sampler2DArray shadowMap; // unit 2 — cascade depth-map array (unused unless shadowCtl.x>0.5)
 in vec3 vWorldRel;
+in vec3 vNormalW;
+in vec3 vWorldAbs;
 
 out vec4 fragColor;
 
@@ -768,6 +910,63 @@ vec3 GpSeasonGrass(vec3 c) {
     return c;
 }
 vec3 GpSeason(vec3 c, vec2 uv) { return seasonObj.x > 0.5 ? GpSeasonFoliage(c, uv) : GpSeasonGrass(c); }
+
+// Snow lying (Season.hpp), ported from the graphics build on the campaign's
+// renderer (Yev 12-08): on what faces up, the deeper the snow the steeper the
+// slope it holds on (thin only on the flat, deep to about 60 degrees); patchy
+// while thin, the texture's dark hollows first; clumps on a tree's and bush's
+// tops; a building's roof, not its floors inside (no cover map here: on a
+// tall object only its upper part); melting greyer and broken, the spring
+// thaw taking the thin snow first, the drifts last. Not on men, vehicles,
+// glass, the screen or through the FLIR.
+float GpSnowNoise(vec2 p) {
+    vec2 i = floor(p), f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    float a = GpSeasonHash(i), b = GpSeasonHash(i + vec2(1.0, 0.0));
+    float c = GpSeasonHash(i + vec2(0.0, 1.0)), d = GpSeasonHash(i + vec2(1.0, 1.0));
+    return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+}
+float GpSnowCover(vec2 uv, float lum) {
+    float S = seasonSnow.x;
+    if (seasonSnow.w < 0.5 || snowObj.x < 0.5 || S <= 0.002 || thermal.y > 0.5) return 0.0;
+    if (dot(vNormalW, vNormalW) < 0.25 || dot(vWorldRel, vWorldRel) <= 0.0) return 0.0;
+    vec3 n = normalize(vNormalW);
+    vec3 wp = vWorldAbs;
+    int kind = int(snowObj.w + 0.5);
+    if (kind == 2) {
+        // (a building: its roof; its floors inside are below its upper part)
+        float H = snowObj.z - snowObj.y;
+        if (H > 3.0 && wp.y - snowObj.y < max(2.2, 0.55 * H)) return 0.0;
+    }
+    bool plant = kind == 1;
+    vec2 q = plant ? uv * 9.0 + seasonObj.y * 37.0 : wp.xz;
+    float nz = GpSnowNoise(q * 0.35) * 0.6 + GpSnowNoise(q * 2.7 + 3.0) * 0.4;
+    float cov;
+    if (plant) {
+        float clump = smoothstep(0.35, 0.75, GpSnowNoise(q * 0.7)) * smoothstep(0.2, 0.6, GpSnowNoise(q * 2.3 + 1.7)) * 0.8;
+        cov = smoothstep(0.1, 0.6, n.y) * clump * smoothstep(0.05, 0.5, S) * 0.85;
+    } else {
+        float thr = mix(0.80, 0.42, S);
+        float slope = smoothstep(thr - 0.05, thr + 0.07, n.y + (nz - 0.5) * 0.14);
+        float depth = smoothstep(0.0, 0.3, S * 1.25 + (nz - 0.5) * 0.5 - (lum - 0.4) * 0.25);
+        cov = slope * depth;
+    }
+    if (cov <= 0.0) return 0.0;
+    if (seasonSnow.y > 0.0) cov *= 1.0 - seasonSnow.y * smoothstep(0.55, 0.85, nz + 0.3 * (1.0 - S));
+    float thaw = seasonSnow.z;
+    if (thaw > 0.0 && !plant) {
+        float cn = GpSnowNoise(wp.xz * 0.11 + 11.0) * 0.6 + GpSnowNoise(wp.xz * 0.55 + 5.0) * 0.3 + nz * 0.1;
+        float t = 0.05 + 0.75 * pow(thaw, 0.8);
+        cov *= smoothstep(t, t + 0.08, cn);
+    }
+    return clamp(cov, 0.0, 1.0);
+}
+// the snow's own colour: a cold white, greyer as it melts, the texture's grain
+// faintly through it
+vec3 GpSnowColour(vec3 tex) {
+    vec3 sn = vec3(0.90, 0.92, 0.96) * (0.93 + 0.14 * dot(tex, vec3(0.30, 0.59, 0.11)));
+    return mix(sn, sn * vec3(0.78, 0.79, 0.80), seasonSnow.y * 0.6);
+}
 void main() {
     // No gl_FragDepth — see PSNormal.
     vec4 t0 = texture(tex0, vUV0);
@@ -780,6 +979,10 @@ void main() {
     r0.rgb = vColor.rgb * t0.rgb;
     r0.a = clamp((grassCoef1.a * 2.0 - 1.0) + t1.a, 0.0, 1.0);
     r0.rgb = clamp(r0.rgb * t1.rgb * 2.0, 0.0, 1.0);
+    {
+        float sc = GpSnowCover(vUV0, dot(t0.rgb, vec3(0.30, 0.59, 0.11))); // (the snow lying)
+        if (sc > 0.0) r0.rgb = mix(r0.rgb, clamp(vColor.rgb * GpSnowColour(t0.rgb) * mix(vec3(1.0), t1.rgb * 2.0, 0.25), 0.0, 1.0), sc);
+    }
     if (shadowCtl.x > 0.5) {
         // Tiered shadow maps: the first omniCount tiers are camera-centred spheres
         // (selected by 3D distance, so a caster in ANY direction around the player —
@@ -1079,7 +1282,7 @@ static GLuint LinkGLProgram(GLuint vs, GLuint fs, const char* name)
 }
 
 static float s_vsShadow[332] = {}; // 83 vec4 slots — through SlotLightVP (c66-c69), the sway's (c70-c76), the hot spots' (c77-c82)
-static float s_psShadow[132] = {}; // 33 vec4 slots (c28-c30 the cockpit screens, c31-c32 the seasons) — c8-c23 cascadeVP[4], c24 splits, c25 ctl, c26 camFwd, c27 thermal
+static float s_psShadow[140] = {}; // 35 vec4 slots (c28-c30 the cockpit screens, c31-c32 the seasons' colours, c33-c34 the snow) — c8-c23 cascadeVP[4], c24 splits, c25 ctl, c26 camFwd, c27 thermal
 
 static GLuint s_vsUBO = 0;
 static GLuint s_worldUBO = 0;

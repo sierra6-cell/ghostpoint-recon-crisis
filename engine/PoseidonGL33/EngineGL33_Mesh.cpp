@@ -153,6 +153,7 @@ void EngineGL33::PrepareMeshTLImpl(const FrameState& frame, const Matrix4& model
     }
     // the season's colours: what is drawn (its sections use it as they are drawn)
     memcpy(_seasonMesh, _drawSeason, sizeof(_seasonMesh));
+    memcpy(_snowMesh, _drawSnow, sizeof(_snowMesh));
     UploadSeason();
     // FLIR: what is drawn, its heat
     const bool thermalOn = ThermalScene();
@@ -180,6 +181,19 @@ void EngineGL33::UploadSeason()
     {
         memcpy(sentObj, obj, sizeof(obj));
         UploadPSConstant(PSConstants::SlotSeasonObj, obj);
+    }
+    // the snow: the scene's and what is drawn
+    const float snow[4] = {s.snow, s.melt, s.thaw, s.on ? 1.0f : 0.0f};
+    static float sentSnow[4] = {-1, -1, -1, -1}, sentSnowObj[4] = {-1, -1, -1, -1};
+    if (memcmp(snow, sentSnow, sizeof(snow)) != 0)
+    {
+        memcpy(sentSnow, snow, sizeof(snow));
+        UploadPSConstant(PSConstants::SlotSeasonSnow, snow);
+    }
+    if (memcmp(_snowMesh, sentSnowObj, sizeof(_snowMesh)) != 0)
+    {
+        memcpy(sentSnowObj, _snowMesh, sizeof(_snowMesh));
+        UploadPSConstant(PSConstants::SlotSnowObj, _snowMesh);
     }
 }
 

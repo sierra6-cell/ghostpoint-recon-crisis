@@ -269,11 +269,28 @@ void Shape::Draw(class IAnimator* matSource, const LightList& lights, ClipFlags 
                     }
                 }
                 engine->SetDrawSeason(kindF, own, obj ? 0.0f : 0.45f);
+                // the snow: on the ground's own meshes (no object) and what stands
+                // still (trees, buildings, walls, roads), not on what moves (men,
+                // vehicles; later); a building's on its roof, not its floors
+                if (!obj)
+                {
+                    engine->SetDrawSnow(1, 0, 0, 0);
+                }
+                else if (obj->Static() && lod)
+                {
+                    const float y = obj->Position().Y();
+                    engine->SetDrawSnow(1, y + lod->Min().Y(), y + lod->Max().Y(), kind > 0 ? 1.0f : 2.0f);
+                }
+                else
+                {
+                    engine->SetDrawSnow(0, 0, 0, 0);
+                }
             }
             GEngine->PrepareMeshTL(lights, transform, render::SplitLegacy(spec));
             // (uploaded: nothing drawn another way after it sways or is hot)
             engine->SetDrawSway(0, 0, 0, 0);
             engine->SetDrawSeason(0, 0, 0.45f);
+            engine->SetDrawSnow(1, 0, 0, 0);
             {
                 const float none[24] = {};
                 engine->SetDrawHotspots(none);
