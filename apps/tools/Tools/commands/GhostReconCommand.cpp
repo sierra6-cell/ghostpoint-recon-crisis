@@ -4970,6 +4970,7 @@ const ExtraSoldier ExtraSoldiers[] = {
     {"Mods/Origmiss/Character/RS_north/rs_north_enl.chr", "ru_enlisted", "rn_"},
     // the Resistance: Ghost Recon's Georgian rebels and their leader, in their
     // own uniforms (`gr camo` can still repaint one: Alpenflage, Flecktarn)
+    {"Mods/Origmiss/Character/GR/ice_rebel_georgian_1ver.chr", "res_rebel1", "rb_"},
     {"Mods/Origmiss/Character/GR/ice_rebel_georgian_2ver.chr", "res_rebel2", "rb_"},
     {"Mods/Origmiss/Character/GR/ice_rebel_georgian_3ver.chr", "res_rebel3", "rb_"},
     {"Mods/Origmiss/Character/GR/ice_rebel_georgian_4ver.chr", "res_rebel4", "rb_"},
@@ -5295,6 +5296,19 @@ const GuerrillaSoldier GuerrillaSoldiers[] = {
      R"("GR_AK47","GR_AK47","GR_AK47","GR_AK47","GR_AK47","GR_AK47","CZ75Mag","CZ75Mag","HandGrenade","HandGrenade","SmokeShell","SmokeShell")"},
     {"OfficerGNight", "SoldierGB", "res_leader", R"("GR_AK47_ig","Binocular","NVGoggles","CZ75","Throw","Put")",
      R"("GR_AK47","GR_AK47","GR_AK47","GR_AK47","GR_AK47","GR_AK47","GrenadeLauncher","GrenadeLauncher","GrenadeLauncher","CZ75Mag","CZ75Mag","Flare","Flare")"},
+};
+
+// Each Resistance class in a few of the rebels (Yev 12-08: the riflemen
+// above all), the first its own model: variants[] (the engine's, VehicleTypes)
+// of subclasses differing only in the model
+const SoldierModels GuerrillaModelPools[] = {
+    {"SoldierGB", {"res_rebel2", "res_rebel1", "res_rebel3", "res_rebel4"}},
+    {"SoldierGMedic", {"res_rebel6", "res_rebel1"}},
+    {"SoldierGG", {"res_rebel3", "res_rebel1"}},
+    {"SoldierGMG", {"res_rebel4", "res_rebel2"}},
+    {"SoldierGLAW", {"res_rebel5", "res_rebel6"}},
+    {"SoldierGAT", {"res_rebel6", "res_rebel5"}},
+    {"SoldierGAA", {"res_rebel5", "res_rebel3"}},
 };
 
 // The weapon select screen at the start of a mission (the engine's
@@ -27059,6 +27073,137 @@ GR::Model BuildSoldier(const fs::path& chr, const std::string& name, const std::
                 }
             }
         }
+        // The mouth mirrored (Yev 12-08: the Resistance officer's face looked
+        // lopsided as he spoke): a lower-lip point stays only with its mirror
+        // image across the face's middle (or on it), each corner only with the
+        // other's mirror image; in the coarser LODs the corners the points
+        // nearest LOD 0's. (A picture's band or a measured box can catch a
+        // point on one cheek only: dropped with the jaw, it pulled that side.)
+        if (any)
+        {
+            constexpr float Mirror = 0.005f; // m
+            auto pos = [&](size_t p) { return std::array<float, 3>{lod.points[p].x, lod.points[p].y, lod.points[p].z}; };
+            auto mirrored = [&](size_t a, size_t b)
+            {
+                const auto pa = pos(a), pb = pos(b);
+                return std::fabs(pa[0] + pb[0]) < Mirror && std::fabs(pa[1] - pb[1]) < Mirror &&
+                       std::fabs(pa[2] - pb[2]) < Mirror;
+            };
+            auto selected = [](const Poseidon::Asset::Formats::MLOD::WriterSelection& s)
+            {
+                std::vector<size_t> out;
+                for (size_t p = 0; p < s.pointWeights.size(); p++)
+                {
+                    if (s.pointWeights[p] > 0)
+                    {
+                        out.push_back(p);
+                    }
+                }
+                return out;
+            };
+            int dropped = 0;
+            // the lower lip
+            {
+                const auto lip = selected(mouth[0]);
+                for (size_t a : lip)
+                {
+                    bool paired = std::fabs(lod.points[a].x) < Mirror;
+                    for (size_t b : lip)
+                    {
+                        paired = paired || mirrored(a, b);
+                    }
+                    if (!paired)
+                    {
+                        mouth[0].pointWeights[a] = 0;
+                        dropped++;
+                    }
+                }
+            }
+            // the corners: LOD 0's kept for the others
+            static std::map<std::string, std::array<std::array<float, 3>, 2>> lod0Corners;
+            if (l > 0)
+            {
+                if (const auto it = lod0Corners.find(name); it != lod0Corners.end())
+                {
+                    for (int s = 0; s < 2; s++)
+                    {
+                        std::fill(mouth[1 + s].pointWeights.begin(), mouth[1 + s].pointWeights.end(), 0.0f);
+                        int best = -1;
+                        float bestD = 0.015f * 0.015f;
+                        for (size_t p = 0; p < lod.points.size(); p++)
+                        {
+                            if (face.pointWeights[p] <= 0)
+                            {
+                                continue;
+                            }
+                            const auto q = pos(p);
+                            float d2 = 0;
+                            for (int k = 0; k < 3; k++)
+                            {
+                                d2 += (q[k] - it->second[s][k]) * (q[k] - it->second[s][k]);
+                            }
+                            if (d2 < bestD)
+                            {
+                                bestD = d2;
+                                best = static_cast<int>(p);
+                            }
+                        }
+                        if (best >= 0)
+                        {
+                            mouth[1 + s].pointWeights[best] = 1;
+                        }
+                    }
+                }
+            }
+            {
+                const auto left = selected(mouth[1]), right = selected(mouth[2]);
+                for (int s = 0; s < 2; s++)
+                {
+                    const auto& mine = s == 0 ? left : right;
+                    const auto& other = s == 0 ? right : left;
+                    for (size_t a : mine)
+                    {
+                        bool paired = false;
+                        for (size_t b : other)
+                        {
+                            paired = paired || mirrored(a, b);
+                        }
+                        if (!paired)
+                        {
+                            mouth[1 + s].pointWeights[a] = 0;
+                            dropped++;
+                        }
+                    }
+                }
+                if (l == 0)
+                {
+                    std::array<std::array<float, 3>, 2> c{};
+                    bool ok = true;
+                    for (int s = 0; s < 2; s++)
+                    {
+                        const auto pts = selected(mouth[1 + s]);
+                        ok = ok && !pts.empty();
+                        for (size_t p : pts)
+                        {
+                            const auto q = pos(p);
+                            for (int k = 0; k < 3; k++)
+                            {
+                                c[s][k] += q[k] / pts.size();
+                            }
+                        }
+                    }
+                    if (ok)
+                    {
+                        lod0Corners[name] = c;
+                    }
+                }
+            }
+            if (dropped > 0)
+            {
+                std::cout << "  " << name << ": LOD " << l << ": " << dropped << " mouth points without a mirror image dropped"
+                          << std::endl;
+            }
+        }
         if (any)
         {
             lod.selections.push_back(std::move(face));
@@ -28612,7 +28757,25 @@ void SetupMod(CLI::App& gr)
                             stock << "\t\tweapons[]={" << guer.weapons << "};\n\t\tmagazines[]={" << guer.magazines
                                   << "};\n";
                         }
-                        stock << "\t};\n";
+                        // its rebels (GuerrillaModelPools); none inherited (a crewman,
+                        // the officer keep their own)
+                        const SoldierModels* gpool = nullptr;
+                        for (const auto& p : GuerrillaModelPools)
+                        {
+                            gpool = std::string(p.className) == guer.className ? &p : gpool;
+                        }
+                        stock << "\t\tvariants[]={";
+                        for (size_t i = 0; gpool && i < gpool->models.size(); i++)
+                        {
+                            stock << (i ? "," : "") << "\"" << guer.className << "_m" << i << "\"";
+                        }
+                        stock << "};\n\t};\n";
+                        for (size_t i = 0; gpool && i < gpool->models.size(); i++)
+                        {
+                            stock << "\tclass " << guer.className << "_m" << i << ": " << guer.className
+                                  << "\n\t{\n\t\tscope=1;\n\t\tvariantOf=\"" << guer.className << "\";\n\t\tmodel=\"\\gr\\"
+                                  << gpool->models[i] << "\";\n\t\tvariants[]={};\n\t};\n";
+                        }
                     }
                     // the Resistance's sniper (Guram Osadze, the SVD) and hunter (Astra
                     // Galinsky, the stock scoped hunting rifle, Kozlice.pbo): new classes
@@ -29170,10 +29333,10 @@ void SetupMod(CLI::App& gr)
                                  "\tclass SoldierWSaboteur: SoldierWB\n\t{\n\t};\n"
                                  "\tclass SoldierWSaboteurPipe: SoldierWSaboteur\n\t{\n\t};\n"
                                  "\tclass SoldierWSaboteurDay: SoldierWSaboteurPipe\n\t{\n\t};\n";
-                        // the Resistance in Yev's camouflage-painted faces (each his
-                        // identity's, the grfaces addon; the others' kind is their
-                        // grFaces[]' pool: Man::SetFace; Yev 12-04)
-                        final << "\tclass SoldierGB: Soldier\n\t{\n\t\tgrFaceKind=\"camo\";\n\t};\n";
+                        // the Resistance in their identities' plain faces (the grfaces
+                        // addon; no camouflage paint, Yev 12-08; the others' kind is
+                        // their grFaces[]' pool: Man::SetFace)
+                        final << "\tclass SoldierGB: Soldier\n\t{\n\t\tgrFaceKind=\"plain\";\n\t};\n";
                         // the stock static M2's gunner view across the whole screen (iron
                         // sights, not a periscope: no bars at the sides)
                         final << "\tclass LandVehicle: Land\n\t{\n\t};\n\tclass Tank: LandVehicle\n\t{\n\t};\n"
