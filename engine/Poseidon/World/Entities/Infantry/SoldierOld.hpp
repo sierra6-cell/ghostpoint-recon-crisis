@@ -15,6 +15,7 @@
 #include <Poseidon/World/Entities/Infantry/HitDecals.hpp>
 #include <Poseidon/World/Entities/Weapons/WeaponHandling.hpp>
 #include <Poseidon/Graphics/Rendering/Effects/Smokes.hpp>
+#include <Poseidon/Graphics/Rendering/Lighting/Lights.hpp>
 
 namespace Poseidon
 {
@@ -873,6 +874,27 @@ class Man : public Person
     // starts and the first thing it meets. Seen only through night vision
     // (World::DrawWeaponLasers).
     bool LaserBeam(Vector3& from, Vector3& to) const;
+    // The light he shows (Yev 12-08): the flashlight of the weapon in hand (a
+    // flashlight on its rail: white, red or infrared), else his goggles' IR
+    // illuminator (the player only, his weapon without a flashlight or laser),
+    // when on (the player: the lights key, L; AI: an infrared flashlight only,
+    // as their lasers). Where from and which way, in his model's space.
+    enum class GearLight
+    {
+        None,
+        White,
+        Red,
+        InfraredWeapon,
+        InfraredGoggles
+    };
+    GearLight ShownLight(Vector3& pos, Vector3& dir) const;
+    static bool Infrared(GearLight kind)
+    {
+        return kind == GearLight::InfraredWeapon || kind == GearLight::InfraredGoggles;
+    }
+    // its light in the scene (the infrared ones only for a viewer in night vision)
+    void SimulateGearLight();
+    RefArray<LightReflectorOnVehicle> _gearLight;
     Object* GetProxy(LODShapeWithShadow*& shape, int level, Matrix4& transform, Matrix4& invTransform,
                      const FrameBase& parentPos, int i) const override;
 

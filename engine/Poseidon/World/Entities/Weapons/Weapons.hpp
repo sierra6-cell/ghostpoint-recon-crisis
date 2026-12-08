@@ -352,6 +352,12 @@ public:
 	// where its laser comes out (the model's LaserOrigin point; else the muzzle)
 	mutable Vector3 _laserPos;
 	mutable bool _hasLaserPos = false;
+	// flashlight=1/2/3: a flashlight on its rail (in the PEQ-2's place):
+	// white, red, or infrared (seen only through night vision); on with the
+	// lights key, from the model's Flashlight_Origin point (else the muzzle)
+	int _flashlight = 0;
+	mutable Vector3 _flashlightPos;
+	mutable bool _hasFlashlightPos = false;
 
 	mutable Ref<LODShapeWithShadow> _model;
 	// forward of where the soldier's hand proxy puts it (m): the Russian pistols

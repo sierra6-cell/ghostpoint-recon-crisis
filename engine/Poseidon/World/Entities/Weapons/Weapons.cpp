@@ -740,6 +740,7 @@ WeaponType::WeaponType()
     _recoilAutoCoef = 1;
     _doubleMagazine = false;
     _laser = false;
+    _flashlight = 0;
     _handheld = false;
 }
 
@@ -779,6 +780,12 @@ void WeaponType::InitShape() const
             {
                 _laserPos = mem->NamedPosition("laserorigin");
                 _hasLaserPos = true;
+            }
+            _hasFlashlightPos = false;
+            if (Shape* mem = _model->MemoryLevel(); mem && mem->PointIndex("flashlight_origin") >= 0)
+            {
+                _flashlightPos = mem->NamedPosition("flashlight_origin");
+                _hasFlashlightPos = true;
             }
 
             if (_parClass->FindEntry("revolving") && _parClass->FindEntry("revolvingAxis"))
@@ -1340,6 +1347,8 @@ void WeaponType::Init(const char* name)
     _doubleMagazine = entry && static_cast<int>(*entry) != 0;
     entry = cls.FindEntry("laser");
     _laser = entry && static_cast<int>(*entry) != 0;
+    entry = cls.FindEntry("flashlight");
+    _flashlight = entry ? std::clamp(static_cast<int>(*entry), 0, 3) : 0;
 
     entry = cls.FindEntry("dexterity");
     if (entry)
