@@ -9356,8 +9356,9 @@ void UpdateHunt(Pos at)
                 {
                     s_crewState[i] = CrewState::GaveUp;
                     GWorld->GetGameState()->VarSet("gpcampman", GameValueExt(static_cast<Object*>(man)));
+                    // (hands up, held: FXStandSur, looped in CfgMovesGR, Yev 12-08)
                     Exec("gpcampman setCaptive true; removeAllWeapons gpcampman; gpcampman stop true; "
-                         "gpcampman setUnitPos \"UP\"");
+                         "gpcampman setUnitPos \"UP\"; gpcampman switchMove \"FXStandSur\"");
                     Hint(s_mission.type == MissionType::Intercept ? "One of the patrol gives up." : "One of the crew gives up.");
                     LOG_INFO(Mission, "Campaign: hunt: one of the crew gives up");
                 }
@@ -10044,7 +10045,9 @@ void UpdateSaboteurs(Pos at)
             {
                 s_crewState[i] = CrewState::GaveUp;
                 GWorld->GetGameState()->VarSet("gpcampman", GameValueExt(static_cast<Object*>(man)));
-                Exec("gpcampman setCaptive true; removeAllWeapons gpcampman; gpcampman stop true; gpcampman setUnitPos \"UP\"");
+                // (hands up, held: FXStandSur, looped in CfgMovesGR, Yev 12-08)
+                Exec("gpcampman setCaptive true; removeAllWeapons gpcampman; gpcampman stop true; gpcampman setUnitPos \"UP\"; "
+                     "gpcampman switchMove \"FXStandSur\"");
                 Hint("One of the saboteurs gives up.");
                 LOG_INFO(Mission, "Campaign: saboteurs: one gives up");
             }

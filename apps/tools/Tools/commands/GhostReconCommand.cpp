@@ -4693,6 +4693,12 @@ std::string MakeMovesConfig(const std::vector<std::string>& lines, const std::ma
                         }
                     }
                 }
+                // a man who gives up holds his hands up (its first and last frames
+                // alike), not back to the stance after it (Yev 12-08)
+                if (state == "FXStandSur")
+                {
+                    out << "\t\t\tlooped=1;\n";
+                }
                 state.clear();
             }
             if (depth == 2 && inBlend)
@@ -26889,6 +26895,60 @@ void MakeArmPictures(const fs::path& staging, const std::vector<fs::path>& faces
     std::cout << "Forearms: " << faces.size() << " faces' arm pictures" << std::endl;
 }
 
+// A head's mouth marked by hand (Yev 12-08): <models>\<chr stem>_mouth.blend, the
+// CHR as `gr obj` exports it, with the edges where the mouth parts marked sharp.
+// The marked points' UVs on the face picture (v as the engine has it); none
+// when there is no such file.
+const char* MouthMarksScript = R"PY(
+import bpy, sys
+out = sys.argv[sys.argv.index('--') + 1]
+with open(out, 'w') as f:
+    for o in bpy.data.objects:
+        if o.type != 'MESH' or not o.data.uv_layers.active:
+            continue
+        me = o.data
+        sharp = me.attributes.get('sharp_edge')
+        if not sharp:
+            continue
+        marked = set()
+        for e in me.edges:
+            if sharp.data[e.index].value:
+                marked.update(e.vertices)
+        uv = me.uv_layers.active.data
+        for p in me.polygons:
+            for li in p.loop_indices:
+                if me.loops[li].vertex_index in marked:
+                    f.write('%.6f %.6f\n' % (uv[li].uv.x, uv[li].uv.y))
+)PY";
+
+std::vector<std::array<float, 2>> ReadMouthMarks(const fs::path& chr, const fs::path& work)
+{
+    std::vector<std::array<float, 2>> marks;
+    if (GModelFolder.empty())
+        return marks;
+    const fs::path blend = GModelFolder / (chr.stem().string() + "_mouth.blend");
+    const fs::path blender = FindBlender();
+    if (!fs::exists(blend) || blender.empty())
+        return marks;
+    fs::create_directories(work);
+    const fs::path script = work / "mouth_marks.py", dump = work / (chr.stem().string() + "_mouth.txt");
+    std::ofstream(script) << MouthMarksScript;
+    const std::string command = "\"\"" + blender.string() + "\" -b \"" + blend.string() + "\" --python \"" +
+                                script.string() + "\" -- \"" + dump.string() + "\" > \"" +
+                                (work / "blender.log").string() + "\" 2>&1\"";
+    if (std::system(command.c_str()) != 0 || !fs::exists(dump))
+    {
+        throw std::runtime_error("Blender could not read " + blend.string());
+    }
+    std::ifstream in(dump);
+    float u = 0, v = 0;
+    while (in >> u >> v)
+    {
+        marks.push_back({u, 1 - v}); // (as `gr obj` turned it)
+    }
+    return marks;
+}
+
 GR::Model BuildSoldier(const fs::path& chr, const std::string& name, const std::string& prefix, const fs::path& staging,
                        GR::CamoPattern jacket = GR::CamoPattern::None, GR::CamoPattern trousers = GR::CamoPattern::None,
                        uint32_t camoSeed = 0)
@@ -27062,6 +27122,10 @@ GR::Model BuildSoldier(const fs::path& chr, const std::string& name, const std::
         {"lkoutek", 0.38f, 0.45f, 0.65f, 0.72f},
         {"pkoutek", 0.55f, 0.62f, 0.65f, 0.72f},
     };
+    // (a mouth marked by hand: its marks, and the line they make on the first LOD)
+    const auto mouthMarks = ReadMouthMarks(chr, staging.parent_path() / "mouthmarks");
+    std::vector<std::array<float, 3>> markedLine;
+    float markedDepth = 0.035f;
     for (size_t l = 0; l < lods.size(); l++)
     {
         auto& lod = lods[l];
@@ -27334,6 +27398,109 @@ GR::Model BuildSoldier(const fs::path& chr, const std::string& name, const std::
                     {
                         std::cout << "  " << name << ": mouth found on the head (face laid out otherwise)" << std::endl;
                     }
+                }
+            }
+        }
+        // The mouth marked by hand (ReadMouthMarks): the marked line where the
+        // lips part, its ends the corners, and the lower lip all of the face
+        // below it (as deep as the lower lip and chin found above go), found on
+        // the first LOD by the marks' UVs and on the coarser ones by where the
+        // line is (Yev 12-08: the rebel leader's lower lip had lost its top edge
+        // to the upper lip).
+        if (any && (!mouthMarks.empty() || !markedLine.empty()))
+        {
+            if (l == 0)
+            {
+                for (size_t f = 0; f < lod.faces.size(); f++)
+                {
+                    if (!face.faces[f])
+                        continue;
+                    for (const auto& v : lod.faces[f].vertices)
+                    {
+                        for (const auto& m : mouthMarks)
+                        {
+                            if (std::fabs(v.u - m[0]) < 0.002f && std::fabs(v.v - m[1]) < 0.002f)
+                            {
+                                const auto& q = lod.points[v.point];
+                                const std::array<float, 3> at{q.x, q.y, q.z};
+                                if (std::find(markedLine.begin(), markedLine.end(), at) == markedLine.end())
+                                    markedLine.push_back(at);
+                            }
+                        }
+                    }
+                }
+                std::sort(markedLine.begin(), markedLine.end());
+            }
+            if (markedLine.size() >= 2)
+            {
+                // the line's height (and depth) at x
+                auto lineAt = [&](float x, int k)
+                {
+                    for (size_t i = 0; i + 1 < markedLine.size(); i++)
+                    {
+                        const auto& a = markedLine[i];
+                        const auto& b = markedLine[i + 1];
+                        if (x <= b[0] || i + 2 == markedLine.size())
+                        {
+                            const float t = b[0] > a[0] ? std::clamp((x - a[0]) / (b[0] - a[0]), 0.0f, 1.0f) : 0;
+                            return a[k] + (b[k] - a[k]) * t;
+                        }
+                    }
+                    return markedLine[0][k];
+                };
+                float faceZ = 0, lineZ = 0;
+                int n = 0;
+                for (size_t p = 0; p < lod.points.size(); p++)
+                {
+                    if (face.pointWeights[p] > 0)
+                        faceZ += lod.points[p].z, n++;
+                }
+                for (const auto& a : markedLine)
+                    lineZ += a[2] / markedLine.size();
+                const float forward = n > 0 && lineZ > faceZ / n ? 1.0f : -1.0f;
+                // how deep the lower lip and chin go: as the lower lip found above (LOD 0)
+                if (l == 0)
+                {
+                    markedDepth = 0;
+                    for (size_t p = 0; p < lod.points.size(); p++)
+                    {
+                        if (mouth[0].pointWeights[p] > 0)
+                            markedDepth = std::max(markedDepth, lineAt(lod.points[p].x, 1) - lod.points[p].y);
+                    }
+                    markedDepth = markedDepth > 0.01f ? markedDepth + 0.003f : 0.035f;
+                }
+                const float x0 = markedLine.front()[0], x1 = markedLine.back()[0];
+                std::fill(mouth[0].pointWeights.begin(), mouth[0].pointWeights.end(), 0.0f);
+                int lip = 0;
+                for (size_t p = 0; p < lod.points.size(); p++)
+                {
+                    const auto& q = lod.points[p];
+                    if (face.pointWeights[p] <= 0 || q.x <= x0 + 0.001f || q.x >= x1 - 0.001f)
+                        continue;
+                    const float below = lineAt(q.x, 1) - q.y;
+                    const float behind = (lineAt(q.x, 2) - q.z) * forward;
+                    if (below > 0.001f && below < markedDepth && behind < 0.03f)
+                    {
+                        mouth[0].pointWeights[p] = 1;
+                        lip++;
+                    }
+                }
+                if (l == 0)
+                {
+                    // the corners: the line's ends (lkoutek on -x, as the picture's band has it)
+                    for (int s = 0; s < 2; s++)
+                    {
+                        std::fill(mouth[1 + s].pointWeights.begin(), mouth[1 + s].pointWeights.end(), 0.0f);
+                        const auto& end = s == 0 ? markedLine.front() : markedLine.back();
+                        for (size_t p = 0; p < lod.points.size(); p++)
+                        {
+                            const auto& q = lod.points[p];
+                            if (face.pointWeights[p] > 0 && q.x == end[0] && q.y == end[1] && q.z == end[2])
+                                mouth[1 + s].pointWeights[p] = 1;
+                        }
+                    }
+                    std::cout << "  " << name << ": mouth as marked (" << markedLine.size() << " points on the line, "
+                              << lip << " in the lower lip)" << std::endl;
                 }
             }
         }
@@ -27761,6 +27928,74 @@ void SetupCamo(CLI::App& gr)
 const char* HmmwvViewGunner = "\t\tgunnerViewOutside=1;\n\t\tclass ViewGunner\n\t\t{\n\t\t\tinitAngleX=5;\n\t\t\tminAngleX=-30;\n\t\t\tmaxAngleX=30;\n"
                               "\t\t\tinitAngleY=0;\n\t\t\tminAngleY=-150;\n\t\t\tmaxAngleY=150;\n\t\t\tinitFov=0.7;\n"
                               "\t\t\tminFov=0.42;\n\t\t\tmaxFov=0.85;\n\t\t};\n";
+
+// The stock table and pointing poses (the officers' briefings) hold the arms
+// in too close, his shoulders too narrow on the Ghost Recon man (Yev 12-08):
+// each arm (bicep, forearm, hand, and a weapon held in that hand) moved out
+// sideways, along his upper back's own aside axis, every frame.
+const std::map<std::string, std::pair<float, float>> WiderShoulders = {
+    // animation: left arm out, right arm out (m)
+    {"t_buzeruje", {0.06f, 0.055f}},    {"t_dokliku", {0.06f, 0.055f}},
+    {"t_kestolu", {0.06f, 0.055f}},     {"t_rucevbok", {0.06f, 0.055f}},
+    {"t_sedkestolu", {0.06f, 0.055f}},  {"t_staninic", {0.06f, 0.055f}},
+    {"t_ukazodstolu", {0.06f, 0.055f}}, {"t_ukazujeustolu", {0.06f, 0.055f}},
+};
+
+void WidenShoulders(const std::string& animName, GR::RtmAnimation& rtm)
+{
+    const auto widen = WiderShoulders.find(animName);
+    if (widen == WiderShoulders.end())
+        return;
+    auto index = [&](const char* bone) -> int
+    {
+        const auto at = std::find(rtm.bones.begin(), rtm.bones.end(), bone);
+        return at == rtm.bones.end() ? -1 : static_cast<int>(at - rtm.bones.begin());
+    };
+    const int spine = index("SpineTop");
+    struct Side
+    {
+        std::vector<int> bones;
+        int hand;
+        float out; // along +aside (his left) or -aside (his right)
+    };
+    const Side sides[] = {
+        {{index("LBicep"), index("LForearm"), index("lruka")}, index("lruka"), widen->second.first},
+        {{index("RBicep"), index("RForearm"), index("pruka")}, index("pruka"), -widen->second.second},
+    };
+    const int held[] = {index(GR::WeaponBone), index(GR::LauncherBone)};
+    for (auto& phase : rtm.phases)
+    {
+        float aside[3] = {1, 0, 0};
+        if (spine >= 0 && spine < static_cast<int>(phase.matrices.size()))
+        {
+            const auto& m = phase.matrices[spine].m;
+            aside[0] = m[0], aside[1] = m[1], aside[2] = m[2];
+        }
+        for (const auto& side : sides)
+        {
+            std::vector<int> moved = side.bones;
+            // a weapon in that hand (its bone turned as the hand)
+            for (int w : held)
+            {
+                if (w < 0 || side.hand < 0 || w >= static_cast<int>(phase.matrices.size()))
+                    continue;
+                float d = 0;
+                for (int k = 0; k < 9; k++)
+                    d += std::fabs(phase.matrices[w].m[k] - phase.matrices[side.hand].m[k]);
+                if (d < 0.01f)
+                    moved.push_back(w);
+            }
+            for (int b : moved)
+            {
+                if (b < 0 || b >= static_cast<int>(phase.matrices.size()))
+                    continue;
+                for (int k = 0; k < 3; k++)
+                    phase.matrices[b].m[9 + k] += aside[k] * side.out;
+            }
+        }
+    }
+    std::cout << "  animation " << animName << ": shoulders widened" << std::endl;
+}
 
 void SetupMod(CLI::App& gr)
 {
@@ -28230,6 +28465,7 @@ void SetupMod(CLI::App& gr)
                             animSets[set].push_back({animName, rtm});
                         }
                         applyEdits(animName, rtm);
+                        WidenShoulders(animName, rtm);
                         made[plan.rtm] = rtm;
                         auto data = GR::WriteRtm(rtm);
                         std::ofstream(staging / "a" / plan.rtm, std::ios::binary)
