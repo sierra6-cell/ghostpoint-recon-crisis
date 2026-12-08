@@ -274,6 +274,11 @@ struct MissionOffer
     int allotManpower = -1, allotRequisition = -1;
     // a raid's target: one of his HQ assets (Asset::id, EnemyAssets)
     int raidAsset = -1;
+    // one of his radar BRM-1Ks in the area (Radar::id, -1: none): the game puts it
+    // there with its guards; an assault takes it as a secondary objective when
+    // it was reported (radarReported)
+    int radarId = -1;
+    bool radarReported = false;
 };
 
 // The recon report (sent from the map's radio on a recon): what was seen,
@@ -388,6 +393,12 @@ struct MissionResult
     bool enemyReconHit = false;    // his HQ's BRM-1K destroyed
     bool enemyScudHit = false;     // his Scud launcher destroyed
     int commander = 0;             // General Guba: 1 taken alive, 2 killed
+    // his radar BRM-1K in the area (MissionOffer::radarId): its guards saw the
+    // team; its logs taken (a recon); destroyed; taken intact (an assault)
+    bool radarSpotted = false;
+    bool radarIntel = false;
+    bool radarDestroyed = false;
+    bool radarCaptured = false;
     std::vector<std::pair<int, int>> enemyVehicles; // a counterattack's vehicles: (EnemyVehicle, VehicleFate)
 };
 
@@ -531,6 +542,19 @@ struct Cutscene
     Pos at; // a second place: (Counterattack) our site it is seen from
 };
 
+// One of his radar BRM-1Ks (Yev 12-08), out in the woods watching our lines:
+// where; the turn it moves on (its radar off till quietUntil, then up again
+// somewhere else); our recon reported it where it is now (the battery can fire
+// on it, an assault in its area takes it as a secondary objective)
+struct Radar
+{
+    int id = 0;
+    Pos pos;
+    int moveTurn = 0;
+    int quietUntil = -1;
+    bool reported = false;
+};
+
 struct CampaignState
 {
     int version = 1;
@@ -553,6 +577,19 @@ struct CampaignState
     // enemy knows where it is (-1: the base); his Scuds aimed where he last
     // knew it to be (-1: nowhere yet)
     int hqSiteId = -1, scudAim = -1;
+    // (Yev 12-08) the HQ camp out in the field (HqPos): where, and how many
+    // times it has moved (its assets' ids change with it: what he knew of
+    // them is of no use after); his Scud's aim there (scudAimSet)
+    bool hqField = false;
+    Pos hqPos;
+    int hqMoves = 0;
+    bool scudAimSet = false;
+    Pos scudAimPos;
+    // his radar BRM-1Ks out in the woods (Radar), the last one's id, and no new
+    // one before radarNextTurn (one lost is replaced in time)
+    std::vector<Radar> radars;
+    int radarSerial = 0;
+    int radarNextTurn = 0;
     int lastCounterattackTurn = -100;
     std::vector<int> landingSites; // choices for the first mission
     std::vector<Site> sites;
@@ -895,6 +932,7 @@ struct Asset
     int siteId = -1;
     Pos pos;
     int from = -1; // a convoy's: the site it sets out from
+    bool field = false; // the HQ camp's, out in the field: his knowing of siteId tells him nothing of it
 };
 const char* AssetName(AssetKind kind);  // "the ammunition truck"
 const char* AssetClass(AssetKind kind); // the game's class for it
@@ -958,14 +996,24 @@ bool EastLeaderless(const CampaignState& state);
 constexpr int ScudCooldown = 3, ScudReplaceTurns = 6, EnemyScudReward = 100;
 constexpr int ScudStrikeManpower = 8, ScudStrikeRequisition = 40;
 std::vector<std::string> ScudStrikes(CampaignState& state);
-// The site the HQ stands at (the base, or where it moved: hqSiteId).
-const Site* HqSite(const CampaignState& state);
-// Whether the enemy knows where the HQ at `hq` is (the site, or its assets).
-bool HqKnown(const CampaignState& state, const Site& hq);
-// The HQ moved to the site of ours furthest from the front that the enemy
-// does not know of, once he knows where it is (or a Scud hit it): the lines
-// for the log.
+// The HQ camp (its command post, officer, M577, ammo crates, helicopter;
+// Yev 12-08): at the base at first, then out in the field: on level, open
+// ground by woods in the area we hold (nearer one of our sites than any of
+// his), away from the front and never at a site (HqClearOfSites); it moves,
+// all of it, after a Scud hits it or once the enemy knows where it is.
+constexpr float HqClearOfSites = 700;  // metres from any site
+constexpr float HqFromFront = 1500;    // at least this far from his nearest site
+constexpr float HqWithinOurs = 3000;   // at most this far from the site of ours nearest it
+Pos HqPos(const CampaignState& state);
+// "grid 1234 5678, 1.2 km NE of Figari"
+std::string HqWhere(const CampaignState& state);
+// Whether the enemy knows where the HQ is (its site, or its camp's assets).
+bool HqKnown(const CampaignState& state);
+// The HQ camp moved to a new spot (as above) he does not know of, once he
+// knows where it is (or a Scud hit it): the lines for the log.
 std::vector<std::string> MoveHq(CampaignState& state, bool afterStrike);
+// Ground a camp can stand on: level, dry, open (the game's; none: any).
+void SetCampGroundProbe(std::function<bool(Pos)> ground);
 bool ScudInPlay(const CampaignState& state);
 constexpr int HqFireCost = 100;       // requisition, a fire mission on one of his HQ assets
 constexpr int HqFireCooldown = 2;     // turns between them
@@ -988,6 +1036,45 @@ std::vector<std::string> EnemyAssetDestroyed(CampaignState& state, AssetKind kin
 // it cannot be fired.
 bool HqFireAvailable(const CampaignState& state, const Asset& asset, std::string* why);
 std::vector<std::string> HqFireMission(CampaignState& state, int assetId);
+
+// His radar BRM-1Ks (Yev 12-08): RadarCount of them, each deployed in the
+// woods behind his lines watching ours (RadarRange). While its radar is up
+// it feeds him: our sites in range, by chance each turn, and our HQ camp. It
+// stays put RadarStayMin..Max turns, then moves (radar off RadarQuietMin..Max
+// turns) to somewhere new. Between missions a friendly aircraft or recon
+// vehicle at some grid picks up each one's faint signal on a bearing, so the
+// player can triangulate it ("no radar signal detected" while it moves).
+// In a mission's area the game puts it there with its guards. A recon's
+// armour line in its square reports it (RadarReportReward; then the battery
+// can fire on it, and an assault in its area takes it as a secondary
+// objective). Seen by its guards, it moves. Its logs taken (a recon, sneaking
+// up) tell what he knows of us. Destroyed: RadarDestroyReward, less
+// RadarAlertDeduction when the objective's garrison is alerted (it is
+// reinforced). Taken intact (an assault, the guards gone): RadarCaptureReward,
+// and by chance it gives away one of his strategic assets.
+constexpr int RadarCount = 2;
+constexpr int RadarFirstTurn = 2; // (none at the landing)
+constexpr int RadarStayMin = 3, RadarStayMax = 5;
+constexpr int RadarQuietMin = 2, RadarQuietMax = 3;
+constexpr int RadarReplaceTurns = 4;
+constexpr float RadarRange = 4000;
+constexpr float RadarReportFind = 150; // an armour line this near it reports it
+constexpr int RadarReportReward = 120, RadarIntelReward = 80, RadarDestroyReward = 150, RadarAlertDeduction = 50,
+              RadarCaptureReward = 250;
+constexpr int RadarAlertMen = 4;
+constexpr float RadarFireChance = 0.8f;
+bool RadarActive(const CampaignState& state, const Radar& radar);
+const Radar* FindRadar(const CampaignState& state, int id);
+// Where one goes: in the woods (the game's probe) behind his lines, in
+// reach of ours, away from every site and the other radars and `avoid`.
+bool RadarSpot(CampaignState& state, Pos avoid, Pos& spot);
+// Each turn: new ones out, the due ones moving, what they tell him, and the
+// signal lines for the player.
+std::vector<std::string> RadarTurn(CampaignState& state);
+// What his radar's logs say he knows of us.
+std::vector<std::string> RadarLogs(const CampaignState& state);
+bool RadarFireAvailable(const CampaignState& state, const Radar& radar, std::string* why);
+std::vector<std::string> RadarFireMission(CampaignState& state, int radarId);
 
 // The initiative and multi-prong attacks (both sides). A commander with the
 // initiative (the other has not made him answer an attack for

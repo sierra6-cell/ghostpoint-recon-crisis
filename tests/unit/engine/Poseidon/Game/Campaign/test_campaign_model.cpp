@@ -1411,6 +1411,8 @@ TEST_CASE("Enemy turn: the front is reinforced from the rear, unseen unless watc
     CampaignState s = Front();
     s.baseSiteId = 1;
     s.lastCounterattackTurn = 0; // (no counterattack this turn)
+    s.hqField = true; // (the HQ camp already out in the field, unknown to him)
+    s.hqPos = {300, 5000};
 
     SECTION("out of sight: intel does not change")
     {
@@ -2663,4 +2665,174 @@ TEST_CASE("Campaign: the enemy gives up scouting, sabotage and retaking where he
     ForgetGivenUp(s);
     CHECK_FALSE(GaveUpScouting(s, 1));
     CHECK_FALSE(GaveUpRetaking(s, 1, 8));
+}
+
+TEST_CASE("HQ camp: out into the field, clear of every site; moves when he knows of it", "[campaign]")
+{
+    CampaignState s = Front();
+    s.baseSiteId = 1;
+    SECTION("the first move: out of the base, in our area, away from the front")
+    {
+        const auto lines = MoveHq(s, false);
+        REQUIRE(s.hqField);
+        CHECK(Says(lines, "moves out of Base into the field"));
+        for (const Site& site : s.sites)
+        {
+            CHECK(Distance(site.pos, s.hqPos) >= HqClearOfSites);
+        }
+        CHECK(Distance(s.sites[0].pos, s.hqPos) <= HqWithinOurs);
+        CHECK(Distance(s.sites[1].pos, s.hqPos) >= HqFromFront);
+        CHECK_FALSE(HqKnown(s));
+        CHECK(HqWhere(s).find("grid ") == 0);
+    }
+    SECTION("unknown to him: it stays; known: the whole camp moves, its assets with it")
+    {
+        MoveHq(s, false);
+        const Pos was = s.hqPos;
+        CHECK(MoveHq(s, false).empty());
+        bool track = false;
+        for (const Asset& a : OurAssets(s))
+        {
+            if (a.field && a.kind == AssetKind::CommandTrack)
+            {
+                track = true;
+                CHECK(Distance(a.pos, s.hqPos) < 30);
+                s.eastAssets.push_back(a.id);
+            }
+        }
+        REQUIRE(track);
+        CHECK(HqKnown(s));
+        const auto lines = MoveHq(s, false);
+        CHECK(Says(lines, "the enemy knows where our HQ is"));
+        CHECK(Distance(was, s.hqPos) >= 1500);
+        CHECK_FALSE(HqKnown(s)); // (the new camp's ids: not his)
+    }
+}
+
+TEST_CASE("Radar BRM-1Ks: signals on a bearing, quiet while moving, reported, destroyed, taken", "[campaign]")
+{
+    CampaignState s = Front();
+    s.baseSiteId = 1;
+    s.turn = RadarFirstTurn;
+    const auto lines = RadarTurn(s);
+    REQUIRE(s.radars.size() == 1);
+    const Radar r = s.radars[0];
+    CHECK(Says(lines, "detected a faint radar signal on bearing"));
+    float ours = 1e9f;
+    for (const Site& site : s.sites)
+    {
+        CHECK(Distance(site.pos, r.pos) >= 500);
+        ours = site.owner == Side::West ? std::min(ours, Distance(site.pos, r.pos)) : ours;
+    }
+    CHECK(ours >= 1500);
+    CHECK(ours <= RadarRange);
+
+    SECTION("the bearing points at it from the grid given")
+    {
+        const std::string& line = *std::find_if(lines.begin(), lines.end(), [](const std::string& l)
+                                                { return l.find("radar signal") != std::string::npos; });
+        const size_t g = line.find("grid ") + 5;
+        Pos at;
+        REQUIRE(ParseGrid8(line.substr(g, 8), at));
+        const int bearing = std::stoi(line.substr(line.find("bearing ") + 8, 3));
+        float a = std::atan2(r.pos.x - at.x, r.pos.z - at.z) * 57.29578f;
+        a = a < 0 ? a + 360 : a;
+        CHECK(std::abs(std::remainder(a - bearing, 360.f)) < 1.5f);
+    }
+    SECTION("it moves when due: no signal, then up somewhere new")
+    {
+        s.radarNextTurn = 100; // (no second one meanwhile)
+        s.turn = r.moveTurn;
+        const auto moved = RadarTurn(s);
+        CHECK(Says(moved, "no radar signal detected"));
+        CHECK_FALSE(Says(moved, "faint radar signal"));
+        REQUIRE(s.radars.size() >= 1);
+        CHECK(Distance(s.radars[0].pos, r.pos) >= 1000);
+        s.turn = s.radars[0].quietUntil;
+        CHECK(Says(RadarTurn(s), "faint radar signal"));
+    }
+    SECTION("a recon's armour line in its square reports it; seen, it moves")
+    {
+        MissionOffer o;
+        o.type = MissionType::Recon;
+        o.siteId = 2;
+        o.radarId = r.id;
+        MissionResult res;
+        res.report.push_back({ReportKind::Armour, 1, {r.pos.x + 40, r.pos.z - 30}, true});
+        const int before = s.requisition;
+        auto done = Apply(s, o, res);
+        CHECK(Says(done, "is the radar BRM-1K"));
+        CHECK(s.requisition >= before + RadarReportReward);
+        REQUIRE(FindRadar(s, r.id));
+        CHECK(FindRadar(s, r.id)->reported);
+        MissionResult seen;
+        seen.radarSpotted = true;
+        Apply(s, o, seen);
+        CHECK_FALSE(RadarActive(s, *FindRadar(s, r.id)));
+        CHECK_FALSE(FindRadar(s, r.id)->reported);
+    }
+    SECTION("destroyed on a recon: reward, maybe less with the garrison alerted; its logs")
+    {
+        MissionOffer o;
+        o.type = MissionType::Recon;
+        o.siteId = 2;
+        o.radarId = r.id;
+        MissionResult res;
+        res.radarIntel = true;
+        res.radarDestroyed = true;
+        res.alerted = true;
+        s.eastKnows.push_back(1);
+        const int men = s.GarrisonOf(2)->strength;
+        const int turn = s.turn;
+        auto done = Apply(s, o, res);
+        CHECK(Says(done, "radar logs"));
+        CHECK(Says(done, "watched Base"));
+        CHECK(Says(done, "is destroyed"));
+        CHECK(s.GarrisonOf(2)->strength == men + RadarAlertMen);
+        CHECK_FALSE(FindRadar(s, r.id));
+        CHECK(s.radarNextTurn >= turn + RadarReplaceTurns);
+    }
+    SECTION("taken on an assault")
+    {
+        MissionOffer o;
+        o.type = MissionType::Assault;
+        o.siteId = 2;
+        o.radarId = r.id;
+        MissionResult res;
+        res.radarCaptured = true;
+        CHECK(Says(Apply(s, o, res), "is ours, intact"));
+        CHECK_FALSE(FindRadar(s, r.id));
+    }
+    SECTION("the battery on a reported one")
+    {
+        s.rank = ArtilleryRank;
+        s.requisition = 500;
+        std::string why;
+        CHECK_FALSE(RadarFireAvailable(s, s.radars[0], &why));
+        s.radars[0].reported = true;
+        REQUIRE(RadarFireAvailable(s, s.radars[0], &why));
+        CHECK_FALSE(RadarFireMission(s, r.id).empty());
+        CHECK(s.lastHqFireTurn == s.turn);
+    }
+    SECTION("saved and loaded")
+    {
+        s.radars[0].reported = true;
+        CampaignState t;
+        REQUIRE(Load(Save(s), t));
+        REQUIRE(t.radars.size() == 1);
+        CHECK(t.radars[0].id == r.id);
+        CHECK(t.radars[0].reported);
+        CHECK(t.radarSerial == s.radarSerial);
+    }
+    SECTION("an offer whose area takes it in")
+    {
+        s.turn++;
+        for (const MissionOffer& o : Offers(s))
+        {
+            if (o.radarId == r.id)
+            {
+                CHECK(Distance(o.centre, r.pos) < o.boundary);
+            }
+        }
+    }
 }
