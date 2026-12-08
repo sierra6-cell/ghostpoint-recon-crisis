@@ -26,13 +26,13 @@ namespace Poseidon::EffectTuning
 // Vehicle dust (cars, motorcycles, tanks). Each cloudlet fades and grows over
 // its whole life: it is born at VehicleDustGrowFrom of its full size, reaches
 // the full size as it fades out, and is gone after about 46 s (stock 1.7 s).
-constexpr float VehicleDustSize = 5.0f;       // x stock full cloudlet size
+constexpr float VehicleDustSize = 6.4f;       // x stock full cloudlet size (was 5 every 0.06 s)
 constexpr float VehicleDustGrowFrom = 0.4f;   // size at birth, as a share of the full size
 constexpr float VehicleDustGrowUp = 45.0f;    // seconds to grow to full size (stock 0.2)
 constexpr float VehicleDustDuration = 0.5f;   // seconds at full strength before fading (stock 0.5)
 constexpr float VehicleDustFadeOut = 45.0f;   // seconds to fade away (stock 1)
 constexpr float VehicleDustAlpha = 0.35f;     // x stock; many cloudlets overlap
-constexpr float VehicleDustInterval = 0.06f;  // seconds between cloudlets per side (stock 0.05)
+constexpr float VehicleDustInterval = 0.1f;   // seconds between cloudlets per side (stock 0.05)
 // Hanging in the air: gravity, fastest fall and fastest rise (stock -2, -3, +3).
 constexpr float VehicleDustAccY = -0.02f;
 constexpr float VehicleDustMaxFall = 0.05f;
@@ -463,10 +463,10 @@ inline void SetupMuzzleFlash(CloudletSource& flash)
 // blue, faint) that hangs about for a minute or so, and pale dust thrown along
 // the ground that lingers like the vehicles'.
 constexpr float BlastFlashTime = 0.4f;       // x stock emission time
-constexpr float BlastFlashSize = 1.3f;       // x stock puff size
+constexpr float BlastFlashSize = 1.8f;       // x stock puff size (was 1.3 at interval x3)
 constexpr float BlastFlashFullSize = 0.25f;  // explosion size from which the puffs are full size
 constexpr float BlastFlashSourceSize = 0.5f; // x stock spread (2.6 scattered the puffs metres off the blast)
-constexpr float BlastFlashInterval = 3.0f;   // x stock (fewer, separate puffs)
+constexpr float BlastFlashInterval = 6.0f;   // x stock (fewer, larger puffs)
 constexpr float BlastFlashDuration = 0.07f;  // seconds each puff lasts (stock 0.2)
 constexpr float BlastFlashFadeOut = 0.1f;    // (stock 0.2)
 constexpr float BlastFlashLight = 0.12f;     // seconds of light (stock 0.2)
@@ -489,12 +489,12 @@ inline const Color FireTint(1.0f, 0.56f, 0.32f); // x the table: it renders yell
 inline const Color BlastFlashTint(1.0f, 0.66f, 0.38f); // a blast's puffs, a little brighter
 
 constexpr float BlastSmokeAlpha = 0.14f;     // per cloudlet
-constexpr float BlastSmokeSize = 1.5f;       // x crater size (a cloudlet is 4-6 times this across)
+constexpr float BlastSmokeSize = 2.1f;       // x crater size (was 1.5 every 0.06 s) (a cloudlet is 4-6 times this across)
 constexpr float BlastSmokeGrowFrom = 0.3f;
 constexpr float BlastSmokeGrowUp = 40.0f;
 constexpr float BlastSmokeDuration = 20.0f;
 constexpr float BlastSmokeFadeOut = 60.0f;
-constexpr float BlastSmokeInterval = 0.06f;
+constexpr float BlastSmokeInterval = 0.12f;
 constexpr float BlastSmokeEmit = 2.5f;       // seconds the crater gives off smoke, then fading over as long
 // the guns' smoke colour, greyed: massed in a big cloud it reads much bluer
 inline const Color BlastSmokeColor(0.46f, 0.5f, 0.58f);
@@ -519,7 +519,7 @@ constexpr float VehicleFireDuration = 0.45f;  // seconds a puff burns (stock 0.2
 constexpr float VehicleSmokeLive = 180.0f;   // seconds
 constexpr float VehicleSmokeOut = 120.0f;
 constexpr float VehicleSmokeDensity = 1.1f;
-constexpr float VehicleSmokeSize = 1.6f;     // x stock
+constexpr float VehicleSmokeSize = 0.9f;     // x stock (was 1.6: puffs 15-30 m across hid the wreck and the ground round it)
 inline const Color VehicleSmokeColor(0.05f, 0.05f, 0.05f);
 
 inline void TuneBlastFlash(WeaponCloudsSource& fire)
@@ -564,8 +564,8 @@ inline void TuneCannonSmoke(SmokeSource& smoke, float craterSize)
 constexpr float CookOffDelay = 0.25f;        // seconds after the fireball starts
 constexpr float CookOffTimeMin = 1.2f;       // seconds
 constexpr float CookOffTimeMax = 2.0f;
-constexpr float CookOffInterval = 0.012f;    // seconds between flames
-constexpr float CookOffSize = 2.6f;          // metres (x the explosion's fire size)
+constexpr float CookOffInterval = 0.025f;    // seconds between flames (was 0.012 at 2.6 m)
+constexpr float CookOffSize = 3.4f;          // metres (x the explosion's fire size)
 constexpr float CookOffSpeedMin = 8.0f;      // m/s, upwards in a wide cone
 constexpr float CookOffSpeedMax = 22.0f;
 constexpr float CookOffDuration = 0.4f;      // seconds a flame burns
@@ -653,8 +653,8 @@ constexpr float EngineSmokeTime = 120.0f;
 inline const Color EngineSmokeColor(0.2f, 0.2f, 0.18f);
 constexpr float EmberLive = 60.0f;           // seconds the flames at the smoke's foot burn
 constexpr float EmberOut = 30.0f;            // then dying down over this long
-constexpr float EmberInterval = 0.12f;
-constexpr float EmberSize = 1.2f;            // metres
+constexpr float EmberInterval = 0.3f;   // (was 0.12 at 1.2 m: a clump of small flames, Yev 12-08)
+constexpr float EmberSize = 1.8f;            // metres
 constexpr float EmberAlpha = 0.8f;
 inline const Color EmberColor(1.0f, 0.55f, 0.2f);
 // the black smoke rising higher: each cloudlet climbs faster and for longer
@@ -662,6 +662,16 @@ constexpr float VehicleSmokeRise = 6.0f;     // m/s, fastest (was 4)
 constexpr float VehicleSmokeLift = 0.15f;    // m/s^2 (was -0.3: slowing)
 constexpr float VehicleSmokeCloudletTime = 8.0f;   // seconds at full strength (was 4)
 constexpr float VehicleSmokeCloudletFade = 16.0f;  // seconds fading (was 10)
+// ... and a column (Yev 12-08): each puff born at VehicleSmokeGrowFrom of its size,
+// swelling to it over VehicleSmokeGrowUp s as it climbs, fading in over
+// VehicleSmokeFadeIn s (thin at the wreck, which stays in sight); born within
+// VehicleSmokeAcross of the old spread sideways; carried by VehicleSmokeWind of
+// the wind (the stock smoke 0.5)
+constexpr float VehicleSmokeGrowFrom = 0.3f;
+constexpr float VehicleSmokeGrowUp = 14.0f;
+constexpr float VehicleSmokeFadeIn = 3.0f;
+constexpr float VehicleSmokeAcross = 0.35f;
+constexpr float VehicleSmokeWind = 1.0f;
 
 // Call after loading the sparks with the stock fire (CfgCloudlets Explosion).
 inline void SetupSparks(CloudletSource& sparks)

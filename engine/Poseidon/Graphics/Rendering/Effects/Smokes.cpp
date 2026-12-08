@@ -119,7 +119,9 @@ bool KeepPuff(Entity* object)
     {
         float keep, grow, due;
     };
-    static Thin smoke{0.45f, 1.5f, 0}, flame{0.35f, 1.7f, 0}, fireball{0.2f, 1.8f, 0};
+    // (Yev 12-08: fewer and larger still, the flipbooks shown at a size their
+    // animation reads at; kept share x size squared as before, the same cover)
+    static Thin smoke{0.3f, 1.85f, 0}, flame{0.25f, 2.0f, 0}, fireball{0.2f, 1.8f, 0};
     const LODShapeWithShadow* shape = puff->GetShape();
     Thin* thin = shape == GLOB_SCENE->Preloaded(CloudletBasic)   ? &smoke
                  : shape == GLOB_SCENE->Preloaded(CloudletFire)  ? &flame
@@ -285,13 +287,13 @@ bool SmokeSource::Simulate(Vector3Par pos, Vector3Par speed, float deltaT, Simul
             saturate(_generalize, MinGeneralize, 3);
             _nextTime += _interval * _generalize * _generalize * ParticleCrowding();
             float size05 = 0.5 * _sourceSize;
-            Vector3Val windSpeed = GLandscape->GetWind() * 0.5;
-            Vector3 speed((GRandGen.RandomValue() * (1 + _sourceSize) - (0.5 + size05)) * _spread + _speed[0],
+            Vector3Val windSpeed = GLandscape->GetWind() * _wind;
+            Vector3 speed((GRandGen.RandomValue() * (1 + _sourceSize) - (0.5 + size05)) * _spread * _across + _speed[0],
                           (GRandGen.RandomValue() - 0.5) * _spread + _speed[1],
-                          (GRandGen.RandomValue() * (1 + _sourceSize) - (0.5 + size05)) * _spread + _speed[2]);
-            Vector3 offset((GRandGen.RandomValue() * 2 - 1) * _sourceSize,
+                          (GRandGen.RandomValue() * (1 + _sourceSize) - (0.5 + size05)) * _spread * _across + _speed[2]);
+            Vector3 offset((GRandGen.RandomValue() * 2 - 1) * _sourceSize * _across,
                            (GRandGen.RandomValue() * 2 - 1) * _sourceSize,
-                           (GRandGen.RandomValue() * 2 - 1) * _sourceSize);
+                           (GRandGen.RandomValue() * 2 - 1) * _sourceSize * _across);
             CloudletSource::SetSize((GRandGen.RandomValue() + 2) * _size * 2);
             CloudletSource::SetAlpha(_inOutDensity * _density * 0.7);
             //  simulate cloudlet source
@@ -504,7 +506,12 @@ void SmokeSourceVehicle::SimulateExplosion()
             SetDensity(EffectTuning::VehicleSmokeDensity);
             SmokeSource::SetSize(_size * EffectTuning::VehicleSmokeSize, _sourceSize);
             SetTimes(EffectTuning::VehicleSmokeCloudletTime, 3.0f);
-            SetFades(4.0f, 0.5f, EffectTuning::VehicleSmokeCloudletFade);
+            // (a column, Yev 12-08: born small and thin over the wreck, so it
+            // stays in sight, swelling and darkening as it rises, drifting downwind)
+            SetGrowFrom(EffectTuning::VehicleSmokeGrowFrom);
+            SetFades(EffectTuning::VehicleSmokeGrowUp, EffectTuning::VehicleSmokeFadeIn,
+                     EffectTuning::VehicleSmokeCloudletFade);
+            SetColumn(EffectTuning::VehicleSmokeAcross, EffectTuning::VehicleSmokeWind);
             SetClimbRate(EffectTuning::VehicleSmokeLift, 0, EffectTuning::VehicleSmokeRise);
             // with flames still licking at its foot
             _burning = true;
