@@ -1411,6 +1411,8 @@ TEST_CASE("Enemy turn: the front is reinforced from the rear, unseen unless watc
     CampaignState s = Front();
     s.baseSiteId = 1;
     s.lastCounterattackTurn = 0; // (no counterattack this turn)
+    s.hqField = true; // (the HQ camp already out in the field, unknown to him)
+    s.hqPos = {300, 5000};
 
     SECTION("out of sight: intel does not change")
     {
@@ -2663,4 +2665,46 @@ TEST_CASE("Campaign: the enemy gives up scouting, sabotage and retaking where he
     ForgetGivenUp(s);
     CHECK_FALSE(GaveUpScouting(s, 1));
     CHECK_FALSE(GaveUpRetaking(s, 1, 8));
+}
+
+TEST_CASE("HQ camp: out into the field, clear of every site; moves when he knows of it", "[campaign]")
+{
+    CampaignState s = Front();
+    s.baseSiteId = 1;
+    SECTION("the first move: out of the base, in our area, away from the front")
+    {
+        const auto lines = MoveHq(s, false);
+        REQUIRE(s.hqField);
+        CHECK(Says(lines, "moves out of Base into the field"));
+        for (const Site& site : s.sites)
+        {
+            CHECK(Distance(site.pos, s.hqPos) >= HqClearOfSites);
+        }
+        CHECK(Distance(s.sites[0].pos, s.hqPos) <= HqWithinOurs);
+        CHECK(Distance(s.sites[1].pos, s.hqPos) >= HqFromFront);
+        CHECK_FALSE(HqKnown(s));
+        CHECK(HqWhere(s).find("grid ") == 0);
+    }
+    SECTION("unknown to him: it stays; known: the whole camp moves, its assets with it")
+    {
+        MoveHq(s, false);
+        const Pos was = s.hqPos;
+        CHECK(MoveHq(s, false).empty());
+        bool track = false;
+        for (const Asset& a : OurAssets(s))
+        {
+            if (a.field && a.kind == AssetKind::CommandTrack)
+            {
+                track = true;
+                CHECK(Distance(a.pos, s.hqPos) < 30);
+                s.eastAssets.push_back(a.id);
+            }
+        }
+        REQUIRE(track);
+        CHECK(HqKnown(s));
+        const auto lines = MoveHq(s, false);
+        CHECK(Says(lines, "the enemy knows where our HQ is"));
+        CHECK(Distance(was, s.hqPos) >= 1500);
+        CHECK_FALSE(HqKnown(s)); // (the new camp's ids: not his)
+    }
 }

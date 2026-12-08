@@ -2011,6 +2011,31 @@ std::vector<Post> BuildOutpost(Pos at, Pos threat)
     return posts;
 }
 
+// Our HQ camp in the field (Yev 12-08): tents round the command post, the
+// aid tent, sandbags at the ends, barrels; the M577, officer and crates are
+// the assets themselves. A piece whose spot is not clear is left out.
+void BuildHqCamp(Pos at)
+{
+    struct Piece
+    {
+        const char* type;
+        float right, ahead, turn, room;
+    };
+    static const Piece pieces[] = {
+        {"Camp", -9, -6, 90, 5},     {"Camp", 9, -6, -90, 5},     {"Camp", -9, 6, 90, 5},
+        {"MASH", 16, 20, 0, 7},      {"Fortress2", 0, 26, 0, 4},  {"Fortress2", -22, -8, -90, 4},
+        {"Fortress2", 22, -8, 90, 4}, {"Barrels", -12, 14, 0, 1.5f}, {"Fence", 3, 26, 0, 1.5f},
+    };
+    for (const Piece& piece : pieces)
+    {
+        const Pos p{at.x + piece.right, at.z + piece.ahead};
+        if (StandingGround(p) && ClearOfObjects(p, piece.room))
+        {
+            SpawnProp(piece.type, p, piece.turn);
+        }
+    }
+}
+
 // --- the mission's map markers ------------------------------------------------
 
 std::string MarkerText(std::string text)
@@ -9364,6 +9389,10 @@ void BuildSaboteurs()
         {
             continue;
         }
+        if (a.field && a.kind == AssetKind::CommandPost)
+        {
+            BuildHqCamp(a.pos);
+        }
         const Pos p = Nearest(a.pos, 40, StandingGround);
         AssetObject o;
         o.id = a.id;
@@ -10986,8 +11015,15 @@ void DrawMap(const MapView& v, const MissionOffer* offer)
         // our assets at each site: how many, and how many of them he knows of
         {
             std::map<int, std::pair<int, int>> at; // site: assets, known
+            std::pair<int, int> camp{0, 0};       // the HQ camp in the field
             for (const Asset& a : OurAssets(s_state))
             {
+                if (a.field)
+                {
+                    camp.first++;
+                    camp.second += AssetKnown(s_state, a) ? 1 : 0;
+                    continue;
+                }
                 at[a.siteId].first++;
                 at[a.siteId].second += AssetKnown(s_state, a) ? 1 : 0;
             }
@@ -11000,6 +11036,14 @@ void DrawMap(const MapView& v, const MissionOffer* offer)
                     snprintf(text, sizeof text, n.second ? "assets %d (%d known)" : "assets %d", n.first, n.second);
                     MapText(d, ImVec2(p.x + 7, p.y + 15), n.second ? IM_COL32(255, 128, 128, 255) : Friendly, text);
                 }
+            }
+            if (camp.first)
+            {
+                const ImVec2 p = v.To(HqPos(s_state));
+                const ImU32 col = camp.second ? IM_COL32(255, 128, 128, 255) : Friendly;
+                d->AddRect(ImVec2(p.x - 5, p.y - 4), ImVec2(p.x + 5, p.y + 4), col, 0.f, 0, 2.f);
+                d->AddLine(ImVec2(p.x - 5, p.y - 4), ImVec2(p.x - 5, p.y + 12), col, 2);
+                MapText(d, ImVec2(p.x + 7, p.y - 6), col, camp.second ? "HQ camp (known)" : "HQ camp");
             }
         }
         // cut off: his garrisons (as intel knows them), our sites out of reach
@@ -11694,7 +11738,7 @@ void DrawStrategic()
             name[0] = char(std::toupper(name[0]));
             ImGui::TextColored(ImColor(Hostile), "    %s", name.c_str());
             ImGui::SameLine(260);
-            ImGui::TextColored(ImColor(Dim), "%s", s ? s->name.c_str() : "");
+            ImGui::TextColored(ImColor(Dim), "%s", a.field ? "HQ camp" : s ? s->name.c_str() : "");
             ImGui::SameLine(400);
             std::string why;
             ImGui::PushID(a.id);
@@ -11723,7 +11767,7 @@ void DrawStrategic()
         ImGui::TextColored(ImColor(Accent), "Our assets");
         for (const Asset& a : assets)
         {
-            const Site* s = s_state.FindSite(a.siteId);
+            const Site* s = a.field ? nullptr : s_state.FindSite(a.siteId);
             std::string name = AssetLabel(s_state, a);
             name[0] = char(std::toupper(name[0]));
             ImGui::TextColored(ImColor(Text), "    %s", name.c_str());
@@ -13069,6 +13113,28 @@ void Start()
     }
     // the woods, for his recon patrols (harder to see there)
     SetWoodsProbe([](Pos p) { return Woods(p); });
+    // where the HQ camp can stand: level, dry, open ground (not in the trees, no buildings)
+    SetCampGroundProbe(
+        [](Pos p)
+        {
+            if (!StandingGround(p) || Woods(p) || NearRoad(p, 50) || !ClearOfObjects(p, 25))
+            {
+                return false;
+            }
+            for (int dz = -1; dz <= 1; dz++)
+            {
+                for (int dx = -1; dx <= 1; dx++)
+                {
+                    const Pos q{p.x + dx * 30.0f, p.z + dz * 30.0f};
+                    if (!DryLand(q) ||
+                        (GLandscape && GLandscape->GetGeography(int(q.x / LandGrid), int(q.z / LandGrid)).u.gradient > 2))
+                    {
+                        return false;
+                    }
+                }
+            }
+            return true;
+        });
     // the roads between the sites (a campaign begun before them: read now)
     if (s_state.roads.empty())
     {

@@ -5073,7 +5073,7 @@ std::vector<std::string> ScoutPatrols(CampaignState& state)
 const char* AssetName(AssetKind kind)
 {
     static const char* const names[] = {"the ammunition truck", "the fuel truck", "the repair truck",
-                                        "the ammunition crates", "the command post", "the command M113",
+                                        "the ammunition crates", "the command post", "the M577 command track",
                                         "a helicopter on the ground", "the task force's officer", "a supply convoy",
                                         "a Scud launcher", "General Guba"};
     return names[std::clamp(int(kind), 0, AssetKindCount - 1)];
@@ -5082,7 +5082,7 @@ const char* AssetName(AssetKind kind)
 const char* AssetClass(AssetKind kind)
 {
     static const char* const classes[] = {"Truck5tReammo", "Truck5tRefuel", "Truck5tRepair", "ReammoBoxWest",
-                                          "GR_Truck5tCommand", "M113",          "UH60",          "OfficerW", "Truck5tOpen",
+                                          "GR_Truck5tCommand", "GR_M577",       "UH60",          "OfficerW", "Truck5tOpen",
                                           "Scud",              "GeneralE"};
     return classes[std::clamp(int(kind), 0, AssetKindCount - 1)];
 }
@@ -5146,15 +5146,42 @@ std::vector<Asset> OurAssets(const CampaignState& state)
         const float a = 0.8f * k + 0.3f, r = 70.f + 12.f * k + (kind == AssetKind::Officer ? 6.f : 0.f);
         assets.push_back({at.id * 16 + int(kind), kind, at.id, {at.pos.x + r * std::sin(a), at.pos.z + r * std::cos(a)}});
     };
-    // (the HQ where it stands now: moved away from the front, HqSite)
-    const Site* hq = HqSite(state);
-    add(AssetKind::CommandPost, *hq);
-    add(AssetKind::Officer, *hq);
-    add(AssetKind::CommandTrack, *hq);
-    add(AssetKind::AmmoCrates, *hq);
-    if (state.westAir > 0)
+    // the HQ camp: at the base (before it first moves out), else out in the
+    // field (HqPos), all of it together: the command post with the officer
+    // by it, the M577 beside it, the crates, the helicopter on the open
+    // ground past them
+    const Site* near = state.hqField ? NearestOwned(state, state.hqPos, Side::West) : nullptr;
+    if (state.hqField && near)
     {
-        add(AssetKind::Helicopter, *hq);
+        auto camp = [&](AssetKind kind, float right, float ahead)
+        {
+            Asset a;
+            a.id = 200000 + state.hqMoves * 16 + int(kind);
+            a.kind = kind;
+            a.siteId = near->id;
+            a.pos = {state.hqPos.x + right, state.hqPos.z + ahead};
+            a.field = true;
+            assets.push_back(a);
+        };
+        camp(AssetKind::CommandPost, 0, 0);
+        camp(AssetKind::Officer, 5, -4);
+        camp(AssetKind::CommandTrack, -14, 2);
+        camp(AssetKind::AmmoCrates, 10, 12);
+        if (state.westAir > 0)
+        {
+            camp(AssetKind::Helicopter, 0, -60);
+        }
+    }
+    else
+    {
+        add(AssetKind::CommandPost, *base);
+        add(AssetKind::Officer, *base);
+        add(AssetKind::CommandTrack, *base);
+        add(AssetKind::AmmoCrates, *base);
+        if (state.westAir > 0)
+        {
+            add(AssetKind::Helicopter, *base);
+        }
     }
     add(AssetKind::AmmoTruck, military ? *military : *base);
     add(AssetKind::RepairTruck, military ? *military : *base);
@@ -5177,7 +5204,8 @@ std::vector<Asset> OurAssets(const CampaignState& state)
 
 bool AssetKnown(const CampaignState& state, const Asset& asset)
 {
-    return std::find(state.eastKnows.begin(), state.eastKnows.end(), asset.siteId) != state.eastKnows.end() ||
+    // (the HQ camp in the field: only by finding it, eastAssets)
+    return (!asset.field && std::find(state.eastKnows.begin(), state.eastKnows.end(), asset.siteId) != state.eastKnows.end()) ||
            (asset.from >= 0 && std::find(state.eastKnows.begin(), state.eastKnows.end(), asset.from) != state.eastKnows.end()) ||
            std::find(state.eastAssets.begin(), state.eastAssets.end(), asset.id) != state.eastAssets.end();
 }
@@ -5242,8 +5270,9 @@ std::vector<std::string> AssetDestroyed(CampaignState& state, const Asset& asset
     {
         return {Capitalised(AssetLabel(state, asset)) + " was blown up on the road by saboteurs (" + cost + ")."};
     }
-    return {Capitalised(AssetName(asset.kind)) + " at " + (site ? site->name : std::string("the base")) +
-            " destroyed by saboteurs (" + cost + ")."};
+    return {Capitalised(AssetName(asset.kind)) + " at " +
+            (asset.field ? "the HQ camp" : site ? site->name : std::string("the base")) + " destroyed by saboteurs (" +
+            cost + ")."};
 }
 
 bool WestRadioDown(const CampaignState& state)
@@ -5488,101 +5517,174 @@ std::vector<std::string> ScudStrikes(CampaignState& state)
     // aimed at our HQ where he knows it to be, else where he last knew it
     // (Yev 12-07: the HQ moves after each hit, and the next Scud misses until
     // his recon finds it again and gets away)
-    const Site* hq = HqSite(state);
-    if (hq && HqKnown(state, *hq))
+    const Pos hq = HqPos(state);
+    if (HqKnown(state))
     {
-        state.scudAim = hq->id;
+        state.scudAimSet = true;
+        state.scudAimPos = hq;
     }
-    const Site* aim = state.FindSite(state.scudAim);
-    if (!aim)
+    if (!state.scudAimSet)
     {
         return lines;
     }
     state.lastScudTurn = state.turn;
-    if (!hq || aim->id != hq->id)
+    if (Distance(state.scudAimPos, hq) > 300)
     {
-        lines.push_back("Papa Bear: a Scud came down on " + aim->name +
+        lines.push_back("Papa Bear: a Scud came down at grid " + GridText8(state.scudAimPos) +
                         ", where our HQ was. It has moved since: no harm done.");
-        state.scudAim = -1; // (he saw it miss)
+        state.scudAimSet = false; // (he saw it miss)
         return lines;
     }
     state.manpower = std::max(0, state.manpower - ScudStrikeManpower);
     state.requisition = std::max(0, state.requisition - ScudStrikeRequisition);
-    lines.push_back("Papa Bear: a Scud hit our HQ at " + hq->name + " (-" + std::to_string(ScudStrikeManpower) +
+    lines.push_back("Papa Bear: a Scud hit our HQ (" + HqWhere(state) + "; -" + std::to_string(ScudStrikeManpower) +
                     " manpower, -" + std::to_string(ScudStrikeRequisition) +
                     " requisition). Find the launcher: recon his rear, then raid it or call a fire mission.");
-    state.cutscenes.push_back({CutsceneKind::Sabotage, Side::East, hq->pos, 1, "a Scud strike on " + hq->name});
+    state.cutscenes.push_back({CutsceneKind::Sabotage, Side::East, hq, 1, "a Scud strike on our HQ"});
     const std::vector<std::string> moved = MoveHq(state, true);
     lines.insert(lines.end(), moved.begin(), moved.end());
     return lines;
 }
 
-const Site* HqSite(const CampaignState& state)
+namespace
 {
-    const Site* hq = state.FindSite(state.hqSiteId);
-    return hq && hq->owner == Side::West ? hq : state.FindSite(state.baseSiteId);
+std::function<bool(Pos)> s_campGround;
 }
 
-bool HqKnown(const CampaignState& state, const Site& hq)
+void SetCampGroundProbe(std::function<bool(Pos)> ground)
 {
-    if (std::find(state.eastKnows.begin(), state.eastKnows.end(), hq.id) != state.eastKnows.end())
+    s_campGround = std::move(ground);
+}
+
+Pos HqPos(const CampaignState& state)
+{
+    if (state.hqField)
     {
-        return true;
+        return state.hqPos;
     }
-    for (const AssetKind k : {AssetKind::CommandPost, AssetKind::Officer, AssetKind::CommandTrack, AssetKind::AmmoCrates})
+    const Site* base = state.FindSite(state.baseSiteId);
+    return base ? base->pos : Pos{};
+}
+
+std::string HqWhere(const CampaignState& state)
+{
+    const Pos p = HqPos(state);
+    const Site* near = NearestOwned(state, p, Side::West);
+    if (!state.hqField)
     {
-        if (std::find(state.eastAssets.begin(), state.eastAssets.end(), hq.id * 16 + int(k)) != state.eastAssets.end())
-        {
-            return true;
-        }
+        const Site* base = state.FindSite(state.baseSiteId);
+        return "at " + (base ? base->name : std::string("the base"));
     }
-    return false;
+    return "grid " + GridText8(p) +
+           (near ? ", " + Km(Distance(near->pos, p)) + " " + Bearing(near->pos, p) + " of " + near->name : std::string());
+}
+
+bool HqKnown(const CampaignState& state)
+{
+    static const AssetKind camp[] = {AssetKind::CommandPost, AssetKind::Officer, AssetKind::CommandTrack,
+                                     AssetKind::AmmoCrates};
+    auto known = [&](int id) { return std::find(state.eastAssets.begin(), state.eastAssets.end(), id) != state.eastAssets.end(); };
+    if (state.hqField)
+    {
+        return std::any_of(std::begin(camp), std::end(camp),
+                           [&](AssetKind k) { return known(200000 + state.hqMoves * 16 + int(k)); });
+    }
+    const int base = state.baseSiteId;
+    return std::find(state.eastKnows.begin(), state.eastKnows.end(), base) != state.eastKnows.end() ||
+           std::any_of(std::begin(camp), std::end(camp), [&](AssetKind k) { return known(base * 16 + int(k)); });
 }
 
 std::vector<std::string> MoveHq(CampaignState& state, bool afterStrike)
 {
     std::vector<std::string> lines;
-    const Site* hq = HqSite(state);
-    if (!hq || (!afterStrike && !HqKnown(state, *hq)))
+    const Site* base = state.FindSite(state.baseSiteId);
+    if (!state.landed || !base)
     {
         return lines;
     }
-    // where: a site of ours he does not know of, as far from his nearest site
-    // (the front) as there is one
-    auto front = [&](const Site& s)
+    // (out of the base into the field as soon as there is somewhere to go)
+    const bool first = !state.hqField;
+    if (!first && !afterStrike && !HqKnown(state))
+    {
+        return lines;
+    }
+    const Pos from = HqPos(state);
+    auto nearest = [&](Pos p, int side) // (side: 0 ours, 1 his, 2 any)
     {
         float d = 1e9f;
-        for (const Site& e : state.sites)
+        for (const Site& s : state.sites)
         {
-            if (e.owner == Side::East)
+            if (side == 2 || (side == 0) == (s.owner == Side::West))
             {
-                d = std::min(d, Distance(e.pos, s.pos));
+                d = std::min(d, Distance(s.pos, p));
             }
         }
         return d;
     };
-    const Site* to = nullptr;
+    // round each site of ours, on open, level ground with woods by it, in
+    // our area, clear of every site, as far from the front as can be (and
+    // well away from where he found it)
+    bool found = false;
+    Pos best;
+    float bestScore = -1e9f;
     for (const Site& s : state.sites)
     {
-        if (s.owner == Side::West && s.id != hq->id && !HqKnown(state, s) && front(s) >= 1500 &&
-            (!to || front(s) > front(*to)))
+        if (s.owner != Side::West)
         {
-            to = &s;
+            continue;
+        }
+        for (const float r : {800.f, 1100.f, 1400.f, 1700.f, 2000.f, 2400.f})
+        {
+            for (int k = 0; k < 16; k++)
+            {
+                const float a = k * 0.3927f + 0.2f * Rand01(state);
+                const Pos p{s.pos.x + r * std::sin(a), s.pos.z + r * std::cos(a)};
+                const float ours = nearest(p, 0), his = nearest(p, 1);
+                if (p.x < 200 || p.z < 200 || nearest(p, 2) < HqClearOfSites || ours >= his || ours > HqWithinOurs || his < HqFromFront ||
+                    (!first && Distance(p, from) < 1500) || (s_campGround && !s_campGround(p)))
+                {
+                    continue;
+                }
+                if (s_woods)
+                {
+                    bool woods = false;
+                    for (int w = 0; w < 8 && !woods; w++)
+                    {
+                        woods = s_woods({p.x + 120 * std::sin(w * 0.785f), p.z + 120 * std::cos(w * 0.785f)});
+                    }
+                    if (!woods || s_woods(p))
+                    {
+                        continue;
+                    }
+                }
+                const float score = std::min(his, 6000.f) + 500 * Rand01(state);
+                if (score > bestScore)
+                {
+                    bestScore = score;
+                    best = p;
+                    found = true;
+                }
+            }
         }
     }
-    if (!to)
+    if (!found)
     {
-        if (!afterStrike)
+        if (afterStrike)
         {
-            return lines;
+            lines.push_back("Papa Bear: there is nowhere for the HQ to go that the enemy does not know of; it stays " +
+                            HqWhere(state) + ".");
         }
-        lines.push_back("Papa Bear: there is nowhere for the HQ to go that the enemy does not know of; it stays at " +
-                        hq->name + ".");
         return lines;
     }
-    lines.push_back(std::string("Papa Bear: ") + (afterStrike ? "after the Scud" : "the enemy knows where our HQ is") +
-                    ", the HQ moves from " + hq->name + " to " + to->name + ", away from the front.");
-    state.hqSiteId = to->id;
+    const bool wasField = state.hqField;
+    state.hqField = true;
+    state.hqPos = best;
+    state.hqMoves++;
+    lines.push_back(std::string("Papa Bear: ") +
+                    (!wasField ? "the HQ camp moves out of " + base->name + " into the field"
+                     : afterStrike ? "after the Scud, the whole HQ camp moves"
+                                   : "the enemy knows where our HQ is: the whole camp moves") +
+                    ", to " + HqWhere(state) + ", away from the front.");
     return lines;
 }
 
@@ -6458,6 +6560,8 @@ std::string Save(const CampaignState& s)
         o << "retake " << id << " " << r.failed << " " << r.men << "\n";
     }
     o << "hq " << s.hqSiteId << " " << s.scudAim << "\n";
+    o << "hqfield " << s.hqField << " " << s.hqPos.x << " " << s.hqPos.z << " " << s.hqMoves << " " << s.scudAimSet << " "
+      << s.scudAimPos.x << " " << s.scudAimPos.z << "\n";
     o << "lastcounter " << s.lastCounterattackTurn << "\n";
     o << "hqassets " << s.eastRadioDownUntil << " " << s.eastReinforceSlowUntil << " " << s.westRadioDownUntil << " "
       << s.westReinforceSlowUntil << " " << s.eastHqLost << " " << s.eastReconLost << " " << s.lastHqFireTurn << "\n";
@@ -6692,6 +6796,10 @@ bool Load(const std::string& text, CampaignState& out)
         else if (key == "hq")
         {
             ls >> s.hqSiteId >> s.scudAim;
+        }
+        else if (key == "hqfield")
+        {
+            ls >> s.hqField >> s.hqPos.x >> s.hqPos.z >> s.hqMoves >> s.scudAimSet >> s.scudAimPos.x >> s.scudAimPos.z;
         }
         else if (key == "base")
         {
