@@ -307,6 +307,8 @@ constexpr float IRNight = 0.5f, IRBrightness = 1.2f, IRAngle = 0.35f;
 constexpr float FlashlightWhite = 0.35f, FlashlightRed = 0.12f, FlashlightIR = 0.35f, GogglesIR = 0.15f;
 constexpr float FlashlightGlow = 0.15f;
 constexpr float FlashlightSeenRange = 600.0f, RedLightSeenRange = 250.0f, IRLightSeenRange = 500.0f;
+// AI keep their lights off with an enemy known within this many metres.
+constexpr float AILightEnemyNear = 400.0f;
 // A shouldered seeker (Stinger, Strela): it locks by itself onto an aircraft
 // held within SeekerCircle degrees of the sight's centre, in range (the
 // missile's guidance range), for SeekerLockTime seconds; a lock holds while it

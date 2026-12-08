@@ -717,15 +717,19 @@ Man::GearLight Man::ShownLight(Vector3& pos, Vector3& dir) const
         }
         else
         {
-            // (AI: only an infrared one, as their lasers: at night, aware or in combat)
+            // (AI, at night, with light discipline (Yev 12-08): none with an
+            // enemy known near, or in combat or stealth; a white or red one only
+            // relaxed (safe, careless: away from the front); an infrared one
+            // aware too)
             const AIUnit* unit = Brain();
-            if (kind != GearLight::InfraredWeapon || !unit ||
-                GScene->MainLight()->NightEffect() < EffectTuning::LaserAINight)
+            if (!unit || GScene->MainLight()->NightEffect() < EffectTuning::LaserAINight ||
+                unit->GetNearestEnemyDist2() < Square(EffectTuning::AILightEnemyNear))
             {
                 return GearLight::None;
             }
             const CombatMode mode = unit->GetCombatMode();
-            if (mode != CMAware && mode != CMCombat)
+            const bool relaxed = mode == CMSafe || mode == CMCareless;
+            if (!(relaxed || (kind == GearLight::InfraredWeapon && mode == CMAware)))
             {
                 return GearLight::None;
             }

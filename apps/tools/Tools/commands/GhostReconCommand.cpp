@@ -18956,7 +18956,12 @@ const AttachmentFamily AttachmentFamilies[] = {
          "\t\tbipod=1;\n\t\thandheldSwayCoef=1.2;\n\t\thandheldRecoilCoef=1.15;\n"},
         {"f", "Foregrip", {"att_ub_foregrip"}, "\t\tbipod=0;\n\t\thandheldSwayCoef=0.85;\n\t\thandheldRecoilCoef=0.85;\n"},
         {"p", "None", {}, "\t\tbipod=0;\n"}}},
-      {"Rail", {{"", "None", {}}, {"l", "PEQ-2", {"att_leftbarrel_peq"}}}},
+      {"Rail",
+       {{"", "None", {}},
+        {"l", "PEQ-2", {"att_leftbarrel_peq"}},
+        {"w", "Flashlight", {"att_leftbarrel_flashlight"}, "\t\tflashlight=1;\n"},
+        {"e", "Flashlight (red)", {"att_leftbarrel_flashlight"}, "\t\tflashlight=2;\n"},
+        {"j", "Flashlight (IR)", {"att_leftbarrel_flashlight"}, "\t\tflashlight=3;\n"}}},
       Covers},
      {},
      {{"scopecover", "scope"}},
@@ -18984,7 +18989,13 @@ const AttachmentFamily AttachmentFamilies[] = {
         {"p", "1P78", {"sight_1p78"}, NoSightRange},
         {"n", "1PN58", {"sight_1pn58"}, NoSightRange}}},
       {"Muzzle", {{"", "Muzzle brake", {}}, {"s", "PBS-1", {"suppressor_pbs-1"}}}},
-      {"Underbarrel", {{"", "None", {}}, {"g", "GP-25", {"gp25"}}}},
+      // (the flashlight under the barrel, in the GP-25's place: Yev 12-08)
+      {"Underbarrel",
+       {{"", "None", {}},
+        {"g", "GP-25", {"gp25"}},
+        {"w", "Flashlight", {"flashlight"}, "\t\tflashlight=1;\n"},
+        {"e", "Flashlight (red)", {"flashlight"}, "\t\tflashlight=2;\n"},
+        {"j", "Flashlight (IR)", {"flashlight"}, "\t\tflashlight=3;\n"}}},
       {"Furniture",
        {{"", "AK-74", {"furniture_74wood", "furniture_74wood_mag"}},
         {"x", "AKS-74", {"furniture_s74wood", "furniture_s74wood_mag"}},
@@ -19034,7 +19045,13 @@ const AttachmentFamily AttachmentFamilies[] = {
         {"n", "1PN58", {"sight_1pn58"}, NoSightRange, "East"},
         {"q", "PSO-1", {"sight_pso-1"}, NoSightRange, "East,Resistance"}}},
       {"Muzzle", {{"", "None", {}}, {"s", "PBS-1", {"suppressor_pbs-1"}, nullptr, "Spetsnaz"}}},
-      {"Underbarrel", {{"", "None", {}}, {"g", "GP-25", {"gp25"}}}},
+      // (the flashlight under the barrel, in the GP-25's place: Yev 12-08)
+      {"Underbarrel",
+       {{"", "None", {}},
+        {"g", "GP-25", {"gp25"}},
+        {"w", "Flashlight", {"flashlight"}, "\t\tflashlight=1;\n"},
+        {"e", "Flashlight (red)", {"flashlight"}, "\t\tflashlight=2;\n"},
+        {"j", "Flashlight (IR)", {"flashlight"}, "\t\tflashlight=3;\n"}}},
       {"Stock", {{"", "AKM", {"woodenstock"}}, {"x", "AKMS", {"collapsiblestock"}, nullptr, "Spetsnaz"}}},
       {"Ammunition",
        {{"", "Regular", {}},
@@ -19054,7 +19071,13 @@ const AttachmentFamily AttachmentFamilies[] = {
        {{"i", "Iron sights", {}, AksSightRanges},
         {"r", "OKP-7", {"sight_okp-7"}, NoSightRange},
         {"n", "1PN58", {"sight_1pn58"}, NoSightRange}}},
-      {"Muzzle", {{"", "Muzzle brake", {}}, {"s", "PBS-1", {"suppressor_pbs-1"}}}}},
+      {"Muzzle", {{"", "Muzzle brake", {}}, {"s", "PBS-1", {"suppressor_pbs-1"}}}},
+      // (a flashlight under the barrel: Yev 12-08)
+      {"Underbarrel",
+       {{"", "None", {}},
+        {"w", "Flashlight", {"flashlight"}, "\t\tflashlight=1;\n"},
+        {"e", "Flashlight (red)", {"flashlight"}, "\t\tflashlight=2;\n"},
+        {"j", "Flashlight (IR)", {"flashlight"}, "\t\tflashlight=3;\n"}}}},
      {},
      {},
      true,
@@ -19104,7 +19127,11 @@ const AttachmentFamily AttachmentFamilies[] = {
        {{"", "None", {}, "\t\tbipod=0;\n"},
         {"b", "Bipod", {"bipod", "bipodopen"}, "\t\tbipod=1;\n\t\thandheldSwayCoef=1.15;\n\t\thandheldRecoilCoef=1.1;\n"},
         {"f", "Foregrip", {"att_ub_foregrip"},
-         "\t\tbipod=0;\n\t\thandheldSwayCoef=0.9;\n\t\thandheldRecoilCoef=0.9;\n"}}},
+         "\t\tbipod=0;\n\t\thandheldSwayCoef=0.9;\n\t\thandheldRecoilCoef=0.9;\n"},
+        // (a flashlight under the barrel, in the foregrip's or bipod's place: Yev 12-08)
+        {"w", "Flashlight", {"flashlight"}, "\t\tbipod=0;\n\t\tflashlight=1;\n"},
+        {"e", "Flashlight (red)", {"flashlight"}, "\t\tbipod=0;\n\t\tflashlight=2;\n"},
+        {"j", "Flashlight (IR)", {"flashlight"}, "\t\tbipod=0;\n\t\tflashlight=3;\n"}}},
       Covers},
      {},
      {{"scopecover", "pso-1"}},
@@ -19127,7 +19154,12 @@ const AttachmentFamily AttachmentFamilies[] = {
         {"s", "Suppressed", {"integratedsuppressor"},
          "\t\tsightRangeMax=400;\n\t\tmagazines[]={\"GR_MP5SD\",\"GR_MP5\"};\n"}}},
       {"Stock", {{"", "Fixed", {"fixed_stock"}}, {"x", "Collapsible", {"collapsible_stock"}}}},
-      {"Rail", {{"", "None", {}}, {"l", "IR laser", {"laser"}, nullptr, "BlackOps"}}}},
+      {"Rail",
+       {{"", "None", {}},
+        {"l", "IR laser", {"laser"}, nullptr, "BlackOps"},
+        {"w", "Flashlight", {"att_leftbarrel_flashlight"}, "\t\tflashlight=1;\n"},
+        {"e", "Flashlight (red)", {"att_leftbarrel_flashlight"}, "\t\tflashlight=2;\n"},
+        {"j", "Flashlight (IR)", {"att_leftbarrel_flashlight"}, "\t\tflashlight=3;\n"}}}},
      {{"GR_MP5SD", "s"}}, // (Ghost Recon's MP5SD: as the suppressed MP5 in the menus)
      {},
      false},
@@ -20697,16 +20729,25 @@ std::string BuildAttachmentFamilies(const fs::path& staging, const std::vector<s
     if (GBlendParts.count("GR_AKS74U") && GBlendParts.count("GR_AK47"))
     {
         // the Spetsnaz: AKS-74Us and AKMS; sights by day, always suppressed at
-        // night, some with a night sight
+        // night, some with a night sight or a flashlight (Yev 12-08); and the
+        // VSS / AS Val (Yev 12-08: never seen before, not on these lists)
+        const bool vss = GBlendParts.count("GR_VSS") > 0;
         table << "class CfgGRSpetsnaz\n{\n"
-              << "\tday[]={\"GR_AKS74U\",\"GR_AKS74U_r\",\"GR_AKS74U\",\"GR_AK47_ix\",\"GR_AK47_rx\",\"GR_AK47_px\"};\n"
-              << "\tnight[]={\"GR_AKS74U_is\",\"GR_AKS74U_rs\",\"GR_AKS74U_ns\",\"GR_AK47_isx\",\"GR_AK47_rsx\",\"GR_AK47_nsx\"};\n"
+              << "\tday[]={\"GR_AKS74U\",\"GR_AKS74U_r\",\"GR_AKS74U\",\"GR_AK47_ix\",\"GR_AK47_rx\",\"GR_AK47_px\""
+              << (vss ? ",\"GR_VSS\",\"GR_VSS_ix\",\"GR_VSS_rx\"" : "") << "};\n"
+              << "\tnight[]={\"GR_AKS74U_is\",\"GR_AKS74U_rs\",\"GR_AKS74U_ns\",\"GR_AK47_isx\",\"GR_AK47_rsx\",\"GR_AK47_nsx\","
+                 "\"GR_AKS74U_isj\",\"GR_AKS74U_isw\",\"GR_AK47_isjx\""
+              << (vss ? ",\"GR_VSS_n\",\"GR_VSS_nx\",\"GR_VSS_ixj\"" : "") << "};\n"
               << "};\n";
     }
     if (GBlendParts.count("GR_AK74"))
     {
+        // (a squad leader's at night: with a flashlight, an infrared one if he
+        // has goggles, Yev 12-08)
         table << "class CfgGRSquadWeapons\n{\n"
-              << "\tclass GR_AK74\n\t{\n\t\tlooks[]={\"GR_AK74\",\"GR_AK74_ix\",\"GR_AK74_im\"};\n\t};\n"
+              << "\tclass GR_AK74\n\t{\n\t\tlooks[]={\"GR_AK74\",\"GR_AK74_ix\",\"GR_AK74_im\"};\n"
+              << "\t\tlightLooks[]={\"GR_AK74_iw\",\"GR_AK74_iwx\",\"GR_AK74_iwm\"};\n"
+              << "\t\tirLooks[]={\"GR_AK74_ij\",\"GR_AK74_ijx\",\"GR_AK74_ijm\"};\n\t};\n"
               << "\tclass GR_AK74GL\n\t{\n\t\tlooks[]={\"GR_AK74_ig\",\"GR_AK74_igx\",\"GR_AK74_igm\"};\n\t};\n"
               << "};\n";
     }
@@ -26289,6 +26330,195 @@ int GhostHeadLayout(std::vector<Poseidon::Asset::Formats::MLOD::WriterLod>& lods
     return moved;
 }
 
+// The coarser LODs' heads painted with a picture of their own (the rebel
+// leader's LODs a and b: ICE_Rebel_Leader_head_2ver, the face laid out smaller
+// and wider than head.rsb), so a face dealt from grFaces[] (laid out as head.rsb)
+// fell on them stretched and askew (Yev 12-08). They take the UVs of the nearest
+// point on the first LOD's head, and its picture; how many faces moved.
+int CoarseHeadsOnFirst(std::vector<Poseidon::Asset::Formats::MLOD::WriterLod>& lods,
+                       const std::set<std::string>& faceTextures)
+{
+    if (lods.empty())
+        return 0;
+    // the first LOD's head: its triangles, and its picture (the most used)
+    std::vector<GhostHeadTri> head;
+    std::map<std::string, int> used;
+    for (const auto& f : lods[0].faces)
+    {
+        if (!faceTextures.count(Lower(f.texture)))
+            continue;
+        used[f.texture]++;
+        for (size_t k = 1; k + 1 < f.vertices.size(); k++)
+        {
+            GhostHeadTri t;
+            const size_t idx[3] = {0, k, k + 1};
+            for (int j = 0; j < 3; j++)
+            {
+                const auto& v = f.vertices[idx[j]];
+                const auto& q = lods[0].points[v.point];
+                t.p[j] = {q.x, q.y, q.z};
+                t.uv[j] = {v.u, v.v};
+            }
+            head.push_back(t);
+        }
+    }
+    if (head.empty())
+        return 0;
+    const std::string first =
+        std::max_element(used.begin(), used.end(), [](const auto& a, const auto& b) { return a.second < b.second; })
+            ->first;
+    auto nearest = [&](const std::array<float, 3>& p, int& tri)
+    {
+        float best = 1e9f;
+        std::array<float, 2> uv{0, 0};
+        for (size_t t = 0; t < head.size(); t++)
+        {
+            const auto& g = head[t];
+            const auto w = NearestOnTriangle(p, g.p[0], g.p[1], g.p[2]);
+            float d2 = 0;
+            for (int k = 0; k < 3; k++)
+            {
+                const float q = w[0] * g.p[0][k] + w[1] * g.p[1][k] + w[2] * g.p[2][k];
+                d2 += (q - p[k]) * (q - p[k]);
+            }
+            if (d2 < best)
+            {
+                best = d2, tri = static_cast<int>(t);
+                uv = {w[0] * g.uv[0][0] + w[1] * g.uv[1][0] + w[2] * g.uv[2][0],
+                      w[0] * g.uv[0][1] + w[1] * g.uv[1][1] + w[2] * g.uv[2][1]};
+            }
+        }
+        return uv;
+    };
+    // by one triangle's plane (a face across the head's back seam kept on one side)
+    auto onTri = [&](const std::array<float, 3>& p, int tri)
+    {
+        const auto& g = head[tri];
+        auto sub = [](const std::array<float, 3>& x, const std::array<float, 3>& y)
+        { return std::array<float, 3>{x[0] - y[0], x[1] - y[1], x[2] - y[2]}; };
+        auto dot = [](const std::array<float, 3>& x, const std::array<float, 3>& y)
+        { return x[0] * y[0] + x[1] * y[1] + x[2] * y[2]; };
+        const auto v0 = sub(g.p[1], g.p[0]), v1 = sub(g.p[2], g.p[0]), v2 = sub(p, g.p[0]);
+        const float d00 = dot(v0, v0), d01 = dot(v0, v1), d11 = dot(v1, v1), d20 = dot(v2, v0),
+                    d21 = dot(v2, v1);
+        const float den = d00 * d11 - d01 * d01;
+        if (std::fabs(den) < 1e-12f)
+            return g.uv[0];
+        float v = (d11 * d20 - d01 * d21) / den, w = (d00 * d21 - d01 * d20) / den;
+        v = std::clamp(v, -0.5f, 1.5f), w = std::clamp(w, -0.5f, 1.5f);
+        const float u = 1 - v - w;
+        return std::array<float, 2>{u * g.uv[0][0] + v * g.uv[1][0] + w * g.uv[2][0],
+                                    u * g.uv[0][1] + v * g.uv[1][1] + w * g.uv[2][1]};
+    };
+    int moved = 0;
+    for (size_t l = 1; l < lods.size(); l++)
+    {
+        auto& lod = lods[l];
+        for (auto& f : lod.faces)
+        {
+            if (!faceTextures.count(Lower(f.texture)) || Lower(f.texture) == Lower(first))
+                continue;
+            std::array<float, 3> centre{0, 0, 0};
+            for (const auto& v : f.vertices)
+            {
+                const auto& q = lod.points[v.point];
+                centre[0] += q.x / f.vertices.size(), centre[1] += q.y / f.vertices.size(),
+                    centre[2] += q.z / f.vertices.size();
+            }
+            int triC = -1;
+            const auto uvC = nearest(centre, triC);
+            std::vector<std::array<float, 2>> uvs;
+            bool seam = false;
+            for (const auto& v : f.vertices)
+            {
+                const auto& q = lod.points[v.point];
+                int tri = -1;
+                const auto uv = nearest({q.x, q.y, q.z}, tri);
+                seam = seam || std::fabs(uv[0] - uvC[0]) > 0.25f || std::fabs(uv[1] - uvC[1]) > 0.25f;
+                uvs.push_back(uv);
+            }
+            for (size_t k = 0; k < f.vertices.size(); k++)
+            {
+                if (seam)
+                {
+                    const auto& q = lod.points[f.vertices[k].point];
+                    uvs[k] = onTri({q.x, q.y, q.z}, triC);
+                }
+                f.vertices[k].u = uvs[k][0];
+                f.vertices[k].v = uvs[k][1];
+            }
+            f.texture = first;
+            moved++;
+        }
+    }
+    return moved;
+}
+
+// The head's points on the bones as their mirror images across the face are
+// (Yev 12-08: the rebel leader's right mouth corner was half on the neck, the
+// left all on the head, so as he turned his head the mouth went crooked). A
+// point weighted unlike its mirror image takes the weights of whichever of the
+// two is more on the head; how many points changed.
+int SymmetricHeadWeights(std::vector<Poseidon::Asset::Formats::MLOD::WriterLod>& lods,
+                         const std::set<std::string>& faceTextures, const std::string& name)
+{
+    static const std::set<std::string> centreBones = {"hlava", "krk", "neck2", "spinetop", "head", "neck"};
+    int changed = 0;
+    for (size_t l = 0; l < lods.size(); l++)
+    {
+        auto& lod = lods[l];
+        std::set<int> pts;
+        for (const auto& f : lod.faces)
+            if (faceTextures.count(Lower(f.texture)))
+                for (const auto& v : f.vertices)
+                    pts.insert(v.point);
+        std::vector<Poseidon::Asset::Formats::MLOD::WriterSelection*> bones;
+        Poseidon::Asset::Formats::MLOD::WriterSelection* hlava = nullptr;
+        for (auto& s : lod.selections)
+        {
+            if (centreBones.count(Lower(s.name)) && s.pointWeights.size() == lod.points.size())
+            {
+                bones.push_back(&s);
+                if (Lower(s.name) == "hlava" || Lower(s.name) == "head")
+                    hlava = &s;
+            }
+        }
+        if (!hlava)
+            continue;
+        for (int p : pts)
+        {
+            const auto& a = lod.points[p];
+            if (a.x <= 0.001f)
+                continue;
+            int mirror = -1;
+            float best = 0.002f * 0.002f;
+            for (int q : pts)
+            {
+                const auto& b = lod.points[q];
+                const float d2 = (b.x + a.x) * (b.x + a.x) + (b.y - a.y) * (b.y - a.y) + (b.z - a.z) * (b.z - a.z);
+                if (d2 < best)
+                    best = d2, mirror = q;
+            }
+            if (mirror < 0)
+                continue;
+            bool differ = false;
+            for (const auto* s : bones)
+                differ = differ || std::fabs(s->pointWeights[p] - s->pointWeights[mirror]) > 0.05f;
+            if (!differ)
+                continue;
+            const int from = hlava->pointWeights[p] >= hlava->pointWeights[mirror] ? p : mirror;
+            const int to = from == p ? mirror : p;
+            for (auto* s : bones)
+                s->pointWeights[to] = s->pointWeights[from];
+            std::cout << "  " << name << ": LOD " << l << " point at (" << lods[l].points[to].x << ", "
+                      << lods[l].points[to].y << ", " << lods[l].points[to].z
+                      << ") on the bones as its mirror image" << std::endl;
+            changed++;
+        }
+    }
+    return changed;
+}
+
 // Bare forearms (Island Thunder's kits, Yev 12-06): their skin is painted with
 // the head's picture, on its bottom strip (the neck), so a face dealt to the
 // head (a Ghost's, painted) would colour them with its painted neck. They take
@@ -26805,7 +27035,14 @@ GR::Model BuildSoldier(const fs::path& chr, const std::string& name, const std::
             faceTextures = {Lower(ghostFace)};
             std::cout << "  " << name << ": " << moved << " face triangles on the Ghosts' head layout" << std::endl;
         }
+        else if (const int coarse = CoarseHeadsOnFirst(lods, faceTextures); coarse > 0)
+        {
+            std::cout << "  " << name << ": " << coarse << " coarser LODs' head faces laid out as the first's"
+                      << std::endl;
+        }
     }
+    // the head on the bones alike on both sides
+    SymmetricHeadWeights(lods, faceTextures, name);
     // bare forearms painted with the head's picture: their own (SeparateArms)
     if (const int arms = SeparateArms(lods, faceTextures, name); arms > 0)
     {
@@ -27635,6 +27872,20 @@ void SetupMod(CLI::App& gr)
                 // Russians that replace Cold War Assault's Soviet infantry.
                 LoadPilotHelmet(cwaDir, stagingRoot); // (for the pilots among the extra soldiers)
                 GR::Model skeleton = BuildSoldier(chr, "us_rifleman", "", staging);
+                // (tests: one soldier alone, GR_SOLDIER_TEST=<name>, its model left in the staging folder)
+                if (const char* soldierTest = std::getenv("GR_SOLDIER_TEST"))
+                {
+                    for (const auto& c : ExtraSoldiers)
+                    {
+                        if (std::string(c.name) == soldierTest)
+                        {
+                            BuildSoldier(fs::path(grDir) / c.chr, c.name, c.texturePrefix, staging, c.jacket,
+                                         c.trousers, c.camoSeed);
+                        }
+                    }
+                    std::cout << "Soldier test built in " << staging.string() << std::endl;
+                    return;
+                }
                 for (const auto& c : ExtraSoldiers)
                 {
                     BuildSoldier(fs::path(grDir) / c.chr, c.name, c.texturePrefix, staging, c.jacket, c.trousers,

@@ -778,10 +778,14 @@ void WeaponType::InitShape() const
                 _hasLaserPos = true;
             }
             _hasFlashlightPos = false;
-            if (Shape* mem = _model->MemoryLevel(); mem && mem->PointIndex("flashlight_origin") >= 0)
+            // (Flashlight_Origin, or FlashlightOrigin on the AKs, VSS)
+            for (const char* name : {"flashlight_origin", "flashlightorigin"})
             {
-                _flashlightPos = mem->NamedPosition("flashlight_origin");
-                _hasFlashlightPos = true;
+                if (Shape* mem = _model->MemoryLevel(); !_hasFlashlightPos && mem && mem->PointIndex(name) >= 0)
+                {
+                    _flashlightPos = mem->NamedPosition(name);
+                    _hasFlashlightPos = true;
+                }
             }
 
             if (_parClass->FindEntry("revolving") && _parClass->FindEntry("revolvingAxis"))
