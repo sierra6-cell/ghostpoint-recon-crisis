@@ -397,6 +397,17 @@ bool s_hasDocuments = false, s_documentsTaken = false;
 // his HQ's strategic assets in the objective (an assault on his headquarters):
 // the command post Ural set up, the BRM-1K with its radar up
 OLink<EntityAI> s_hqPost, s_hqRecon, s_hqScud;
+// his radar BRM-1K in the area (Yev 12-08): the vehicle, its crew, where;
+// its guards are Spawned groups with unitId RadarGuards (no unit of the
+// model's: their dead are paid for, nothing else); what the team did to it;
+// a long fight there (nearby groups close in, he calls in a helicopter and a
+// BMP to search)
+constexpr int RadarGuards = 1000000;
+OLink<EntityAI> s_radar;
+OLink<AIGroup> s_radarCrew;
+Pos s_radarAt, s_radarLastKnown;
+bool s_radarSpotted = false, s_radarIntel = false, s_radarCaptured = false, s_radarCalled = false;
+float s_radarFightSince = -1, s_radarLastSeen = -1000, s_radarNextConverge = 0;
 // General Guba (AssetKind::Commander) at his HQ, his bodyguards, and whether he gave himself up
 OLink<EntityAI> s_guba;
 std::vector<OLink<EntityAI>> s_gubaGuards;
@@ -4544,6 +4555,101 @@ void SpawnObjectiveGarrison(int& budget, bool night)
     }
 }
 
+// His radar BRM-1K in the mission area (MissionOffer::radarId; Yev 12-08):
+// deployed in a clearing in the woods where it is, its radar up, its lights
+// out; a close guard of six of his better men walking in and out round it,
+// a second patrol of four further out, and now and then an NSV dug in
+// facing the way we come. At night they have NVGs and two night scopes a
+// group. Reported, it is marked on the map.
+void SpawnRadar(bool night)
+{
+    const Radar* radar = FindRadar(s_state, s_mission.radarId);
+    if (!radar)
+    {
+        return;
+    }
+    const Pos at = Nearest(radar->pos, 150, [](Pos q) { return StandingGround(q) && ClearOfObjects(q, 6); });
+    const Pos p = StandingGround(at) ? at : radar->pos;
+    s_radarAt = p;
+    AIGroup* crew = nullptr;
+    if (EntityAI* brm = SpawnEnemyVehicle(EnemyAssetClass(AssetKind::CommandTrack), p, s_mission.insertion, crew, 3))
+    {
+        if (Transport* t = dyn_cast<Transport>(brm); t && t->CanDeploy())
+        {
+            t->SetDeployed(true);
+        }
+        brm->SetPilotLight(false);
+        s_radar = brm;
+        s_radarCrew = crew;
+        Waypoints(crew, "gpcampgroup setBehaviour \"AWARE\"; gpcampgroup setCombatMode \"YELLOW\"");
+    }
+    static const std::vector<const char*> close = {"SoldierESaboteurPipe", "SoldierESaboteurPipe", "SoldierESaboteurPipe",
+                                                   "SoldierESaboteurPipe", "SoldierESniper", "SoldierESaboteurPipe"};
+    static const std::vector<const char*> outer = {"SoldierESaboteurPipe", "SoldierESaboteurPipe", "SoldierESaboteurPipe",
+                                                   "SoldierESniper"};
+    const float facing = std::atan2(s_mission.insertion.x - p.x, s_mission.insertion.z - p.z);
+    // in and out: a star round it
+    std::vector<Pos> star;
+    for (int k = 0; k < 6; k++)
+    {
+        const float a = facing + k * 1.0472f, r = k % 2 ? 160.f : 35.f;
+        star.push_back(Nearest({p.x + r * std::sin(a), p.z + r * std::cos(a)}, 30, StandingGround));
+    }
+    const int id = RadarGuards + radar->id;
+    Spawned inner = SpawnGroup(TEast, id, int(close.size()), {p.x + 12, p.z}, 5, 0.85f, 0, nullptr, &close);
+    Spawned patrol = SpawnGroup(TEast, id, int(outer.size()), Nearest(star[1], 40, StandingGround), 5, 0.85f, 0, nullptr,
+                                &outer);
+    for (Spawned* g : {&inner, &patrol})
+    {
+        if (!g->group)
+        {
+            continue;
+        }
+        Walk(*g, g == &inner ? star : Circle(p, 280, 7));
+        Waypoints(g->group, "gpcampgroup setBehaviour \"AWARE\"; gpcampgroup setCombatMode \"YELLOW\"");
+        if (night)
+        {
+            Equip(g->group, true);
+            int scopes = 0;
+            for (const auto& man : g->soldiers)
+            {
+                if (scopes < 2 && Alive(man) && std::string((const char*)man->GetType()->GetName()) != "SoldierESniper")
+                {
+                    WeaponSelect::ReplaceWeapon(man.GetLink(), false, "GR_AK74_n", 6);
+                    scopes++;
+                }
+            }
+        }
+    }
+    // the NSV, half the time
+    if (radar->id % 2 == 1)
+    {
+        const Pos mg = Nearest({p.x + 30 * std::sin(facing), p.z + 30 * std::cos(facing)}, 20, StandingGround);
+        Spawned gunner = SpawnGroup(TEast, id, 1, mg, 1, 0.85f, 0, "SoldierESaboteurPipe");
+        if (!gunner.soldiers.empty() && gunner.soldiers[0] && DryLand(mg))
+        {
+            SpawnProp("Fortress2", {mg.x + 1.5f * std::sin(facing), mg.z + 1.5f * std::cos(facing)}, facing * 57.29578f);
+            GWorld->GetGameState()->VarSet("gpcampman", GameValueExt(static_cast<Object*>(gunner.soldiers[0].GetLink())));
+            Exec("gpcampmg = \"GR_NSV\" createVehicle " + ScriptPos(mg) + "; gpcampmg setPos " + ScriptPos(mg) +
+                 "; gpcampmg setDir " + Num(facing * 57.29578f) + "; gpcampman moveInGunner gpcampmg");
+            if (night)
+            {
+                Equip(gunner.group, true);
+            }
+        }
+        s_spawned.push_back(std::move(gunner));
+    }
+    s_spawned.push_back(std::move(inner));
+    s_spawned.push_back(std::move(patrol));
+    if (s_mission.radarReported)
+    {
+        Marker("gpc_radar", radar->pos, "Destroy", "ColorRed",
+               s_mission.type == MissionType::Assault ? "Radar BRM-1K: capture it (secondary)" : "Radar BRM-1K (reported)");
+    }
+    LOG_INFO(Mission, "Campaign: his radar BRM-1K {} at {:.0f}, {:.0f} ({:.0f} m from its grid), guarded{}",
+             s_radar ? "placed" : "failed", p.x, p.z, Distance(p, radar->pos), radar->id % 2 == 1 ? ", an NSV" : "");
+}
+
 void BuildMission()
 {
     s_spawned.clear();
@@ -4573,6 +4679,12 @@ void BuildMission()
     s_hasDocuments = s_documentsTaken = false;
     s_hqPost = nullptr;
     s_hqRecon = nullptr;
+    s_radar = nullptr;
+    s_radarCrew = nullptr;
+    s_radarSpotted = s_radarIntel = s_radarCaptured = s_radarCalled = false;
+    s_radarFightSince = -1;
+    s_radarLastSeen = -1000;
+    s_radarNextConverge = 0;
     s_hqScud = nullptr;
     s_guba = nullptr;
     s_gubaGuards.clear();
@@ -4726,6 +4838,7 @@ void BuildMission()
              s_adapt.nightOptics, s_adapt.heavyGuns, s_adapt.rpgsOnGuns, s_adapt.nightPickets, s_adapt.armour,
              s_adapt.airlift);
     SpawnObjectiveGarrison(budget, night);
+    SpawnRadar(night);
     if (s_mission.type == MissionType::Defend)
     {
         SpawnDefence(budget, night);
@@ -7262,6 +7375,10 @@ void Finish(bool won)
     r.documents = s_documentsTaken;
     r.enemyHqHit = s_hqPost && s_hqPost->IsDammageDestroyed();
     r.enemyReconHit = s_hqRecon && s_hqRecon->IsDammageDestroyed();
+    r.radarSpotted = s_radarSpotted;
+    r.radarIntel = s_radarIntel;
+    r.radarCaptured = s_radarCaptured;
+    r.radarDestroyed = !s_radarCaptured && s_radar && s_radar->IsDammageDestroyed();
     r.enemyScudHit = s_hqScud && s_hqScud->IsDammageDestroyed();
     r.commander = s_gubaTaken ? 1 : s_gubaSpawned && !Alive(s_guba) ? 2 : 0; // (General Guba)
     r.alerted = s_alerted;
@@ -7310,7 +7427,7 @@ void Finish(bool won)
         {
             r.enemyLosses.push_back({s.unitId, dead});
         }
-        if (s.maxSeen > 0)
+        if (s.maxSeen > 0 && s.unitId < RadarGuards)
         {
             // one unit in several groups (a garrison, its sentries, its
             // observation post): what was seen of each, added up, where the
@@ -10100,6 +10217,154 @@ void UpdateOffensive()
     }
 }
 
+// His radar BRM-1K each second (Yev 12-08): its lights kept out; its guards
+// (or crew) seeing the team (on a recon it moves once we are gone); a long
+// fight there (90 s of it): his groups within 1.5 km close in on where the
+// team was last seen, and once he calls in a helicopter (if he has one) and
+// a BMP to search; its logs taken by a man of ours at it (a recon); taken
+// intact once its guards and crew are gone (an assault, a raid).
+void UpdateRadar()
+{
+    EntityAI* brm = s_radar;
+    if (s_mission.radarId < 0 || !brm)
+    {
+        return;
+    }
+    const bool destroyed = brm->IsDammageDestroyed();
+    if (!destroyed)
+    {
+        brm->SetPilotLight(false);
+    }
+    std::vector<AIGroup*> watchers;
+    int guards = 0;
+    for (const Spawned& s : s_spawned)
+    {
+        if (s.unitId < RadarGuards)
+        {
+            continue;
+        }
+        watchers.push_back(s.group);
+        for (const auto& man : s.soldiers)
+        {
+            guards += Alive(man) && Distance(ToPos(man->Position()), s_radarAt) < 400;
+        }
+    }
+    int crew = 0;
+    if (AIGroup* g = s_radarCrew)
+    {
+        watchers.push_back(g);
+        for (int id = 1; id <= MAX_UNITS_PER_GROUP; id++)
+        {
+            AIUnit* unit = g->UnitWithID(id);
+            crew += unit && unit->GetPerson() && Alive(unit->GetPerson());
+        }
+    }
+    bool seen = false;
+    for (AIGroup* g : watchers)
+    {
+        for (const auto& man : s_team)
+        {
+            if (!seen && g && Alive(man) && IdentifiedBy(g, man))
+            {
+                seen = true;
+                s_radarLastKnown = ToPos(man->Position());
+            }
+        }
+    }
+    if (seen)
+    {
+        if (!s_radarSpotted && s_mission.type == MissionType::Recon)
+        {
+            Hint("The radar's guards have seen you: the BRM-1K will move once you are gone.");
+        }
+        s_radarSpotted = true;
+        s_radarLastSeen = s_clock;
+        s_radarFightSince = s_radarFightSince < 0 ? s_clock : s_radarFightSince;
+    }
+    else if (s_clock - s_radarLastSeen > 60)
+    {
+        s_radarFightSince = -1;
+    }
+    // a long fight: they close in, and he calls for help
+    if (s_radarFightSince >= 0 && s_clock - s_radarFightSince > 90 && s_clock >= s_radarNextConverge)
+    {
+        s_radarNextConverge = s_clock + 45;
+        int closing = 0;
+        for (Spawned& s : s_spawned)
+        {
+            AIUnit* leader = s.group ? s.group->Leader() : nullptr;
+            if (s.unitId < 0 || s.atObjective || !leader || !leader->GetPerson() || CountAlive(s.soldiers) == 0 ||
+                Distance(ToPos(leader->GetPerson()->Position()), s_radarLastKnown) > 1500)
+            {
+                continue;
+            }
+            for (Walker& w : s_walkers)
+            {
+                w.stopped = w.stopped || w.group == s.group;
+            }
+            Walk(s, {s_radarLastKnown});
+            s_walkers.back().reinforcing = true;
+            Waypoints(s.group, "gpcampgroup setBehaviour \"COMBAT\"; gpcampgroup setCombatMode \"RED\"; "
+                               "gpcampgroup setSpeedMode \"FULL\"");
+            closing++;
+        }
+        if (!s_radarCalled)
+        {
+            s_radarCalled = true;
+            const Site* his = NearestOwnedSite(s_radarLastKnown, Side::East);
+            const Pos from = his ? his->pos : s_radarAt;
+            if (s_state.eastAir > 0)
+            {
+                SpawnAircraft(false, Towards(s_radarLastKnown, from, 3000), s_radarLastKnown, false);
+            }
+            AIGroup* bmpCrew = nullptr;
+            const Pos start = Nearest(Towards(s_radarLastKnown, from, 1500), 200, [](Pos q) { return NearRoad(q, 10); });
+            if (SpawnEnemyVehicle("BMP", start, s_radarLastKnown, bmpCrew, 3) && bmpCrew)
+            {
+                Waypoints(bmpCrew, "gpcampgroup setBehaviour \"COMBAT\"; gpcampgroup setCombatMode \"RED\"; gpcampwp = "
+                                   "gpcampgroup addWaypoint [" +
+                                       ScriptPos(s_radarLastKnown) + ", 100]; gpcampwp setWaypointType \"SAD\"");
+            }
+            Hint(std::string("The radar's guards have called for help: ") +
+                 (s_state.eastAir > 0 ? "a helicopter and a BMP are" : "a BMP is") + " coming to search for you.");
+        }
+        LOG_INFO(Mission, "Campaign: a long fight at the radar: {} groups close in on {:.0f}, {:.0f}", closing,
+                 s_radarLastKnown.x, s_radarLastKnown.z);
+    }
+    if (destroyed)
+    {
+        return;
+    }
+    // its logs (a recon): a man of ours at it
+    if (!s_radarIntel && s_mission.type == MissionType::Recon)
+    {
+        for (const auto& man : s_team)
+        {
+            if (Alive(man) && Distance(ToPos(man->Position()), ToPos(brm->Position())) < 6)
+            {
+                s_radarIntel = true;
+                Hint("Radar logs taken from the BRM-1K: what he knows of our movements.");
+                LOG_INFO(Mission, "Campaign: the radar's logs taken");
+                break;
+            }
+        }
+    }
+    // taken intact: its guards and crew gone, a man of ours at it
+    if (!s_radarCaptured && s_mission.type != MissionType::Recon && guards == 0 && crew == 0)
+    {
+        for (const auto& man : s_team)
+        {
+            if (Alive(man) && Distance(ToPos(man->Position()), ToPos(brm->Position())) < 8)
+            {
+                s_radarCaptured = true;
+                Hint("Secondary objective: the radar BRM-1K is ours, intact.");
+                LOG_INFO(Mission, "Campaign: the radar BRM-1K taken");
+                break;
+            }
+        }
+    }
+}
+
 // A group of ours (a garrison's patrol, a post, the snipers) gone with none
 // left to call it in: Papa Bear has lost contact with it, a few minutes
 // later, and says where it was last.
@@ -10351,6 +10616,9 @@ void UpdateRunning()
             LOG_INFO(Mission, "Campaign: secondary objective done");
         }
     }
+
+    // his radar BRM-1K in the area
+    UpdateRadar();
 
     // the command post's documents: anyone of the team at its map table
     if (s_hasDocuments && !s_documentsTaken)
@@ -11010,6 +11278,17 @@ void DrawMap(const MapView& v, const MissionOffer* offer)
             {
                 d->AddLine(ImVec2(p.x + (q.x - p.x) * t / len, p.y + (q.y - p.y) * t / len),
                            ImVec2(p.x + (q.x - p.x) * (t + 4) / len, p.y + (q.y - p.y) * (t + 4) / len), col, 1.5f);
+            }
+        }
+        // his radar BRM-1Ks our recons reported
+        for (const Radar& r : s_state.radars)
+        {
+            if (r.reported && RadarActive(s_state, r))
+            {
+                const ImVec2 p = v.To(r.pos);
+                const ImU32 col = IM_COL32(255, 96, 96, 255);
+                d->AddQuad(ImVec2(p.x, p.y - 6), ImVec2(p.x + 6, p.y), ImVec2(p.x, p.y + 6), ImVec2(p.x - 6, p.y), col, 2);
+                MapText(d, ImVec2(p.x + 8, p.y - 6), col, "radar BRM-1K");
             }
         }
         // our assets at each site: how many, and how many of them he knows of
@@ -11738,7 +12017,7 @@ void DrawStrategic()
             name[0] = char(std::toupper(name[0]));
             ImGui::TextColored(ImColor(Hostile), "    %s", name.c_str());
             ImGui::SameLine(260);
-            ImGui::TextColored(ImColor(Dim), "%s", a.field ? "HQ camp" : s ? s->name.c_str() : "");
+            ImGui::TextColored(ImColor(Dim), "%s", s ? s->name.c_str() : "");
             ImGui::SameLine(400);
             std::string why;
             ImGui::PushID(a.id);
@@ -11759,6 +12038,40 @@ void DrawStrategic()
         if (!shown)
         {
             ImGui::TextColored(ImColor(Dim), "    none located: recon his HQ and his bases");
+        }
+    }
+    // his radar BRM-1Ks: those our recons reported, and the battery on them
+    {
+        int shown = 0;
+        for (const Radar& r : s_state.radars)
+        {
+            if (!r.reported || !RadarActive(s_state, r))
+            {
+                continue;
+            }
+            if (!shown++)
+            {
+                ImGui::TextColored(ImColor(Accent), "Radar BRM-1Ks reported");
+            }
+            ImGui::TextColored(ImColor(Hostile), "    Radar BRM-1K");
+            ImGui::SameLine(260);
+            ImGui::TextColored(ImColor(Dim), "grid %s", GridText8(r.pos).c_str());
+            ImGui::SameLine(400);
+            std::string why;
+            ImGui::PushID(100000 + r.id);
+            if (RadarFireAvailable(s_state, r, &why))
+            {
+                if (ImGui::SmallButton(("Fire mission (" + std::to_string(HqFireCost) + " requisition)").c_str()))
+                {
+                    RadarFireMission(s_state, r.id);
+                    WriteSave();
+                }
+            }
+            else
+            {
+                ImGui::TextColored(ImColor(Dim), "fire mission: %s", why.c_str());
+            }
+            ImGui::PopID();
         }
     }
     // our assets, and which of them the enemy knows of (his saboteurs' targets)
