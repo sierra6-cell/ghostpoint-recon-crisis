@@ -591,6 +591,8 @@ void LightReflector::GetDescription(LightDescription& desc) const
     desc.diffuse = GetDiffuse();
     desc.phi = H_PI * 0.20;
     desc.theta = H_PI * 0.12;
+    desc.coneInner = _coneInner;
+    desc.coneOuter = _coneOuter;
 }
 
 float LightPoint::Brightness() const

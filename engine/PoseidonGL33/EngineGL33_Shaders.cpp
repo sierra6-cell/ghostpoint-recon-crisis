@@ -208,9 +208,16 @@ void main() {
             if (inside <= 0.0)
                 continue;
             float cos2 = (inside * inside) / size2;
-            if (cos2 < MIN_INSIDE2)
+            // (a light's own cone: w its outer cos^2 (over 1: none, the stock
+            // one), the diffuse's w its inner, fading softly between; Yev 12-09)
+            bool own = localLightDir[i].w < 1.5;
+            float outer2 = own ? localLightDir[i].w : MIN_INSIDE2;
+            float inner2 = own ? lightDiffuse[i].w : MAX_INSIDE2;
+            if (cos2 < outer2)
                 continue;
-            cone = clamp((cos2 - MIN_INSIDE2) / (MAX_INSIDE2 - MIN_INSIDE2), 0.0, 1.0);
+            cone = clamp((cos2 - outer2) / (inner2 - outer2), 0.0, 1.0);
+            if (own)
+                cone = cone * cone * (3.0 - 2.0 * cone);
         }
 
         float atten = (size2 >= startAtten2) ? (startAtten2 / size2) : 1.0;
@@ -2176,14 +2183,17 @@ void EngineGL33::UploadVSLights(const LightList& lights, const TLMaterial& mat, 
             dir[0] = beam.X();
             dir[1] = beam.Y();
             dir[2] = beam.Z();
-            dir[3] = isSpot ? 1.0f : 0.0f;
+            // (w: 0 a point light, 2 a stock spotlight, else its own cone's
+            // outer cos^2, the inner in the diffuse's w)
+            const bool ownCone = isSpot && desc.coneOuter > 0;
+            dir[3] = !isSpot ? 0.0f : ownCone ? Square(std::cos(desc.coneOuter)) : 2.0f;
 
             Color dif = desc.diffuse * matDif;
             float* df = s_vsShadow + (VSConst::SlotLightDiffuse + n) * 4;
             df[0] = dif.R();
             df[1] = dif.G();
             df[2] = dif.B();
-            df[3] = 0.0f;
+            df[3] = ownCone ? Square(std::cos(desc.coneInner)) : 0.0f;
 
             Color amb = desc.ambient * matAmb;
             float* am = s_vsShadow + (VSConst::SlotLightAmbient + n) * 4;

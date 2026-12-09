@@ -316,6 +316,9 @@ class DustSource: public CloudletSource
 	void SetScatter(float scatter) {_scatter = scatter;}
 	void SetDrag(float drag) {_drag = drag;}
 	float _scatter = 1, _drag = 0;
+	// (its puffs no smaller than this, m)
+	void SetMinSize(float size) {_minSize = size;}
+	float _minSize = 0;
 
 	LSError Serialize(ParamArchive &ar) override;
 
@@ -364,6 +367,9 @@ class WeaponCloudsSource: public DustSource
 	// (its flames along the barrel, not standing up: a gun's muzzle flash
 	// drawn from the fire set; Yev 12-02)
 	void SetLean(Vector3Par lean) {_lean = lean;}
+	// (its puffs thrown out at this many m/s per metre off its middle, 4 stock)
+	void SetBurst(float burst) {_burst = burst;}
+	float _burst = 4;
 	protected:
 	Vector3 _lean = VZero;
 	public:

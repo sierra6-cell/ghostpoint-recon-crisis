@@ -31576,7 +31576,7 @@ void SetupMod(CLI::App& gr)
                                  // the PNV-57E: an old binocular set, a wide field but much
                                  // bent and blurred towards its edge, the grainiest and dimmest
                                  "\tclass nvg_pnv57e\n\t{\n\t\taperture=0.6;\n\t\tnoise=0.55;\n\t\twarp=0.3;\n"
-                                 "\t\tblur=0.022;\n\t\tgain=9;\n\t\tscreen[]={0.35,1,0.22};\n\t};\n"
+                                 "\t\tblur=0.022;\n\t\tgain=9;\n\t\tscreen[]={0.35,1,0.22};\n\t\tilluminator=0;\n\t};\n"
                                  // the ONV-1: the Russian aviators' second generation plus,
                                  // binocular (a wide field), between the PNV-10T and the American sets
                                  "\tclass nvg_onv1\n\t{\n\t\taperture=0.58;\n\t\tnoise=0.25;\n\t\twarp=0.08;\n"
