@@ -231,7 +231,7 @@ float Smoke::FlipbookPhase() const
     {
         return _animation;
     }
-    return std::clamp((Glob.time.toFloat() - _born) / life, 0.0f, 1.0f);
+    return std::clamp((Glob.time.toFloat() - _born) / life * _flipRate, 0.0f, 1.0f);
 }
 
 Smoke::~Smoke() = default;
@@ -299,6 +299,10 @@ bool SmokeSource::Simulate(Vector3Par pos, Vector3Par speed, float deltaT, Simul
             //  simulate cloudlet source
             Cloudlet* cloudlet = Drop(pos + offset, speed);
             cloudlet->SetSpeed(speed + windSpeed);
+            if (_drag > 0)
+            {
+                cloudlet->SetDrag(_drag, windSpeed[0], windSpeed[2]);
+            }
             GLOB_WORLD->AddCloudlet(cloudlet);
         }
     }
@@ -508,6 +512,11 @@ void SmokeSourceVehicle::SimulateExplosion()
                      EffectTuning::VehicleSmokeCloudletFade);
             SetColumn(EffectTuning::VehicleSmokeAcross, EffectTuning::VehicleSmokeWind);
             SetClimbRate(EffectTuning::VehicleSmokeLift, 0, EffectTuning::VehicleSmokeRise);
+            // (fewer, larger, rising slowly; Yev 12-09)
+            SetRise(EffectTuning::VehicleSmokeBirthRise, EffectTuning::VehicleSmokeSpread);
+            SetDrag(EffectTuning::VehicleSmokeDrag);
+            SetFlipbookRate(EffectTuning::VehicleSmokeFlip);
+            SmokeSource::SetInterval(SmokeSource::GetInterval() * EffectTuning::VehicleSmokeInterval);
             // with flames still licking at its foot
             _burning = true;
             _embers.SetSize(EffectTuning::EmberSize * 0.2f, 0.5f * _sourceSize);
@@ -1117,6 +1126,12 @@ void Cloudlet::Simulate(float deltaT, SimulationImportance prec)
     _speed[1] += _accY * deltaT;
     Friction(_speed[0], _xFriction, 0, deltaT);
     Friction(_speed[2], _zFriction, 0, deltaT);
+    if (_drag > 0)
+    {
+        const float k = std::min(_drag * deltaT, 1.0f);
+        _speed[0] += (_dragX - _speed[0]) * k;
+        _speed[2] += (_dragZ - _speed[2]) * k;
+    }
     Limit(_speed[1], _minYSpeed, _maxYSpeed);
     // (in a rotor's downwash: carried with the air it drives)
     if (const Vector3 air = Downwash::Velocity(Position(), Glob.time.toFloat()); air.SquareSize() > 0.01f)
@@ -1182,6 +1197,7 @@ Cloudlet* CloudletSource::Drop(Vector3Par pos, Vector3Par speed)
     cloudlet->SetFades(_cloudletFadeIn, _cloudletFadeOut);
     cloudlet->SetGrowUp(_cloudletGrowUp, _cloudletSize * _generalize);
     cloudlet->SetGrowFrom(_cloudletGrowFrom);
+    cloudlet->SetFlipbookRate(_cloudletFlipRate);
     cloudlet->SetAlpha(_cloudletAlpha);
     cloudlet->SetClipCoef(_cloudletClipCoef);
     cloudlet->SetSpeed(_cloudletSpeed + speed);
@@ -1427,9 +1443,9 @@ void DustSource::Simulate(Vector3Par pos, Vector3Par speed, float density, float
         const float size2 = 2 * _size;
         const float size05 = 0.5 * _size;
         Vector3Val windSpeed = GLandscape->GetWind() * _windCoef;
-        Vector3 cSpeed((GRandGen.RandomValue() * (1 + _size) - (0.5 + size05)) * 2,
-                       GRandGen.RandomValue() * 1 + size2 * 1,
-                       (GRandGen.RandomValue() * (1 + _size) - (0.5 + size05)) * 2);
+        Vector3 cSpeed((GRandGen.RandomValue() * (1 + _size) - (0.5 + size05)) * 2 * _scatter,
+                       GRandGen.RandomValue() * _scatter + size2 * 1,
+                       (GRandGen.RandomValue() * (1 + _size) - (0.5 + size05)) * 2 * _scatter);
         Vector3 offset((GRandGen.RandomValue() * 2 - 1) * _sourceSize, (GRandGen.RandomValue() * 2 - 1) * _sourceSize,
                        (GRandGen.RandomValue() * 2 - 1) * _sourceSize);
         float cSize = floatMax(_size, _size * 3 * density);
@@ -1437,7 +1453,15 @@ void DustSource::Simulate(Vector3Par pos, Vector3Par speed, float density, float
         // simulate cloudlet source
         Cloudlet* cloudlet = Drop(pos + offset, cSpeed * density * 0.5 + windSpeed + speed);
         cloudlet->SetClimbRate(_cloudletAccY, _cloudletMinYSpeed, _cloudletMaxYSpeed);
-        cloudlet->SetSideSpeed(0, 0, 1.5, 1.5);
+        if (_drag > 0)
+        {
+            cloudlet->SetSideSpeed(0, 0, 0, 0);
+            cloudlet->SetDrag(_drag, windSpeed[0], windSpeed[2]);
+        }
+        else
+        {
+            cloudlet->SetSideSpeed(0, 0, 1.5, 1.5);
+        }
         GLOB_WORLD->AddCloudlet(cloudlet);
     }
 }

@@ -2800,6 +2800,7 @@ SmokeShell::SmokeShell(EntityAI* parent, const AmmoType* type) : base(parent, ty
     const ParamEntry& cls = *type->_par;
     _smoke.Load(cls >> "Smoke");
     _smoke.SetColor(GetColor(cls >> "smokeColor"));
+    EffectTuning::TuneSmokeColumn(_smoke, EffectTuning::SmokeGrenadeSmoke); // (Yev 12-09)
     _onImpact = cls.FindEntry("smokeOnImpact") && static_cast<bool>(cls >> "smokeOnImpact");
     if (cls.FindEntry("smokeTime"))
     {
@@ -2883,6 +2884,7 @@ void SmokeShell::Simulate(float deltaT, SimulationImportance prec)
         {
             _strobe = new LightPointOnVehicle(GScene->Preloaded(SphereLight), Color(0.9, 0.95, 1), Color(HBlack), this,
                                               Vector3(0, 0.1f, 0));
+            _strobe->SetInfrared(true);
             GScene->AddLight(_strobe);
         }
         if (_strobe)

@@ -58,6 +58,10 @@ class Smoke: public Vehicle
 	float FlipbookPhase() const override;
 	bool FlipbookLoops() const override {return _loopPeriod > 0;}
 	void SetFlipbookLoop(float period, float offset) {_loopPeriod = period; _loopOffset = offset; _loopHeld = period <= 0;}
+	// (its flipbook played this many times faster than over its whole life,
+	// holding the last frame as it fades: a slow puff still churning; Yev 12-09)
+	void SetFlipbookRate(float rate) {_flipRate = rate;}
+	float _flipRate = 1;
 	void Simulate( float deltaT, SimulationImportance prec ) override;
 
 	bool IsAnimated( int level ) const override; // appearence changed with Animate
@@ -132,6 +136,11 @@ class Cloudlet: public Smoke
 		_minYSpeed=minY;
 		_maxYSpeed=maxY;
 	}
+	// (its sideways speed drawn toward (x0, z0), the wind it drifts with, by
+	// `drag` of the difference a second: the burst it was born with dying away;
+	// Yev 12-09)
+	void SetDrag( float drag, float x0, float z0 ) {_drag=drag; _dragX=x0; _dragZ=z0;}
+	float _drag = 0, _dragX = 0, _dragZ = 0;
 	void SetSideSpeed( float xS0, float zS0, float xF, float zF )
 	{
 		_xSpeed0=xS0,_zSpeed0=zS0;
@@ -197,6 +206,7 @@ class CloudletSource: public SerializeClass
 	float _cloudletClipCoef = 10;
 	float _cloudletGrowUp;
 	float _cloudletGrowFrom = 0;
+	float _cloudletFlipRate = 1;
 	float _cloudletFadeIn;
 	float _cloudletFadeOut;
 	float _cloudletAccY;
@@ -225,6 +235,8 @@ class CloudletSource: public SerializeClass
 	float GetCloudletSize() const {return _cloudletSize;}
 	// cloudlets are born at this fraction of their full size and grow from it
 	void SetGrowFrom( float fraction ) {_cloudletGrowFrom=fraction;}
+	// (Cloudlet::SetFlipbookRate)
+	void SetFlipbookRate( float rate ) {_cloudletFlipRate=rate;}
 	void SetTimes( float duration, float animPeriod )
 	{
 		_cloudletDuration=duration;
@@ -299,6 +311,11 @@ class DustSource: public CloudletSource
 	void SetSize( float size, float sSize ) {_size=size,_sourceSize=sSize;}
 
 	void SetWindCoef(float coef) {_windCoef = coef;}
+	// (its puffs' random burst, 1 as it was, and their drag into the wind's
+	// drift, 1/s, in place of the stock side friction: an exhaust's; Yev 12-09)
+	void SetScatter(float scatter) {_scatter = scatter;}
+	void SetDrag(float drag) {_drag = drag;}
+	float _scatter = 1, _drag = 0;
 
 	LSError Serialize(ParamArchive &ar) override;
 
@@ -387,6 +404,11 @@ class SmokeSource: public CloudletSource
 	// was), carried by `wind` of the wind (0.5 as it was))
 	void SetColumn(float across, float wind) {_across = across; _wind = wind;}
 	float _across = 1, _wind = 0.5f;
+	// (its puffs' burst dying into the wind's drift, 1/s: Cloudlet::SetDrag)
+	void SetDrag(float drag) {_drag = drag;}
+	float _drag = 0;
+	float GetSize() const {return _size;}
+	float GetSourceSize() const {return _sourceSize;}
 	void SetSourceSize(float sourceSize)
 	{
 		_sourceSize = sourceSize;

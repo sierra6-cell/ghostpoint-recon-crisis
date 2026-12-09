@@ -788,11 +788,16 @@ Man::GearLight Man::ShownLight(Vector3& pos, Vector3& dir) const
     if (manual && _pilotLight && _hasNVG)
     {
         dir = GunTransform().Rotate(_headTrans.Direction());
-        // (the man the camera is on: where the view looks, not where the
-        // cursor aims; Yev 12-09)
-        if (GWorld && GWorld->CameraOn() == this && GScene && GScene->GetCamera())
+        // (the man the camera is on, seen from his eyes: where the view looks,
+        // freelook too, not where the cursor aims; Yev 12-09. The light is his,
+        // in his own coordinates: the camera's world direction turned into them
+        // (2def77f gave it the world direction as it was, so it pointed off by
+        // however far he had turned from north). From outside him, where his
+        // head looks.)
+        if (GWorld && GWorld->CameraOn() == this && GScene && GScene->GetCamera() &&
+            (GWorld->GetCameraType() == CamInternal || GWorld->GetCameraType() == CamGunner))
         {
-            dir = GScene->GetCamera()->Direction();
+            dir = DirectionWorldToModel(GScene->GetCamera()->Direction());
         }
         dir.Normalize();
         pos = GetHeadCenter() + VUp * 0.08f + dir * 0.12f;
@@ -844,12 +849,46 @@ void Man::SimulateGearLight()
             default:
                 break;
         }
+        light->SetInfrared(Infrared(kind));
         light->SetDiffuse(color);
         light->SetAmbient(color * 0.03f);
         light->SetBrightness(brightness);
         light->SetAttachedPos(pos, dir);
     }
     light->Switch(on);
+}
+
+// His goggles' illuminator turned to the view just set for this frame (World::
+// Simulate, after the camera; the light was last placed in the simulation, a
+// frame behind), with a line now and then comparing the two (Yev 12-09).
+void Man::AimGearLightAtView()
+{
+    if (_gearLight.Size() == 0)
+    {
+        return;
+    }
+    Vector3 pos = VZero, dir = VForward;
+    if (ShownLight(pos, dir) != GearLight::InfraredGoggles)
+    {
+        return;
+    }
+    LightReflectorOnVehicle* light = _gearLight[0];
+    light->SetAttachedPos(pos, dir);
+    light->UpdatePosition();
+    static float logged = -10;
+    const float now = Glob.uiTime.toFloat();
+    if (now - logged > 2 && GScene && GScene->GetCamera())
+    {
+        logged = now;
+        Vector3 lightDir = light->Transform().Direction();
+        Vector3 camDir = GScene->GetCamera()->Direction();
+        lightDir.Normalize();
+        camDir.Normalize();
+        const float angle = std::acos(std::clamp(lightDir * camDir, -1.0f, 1.0f)) * (180.0f / H_PI);
+        LOG_INFO(AI, "GPDBG goggles IR: light ({:.2f}, {:.2f}, {:.2f}) camera ({:.2f}, {:.2f}, {:.2f}) {:.1f} deg apart, camera type {}",
+                 lightDir.X(), lightDir.Y(), lightDir.Z(), camDir.X(), camDir.Y(), camDir.Z(), angle,
+                 static_cast<int>(GWorld->GetCameraType()));
+    }
 }
 
 // Scope picture-in-picture: the scope's aperture, in fractions of the screen

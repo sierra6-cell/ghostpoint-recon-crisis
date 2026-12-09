@@ -26661,7 +26661,11 @@ int GhostHeadLayout(std::vector<Poseidon::Asset::Formats::MLOD::WriterLod>& lods
     static const Features features[] = {
         {"bo_stone", 1.6350f, 0},          {"bo_ibrahim", 1.6490f, 1.5710f}, {"bo_ramirez", 1.6460f, 1.5675f},
         {"bo_gordon", 1.6575f, 1.5850f},   {"bo_jacobs", 1.6425f, 1.5675f},  {"res_osadze", 1.6340f, 1.5675f},
-        {"uk_tunney", 1.6375f, 1.5775f},   {"de_henkel", 1.6350f, 1.5650f},  {"us_gordon", 1.6510f, 1.5775f},
+        {"uk_tunney", 1.6375f, 1.5775f},   {"de_henkel", 1.6350f, 1.5650f},
+        // the officer: bo_gordon's head, and his lines (Yev 12-09: with 1.6510,
+        // 1.5775 the painted mouth sat on his lower lip, its parting 7 mm under
+        // the lips' own, the top of his marked "spodni ret" at 1.581)
+        {"us_gordon", 1.6575f, 1.5850f},
     };
     constexpr float GhostEyes = 1.6275f, GhostMouth = 1.565f;
     float scale = 1, shift = 0;

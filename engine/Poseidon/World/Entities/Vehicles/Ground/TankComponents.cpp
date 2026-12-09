@@ -465,6 +465,7 @@ float Tank::ComponentHit(Shot* shot, EntityAI* owner, const AmmoType* ammo, Vect
             smoke->SetPosition(PositionModelToWorld(_fireAt));
             smoke->SetTimes(1, 5);
             smoke->SetFades(1.0f, 0.5f, 5);
+            EffectTuning::TuneSmokeColumn(*smoke, EffectTuning::HatchFireSmoke); // (Yev 12-09)
             GLOB_WORLD->AddAnimal(smoke);
         }
     };

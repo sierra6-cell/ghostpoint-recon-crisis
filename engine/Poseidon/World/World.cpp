@@ -2953,6 +2953,11 @@ void World::Simulate(float deltaT, bool& enableDraw)
             }
         }
         camera.SetTransform(transform);
+        // (the goggles' illuminator on the man the view is from, turned with it this frame)
+        if (Man* viewer = dyn_cast<Man>(CameraOn()))
+        {
+            viewer->AimGearLightAtView();
+        }
 
         if (cameraVehicle)
         {
