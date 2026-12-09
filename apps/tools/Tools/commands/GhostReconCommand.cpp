@@ -26475,6 +26475,40 @@ int CoarseHeadsOnFirst(std::vector<Poseidon::Asset::Formats::MLOD::WriterLod>& l
 // left all on the head, so as he turned his head the mouth went crooked). A
 // point weighted unlike its mirror image takes the weights of whichever of the
 // two is more on the head; how many points changed.
+// The x of a face's middle: where the most of its points (`pts`) have a mirror
+// image within a millimetre. Most heads are on x = 0, but some are modelled a
+// little to one side (Yev 12-09: a bearded rebel, res_rebel4, 7 mm to the
+// right; the IT demolitions man 9 mm), and mirrored about 0 they lost a corner
+// of the mouth and half the lower lip.
+float FaceMiddleX(const Poseidon::Asset::Formats::MLOD::WriterLod& lod, const std::set<int>& pts)
+{
+    float best = 0;
+    int bestCount = -1;
+    for (int step = 0; step <= 80; step++)
+    {
+        // (0 first, then outwards: a tie keeps the nearer)
+        const float c = (step % 2 ? 1 : -1) * 0.0005f * ((step + 1) / 2);
+        int count = 0;
+        for (int p : pts)
+        {
+            const auto& a = lod.points[p];
+            for (int q : pts)
+            {
+                const auto& b = lod.points[q];
+                if (std::fabs(a.x + b.x - 2 * c) < 0.001f && std::fabs(a.y - b.y) < 0.001f &&
+                    std::fabs(a.z - b.z) < 0.001f)
+                {
+                    count++;
+                    break;
+                }
+            }
+        }
+        if (count > bestCount)
+            bestCount = count, best = c;
+    }
+    return best;
+}
+
 int SymmetricHeadWeights(std::vector<Poseidon::Asset::Formats::MLOD::WriterLod>& lods,
                          const std::set<std::string>& faceTextures, const std::string& name)
 {
@@ -26501,17 +26535,21 @@ int SymmetricHeadWeights(std::vector<Poseidon::Asset::Formats::MLOD::WriterLod>&
         }
         if (!hlava)
             continue;
+        const float middle = FaceMiddleX(lod, pts);
+        if (l == 0 && middle != 0)
+            std::cout << "  " << name << ": face's middle at x " << middle << std::endl;
         for (int p : pts)
         {
             const auto& a = lod.points[p];
-            if (a.x <= 0.001f)
+            if (a.x - middle <= 0.001f)
                 continue;
             int mirror = -1;
             float best = 0.002f * 0.002f;
             for (int q : pts)
             {
                 const auto& b = lod.points[q];
-                const float d2 = (b.x + a.x) * (b.x + a.x) + (b.y - a.y) * (b.y - a.y) + (b.z - a.z) * (b.z - a.z);
+                const float d2 = (b.x + a.x - 2 * middle) * (b.x + a.x - 2 * middle) + (b.y - a.y) * (b.y - a.y) +
+                                 (b.z - a.z) * (b.z - a.z);
                 if (d2 < best)
                     best = d2, mirror = q;
             }
@@ -27417,6 +27455,83 @@ GR::Model BuildSoldier(const fs::path& chr, const std::string& name, const std::
         // the first LOD by the marks' UVs and on the coarser ones by where the
         // line is (Yev 12-08: the rebel leader's lower lip had lost its top edge
         // to the upper lip).
+        // A head not marked itself: the line Yev marked on the rebel leader
+        // (Yev 12-09: other faces' lower lips moved wrong as his had), carried
+        // over by the corners found above. The leader's line, in half mouth
+        // widths from the middle between its corners (x across, y up, z out of
+        // the face: -z): the corners at x -1 and 1, the line's points between
+        // them a little above the corners and forward. Each is put on this
+        // face's point nearest it (within a fifth of the half width).
+        if (any && l == 0 && mouthMarks.empty())
+        {
+            static const std::array<std::array<float, 3>, 3> leaderLine = {
+                {{-0.382f, 0.139f, -0.266f}, {0.0f, 0.093f, -0.436f}, {0.382f, 0.139f, -0.266f}}};
+            std::array<std::array<float, 3>, 2> corner{};
+            bool found = true;
+            for (int s = 0; s < 2; s++)
+            {
+                // (the outermost point of each corner's selection)
+                int best = -1;
+                for (size_t p = 0; p < lod.points.size(); p++)
+                {
+                    if (mouth[1 + s].pointWeights[p] <= 0)
+                        continue;
+                    if (best < 0 || (s == 0 ? lod.points[p].x < lod.points[best].x
+                                            : lod.points[p].x > lod.points[best].x))
+                        best = static_cast<int>(p);
+                }
+                found = found && best >= 0;
+                if (best >= 0)
+                    corner[s] = {lod.points[best].x, lod.points[best].y, lod.points[best].z};
+            }
+            const float half = found ? (corner[1][0] - corner[0][0]) / 2 : 0;
+            if (half > 0.01f)
+            {
+                std::vector<std::array<float, 3>> line{corner[0], corner[1]};
+                int matched = 0;
+                for (const auto& t : leaderLine)
+                {
+                    const std::array<float, 3> want{(corner[0][0] + corner[1][0]) / 2 + t[0] * half,
+                                                    (corner[0][1] + corner[1][1]) / 2 + t[1] * half,
+                                                    (corner[0][2] + corner[1][2]) / 2 + t[2] * half};
+                    int best = -1;
+                    float bestD = (0.2f * half) * (0.2f * half);
+                    for (size_t p = 0; p < lod.points.size(); p++)
+                    {
+                        if (face.pointWeights[p] <= 0)
+                            continue;
+                        const auto& q = lod.points[p];
+                        const float d2 = (q.x - want[0]) * (q.x - want[0]) + (q.y - want[1]) * (q.y - want[1]) +
+                                         (q.z - want[2]) * (q.z - want[2]);
+                        if (d2 < bestD)
+                            bestD = d2, best = static_cast<int>(p);
+                    }
+                    if (best < 0)
+                        continue;
+                    const std::array<float, 3> at{lod.points[best].x, lod.points[best].y, lod.points[best].z};
+                    if (std::find(line.begin(), line.end(), at) == line.end())
+                    {
+                        line.push_back(at);
+                        matched++;
+                    }
+                }
+                if (matched == 3)
+                {
+                    markedLine = line;
+                    std::sort(markedLine.begin(), markedLine.end());
+                    std::cout << "  " << name << ": mouth on the leader's marked line" << std::endl;
+                }
+                else
+                {
+                    std::cout << "  " << name << ": the leader's marked line not matched (" << matched
+                              << " of 3 points), the mouth as found" << std::endl;
+                }
+            }
+            else
+            {
+                std::cout << "  " << name << ": no mouth corners for the leader's marked line" << std::endl;
+            }
+        }
         if (any && (!mouthMarks.empty() || !markedLine.empty()))
         {
             if (l == 0)
@@ -27523,11 +27638,17 @@ GR::Model BuildSoldier(const fs::path& chr, const std::string& name, const std::
         if (any)
         {
             constexpr float Mirror = 0.005f; // m
+            // (about the face's own middle, FaceMiddleX)
+            std::set<int> facePts;
+            for (size_t p = 0; p < lod.points.size(); p++)
+                if (face.pointWeights[p] > 0)
+                    facePts.insert(static_cast<int>(p));
+            const float middle = FaceMiddleX(lod, facePts);
             auto pos = [&](size_t p) { return std::array<float, 3>{lod.points[p].x, lod.points[p].y, lod.points[p].z}; };
             auto mirrored = [&](size_t a, size_t b)
             {
                 const auto pa = pos(a), pb = pos(b);
-                return std::fabs(pa[0] + pb[0]) < Mirror && std::fabs(pa[1] - pb[1]) < Mirror &&
+                return std::fabs(pa[0] + pb[0] - 2 * middle) < Mirror && std::fabs(pa[1] - pb[1]) < Mirror &&
                        std::fabs(pa[2] - pb[2]) < Mirror;
             };
             auto selected = [](const Poseidon::Asset::Formats::MLOD::WriterSelection& s)
@@ -27548,7 +27669,7 @@ GR::Model BuildSoldier(const fs::path& chr, const std::string& name, const std::
                 const auto lip = selected(mouth[0]);
                 for (size_t a : lip)
                 {
-                    bool paired = std::fabs(lod.points[a].x) < Mirror;
+                    bool paired = std::fabs(lod.points[a].x - middle) < Mirror;
                     for (size_t b : lip)
                     {
                         paired = paired || mirrored(a, b);
@@ -28122,7 +28243,9 @@ void SetupMod(CLI::App& gr)
                 {
                     for (const auto& c : ExtraSoldiers)
                     {
-                        if (std::string(c.name) == soldierTest)
+                        // (a comma-separated list, or "all")
+                        const std::string list = "," + std::string(soldierTest) + ",";
+                        if (list == ",all," || list.find("," + std::string(c.name) + ",") != std::string::npos)
                         {
                             BuildSoldier(fs::path(grDir) / c.chr, c.name, c.texturePrefix, staging, c.jacket,
                                          c.trousers, c.camoSeed);
