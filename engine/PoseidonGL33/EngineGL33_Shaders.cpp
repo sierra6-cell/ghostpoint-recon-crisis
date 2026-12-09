@@ -490,7 +490,7 @@ vec3 GpLocalSpecular(vec3 p, vec3 n, vec3 v, float pm) {
         vec3 l = toLight * inversesqrt(max(size2, 1e-6));
         float cone = 1.0;
         float w = ll.localLightDir[i].w;
-        if (w > 0.5 && w < 1.5) {
+        if ((w > 0.5 && w < 1.5) || w > 2.5) {
             // (a street lamp's cone: its bulb is still seen from outside it, dimmer)
             float inside = -dot(l, ll.localLightDir[i].xyz);
             if (inside <= 0.0) continue;
@@ -1714,15 +1714,19 @@ vec3 LocalLighting(vec3 p, vec3 n) {
         float startAtten2 = ll.lightPos[i].w * ll.lightPos[i].w;
         if (size2 >= startAtten2 * 25.0) continue;
         float cone = 1.0;
-        if (ll.localLightDir[i].w > 0.5 && ll.localLightDir[i].w < 1.5) {
+        float lw = ll.localLightDir[i].w;
+        if ((lw > 0.5 && lw < 1.5) || lw > 2.5) {
             float inside = -dot(toLight, ll.localLightDir[i].xyz);
             if (inside <= 0.0) continue;
             float cos2 = (inside * inside) / size2;
-            if (cos2 < MIN_INSIDE2) continue;
-            cone = clamp((cos2 - MIN_INSIDE2) / (MAX_INSIDE2 - MIN_INSIDE2), 0.0, 1.0);
+            // (its own cone (the goggles' illuminator): wide and soft; Yev 12-09)
+            float outer2 = lw > 2.5 ? lw - 3.0 : MIN_INSIDE2;
+            float inner2 = lw > 2.5 ? ll.lightDiffuse[i].w : MAX_INSIDE2;
+            if (cos2 < outer2) continue;
+            cone = clamp((cos2 - outer2) / max(inner2 - outer2, 1e-5), 0.0, 1.0);
             cone = cone * cone * (3.0 - 2.0 * cone); // a soft edge
         }
-        if (ll.localLightDir[i].w > 1.5) {
+        if (lw > 1.5 && lw < 2.5) {
             // street lamp under its shade: full within ~60 deg of straight
             // down, fading out by ~88 deg (it still reaches across the street),
             // some spill above
@@ -1734,7 +1738,7 @@ vec3 LocalLighting(vec3 p, vec3 n) {
         // fade to nothing at the cut-off instead of a hard ring
         atten *= clamp(1.0 - size2 / (startAtten2 * 25.0), 0.0, 1.0);
         float cosFi = max(0.0, dot(toLight, n)) * inversesqrt(max(size2, 1e-6));
-        float glow = (ll.localLightDir[i].w > 0.5 && ll.localLightDir[i].w < 1.5) ? 1.0 : 0.3; // spots keep theirs
+        float glow = ((lw > 0.5 && lw < 1.5) || lw > 2.5) ? 1.0 : 0.3; // spots keep theirs
         sum += (ll.lightDiffuse[i].rgb * cosFi + ll.lightAmbient[i].rgb * glow) * (atten * cone);
     }
     return sum;
@@ -2101,15 +2105,19 @@ vec3 LocalLighting(vec3 p, vec3 n) {
         float startAtten2 = ll.lightPos[i].w * ll.lightPos[i].w;
         if (size2 >= startAtten2 * 25.0) continue;
         float cone = 1.0;
-        if (ll.localLightDir[i].w > 0.5 && ll.localLightDir[i].w < 1.5) {
+        float lw = ll.localLightDir[i].w;
+        if ((lw > 0.5 && lw < 1.5) || lw > 2.5) {
             float inside = -dot(toLight, ll.localLightDir[i].xyz);
             if (inside <= 0.0) continue;
             float cos2 = (inside * inside) / size2;
-            if (cos2 < MIN_INSIDE2) continue;
-            cone = clamp((cos2 - MIN_INSIDE2) / (MAX_INSIDE2 - MIN_INSIDE2), 0.0, 1.0);
+            // (its own cone (the goggles' illuminator): wide and soft; Yev 12-09)
+            float outer2 = lw > 2.5 ? lw - 3.0 : MIN_INSIDE2;
+            float inner2 = lw > 2.5 ? ll.lightDiffuse[i].w : MAX_INSIDE2;
+            if (cos2 < outer2) continue;
+            cone = clamp((cos2 - outer2) / max(inner2 - outer2, 1e-5), 0.0, 1.0);
             cone = cone * cone * (3.0 - 2.0 * cone); // a soft edge
         }
-        if (ll.localLightDir[i].w > 1.5) {
+        if (lw > 1.5 && lw < 2.5) {
             // street lamp under its shade: full within ~60 deg of straight
             // down, fading out by ~88 deg (it still reaches across the street),
             // some spill above
@@ -2121,7 +2129,7 @@ vec3 LocalLighting(vec3 p, vec3 n) {
         // fade to nothing at the cut-off instead of a hard ring
         atten *= clamp(1.0 - size2 / (startAtten2 * 25.0), 0.0, 1.0);
         float cosFi = max(0.0, dot(toLight, n)) * inversesqrt(max(size2, 1e-6));
-        float glow = (ll.localLightDir[i].w > 0.5 && ll.localLightDir[i].w < 1.5) ? 1.0 : 0.3; // spots keep theirs
+        float glow = ((lw > 0.5 && lw < 1.5) || lw > 2.5) ? 1.0 : 0.3; // spots keep theirs
         sum += (ll.lightDiffuse[i].rgb * cosFi + ll.lightAmbient[i].rgb * glow) * (atten * cone);
     }
     return sum;
@@ -2437,15 +2445,19 @@ vec3 LocalLighting(vec3 p, vec3 n) {
         float startAtten2 = ll.lightPos[i].w * ll.lightPos[i].w;
         if (size2 >= startAtten2 * 25.0) continue;
         float cone = 1.0;
-        if (ll.localLightDir[i].w > 0.5 && ll.localLightDir[i].w < 1.5) {
+        float lw = ll.localLightDir[i].w;
+        if ((lw > 0.5 && lw < 1.5) || lw > 2.5) {
             float inside = -dot(toLight, ll.localLightDir[i].xyz);
             if (inside <= 0.0) continue;
             float cos2 = (inside * inside) / size2;
-            if (cos2 < MIN_INSIDE2) continue;
-            cone = clamp((cos2 - MIN_INSIDE2) / (MAX_INSIDE2 - MIN_INSIDE2), 0.0, 1.0);
+            // (its own cone (the goggles' illuminator): wide and soft; Yev 12-09)
+            float outer2 = lw > 2.5 ? lw - 3.0 : MIN_INSIDE2;
+            float inner2 = lw > 2.5 ? ll.lightDiffuse[i].w : MAX_INSIDE2;
+            if (cos2 < outer2) continue;
+            cone = clamp((cos2 - outer2) / max(inner2 - outer2, 1e-5), 0.0, 1.0);
             cone = cone * cone * (3.0 - 2.0 * cone); // a soft edge
         }
-        if (ll.localLightDir[i].w > 1.5) {
+        if (lw > 1.5 && lw < 2.5) {
             // street lamp under its shade: full within ~60 deg of straight
             // down, fading out by ~88 deg (it still reaches across the street),
             // some spill above
@@ -2457,7 +2469,7 @@ vec3 LocalLighting(vec3 p, vec3 n) {
         // fade to nothing at the cut-off instead of a hard ring
         atten *= clamp(1.0 - size2 / (startAtten2 * 25.0), 0.0, 1.0);
         float cosFi = max(0.0, dot(toLight, n)) * inversesqrt(max(size2, 1e-6));
-        float glow = (ll.localLightDir[i].w > 0.5 && ll.localLightDir[i].w < 1.5) ? 1.0 : 0.3; // spots keep theirs
+        float glow = ((lw > 0.5 && lw < 1.5) || lw > 2.5) ? 1.0 : 0.3; // spots keep theirs
         sum += (ll.lightDiffuse[i].rgb * cosFi + ll.lightAmbient[i].rgb * glow) * (atten * cone);
     }
     return sum;
@@ -3687,7 +3699,11 @@ void EngineGL33::UploadVSLights(const LightList& lights, const TLMaterial& mat, 
             dir[0] = beam.X();
             dir[1] = beam.Y();
             dir[2] = beam.Z();
-            dir[3] = isSpot ? 1.0f : 0.0f;
+            // (w: 0 a point light, 1 a stock spotlight, 2 a street lamp's
+            // downward cone, 3 + its own cone's outer cos^2 (the inner in
+            // the diffuse's w): the goggles' illuminator; Yev 12-09)
+            const bool ownCone = isSpot && desc.coneOuter > 0;
+            dir[3] = !isSpot ? 0.0f : ownCone ? 3.0f + Square(std::cos(desc.coneOuter)) : 1.0f;
             if (isSpot)
                 p[3] = std::min(p[3], 30.0f); // headlights: legacy 110-200 m at full strength, then fall off
             if (!isSpot && light->Downward())
@@ -3704,7 +3720,7 @@ void EngineGL33::UploadVSLights(const LightList& lights, const TLMaterial& mat, 
             df[0] = dif.R();
             df[1] = dif.G();
             df[2] = dif.B();
-            df[3] = 0.0f;
+            df[3] = ownCone ? Square(std::cos(desc.coneInner)) : 0.0f;
 
             Color amb = desc.ambient * matAmb;
             float* am = base + (VSConst::SlotLightAmbient + n) * 4;

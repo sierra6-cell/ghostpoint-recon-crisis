@@ -390,6 +390,7 @@ SmokeSourceVehicle::SmokeSourceVehicle(LODShapeWithShadow* shape, float density,
     _cookOff.SetTemperatures(EffectTuning::FireInitT, EffectTuning::FireDeltaT);
     _cookOff.SetColor(EffectTuning::FireTint);
     _cookOff.SetClimbRate(-3.0f, -5.0f, 25.0f);
+    _cookOff.SetFlipbookRate(EffectTuning::ExplosionFlip);
     _sparks.Load(Pars >> "CfgCloudlets" >> "Explosion");
     EffectTuning::SetupSparks(_sparks);
     // then flames at the smoke's foot
@@ -490,6 +491,10 @@ void SmokeSourceVehicle::SimulateExplosion()
             _fire.SetTemperatures(EffectTuning::FireInitT, EffectTuning::FireDeltaT);
             _fire.SetColor(EffectTuning::FireTint);
             _fire.SetTimes(EffectTuning::VehicleFireDuration, _fire.GetAnimPeriod());
+            _fire.SetBurst(EffectTuning::VehicleFireBurst);
+            _darkFire.SetBurst(EffectTuning::VehicleFireBurst);
+            _fire.SetFlipbookRate(EffectTuning::ExplosionFlip);
+            _darkFire.SetFlipbookRate(EffectTuning::ExplosionFlip);
             _darkFire.SetTimes(EffectTuning::VehicleFireDuration, _darkFire.GetAnimPeriod());
             _fire.Start(fireTime);
             _darkFire.Start(fireTime);
@@ -1449,7 +1454,7 @@ void DustSource::Simulate(Vector3Par pos, Vector3Par speed, float density, float
         Vector3 offset((GRandGen.RandomValue() * 2 - 1) * _sourceSize, (GRandGen.RandomValue() * 2 - 1) * _sourceSize,
                        (GRandGen.RandomValue() * 2 - 1) * _sourceSize);
         float cSize = floatMax(_size, _size * 3 * density);
-        CloudletSource::SetSize((GRandGen.RandomValue() + 2) * cSize);
+        CloudletSource::SetSize(floatMax((GRandGen.RandomValue() + 2) * cSize, _minSize));
         // simulate cloudlet source
         Cloudlet* cloudlet = Drop(pos + offset, cSpeed * density * 0.5 + windSpeed + speed);
         cloudlet->SetClimbRate(_cloudletAccY, _cloudletMinYSpeed, _cloudletMaxYSpeed);
@@ -1538,7 +1543,7 @@ void WeaponCloudsSource::Simulate(Vector3Par pos, Vector3Par speed, float densit
         Vector3 dir = cloudlet->Position() - pos;
         saturateMax(dir[1], 0);
 
-        float speed2 = 4.0 * dir.Size();
+        float speed2 = _burst * dir.Size();
         saturateMin(speed2, 25);
         dir.Normalize();
 

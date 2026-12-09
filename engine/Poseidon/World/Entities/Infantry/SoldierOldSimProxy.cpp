@@ -785,7 +785,7 @@ Man::GearLight Man::ShownLight(Vector3& pos, Vector3& dir) const
         return GearLight::None;
     }
     // his goggles' illuminator: where his head looks (freelook too)
-    if (manual && _pilotLight && _hasNVG)
+    if (manual && _pilotLight && _hasNVG && Type()->_nvgLook.illuminator)
     {
         dir = GunTransform().Rotate(_headTrans.Direction());
         // (the man the camera is on, seen from his eyes: where the view looks,
@@ -843,13 +843,21 @@ void Man::SimulateGearLight()
                 brightness = FlashlightIR;
                 break;
             case GearLight::InfraredGoggles:
-                color = Color(0.9f, 0.9f, 0.85f);
-                brightness = GogglesIR;
+                color = Color(0.9f, 0.9f, 0.85f) * GogglesIRNear;
+                brightness = GogglesIR * GogglesIRNear;
                 break;
             default:
                 break;
         }
         light->SetInfrared(Infrared(kind));
+        if (kind == GearLight::InfraredGoggles)
+        {
+            light->SetCone(GogglesConeInner * (H_PI / 180), GogglesConeOuter * (H_PI / 180));
+        }
+        else
+        {
+            light->SetCone(0, 0);
+        }
         light->SetDiffuse(color);
         light->SetAmbient(color * 0.03f);
         light->SetBrightness(brightness);
@@ -2427,6 +2435,9 @@ void ManType::InitShape()
             get("warp", _nvgLook.warp);
             get("blur", _nvgLook.blur);
             get("gain", _nvgLook.gain);
+            float illuminator = 1;
+            get("illuminator", illuminator);
+            _nvgLook.illuminator = illuminator != 0;
             if (const ParamEntry* s = look->FindEntry("screen"); s && s->GetSize() == 3)
             {
                 _nvgLook.screen = Color((*s)[0], (*s)[1], (*s)[2]);

@@ -89,6 +89,7 @@ CloudletSource& Flames()
         flames->SetTemperatures(EffectTuning::FireInitT, EffectTuning::FireDeltaT);
         flames->SetColor(EffectTuning::FireTint);
         flames->SetClimbRate(-3.0f, -5.0f, 25.0f);
+        flames->SetFlipbookRate(EffectTuning::ExplosionFlip);
     }
     return *flames;
 }

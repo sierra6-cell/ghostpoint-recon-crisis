@@ -28,6 +28,9 @@ struct LightDescription // D3D-like light description
 	float startAtten; // distance with intensity 1, falloff starts here
 	// for spotlight only: inner and outer cone angles
 	float theta,phi; // see corresponding D3DLIGHT8 members
+	// (a spotlight's own cone, half-angles in radians, fading softly from the
+	// inner to the outer; 0: the stock 8 and 12 degrees, a hard edge)
+	float coneInner = 0, coneOuter = 0;
 };
 
 class Light: public RefCountWithLinks, virtual public Poseidon::Frame
@@ -278,6 +281,9 @@ class LightReflector: public LightPositionedColored
 
 	void SetAngle( float angle ){_angle=angle;}
 	float Angle() const {return _angle;}
+	// (its beam's own cone, as LightDescription::coneInner/coneOuter; 0, 0 stock)
+	void SetCone( float inner, float outer ){_coneInner=inner; _coneOuter=outer;}
+	float _coneInner = 0, _coneOuter = 0;
 
 	bool Visible( const Object *obj ) const override;
 	float FlareIntensity( Vector3Par camPos, Vector3Par camDir ) const override;

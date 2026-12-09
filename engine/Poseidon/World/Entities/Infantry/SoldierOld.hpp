@@ -457,6 +457,9 @@ class ManType : public EntityAIType, public MotionType
         bool valid = false;
         float aperture = 0.47f, noise = 0.12f, warp = -1, blur = 0, gain = 18;
         Color screen = Color(0.55f, 1.0f, 0.42f);
+        // (an IR illuminator of its own: not the tank crews' PNV-57E, theirs
+        // the tank's; Yev 12-09)
+        bool illuminator = true;
     };
     NvgLook _nvgLook;
 
