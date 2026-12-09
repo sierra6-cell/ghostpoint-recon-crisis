@@ -2884,6 +2884,7 @@ void SmokeShell::Simulate(float deltaT, SimulationImportance prec)
         {
             _strobe = new LightPointOnVehicle(GScene->Preloaded(SphereLight), Color(0.9, 0.95, 1), Color(HBlack), this,
                                               Vector3(0, 0.1f, 0));
+            _strobe->SetInfrared(true);
             GScene->AddLight(_strobe);
         }
         if (_strobe)

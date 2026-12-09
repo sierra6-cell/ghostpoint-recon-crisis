@@ -880,6 +880,7 @@ class Man : public Person
     }
     // its light in the scene (the infrared ones only for a viewer in night vision)
     void SimulateGearLight();
+    void AimGearLightAtView(); // (after the frame's camera is set)
     RefArray<LightReflectorOnVehicle> _gearLight;
     Object* GetProxy(LODShapeWithShadow*& shape, int level, Matrix4& transform, Matrix4& invTransform,
                      const FrameBase& parentPos, int i) const override;

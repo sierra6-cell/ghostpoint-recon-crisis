@@ -454,7 +454,7 @@ void Scene::SelectActiveLights(Object* dimmed)
     for (int i = 0; i < _lights.Size(); i++)
     {
         Light* light = _lights[i];
-        if (light && light->IsOn())
+        if (light && light->IsOn() && !(light->Infrared() && !GEngine->GetNightVision()))
         {
             // check if light can be ignored (very far)
             if (light->Position().Distance2(camPos) > Square(ENGINE_CONFIG.horizontZ + 500))
