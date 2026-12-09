@@ -786,10 +786,32 @@ void EngineGL33::SetTexture(const TextureGL33* tex, const Poseidon::render::Lega
                     tex->_bumpMap = GlobLoadTexture(RStringB(mapName.c_str()));
                 }
             }
+            // (Yev's own height maps for the Resistance's camo, deeper: they
+            // read too subtle at the usual strength, Yev 12-09. Their bodies:
+            // GHOSTPOINT_RES_RELIEF
+            // = the factor, default 2)
+            static const float resRelief =
+                std::getenv("GHOSTPOINT_RES_RELIEF") ? float(atof(std::getenv("GHOSTPOINT_RES_RELIEF"))) : 2.0f;
+            std::string base = full.substr(slash == std::string::npos ? 0 : slash + 1);
+            for (char& c : base)
+            {
+                c = char(std::tolower(static_cast<unsigned char>(c)));
+            }
+            // (only the textures Yev made height maps for, not generated ones)
+            static const char* const yevRes[] = {"sp_astra_galinsky_body", "sp_guram_osadze_body",
+                                                 "rb_geo_body_1ver",       "rb_geo_body_2ver",
+                                                 "rb_geo_body_4ver",       "rb_geo_body_5ver",
+                                                 "rb_geo_body_6ver",       "rb_reb_leader_body_1ver"};
+            bool resistance = false;
+            for (const char* n : yevRes)
+            {
+                resistance = resistance || base.rfind(n, 0) == 0;
+            }
             tex->_bump = tex->_bumpMap ? Poseidon::TextureBump::kHeightMapStrength *
                                              (Poseidon::TextureBump::IsGroundTexture(full)
                                                   ? Poseidon::TextureBump::kGroundHeightMapBoost
-                                                  : 1.0f)
+                                                  : resistance ? resRelief
+                                                               : 1.0f)
                                        : Poseidon::TextureBump::StrengthForTexture(full, tex->IsAlpha());
             tex->_metal = Poseidon::TextureBump::MetalForTexture(full, tex->IsAlpha());
             tex->_ground = Poseidon::TextureBump::IsGroundTexture(full);
