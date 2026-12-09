@@ -26950,6 +26950,12 @@ void MakeArmPictures(const fs::path& staging, const std::vector<fs::path>& faces
 const char* MouthMarksScript = R"PY(
 import bpy, sys
 out = sys.argv[sys.argv.index('--') + 1]
+# (a file saved in Edit Mode has its mesh data only there: out of it first, Yev 12-09)
+for o in bpy.data.objects:
+    if o.type == 'MESH' and o.mode == 'EDIT':
+        bpy.context.view_layer.objects.active = o
+        with bpy.context.temp_override(active_object=o, object=o, edit_object=o):
+            bpy.ops.object.mode_set(mode='OBJECT')
 with open(out, 'w') as f:
     for o in bpy.data.objects:
         if o.type != 'MESH' or not o.data.uv_layers.active:
