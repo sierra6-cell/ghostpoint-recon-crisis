@@ -518,6 +518,8 @@ std::shared_ptr<Ragdoll> Ragdoll::Create(const Skeleton* skeleton, LODShape* sha
             r->_rifleHeld = true;
             r->_rifleG0 = r->_x0[JHaR];
             r->_rifleU0 = u;
+            const Vector3 up = Xform(g, Vector3(0, 1, 0)) - Xform(g, VZero);
+            r->_rifleUpW0 = up.SquareSize() > 1e-8f ? up.Normalized() : Vector3(0, 1, 0);
             r->_rifleG = r->_rifleG0;
             r->_rifleM = r->_rifleG0 + u * kRifleLength;
             r->_rifleGp = r->_rifleG - speed * h0;
@@ -1087,6 +1089,7 @@ void Ragdoll::Step(float deltaT, const Matrix4& toWorld, const Matrix4Array* tar
             (_x[JHaR].Y() < _ground[JHaR] + _radius[JHaR] + 0.06f || _age > 1.2f))
         {
             _rifleHeld = false;
+            _rifleUp = _rifleUpSeen.SquareSize() > 1e-8f ? _rifleUpSeen : _rifleUpW0;
             // (dropped, not thrown)
             const float maxStep = 1.0f * _hPrev;
             for (auto [x, xp] : {std::pair<Vector3*, Vector3*>{&_rifleG, &_rifleGp}, {&_rifleM, &_rifleMp}})
@@ -1257,6 +1260,40 @@ void Ragdoll::Step(float deltaT, const Matrix4& toWorld, const Matrix4Array* tar
             moved = std::max(moved, std::max((_rifleG - _rifleGp).SquareSize(), (_rifleM - _rifleMp).SquareSize()));
         }
     }
+    // (let go, it rolls onto its side as it comes to rest on the ground, the
+    // way a rifle lies, not on its magazine or its sight, Yev 12-09.
+    // GHOSTPOINT_RIFLE_NO_SIDE=1 off)
+    static const bool noSide = std::getenv("GHOSTPOINT_RIFLE_NO_SIDE") != nullptr;
+    if (_rifle && !_rifleHeld && _rifleUp.SquareSize() > 1e-8f)
+    {
+        Vector3 d = _rifleM - _rifleG;
+        if (d.SquareSize() > 1e-8f)
+        {
+            d = d.Normalized();
+            Vector3 up = _rifleUp - d * d.DotProduct(_rifleUp);
+            if (up.SquareSize() > 1e-8f)
+            {
+                up = up.Normalized();
+                const bool onGround = _rifleG.Y() < _rifleGroundG + 0.12f && _rifleM.Y() < _rifleGroundM + 0.12f;
+                Vector3 side = d.CrossProduct(Vector3(0, 1, 0));
+                if (!noSide && onGround && side.SquareSize() > 1e-4f)
+                {
+                    side = side.Normalized();
+                    if (side.DotProduct(up) < 0)
+                    {
+                        side = -side;
+                    }
+                    const float k = 1 - expf(-deltaT * 8.0f);
+                    const Vector3 n = up + (side - up) * k;
+                    if (n.SquareSize() > 1e-8f)
+                    {
+                        up = n.Normalized();
+                    }
+                }
+                _rifleUp = up;
+            }
+        }
+    }
     // settled: still for a while once the fall is over
     if (moved < Square(0.004f) && _age > 1.0f)
     {
@@ -1345,7 +1382,28 @@ void Ragdoll::Pose(Matrix4Array& matrix, const Matrix4& toModel) const
             // (turned as the hand turns it, then swung onto where the barrel lies)
             const Matrix3& rh = rot[_handFrame];
             const Vector3 v = _rifleM - _rifleG;
-            const Matrix3 rr = v.SquareSize() > 1e-8f ? Swing(rh * _rifleU0, v) * rh : rh;
+            Matrix3 rr = v.SquareSize() > 1e-8f ? Swing(rh * _rifleU0, v) * rh : rh;
+            // (its up as he died, square to the barrel as he died)
+            Vector3 up0 = _rifleUpW0 - _rifleU0 * _rifleU0.DotProduct(_rifleUpW0);
+            if (up0.SquareSize() > 1e-8f && v.SquareSize() > 1e-8f)
+            {
+                up0 = up0.Normalized();
+                if (_rifleHeld)
+                {
+                    _rifleUpSeen = rr * up0;
+                }
+                else if (_rifleUp.SquareSize() > 1e-8f)
+                {
+                    // (let go: turned by its own roll, not the hand's)
+                    const Vector3 vn = v.Normalized();
+                    Vector3 upN = _rifleUp - vn * vn.DotProduct(_rifleUp);
+                    if (upN.SquareSize() > 1e-8f)
+                    {
+                        rr = Matrix3(MDirection, vn, upN.Normalized()) *
+                             Matrix3(MDirection, _rifleU0, up0).InverseRotation();
+                    }
+                }
+            }
             rifle.SetOrientation(rr);
             rifle.SetPosition(_rifleG - rr * _rifleG0);
             haveRifle = true;
@@ -1369,8 +1427,12 @@ void Ragdoll::Pose(Matrix4Array& matrix, const Matrix4& toModel) const
 
 namespace Poseidon
 {
-void Ragdoll::SetRifleAxis(Vector3Par dir)
+void Ragdoll::SetRifleAxis(Vector3Par dir, Vector3Par up)
 {
+    if (_rifle && up.SquareSize() > 1e-8f)
+    {
+        _rifleUpW0 = up.Normalized();
+    }
     if (!_rifle)
     {
         return;

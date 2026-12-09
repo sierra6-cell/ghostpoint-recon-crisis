@@ -126,9 +126,10 @@ void Man::SimulateRagdoll(float deltaT, SimulationImportance prec)
             const ProxyObject& proxy = _shape->MemoryLevel()->Proxy(Type()->_priWeaponIndex);
             const Matrix4 m = AnimateProxyMatrix(_shape->FindMemoryLevel(), proxy);
             const Vector3 dir = DirectionModelToWorld(m.Rotate(VForward));
+            const Vector3 up = DirectionModelToWorld(m.Rotate(VUp));
             if (dir.SquareSize() > 1e-8f)
             {
-                _ragdoll->SetRifleAxis(dir.Normalized());
+                _ragdoll->SetRifleAxis(dir.Normalized(), up);
                 if (log)
                 {
                     LOG_INFO(Physics, "Ragdoll: rifle barrel [{:.2f},{:.2f},{:.2f}], he faced [{:.2f},{:.2f},{:.2f}]",

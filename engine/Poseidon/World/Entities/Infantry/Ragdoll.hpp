@@ -37,7 +37,8 @@ class Ragdoll
     void Pose(Matrix4Array& matrix, const Matrix4& toModel) const;
 
     // the rifle's barrel direction now (world), as it is drawn
-    void SetRifleAxis(Vector3Par dir);
+    // (up: the rifle's own up as he died, world; zero if unknown)
+    void SetRifleAxis(Vector3Par dir, Vector3Par up = Vector3(0, 0, 0));
     // the rifle's grip and muzzle (world), whether still in his hand; false: none
     bool Rifle(Vector3& grip, Vector3& muzzle, bool& held) const
     {
@@ -92,6 +93,9 @@ class Ragdoll
     // barrel direction when he died
     bool _rifle = false, _rifleHeld = false;
     Vector3 _rifleG, _rifleM, _rifleGp, _rifleMp, _rifleG0, _rifleU0;
+    Vector3 _rifleUpW0 = Vector3(0, 0, 0); // (its up as he died, world)
+    Vector3 _rifleUp = Vector3(0, 0, 0);   // (its up now, once let go)
+    mutable Vector3 _rifleUpSeen = Vector3(0, 0, 0); // (its up as last drawn in his hand)
     float _rifleGroundG = -1e9f, _rifleGroundM = -1e9f, _rifleGroundMid = -1e9f;
     Vector3 _xsRifle[2];
     float _age = 0;
