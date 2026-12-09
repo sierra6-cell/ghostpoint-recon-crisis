@@ -126,8 +126,21 @@ void UpdateSeason(float precipitation, float sunNow, float overcast, float gameT
     s.snowing = s.snowPrecip ? p : 0.0f;
     // the snow on the ground: what lay there when the mission began, then more
     // while it snows, melting when it is above freezing (faster in sunshine)
-    const float dt = s_lastTime < 0 ? -1.0f : gameTime - s_lastTime;
+    float dt = s_lastTime < 0 ? -1.0f : gameTime - s_lastTime;
     s_lastTime = gameTime;
+    // (a new mission also when the date jumps: the menu's world ran first and
+    // the mission's clock didn't go back, so a December mission kept the
+    // menu's bare ground, autumn-looking, until restarted, Yev 12-09)
+    {
+        static float lastDay = -1000;
+        float jump = std::fabs(d - lastDay);
+        jump = std::min(jump, 365.0f - jump);
+        if (jump > 0.05f) // (more than about an hour)
+        {
+            dt = -1.0f;
+        }
+        lastDay = d;
+    }
     if (dt < 0 || dt > 600)
     {
         s.snow = CalendarSnow(d);

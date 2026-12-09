@@ -298,6 +298,9 @@ float GpGreenness(vec3 c) { return smoothstep(0.012, 0.07, c.g - 0.5 * (c.r + c.
 // Leaves through the year: fresh in spring, turning in the fall by the kind of
 // tree (each tree at its own pace, each leaf in turn), then brown and dead as
 // they would fall (not a conifer's needles)
+// (set when this texel's leaf has fallen: the caller discards it; bare
+// trees and bushes in winter, as in the graphics build; Yev 12-09)
+bool gpLeafGone = false;
 vec3 GpSeasonFoliage(vec3 c, vec2 uv) {
     int kind = int(floor(seasonObj.x + 0.01));
     if (thermal.y > 0.5 || kind <= 1 || seasonObj.w > 0.5) return c;
@@ -329,9 +332,11 @@ vec3 GpSeasonFoliage(vec3 c, vec2 uv) {
         t = mix(t, brown, seasonScene.y * 0.6);
         c = mix(c, GpRetint(c, t) * 1.08, aLeaf * leafy);
     }
-    // the leaves gone (they don't fall here): dead, a dull brown, leaf by leaf
+    // the leaves falling, the trees bare at their own pace, leaf by leaf (twigs
+    // and branches stay); the last ones dead and a dull brown
     float dead = clamp(seasonScene.y * 1.2 - 0.1 + (own - 0.5) * 0.3, 0.0, 1.0);
     float v = GpSeasonHash(cell + 0.37);
+    if (leafy > 0.35 && v < dead * 1.02) gpLeafGone = true;
     if (dead > 0.0) c = mix(c, GpRetint(c, brown) * 0.85, leafy * clamp((dead * 1.02 - v) * 4.0 + dead * 0.5, 0.0, 1.0));
     // spring: fresh, light green
     if (seasonScene.z > 0.0)
@@ -416,6 +421,7 @@ void main() {
     // opaque-heavy scenes.
     vec4 t0s = texture(tex0, vUV0);
     t0s.rgb = GpSeason(t0s.rgb, vUV0); // (the season's colours)
+    if (gpLeafGone) discard;
     vec4 r0 = vColor * t0s;
     r0 *= constColor; // per-object IsColored tint (opacity + fade); white = no-op
     {
@@ -581,6 +587,9 @@ float GpGreenness(vec3 c) { return smoothstep(0.012, 0.07, c.g - 0.5 * (c.r + c.
 // Leaves through the year: fresh in spring, turning in the fall by the kind of
 // tree (each tree at its own pace, each leaf in turn), then brown and dead as
 // they would fall (not a conifer's needles)
+// (set when this texel's leaf has fallen: the caller discards it; bare
+// trees and bushes in winter, as in the graphics build; Yev 12-09)
+bool gpLeafGone = false;
 vec3 GpSeasonFoliage(vec3 c, vec2 uv) {
     int kind = int(floor(seasonObj.x + 0.01));
     if (thermal.y > 0.5 || kind <= 1 || seasonObj.w > 0.5) return c;
@@ -612,9 +621,11 @@ vec3 GpSeasonFoliage(vec3 c, vec2 uv) {
         t = mix(t, brown, seasonScene.y * 0.6);
         c = mix(c, GpRetint(c, t) * 1.08, aLeaf * leafy);
     }
-    // the leaves gone (they don't fall here): dead, a dull brown, leaf by leaf
+    // the leaves falling, the trees bare at their own pace, leaf by leaf (twigs
+    // and branches stay); the last ones dead and a dull brown
     float dead = clamp(seasonScene.y * 1.2 - 0.1 + (own - 0.5) * 0.3, 0.0, 1.0);
     float v = GpSeasonHash(cell + 0.37);
+    if (leafy > 0.35 && v < dead * 1.02) gpLeafGone = true;
     if (dead > 0.0) c = mix(c, GpRetint(c, brown) * 0.85, leafy * clamp((dead * 1.02 - v) * 4.0 + dead * 0.5, 0.0, 1.0));
     // spring: fresh, light green
     if (seasonScene.z > 0.0)
@@ -693,6 +704,7 @@ void main() {
     // No gl_FragDepth — see PSNormal.
     vec4 t0 = texture(tex0, vUV0);
     t0.rgb = GpSeason(t0.rgb, vUV0); // (the season's colours)
+    if (gpLeafGone) discard;
     vec4 t1 = texture(tex1, vUV1);
     vec4 r0 = vColor * t0;
     r0 *= constColor; // per-object IsColored tint (opacity + fade); white = no-op
@@ -859,6 +871,9 @@ float GpGreenness(vec3 c) { return smoothstep(0.012, 0.07, c.g - 0.5 * (c.r + c.
 // Leaves through the year: fresh in spring, turning in the fall by the kind of
 // tree (each tree at its own pace, each leaf in turn), then brown and dead as
 // they would fall (not a conifer's needles)
+// (set when this texel's leaf has fallen: the caller discards it; bare
+// trees and bushes in winter, as in the graphics build; Yev 12-09)
+bool gpLeafGone = false;
 vec3 GpSeasonFoliage(vec3 c, vec2 uv) {
     int kind = int(floor(seasonObj.x + 0.01));
     if (thermal.y > 0.5 || kind <= 1 || seasonObj.w > 0.5) return c;
@@ -890,9 +905,11 @@ vec3 GpSeasonFoliage(vec3 c, vec2 uv) {
         t = mix(t, brown, seasonScene.y * 0.6);
         c = mix(c, GpRetint(c, t) * 1.08, aLeaf * leafy);
     }
-    // the leaves gone (they don't fall here): dead, a dull brown, leaf by leaf
+    // the leaves falling, the trees bare at their own pace, leaf by leaf (twigs
+    // and branches stay); the last ones dead and a dull brown
     float dead = clamp(seasonScene.y * 1.2 - 0.1 + (own - 0.5) * 0.3, 0.0, 1.0);
     float v = GpSeasonHash(cell + 0.37);
+    if (leafy > 0.35 && v < dead * 1.02) gpLeafGone = true;
     if (dead > 0.0) c = mix(c, GpRetint(c, brown) * 0.85, leafy * clamp((dead * 1.02 - v) * 4.0 + dead * 0.5, 0.0, 1.0));
     // spring: fresh, light green
     if (seasonScene.z > 0.0)
