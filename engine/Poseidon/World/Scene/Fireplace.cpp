@@ -24,6 +24,7 @@ Fireplace::Fireplace(VehicleType* type) : VehicleWithAI(type)
 
     const ParamEntry& cls = *type->_par;
     _smoke.Load(cls >> "Smoke");
+    EffectTuning::TuneSmokeColumn(_smoke, EffectTuning::CampfireSmoke); // (Yev 12-09)
 
     _light = new LightPointOnVehicle(this, VZero);
     _light->Switch(_burning);

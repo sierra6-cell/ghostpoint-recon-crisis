@@ -2800,6 +2800,7 @@ SmokeShell::SmokeShell(EntityAI* parent, const AmmoType* type) : base(parent, ty
     const ParamEntry& cls = *type->_par;
     _smoke.Load(cls >> "Smoke");
     _smoke.SetColor(GetColor(cls >> "smokeColor"));
+    EffectTuning::TuneSmokeColumn(_smoke, EffectTuning::SmokeGrenadeSmoke); // (Yev 12-09)
     _onImpact = cls.FindEntry("smokeOnImpact") && static_cast<bool>(cls >> "smokeOnImpact");
     if (cls.FindEntry("smokeTime"))
     {

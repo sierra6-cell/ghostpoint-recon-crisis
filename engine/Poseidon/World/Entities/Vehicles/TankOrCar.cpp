@@ -204,6 +204,7 @@ TankOrCar::TankOrCar(VehicleType* name, Person* driver)
     float exhaustSize = GetMass() * (1.0 / 16000);
     saturate(exhaustSize, 0.3, 3);
     _exhaust.SetSize(exhaustSize);
+    EffectTuning::TuneExhaust(_exhaust); // (thin, close to it; Yev 12-09)
 }
 
 void TankOrCar::AnimateSpeedIndicator(Matrix4& trans, int level)
@@ -440,6 +441,7 @@ void TankOrCar::Simulate(float deltaT, SimulationImportance prec)
         smoke->SetPosition(PositionModelToWorld(Type()->_enginePos));
         smoke->SetTimes(0.5f, 3);
         smoke->SetFades(1.0f, 0.5f, 3);
+        EffectTuning::TuneSmokeColumn(*smoke, EffectTuning::EngineDamageSmoke); // (Yev 12-09)
         GLOB_WORLD->AddAnimal(smoke);
         _engineSmoke = smoke;
     }
@@ -487,6 +489,8 @@ void TankOrCar::SimulateExhaust(float deltaT, SimulationImportance prec)
     if (Type()->_hasExhaust && EngineIsOn())
     {
         Vector3 exhaustPos = PositionModelToWorld(Type()->_exhaustPos);
+        // (its puffs' size before EffectTuning::TuneExhaust, as the stock speed had it)
+        const float exhaustSize = _exhaust.GetSize() / EffectTuning::ExhaustSize;
         float moreThrust = ThrustWanted() - Thrust();
         saturate(moreThrust, 0, 0.2);
         float dammage = GetTotalDammage();
@@ -501,7 +505,7 @@ void TankOrCar::SimulateExhaust(float deltaT, SimulationImportance prec)
         float density = intensity * 0.5 + 0.05;
         _exhaust.SetAlpha(alpha);
         Vector3 cSpeed = DirectionModelToWorld(Type()->_exhaustDir);
-        cSpeed *= 9 * floatMin(1, _exhaust.GetSize());
+        cSpeed *= EffectTuning::ExhaustSpeed * floatMin(1, exhaustSize);
 
         static Color normColor(0.1, 0.2, 0.35);
         _exhaust.SetColor(normColor * (1 - dammage));

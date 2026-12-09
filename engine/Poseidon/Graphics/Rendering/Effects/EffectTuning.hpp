@@ -519,7 +519,7 @@ constexpr float VehicleFireDuration = 0.45f;  // seconds a puff burns (stock 0.2
 constexpr float VehicleSmokeLive = 180.0f;   // seconds
 constexpr float VehicleSmokeOut = 120.0f;
 constexpr float VehicleSmokeDensity = 1.1f;
-constexpr float VehicleSmokeSize = 0.9f;     // x stock (was 1.6: puffs 15-30 m across hid the wreck and the ground round it)
+constexpr float VehicleSmokeSize = 1.1f;     // x stock (0.9 every 0.27 s, Yev 12-09; 1.6 hid the wreck and the ground round it)
 inline const Color VehicleSmokeColor(0.05f, 0.05f, 0.05f);
 
 inline void TuneBlastFlash(WeaponCloudsSource& fire)
@@ -658,8 +658,13 @@ constexpr float EmberSize = 1.8f;            // metres
 constexpr float EmberAlpha = 0.8f;
 inline const Color EmberColor(1.0f, 0.55f, 0.2f);
 // the black smoke rising higher: each cloudlet climbs faster and for longer
-constexpr float VehicleSmokeRise = 6.0f;     // m/s, fastest (was 4)
-constexpr float VehicleSmokeLift = 0.15f;    // m/s^2 (was -0.3: slowing)
+constexpr float VehicleSmokeRise = 3.0f;     // m/s, fastest (was 6, Yev 12-09: too fast; 4 stock)
+constexpr float VehicleSmokeLift = 0.05f;    // m/s^2 (was 0.15; -0.3 stock: slowing)
+constexpr float VehicleSmokeBirthRise = 1.5f; // m/s at birth (was 1.5 + 2 x its size: 5-11)
+constexpr float VehicleSmokeSpread = 0.3f;   // its scatter (1 stock)
+constexpr float VehicleSmokeDrag = 0.8f;     // 1/s, the burst dying into the wind's drift
+constexpr float VehicleSmokeInterval = 1.5f; // x (0.3 / density: every 0.27 s)
+constexpr float VehicleSmokeFlip = 1.3f;     // its flipbook x faster than over its life
 constexpr float VehicleSmokeCloudletTime = 8.0f;   // seconds at full strength (was 4)
 constexpr float VehicleSmokeCloudletFade = 16.0f;  // seconds fading (was 10)
 // ... and a column (Yev 12-08): each puff born at VehicleSmokeGrowFrom of its size,
@@ -671,7 +676,7 @@ constexpr float VehicleSmokeGrowFrom = 0.3f;
 constexpr float VehicleSmokeGrowUp = 14.0f;
 constexpr float VehicleSmokeFadeIn = 3.0f;
 constexpr float VehicleSmokeAcross = 0.35f;
-constexpr float VehicleSmokeWind = 1.0f;
+constexpr float VehicleSmokeWind = 0.6f;     // (was 1, Yev 12-09: drifting off too fast)
 
 // Call after loading the sparks with the stock fire (CfgCloudlets Explosion).
 inline void SetupSparks(CloudletSource& sparks)
@@ -702,6 +707,72 @@ inline void SetupSparks(CloudletSource& sparks)
         sparks.SetColor(HWhite);
         sparks.SetTemperatures(2500.0f, -1700.0f);
     }
+}
+
+// Fire smoke and exhaust (Yev 12-09: still many small clumps, flying off the
+// source too fast). As the wreck's column (12-08): fewer, larger puffs (the
+// interval x `interval`, the size x `size`, so about the same cover), born
+// small near the source, swelling as they rise slowly, the burst they are born
+// with dying away into the wind's drift (`drag`, 1/s).
+struct SmokeColumn
+{
+    float interval, size;    // x its own
+    float growFrom, growUp;  // born at this share of the full size, swelling over growUp s
+    float rise, spread;      // m/s, a puff's rise at birth; its scatter (1 stock)
+    float across;            // born within this share of the source's spread sideways (1 stock)
+    float lift, maxRise;     // m/s^2, m/s: its climb
+    float drag;              // 1/s
+    float life;              // x its time at full strength
+    float fadeIn, fadeOut;   // s
+    float flip;              // its flipbook this many times faster than over its life
+};
+inline void TuneSmokeColumn(SmokeSource& smoke, const SmokeColumn& c)
+{
+    smoke.SetInterval(smoke.GetInterval() * c.interval);
+    smoke.SetSize(smoke.GetSize() * c.size, smoke.GetSourceSize());
+    smoke.SetGrowFrom(c.growFrom);
+    smoke.SetFades(c.growUp, c.fadeIn, c.fadeOut);
+    smoke.SetTimes(smoke.GetDuration() * c.life, smoke.GetAnimPeriod() * c.life);
+    smoke.SetRise(c.rise, c.spread);
+    smoke.SetColumn(c.across, smoke._wind);
+    smoke.SetClimbRate(c.lift, 0.0f, c.maxRise);
+    smoke.SetDrag(c.drag);
+    smoke.SetFlipbookRate(c.flip);
+}
+// a campfire (the stock Fire >> Smoke: every 0.01 s, 0.4-0.6 m, rising 1.7 m/s)
+inline constexpr SmokeColumn CampfireSmoke{2.5f, 1.6f, 0.3f, 4.0f, 0.6f, 0.3f, 0.35f, 0.03f, 0.9f, 1.5f, 1.5f, 0.5f, 7.0f, 1.4f};
+// a burning hatch or compartment (TankComponents: every 0.3 s, rising 4.5 m/s)
+inline constexpr SmokeColumn HatchFireSmoke{1.5f, 1.25f, 0.3f, 10.0f, 1.2f, 0.3f, 0.35f, 0.05f, 2.5f, 1.0f, 2.0f, 1.5f, 8.0f, 1.4f};
+// a damaged engine (every 0.3/damage s, rising 3.5 m/s)
+inline constexpr SmokeColumn EngineDamageSmoke{1.5f, 1.25f, 0.35f, 6.0f, 1.0f, 0.3f, 0.35f, 0.05f, 2.0f, 1.0f, 2.0f, 1.0f, 5.0f, 1.4f};
+// a wreck burning out (DestructEngine: every 0.3/density s, rising 1 m/s)
+inline constexpr SmokeColumn WreckSmoke{1.5f, 1.25f, 0.35f, 10.0f, 0.8f, 0.3f, 0.35f, 0.05f, 1.8f, 1.0f, 2.0f, 1.5f, 5.0f, 1.4f};
+// a smoke grenade (the stock SmokeShell >> Smoke: every 0.01 s, 1-1.5 m,
+// thrown 1.25 m/s sideways): the same screen, in fewer, larger, slower puffs
+inline constexpr SmokeColumn SmokeGrenadeSmoke{2.0f, 1.45f, 0.35f, 6.0f, 0.6f, 0.4f, 0.6f, -0.1f, 1.0f, 0.8f, 1.3f, 0.5f, 6.0f, 1.4f};
+// a vehicle's exhaust: thin, close to it (stock every 0.05 s, out of the pipe
+// at 9 m/s on a big vehicle, gone in about a second)
+constexpr float ExhaustInterval = 0.1f;   // s (stock 0.05)
+constexpr float ExhaustSize = 1.4f;       // x stock
+constexpr float ExhaustSpeed = 2.5f;      // m/s out of the pipe, x min(1, its size) (stock 9)
+constexpr float ExhaustScatter = 0.4f;    // x stock random burst
+constexpr float ExhaustDrag = 2.5f;       // 1/s into the wind's drift (stock friction 1.5 m/s^2)
+constexpr float ExhaustGrowFrom = 0.3f;   // (stock 0)
+constexpr float ExhaustGrowUp = 1.5f;     // s (stock 0.1)
+constexpr float ExhaustDuration = 0.3f;   // s at full strength (stock 0.1)
+constexpr float ExhaustFadeOut = 1.8f;    // s (stock 1)
+constexpr float ExhaustFlip = 1.4f;       // its flipbook x faster than over its life
+inline void TuneExhaust(ExhaustSource& exhaust)
+{
+    exhaust.SetInterval(ExhaustInterval);
+    exhaust.DustSource::SetSize(exhaust.GetSize() * ExhaustSize, exhaust.GetSourceSize());
+    exhaust.SetScatter(ExhaustScatter);
+    exhaust.SetDrag(ExhaustDrag);
+    exhaust.SetGrowFrom(ExhaustGrowFrom);
+    exhaust.SetFades(ExhaustGrowUp, 0.2f, ExhaustFadeOut);
+    exhaust.SetTimes(ExhaustDuration, 1.5f);
+    exhaust.SetClimbRate(0.2f, -0.3f, 0.8f); // (stock -2, -2, 2: thrown up and dropping)
+    exhaust.SetFlipbookRate(ExhaustFlip);
 }
 
 inline void TuneBlastSmoke(SmokeSource& smoke, float craterSize)

@@ -2,6 +2,7 @@
 
 #include <Poseidon/World/Scene/Object.hpp>
 #include <Poseidon/World/Entities/Weapons/Shots.hpp>
+#include <Poseidon/Graphics/Rendering/Effects/EffectTuning.hpp>
 #include <Poseidon/Core/Global.hpp>
 #include <Poseidon/Core/Config/UserConfig.hpp>
 #include <Random/randomGen.hpp>
@@ -607,6 +608,7 @@ void Object::Destroy(EntityAI* owner, float overkill, float minExp, float maxExp
                 smoke->SetPosition(PositionModelToWorld(com));
                 smoke->SetTimes(0.5, 3);
                 smoke->SetFades(5, 0.5, 3);
+                EffectTuning::TuneSmokeColumn(*smoke, EffectTuning::WreckSmoke); // (Yev 12-09)
                 GLOB_WORLD->AddAnimal(smoke);
                 SetSmoke(smoke);
                 GetNetworkManager().CreateVehicle(smoke, VLTAnimal, "", -1);
