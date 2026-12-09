@@ -1737,6 +1737,10 @@ vec3 LocalLighting(vec3 p, vec3 n) {
         float atten = (size2 >= startAtten2) ? (startAtten2 / size2) : 1.0;
         // fade to nothing at the cut-off instead of a hard ring
         atten *= clamp(1.0 - size2 / (startAtten2 * 25.0), 0.0, 1.0);
+        // (a light of its own cone a short one: gone by 2.5 times its
+        // full-strength distance, fading from 1.5 times it; the goggles'
+        // illuminator, Yev 12-09)
+        if (lw > 2.5) atten *= 1.0 - smoothstep(2.25 * startAtten2, 6.25 * startAtten2, size2);
         float cosFi = max(0.0, dot(toLight, n)) * inversesqrt(max(size2, 1e-6));
         float glow = ((lw > 0.5 && lw < 1.5) || lw > 2.5) ? 1.0 : 0.3; // spots keep theirs
         sum += (ll.lightDiffuse[i].rgb * cosFi + ll.lightAmbient[i].rgb * glow) * (atten * cone);
@@ -2128,6 +2132,10 @@ vec3 LocalLighting(vec3 p, vec3 n) {
         float atten = (size2 >= startAtten2) ? (startAtten2 / size2) : 1.0;
         // fade to nothing at the cut-off instead of a hard ring
         atten *= clamp(1.0 - size2 / (startAtten2 * 25.0), 0.0, 1.0);
+        // (a light of its own cone a short one: gone by 2.5 times its
+        // full-strength distance, fading from 1.5 times it; the goggles'
+        // illuminator, Yev 12-09)
+        if (lw > 2.5) atten *= 1.0 - smoothstep(2.25 * startAtten2, 6.25 * startAtten2, size2);
         float cosFi = max(0.0, dot(toLight, n)) * inversesqrt(max(size2, 1e-6));
         float glow = ((lw > 0.5 && lw < 1.5) || lw > 2.5) ? 1.0 : 0.3; // spots keep theirs
         sum += (ll.lightDiffuse[i].rgb * cosFi + ll.lightAmbient[i].rgb * glow) * (atten * cone);
@@ -2468,6 +2476,10 @@ vec3 LocalLighting(vec3 p, vec3 n) {
         float atten = (size2 >= startAtten2) ? (startAtten2 / size2) : 1.0;
         // fade to nothing at the cut-off instead of a hard ring
         atten *= clamp(1.0 - size2 / (startAtten2 * 25.0), 0.0, 1.0);
+        // (a light of its own cone a short one: gone by 2.5 times its
+        // full-strength distance, fading from 1.5 times it; the goggles'
+        // illuminator, Yev 12-09)
+        if (lw > 2.5) atten *= 1.0 - smoothstep(2.25 * startAtten2, 6.25 * startAtten2, size2);
         float cosFi = max(0.0, dot(toLight, n)) * inversesqrt(max(size2, 1e-6));
         float glow = ((lw > 0.5 && lw < 1.5) || lw > 2.5) ? 1.0 : 0.3; // spots keep theirs
         sum += (ll.lightDiffuse[i].rgb * cosFi + ll.lightAmbient[i].rgb * glow) * (atten * cone);
