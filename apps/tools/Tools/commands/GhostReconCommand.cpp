@@ -19078,12 +19078,15 @@ const AttachmentFamily AttachmentFamilies[] = {
         {"r", "OKP-7", {"sight_okp-7"}, NoSightRange},
         {"n", "1PN58", {"sight_1pn58"}, NoSightRange}}},
       {"Muzzle", {{"", "Muzzle brake", {}}, {"s", "PBS-1", {"suppressor_pbs-1"}}}},
-      // (a flashlight under the barrel: Yev 12-08)
+      // (a flashlight under the barrel: Yev 12-08; or the LTSU infrared laser
+      // in the palm rest's place, the Spetsnaz's only (Yev 12-09): "l", laser=1,
+      // out of the model's LaserOrigin, seen in night vision, L on and off)
       {"Underbarrel",
-       {{"", "None", {}},
-        {"w", "Flashlight", {"flashlight"}, "\t\tflashlight=1;\n"},
-        {"e", "Flashlight (red)", {"flashlight"}, "\t\tflashlight=2;\n"},
-        {"j", "Flashlight (IR)", {"flashlight"}, "\t\tflashlight=3;\n"}}}},
+       {{"", "None", {"palmrest_s74"}},
+        {"w", "Flashlight", {"flashlight", "palmrest_s74"}, "\t\tflashlight=1;\n"},
+        {"e", "Flashlight (red)", {"flashlight", "palmrest_s74"}, "\t\tflashlight=2;\n"},
+        {"j", "Flashlight (IR)", {"flashlight", "palmrest_s74"}, "\t\tflashlight=3;\n"},
+        {"l", "LTSU (IR laser)", {"ltsu-2"}, nullptr, "Spetsnaz"}}}},
      {},
      {},
      true,
@@ -20742,7 +20745,7 @@ std::string BuildAttachmentFamilies(const fs::path& staging, const std::vector<s
               << "\tday[]={\"GR_AKS74U\",\"GR_AKS74U_r\",\"GR_AKS74U\",\"GR_AK47_ix\",\"GR_AK47_rx\",\"GR_AK47_px\""
               << (vss ? ",\"GR_VSS\",\"GR_VSS_ix\",\"GR_VSS_rx\"" : "") << "};\n"
               << "\tnight[]={\"GR_AKS74U_is\",\"GR_AKS74U_rs\",\"GR_AKS74U_ns\",\"GR_AK47_isx\",\"GR_AK47_rsx\",\"GR_AK47_nsx\","
-                 "\"GR_AKS74U_isj\",\"GR_AKS74U_isw\",\"GR_AK47_isjx\""
+                 "\"GR_AKS74U_isj\",\"GR_AKS74U_isw\",\"GR_AK47_isjx\",\"GR_AKS74U_isl\",\"GR_AKS74U_rsl\""
               << (vss ? ",\"GR_VSS_n\",\"GR_VSS_nx\",\"GR_VSS_ixj\"" : "") << "};\n"
               << "};\n";
     }
@@ -26475,6 +26478,40 @@ int CoarseHeadsOnFirst(std::vector<Poseidon::Asset::Formats::MLOD::WriterLod>& l
 // left all on the head, so as he turned his head the mouth went crooked). A
 // point weighted unlike its mirror image takes the weights of whichever of the
 // two is more on the head; how many points changed.
+// The x of a face's middle: where the most of its points (`pts`) have a mirror
+// image within a millimetre. Most heads are on x = 0, but some are modelled a
+// little to one side (Yev 12-09: a bearded rebel, res_rebel4, 7 mm to the
+// right; the IT demolitions man 9 mm), and mirrored about 0 they lost a corner
+// of the mouth and half the lower lip.
+float FaceMiddleX(const Poseidon::Asset::Formats::MLOD::WriterLod& lod, const std::set<int>& pts)
+{
+    float best = 0;
+    int bestCount = -1;
+    for (int step = 0; step <= 80; step++)
+    {
+        // (0 first, then outwards: a tie keeps the nearer)
+        const float c = (step % 2 ? 1 : -1) * 0.0005f * ((step + 1) / 2);
+        int count = 0;
+        for (int p : pts)
+        {
+            const auto& a = lod.points[p];
+            for (int q : pts)
+            {
+                const auto& b = lod.points[q];
+                if (std::fabs(a.x + b.x - 2 * c) < 0.001f && std::fabs(a.y - b.y) < 0.001f &&
+                    std::fabs(a.z - b.z) < 0.001f)
+                {
+                    count++;
+                    break;
+                }
+            }
+        }
+        if (count > bestCount)
+            bestCount = count, best = c;
+    }
+    return best;
+}
+
 int SymmetricHeadWeights(std::vector<Poseidon::Asset::Formats::MLOD::WriterLod>& lods,
                          const std::set<std::string>& faceTextures, const std::string& name)
 {
@@ -26501,17 +26538,21 @@ int SymmetricHeadWeights(std::vector<Poseidon::Asset::Formats::MLOD::WriterLod>&
         }
         if (!hlava)
             continue;
+        const float middle = FaceMiddleX(lod, pts);
+        if (l == 0 && middle != 0)
+            std::cout << "  " << name << ": face's middle at x " << middle << std::endl;
         for (int p : pts)
         {
             const auto& a = lod.points[p];
-            if (a.x <= 0.001f)
+            if (a.x - middle <= 0.001f)
                 continue;
             int mirror = -1;
             float best = 0.002f * 0.002f;
             for (int q : pts)
             {
                 const auto& b = lod.points[q];
-                const float d2 = (b.x + a.x) * (b.x + a.x) + (b.y - a.y) * (b.y - a.y) + (b.z - a.z) * (b.z - a.z);
+                const float d2 = (b.x + a.x - 2 * middle) * (b.x + a.x - 2 * middle) + (b.y - a.y) * (b.y - a.y) +
+                                 (b.z - a.z) * (b.z - a.z);
                 if (d2 < best)
                     best = d2, mirror = q;
             }
@@ -26912,6 +26953,12 @@ void MakeArmPictures(const fs::path& staging, const std::vector<fs::path>& faces
 const char* MouthMarksScript = R"PY(
 import bpy, sys
 out = sys.argv[sys.argv.index('--') + 1]
+# (a file saved in Edit Mode has its mesh data only there: out of it first, Yev 12-09)
+for o in bpy.data.objects:
+    if o.type == 'MESH' and o.mode == 'EDIT':
+        bpy.context.view_layer.objects.active = o
+        with bpy.context.temp_override(active_object=o, object=o, edit_object=o):
+            bpy.ops.object.mode_set(mode='OBJECT')
 with open(out, 'w') as f:
     for o in bpy.data.objects:
         if o.type != 'MESH' or not o.data.uv_layers.active:
@@ -26928,12 +26975,34 @@ with open(out, 'w') as f:
         for p in me.polygons:
             for li in p.loop_indices:
                 if me.loops[li].vertex_index in marked:
-                    f.write('%.6f %.6f\n' % (uv[li].uv.x, uv[li].uv.y))
+                    f.write('M\t%.6f %.6f\n' % (uv[li].uv.x, uv[li].uv.y))
+    for o in bpy.data.objects:
+        if o.type != 'MESH' or not o.data.uv_layers.active or not o.vertex_groups:
+            continue
+        me = o.data
+        uv = me.uv_layers.active.data
+        names = {g.index: g.name for g in o.vertex_groups}
+        member = {}
+        for v in me.vertices:
+            member[v.index] = [names[g.group] for g in v.groups if g.weight > 0 and g.group in names]
+        for p in me.polygons:
+            for li in p.loop_indices:
+                for n in member.get(me.loops[li].vertex_index, []):
+                    f.write('G\t%s\t%.6f %.6f\n' % (n, uv[li].uv.x, uv[li].uv.y))
 )PY";
 
-std::vector<std::array<float, 2>> ReadMouthMarks(const fs::path& chr, const fs::path& work)
+// A head's marks by hand, <chr>_mouth.blend (UVs as `gr obj` turned them):
+// the sharp edges' points (the line where the lips part), and its vertex
+// groups' points by group (face selections: "spodni ret", "lkoutek", ...)
+struct HeadMarks
 {
-    std::vector<std::array<float, 2>> marks;
+    std::vector<std::array<float, 2>> line;
+    std::map<std::string, std::vector<std::array<float, 2>>> groups;
+};
+
+HeadMarks ReadMouthMarks(const fs::path& chr, const fs::path& work)
+{
+    HeadMarks marks;
     if (GModelFolder.empty())
         return marks;
     const fs::path blend = GModelFolder / (chr.stem().string() + "_mouth.blend");
@@ -26951,10 +27020,18 @@ std::vector<std::array<float, 2>> ReadMouthMarks(const fs::path& chr, const fs::
         throw std::runtime_error("Blender could not read " + blend.string());
     }
     std::ifstream in(dump);
-    float u = 0, v = 0;
-    while (in >> u >> v)
+    std::string line;
+    while (std::getline(in, line))
     {
-        marks.push_back({u, 1 - v}); // (as `gr obj` turned it)
+        std::vector<std::string> cols;
+        std::stringstream ss(line);
+        for (std::string c; std::getline(ss, c, '\t');)
+            cols.push_back(c);
+        float u = 0, v = 0;
+        if (cols.size() == 2 && cols[0] == "M" && std::sscanf(cols[1].c_str(), "%f %f", &u, &v) == 2)
+            marks.line.push_back({u, 1 - v}); // (as `gr obj` turned it)
+        else if (cols.size() == 3 && cols[0] == "G" && std::sscanf(cols[2].c_str(), "%f %f", &u, &v) == 2)
+            marks.groups[Lower(cols[1])].push_back({u, 1 - v});
     }
     return marks;
 }
@@ -27095,6 +27172,76 @@ GR::Model BuildSoldier(const fs::path& chr, const std::string& name, const std::
             }
         }
     }
+    // A mouth marked by hand (<chr>_mouth.blend, ReadMouthMarks): the marked
+    // points found on the first LOD by their UVs, as the model's own face has
+    // them (before the specialists' faces are laid out as the Ghosts', which
+    // moves their UVs), the line where the lips part
+    const HeadMarks headMarks = ReadMouthMarks(chr, staging.parent_path() / "mouthmarks");
+    const auto& mouthMarks = headMarks.line;
+    std::vector<std::array<float, 3>> markedLine;
+    // (its vertex groups: the first LOD's points in each, by UV, and every face point there)
+    std::map<std::string, std::set<std::array<float, 3>>> markedGroups;
+    std::vector<std::pair<std::array<float, 3>, std::set<std::string>>> markedFacePoints;
+    if (!headMarks.groups.empty() && !lods.empty())
+    {
+        const auto& lod = lods[0];
+        std::map<int, std::set<std::string>> in;
+        for (const auto& f : lod.faces)
+        {
+            if (!faceTextures.count(Lower(f.texture)))
+                continue;
+            for (const auto& v : f.vertices)
+            {
+                auto& names = in[v.point];
+                for (const auto& [group, uvs] : headMarks.groups)
+                    for (const auto& m : uvs)
+                        if (std::fabs(v.u - m[0]) < 0.002f && std::fabs(v.v - m[1]) < 0.002f)
+                            names.insert(group);
+            }
+        }
+        for (const auto& [p, names] : in)
+        {
+            const std::array<float, 3> at{lod.points[p].x, lod.points[p].y, lod.points[p].z};
+            markedFacePoints.push_back({at, names});
+            for (const auto& n : names)
+                markedGroups[n].insert(at);
+        }
+        for (const auto& [group, uvs] : headMarks.groups)
+        {
+            std::cout << "  " << name << ": face selection \"" << group << "\" marked, "
+                      << markedGroups[group].size() << " points on the first LOD" << std::endl;
+        }
+    }
+    if (!mouthMarks.empty() && !lods.empty())
+    {
+        const auto& lod = lods[0];
+        std::set<size_t> found;
+        for (const auto& f : lod.faces)
+        {
+            if (!faceTextures.count(Lower(f.texture)))
+                continue;
+            for (const auto& v : f.vertices)
+            {
+                for (size_t m = 0; m < mouthMarks.size(); m++)
+                {
+                    if (std::fabs(v.u - mouthMarks[m][0]) < 0.002f && std::fabs(v.v - mouthMarks[m][1]) < 0.002f)
+                    {
+                        found.insert(m);
+                        const auto& q = lod.points[v.point];
+                        const std::array<float, 3> at{q.x, q.y, q.z};
+                        if (std::find(markedLine.begin(), markedLine.end(), at) == markedLine.end())
+                            markedLine.push_back(at);
+                    }
+                }
+            }
+        }
+        std::sort(markedLine.begin(), markedLine.end());
+        std::cout << "  " << name << ": " << found.size() << " of " << mouthMarks.size() << " mouth marks on the face, "
+                  << markedLine.size() << " points" << std::endl;
+        if (found.size() < mouthMarks.size())
+            std::cerr << "  warning: " << name << ": some mouth marks not on the face (" << chr.stem().string()
+                      << "_mouth.blend not exported from this model?)" << std::endl;
+    }
     // the specialists' skin laid out as the Ghosts' head (GhostHeadLayout): their
     // face selection that skin alone, worn with the Ghost faces (Yev 12-06)
     {
@@ -27132,9 +27279,6 @@ GR::Model BuildSoldier(const fs::path& chr, const std::string& name, const std::
         {"lkoutek", 0.38f, 0.45f, 0.65f, 0.72f},
         {"pkoutek", 0.55f, 0.62f, 0.65f, 0.72f},
     };
-    // (a mouth marked by hand: its marks, and the line they make on the first LOD)
-    const auto mouthMarks = ReadMouthMarks(chr, staging.parent_path() / "mouthmarks");
-    std::vector<std::array<float, 3>> markedLine;
     float markedDepth = 0.035f;
     for (size_t l = 0; l < lods.size(); l++)
     {
@@ -27417,30 +27561,8 @@ GR::Model BuildSoldier(const fs::path& chr, const std::string& name, const std::
         // the first LOD by the marks' UVs and on the coarser ones by where the
         // line is (Yev 12-08: the rebel leader's lower lip had lost its top edge
         // to the upper lip).
-        if (any && (!mouthMarks.empty() || !markedLine.empty()))
+        if (any && !markedLine.empty())
         {
-            if (l == 0)
-            {
-                for (size_t f = 0; f < lod.faces.size(); f++)
-                {
-                    if (!face.faces[f])
-                        continue;
-                    for (const auto& v : lod.faces[f].vertices)
-                    {
-                        for (const auto& m : mouthMarks)
-                        {
-                            if (std::fabs(v.u - m[0]) < 0.002f && std::fabs(v.v - m[1]) < 0.002f)
-                            {
-                                const auto& q = lod.points[v.point];
-                                const std::array<float, 3> at{q.x, q.y, q.z};
-                                if (std::find(markedLine.begin(), markedLine.end(), at) == markedLine.end())
-                                    markedLine.push_back(at);
-                            }
-                        }
-                    }
-                }
-                std::sort(markedLine.begin(), markedLine.end());
-            }
             if (markedLine.size() >= 2)
             {
                 // the line's height (and depth) at x
@@ -27523,11 +27645,17 @@ GR::Model BuildSoldier(const fs::path& chr, const std::string& name, const std::
         if (any)
         {
             constexpr float Mirror = 0.005f; // m
+            // (about the face's own middle, FaceMiddleX)
+            std::set<int> facePts;
+            for (size_t p = 0; p < lod.points.size(); p++)
+                if (face.pointWeights[p] > 0)
+                    facePts.insert(static_cast<int>(p));
+            const float middle = FaceMiddleX(lod, facePts);
             auto pos = [&](size_t p) { return std::array<float, 3>{lod.points[p].x, lod.points[p].y, lod.points[p].z}; };
             auto mirrored = [&](size_t a, size_t b)
             {
                 const auto pa = pos(a), pb = pos(b);
-                return std::fabs(pa[0] + pb[0]) < Mirror && std::fabs(pa[1] - pb[1]) < Mirror &&
+                return std::fabs(pa[0] + pb[0] - 2 * middle) < Mirror && std::fabs(pa[1] - pb[1]) < Mirror &&
                        std::fabs(pa[2] - pb[2]) < Mirror;
             };
             auto selected = [](const Poseidon::Asset::Formats::MLOD::WriterSelection& s)
@@ -27548,7 +27676,7 @@ GR::Model BuildSoldier(const fs::path& chr, const std::string& name, const std::
                 const auto lip = selected(mouth[0]);
                 for (size_t a : lip)
                 {
-                    bool paired = std::fabs(lod.points[a].x) < Mirror;
+                    bool paired = std::fabs(lod.points[a].x - middle) < Mirror;
                     for (size_t b : lip)
                     {
                         paired = paired || mirrored(a, b);
@@ -27660,6 +27788,74 @@ GR::Model BuildSoldier(const fs::path& chr, const std::string& name, const std::
                     }
                     lod.selections.push_back(std::move(part));
                 }
+            }
+        }
+    }
+    // The face selections marked by hand as vertex groups (Yev 12-09): each
+    // the group's points on the first LOD; on the coarser ones the face points
+    // whose nearest first-LOD face point is in it. They replace what was found.
+    if (!markedGroups.empty())
+    {
+        for (size_t l = 0; l < lods.size(); l++)
+        {
+            auto& lod = lods[l];
+            if (lod.resolution > 900)
+                continue;
+            std::vector<bool> onFace(lod.points.size(), false);
+            bool any = false;
+            for (const auto& f : lod.faces)
+                if (faceTextures.count(Lower(f.texture)))
+                    for (const auto& v : f.vertices)
+                        onFace[v.point] = any = true;
+            if (!any)
+                continue;
+            // each face point's groups: as the nearest first-LOD face point's (within 2 cm)
+            std::vector<const std::set<std::string>*> groupsOf(lod.points.size(), nullptr);
+            for (size_t p = 0; p < lod.points.size(); p++)
+            {
+                if (!onFace[p])
+                    continue;
+                float best = 0.02f * 0.02f;
+                for (const auto& [at, names] : markedFacePoints)
+                {
+                    const float dx = lod.points[p].x - at[0], dy = lod.points[p].y - at[1], dz = lod.points[p].z - at[2];
+                    const float d2 = dx * dx + dy * dy + dz * dz;
+                    if (d2 < best)
+                        best = d2, groupsOf[p] = &names;
+                }
+            }
+            for (const auto& [group, points] : markedGroups)
+            {
+                Poseidon::Asset::Formats::MLOD::WriterSelection* sel = nullptr;
+                for (auto& s : lod.selections)
+                    if (Lower(s.name) == group)
+                        sel = &s;
+                if (!sel)
+                {
+                    lod.selections.emplace_back();
+                    sel = &lod.selections.back();
+                    sel->name = group;
+                }
+                sel->pointWeights.assign(lod.points.size(), 0.0f);
+                sel->faces.assign(lod.faces.size(), false);
+                int n = 0;
+                for (size_t p = 0; p < lod.points.size(); p++)
+                {
+                    if (groupsOf[p] && groupsOf[p]->count(group))
+                    {
+                        sel->pointWeights[p] = 1;
+                        n++;
+                    }
+                }
+                for (size_t f = 0; f < lod.faces.size(); f++)
+                {
+                    bool all = !lod.faces[f].vertices.empty();
+                    for (const auto& v : lod.faces[f].vertices)
+                        all = all && sel->pointWeights[v.point] > 0;
+                    sel->faces[f] = all;
+                }
+                std::cout << "  " << name << ": LOD " << l << " \"" << group << "\" as marked, " << n << " points"
+                          << std::endl;
             }
         }
     }
@@ -28122,7 +28318,9 @@ void SetupMod(CLI::App& gr)
                 {
                     for (const auto& c : ExtraSoldiers)
                     {
-                        if (std::string(c.name) == soldierTest)
+                        // (a comma-separated list, or "all")
+                        const std::string list = "," + std::string(soldierTest) + ",";
+                        if (list == ",all," || list.find("," + std::string(c.name) + ",") != std::string::npos)
                         {
                             BuildSoldier(fs::path(grDir) / c.chr, c.name, c.texturePrefix, staging, c.jacket,
                                          c.trousers, c.camoSeed);
@@ -28260,6 +28458,87 @@ void SetupMod(CLI::App& gr)
                     plans[DeathDeadState(d)] = dead;
                 }
 
+                // for editing: these sets as .blend files (WriteAnimationsBlend),
+                // and the user's edited ones in their place
+                const fs::path animFolder = GModelFolder.empty() ? fs::path() : GModelFolder.parent_path() / "animations";
+                auto animSet = [](const std::string& state) -> std::string
+                {
+                    if (Contains(state, "SitDown"))
+                    {
+                        return "sitting";
+                    }
+                    if (Contains(state, "Talk") || Contains(state, "Salute") || Contains(state, "StrokeFist"))
+                    {
+                        return "talking";
+                    }
+                    if (Contains(state, "Cargo"))
+                    {
+                        return "cargo";
+                    }
+                    if (state.rfind("FX", 0) == 0)
+                    {
+                        return "campaign_poses";
+                    }
+                    // (Ghost Recon's crouched walks and runs, Yev 12-09)
+                    if (state.rfind("Crouch", 0) == 0 && (Contains(state, "Walk") || Contains(state, "Run")))
+                    {
+                        return "crouching";
+                    }
+                    return "";
+                };
+                std::map<std::string, GR::RtmAnimation> editedAnims;
+                std::map<std::string, std::vector<std::vector<bool>>> uneditedBones;
+                if (!animFolder.empty() && fs::exists(animFolder))
+                {
+                    editedAnims = ReadAnimationBlends(animFolder, stagingRoot / "animblend", uneditedBones);
+                }
+                std::map<std::string, std::vector<std::pair<std::string, GR::RtmAnimation>>> animSets;
+                std::map<std::string, std::vector<std::string>> animStates;
+                std::set<std::string> written;
+                // the user's edits to an animation (its action in an edited .blend), over the made one
+                auto applyEdits = [&](const std::string& animName, GR::RtmAnimation& rtm)
+                {
+                    if (auto edited = editedAnims.find(animName); edited != editedAnims.end())
+                    {
+                        const auto& mine = edited->second;
+                        const auto& same = uneditedBones[animName];
+                        if (same.empty())
+                        {
+                            // new timing: all the user's
+                            const float stepX = rtm.stepX, stepZ = rtm.stepZ;
+                            rtm = mine;
+                            rtm.stepX = stepX;
+                            rtm.stepZ = stepZ;
+                        }
+                        else
+                        {
+                            // the bones changed, frame by frame
+                            for (size_t f = 0; f < mine.phases.size() && f < rtm.phases.size(); f++)
+                            {
+                                for (size_t b = 0; b < mine.bones.size(); b++)
+                                {
+                                    if (f < same.size() && b < same[f].size() && same[f][b])
+                                    {
+                                        continue;
+                                    }
+                                    if (b >= mine.phases[f].matrices.size())
+                                    {
+                                        continue;
+                                    }
+                                    auto at = std::find(rtm.bones.begin(), rtm.bones.end(), mine.bones[b]);
+                                    if (at == rtm.bones.end())
+                                    {
+                                        continue;
+                                    }
+                                    const size_t i = static_cast<size_t>(at - rtm.bones.begin());
+                                    rtm.phases[f].matrices[i] = mine.phases[f].matrices[b];
+                                }
+                            }
+                        }
+                        std::cout << "  animation " << animName << ": edited (" << rtm.phases.size() << " frames)"
+                                  << std::endl;
+                    }
+                };
                 // Vehicle poses (states under Driver, which Cargo is too, and the
                 // deaths of crew and passengers): Ghost Recon has no animations for
                 // sitting in vehicles, so the stock ones are retargeted onto the Ghost
@@ -28349,82 +28628,6 @@ void SetupMod(CLI::App& gr)
                     PboCommand::Extract((fs::path(cwaDir) / "DTA" / "Data3D.pbo").string(), stockDir.string(),
                                         "mc vojake2.p3d");
                     const GR::StockRig rig = ReadStockRig(stockDir / "mc vojake2.p3d");
-                    // for editing: these sets as .blend files (WriteAnimationsBlend),
-                    // and the user's edited ones in their place
-                    const fs::path animFolder = GModelFolder.empty() ? fs::path() : GModelFolder.parent_path() / "animations";
-                    auto animSet = [](const std::string& state) -> std::string
-                    {
-                        if (Contains(state, "SitDown"))
-                        {
-                            return "sitting";
-                        }
-                        if (Contains(state, "Talk") || Contains(state, "Salute") || Contains(state, "StrokeFist"))
-                        {
-                            return "talking";
-                        }
-                        if (Contains(state, "Cargo"))
-                        {
-                            return "cargo";
-                        }
-                        if (state.rfind("FX", 0) == 0)
-                        {
-                            return "campaign_poses";
-                        }
-                        return "";
-                    };
-                    std::map<std::string, GR::RtmAnimation> editedAnims;
-                    std::map<std::string, std::vector<std::vector<bool>>> uneditedBones;
-                    if (!animFolder.empty() && fs::exists(animFolder))
-                    {
-                        editedAnims = ReadAnimationBlends(animFolder, stagingRoot / "animblend", uneditedBones);
-                    }
-                    std::map<std::string, std::vector<std::pair<std::string, GR::RtmAnimation>>> animSets;
-                    std::map<std::string, std::vector<std::string>> animStates;
-                    std::set<std::string> written;
-                    // the user's edits to an animation (its action in an edited .blend), over the made one
-                    auto applyEdits = [&](const std::string& animName, GR::RtmAnimation& rtm)
-                    {
-                        if (auto edited = editedAnims.find(animName); edited != editedAnims.end())
-                        {
-                            const auto& mine = edited->second;
-                            const auto& same = uneditedBones[animName];
-                            if (same.empty())
-                            {
-                                // new timing: all the user's
-                                const float stepX = rtm.stepX, stepZ = rtm.stepZ;
-                                rtm = mine;
-                                rtm.stepX = stepX;
-                                rtm.stepZ = stepZ;
-                            }
-                            else
-                            {
-                                // the bones changed, frame by frame
-                                for (size_t f = 0; f < mine.phases.size() && f < rtm.phases.size(); f++)
-                                {
-                                    for (size_t b = 0; b < mine.bones.size(); b++)
-                                    {
-                                        if (f < same.size() && b < same[f].size() && same[f][b])
-                                        {
-                                            continue;
-                                        }
-                                        if (b >= mine.phases[f].matrices.size())
-                                        {
-                                            continue;
-                                        }
-                                        auto at = std::find(rtm.bones.begin(), rtm.bones.end(), mine.bones[b]);
-                                        if (at == rtm.bones.end())
-                                        {
-                                            continue;
-                                        }
-                                        const size_t i = static_cast<size_t>(at - rtm.bones.begin());
-                                        rtm.phases[f].matrices[i] = mine.phases[f].matrices[b];
-                                    }
-                                }
-                            }
-                            std::cout << "  animation " << animName << ": edited (" << rtm.phases.size() << " frames)"
-                                      << std::endl;
-                        }
-                    };
                     std::map<std::string, GR::RtmAnimation> made; // by RTM file
                     int vehicleStates = 0;
                     for (auto& [state, plan] : plans)
@@ -28791,22 +28994,6 @@ void SetupMod(CLI::App& gr)
                                       << GSeatedShort[1] << " (left)" << std::endl;
                         }
                     }
-                    if (!animFolder.empty() && !FindBlender().empty())
-                    {
-                        for (const auto& [set, anims] : animSets)
-                        {
-                            const fs::path out = animFolder / "default" / (set + ".blend");
-                            WriteAnimationsBlend(
-                                skeleton, anims, animStates, out, stagingRoot / "animblend",
-                                [&](const std::string& texture)
-                                {
-                                    const fs::path png = GTextureFolder / "default" / "soldiers" /
-                                                         (Lower(fs::path(texture).stem().string()) + ".png");
-                                    return fs::exists(png) ? png : fs::path();
-                                });
-                            std::cout << "  " << out.string() << ": " << anims.size() << " animations" << std::endl;
-                        }
-                    }
                 }
 
                 // Convert each distinct animation once.
@@ -28892,10 +29079,39 @@ void SetupMod(CLI::App& gr)
                             rtm.phases = std::move(part);
                         }
                     }
+                    if (const std::string set = animSet(state); !set.empty())
+                    {
+                        const std::string animName = fs::path(plan.rtm).stem().string();
+                        animStates[animName].push_back(state);
+                        applyEdits(animName, rtm);
+                        animSets[set].push_back({animName, rtm});
+                    }
                     auto data = GR::WriteRtm(rtm);
                     std::ofstream(staging / "a" / plan.rtm, std::ios::binary)
                         .write(reinterpret_cast<const char*>(data.data()), static_cast<std::streamsize>(data.size()));
                     durations[plan.rtm] = legs.Seconds() * (plan.to - plan.from) / plan.rate;
+                }
+                if (!animFolder.empty() && !FindBlender().empty())
+                {
+                    for (const auto& [set, anims] : animSets)
+                    {
+                        const fs::path out = animFolder / "default" / (set + ".blend");
+                        WriteAnimationsBlend(
+                            skeleton, anims, animStates, out, stagingRoot / "animblend",
+                            [&](const std::string& texture)
+                            {
+                                const fs::path png = GTextureFolder / "default" / "soldiers" /
+                                                     (Lower(fs::path(texture).stem().string()) + ".png");
+                                return fs::exists(png) ? png : fs::path();
+                            });
+                        std::cout << "  " << out.string() << ": " << anims.size() << " animations" << std::endl;
+                    }
+                }
+                // (tests: the animations for editing alone, GR_MOVES_TEST)
+                if (std::getenv("GR_MOVES_TEST"))
+                {
+                    std::cout << "Moves test: animations for editing written" << std::endl;
+                    return;
                 }
                 std::cout << "Moves: " << plans.size() << " states, " << durations.size() << " animations" << std::endl;
 
