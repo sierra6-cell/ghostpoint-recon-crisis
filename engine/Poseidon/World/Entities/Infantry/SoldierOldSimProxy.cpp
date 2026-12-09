@@ -1,3 +1,4 @@
+#include <Poseidon/World/Entities/Infantry/SnowBody.hpp>
 #include <Poseidon/World/Entities/Infantry/SoldierOldCommon.hpp>
 #include <Poseidon/AI/CrewServed.hpp>
 #include <Poseidon/Core/Application.hpp>
@@ -2308,6 +2309,7 @@ void ManType::InitShape()
 
     base::InitShape();
     FixReversedNormals(_shape, "Man");
+    ComputeSnowRest(_shape); // (the snow on him stays on the same parts as he moves)
 
     const ParamEntry& par = *_par;
 
@@ -2463,6 +2465,10 @@ void ManType::InitShape()
     name.shape = _shape;
     name.motionType = this;
     _moveType = MovesTypes.New(name);
+    if (_isMan && _moveType->GetSkeleton())
+    {
+        ComputeSnowBody(_shape, _moveType->GetSkeleton(), _moveType->GetWeights()); // (his knees, elbows, hips)
+    }
 
     if (_isMan)
     {

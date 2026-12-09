@@ -1,5 +1,6 @@
 #pragma once
 
+#include <vector>
 #include <Poseidon/Foundation/Containers/BoolArray.hpp>
 
 #include <Poseidon/Foundation/Math/Math3D.hpp>
@@ -351,6 +352,20 @@ class Shape: public Poseidon::VertexTable
 	ProxyObject &Proxy(int i) {return *_proxy[i];}
 	const ProxyObject &Proxy(int i) const {return *_proxy[i];}
 	
+	// per vertex: 1 inside a vehicle (its seats, floor, dashboard), which the
+	// snow doesn't reach (ComputeSnowInside; the renderer marks its normal)
+	std::vector<unsigned char> _snowInside;
+	// per vertex: a wheel's, how far out from its middle (0 hub .. 1 tread), -1 not one
+	std::vector<float> _snowWheel;
+	// per vertex, 4 floats, for the snow on men and vehicles, from the model as
+	// made (not as it stands or is posed now): 1, how much it faces up, its
+	// height above the model's bottom (m), 1 inside (ComputeSnowRest)
+	std::vector<float> _snowRest;
+	// per vertex, 4 floats, a man's: where lying or kneeling in the snow or mud
+	// dirties him, from his skeleton (left knee, right knee, elbows, 2 + the
+	// front of his hips and belly; ComputeSnowBody, Ragdoll.cpp)
+	std::vector<float> _snowBody;
+
 	int NFaces() const {return _face.Size();}
 	int FacesRawSize() const {return _face.RawSize();}
 
@@ -1078,6 +1093,14 @@ extern ShapeBank Shapes;
 /// Turns round a model's normals when its graphic LODs have them reversed
 /// (70%+ pointing away from the centre); `what` names it in the log.
 void FixReversedNormals(LODShape* lShape, const char* what);
+/// Marks which vertices of a vehicle's graphic and view LODs are inside it
+/// (seen by little of the sky through its own body), so the snow keeps off
+/// them from outside and from a seat alike; wheels and tracks are outside.
+void ComputeSnowInside(LODShape* lShape);
+/// The snow's per-vertex data from the model as made (Shape::_snowRest), so the
+/// snow on a man or vehicle stays on the same parts however it is posed or
+/// tilts; ComputeSnowInside calls it for vehicles, a Man's model directly.
+void ComputeSnowRest(LODShape* lShape, bool held = false);
 /// Turns round the normals of models known by name to be reversed (Nogova conifers).
 void FixKnownReversedNormals(LODShape* lShape);
 } // namespace Poseidon

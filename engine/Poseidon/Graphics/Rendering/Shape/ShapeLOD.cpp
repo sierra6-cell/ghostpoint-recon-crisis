@@ -68,6 +68,9 @@ namespace Poseidon
 #include <Poseidon/Foundation/Common/Filenames.hpp>
 
 #include <Poseidon/Core/Data3D.h>
+#include <cstdlib>
+#include <unordered_map>
+#include <cctype>
 
 #include <Poseidon/World/MapTypes.hpp>
 
@@ -2188,6 +2191,348 @@ void FixKnownReversedNormals(LODShape* lShape)
     }
     if (const int turned = TurnReversedPartsRound(lShape))
         LOG_INFO(Graphics, "Model '{}': {} normals of reversed Ghost Recon parts turned round", name, turned);
+}
+
+// The snow's inside test: from each vertex, can the sky be seen straight up
+// and at 30 degrees all round, past the model's own faces? Each direction a
+// depth map of the model looked at from that side (the highest face along it
+// in each 4 cm cell); a vertex sees that way when nothing in its cell stands
+// above it. Inside: it sees less than ~45% of the sky it faces (a seat with
+// doors and a windscreen round it; a cab's floor under its roof). Wheels and
+// tracks (by their selections' and textures' names) are always outside: their
+// own fenders over them would hide them, and their snow goes round with them.
+namespace
+{
+bool SnowWheelName(const char* name)
+{
+    if (!name)
+        return false;
+    std::string n(name);
+    for (char& c : n)
+        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    for (const char* w : {"kolo", "kola", "koles", "wheel", "track", "pas_", "pasy", "tire", "tyre", "podkol"})
+        if (n.find(w) != std::string::npos)
+            return true;
+    return n.rfind("kol", 0) == 0;
+}
+bool SnowRotorName(const char* name)
+{
+    if (!name)
+        return false;
+    std::string n(name);
+    for (char& c : n)
+        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    for (const char* w : {"vrtule", "rotor", "blade", "propeller"})
+        if (n.find(w) != std::string::npos)
+            return true;
+    return false;
+}
+} // namespace
+
+void ComputeSnowInside(LODShape* lShape)
+{
+    if (!lShape)
+        return;
+    constexpr int kDirs = 9;
+    Vector3 dirs[kDirs];
+    dirs[0] = Vector3(0, 1, 0);
+    for (int k = 0; k < 8; k++)
+    {
+        const float a = k * 0.785398f;
+        dirs[k + 1] = Vector3(0.866f * std::cos(a), 0.5f, 0.866f * std::sin(a));
+    }
+    int marked = 0, total = 0;
+    for (int l = 0; l < lShape->NLevels(); l++)
+    {
+        const float res = lShape->Resolution(l);
+        if (res >= 1300.0f || (res >= 900.0f && res < 1000.0f))
+            continue; // (graphic LODs and the seats' views only)
+        Shape* shape = lShape->Level(l);
+        if (!shape || shape->NPos() < 8 || !shape->_snowInside.empty())
+            continue;
+        const int n = shape->NPos();
+        std::vector<char> wheel(n, 0), rotor(n, 0);
+        for (int i = 0; i < shape->NNamedSel(); i++)
+        {
+            const NamedSelection& sel = shape->NamedSel(i);
+            const bool w = SnowWheelName(sel.Name()), r = SnowRotorName(sel.Name());
+            if (!w && !r)
+                continue;
+            for (int j = 0; j < sel.Size(); j++)
+                if (sel[j] < n)
+                    (w ? wheel : rotor)[sel[j]] = 1;
+        }
+        // (the faces as triangles)
+        std::vector<int> tris;
+        for (Offset o = shape->BeginFaces(); o < shape->EndFaces(); shape->NextFace(o))
+        {
+            const Poly& face = shape->Face(o);
+            const bool wheelTex = face.GetTexture() && SnowWheelName(face.GetTexture()->GetName());
+            for (int i = 0; i < face.N(); i++)
+            {
+                if (wheelTex && face.GetVertex(i) < n)
+                    wheel[face.GetVertex(i)] = 1;
+            }
+            // (rotor blades turn: they shelter nothing)
+            bool blade = false;
+            for (int i = 0; i < face.N(); i++)
+                blade = blade || (face.GetVertex(i) < n && rotor[face.GetVertex(i)]);
+            for (int i = 2; i < face.N() && !blade; i++)
+            {
+                tris.push_back(face.GetVertex(0));
+                tris.push_back(face.GetVertex(i - 1));
+                tris.push_back(face.GetVertex(i));
+            }
+        }
+        if (tris.empty())
+            continue;
+        std::vector<float> seen(n, 0.0f), faced(n, 0.0f);
+        std::vector<char> roofed(n, 0); // (straight up, its own body above it)
+        for (int k = 0; k < kDirs; k++)
+        {
+            const Vector3 d = dirs[k];
+            const Vector3 u = k == 0 ? Vector3(1, 0, 0) : Vector3(-d.Z(), 0, d.X()).Normalized();
+            const Vector3 w = d.CrossProduct(u);
+            float u0 = 1e9f, u1 = -1e9f, w0 = 1e9f, w1 = -1e9f;
+            std::vector<float> pu(n), pw(n), ph(n);
+            for (int i = 0; i < n; i++)
+            {
+                Vector3Val p = shape->Pos(i);
+                pu[i] = p.DotProduct(u), pw[i] = p.DotProduct(w), ph[i] = p.DotProduct(d);
+                u0 = std::min(u0, pu[i]), u1 = std::max(u1, pu[i]);
+                w0 = std::min(w0, pw[i]), w1 = std::max(w1, pw[i]);
+            }
+            const float cell = std::max(0.04f, std::max(u1 - u0, w1 - w0) / 320.0f);
+            const int nu = static_cast<int>((u1 - u0) / cell) + 2, nw = static_cast<int>((w1 - w0) / cell) + 2;
+            std::vector<float> top(static_cast<size_t>(nu) * nw, -1e9f);
+            for (size_t t = 0; t + 2 < tris.size(); t += 3)
+            {
+                const int a = tris[t], b = tris[t + 1], c = tris[t + 2];
+                if (a >= n || b >= n || c >= n)
+                    continue;
+                const float ax = (pu[a] - u0) / cell, ay = (pw[a] - w0) / cell;
+                const float bx = (pu[b] - u0) / cell, by = (pw[b] - w0) / cell;
+                const float cx = (pu[c] - u0) / cell, cy = (pw[c] - w0) / cell;
+                const float area = (bx - ax) * (cy - ay) - (cx - ax) * (by - ay);
+                const int x0 = std::max(0, static_cast<int>(std::floor(std::min({ax, bx, cx}))));
+                const int x1 = std::min(nu - 1, static_cast<int>(std::ceil(std::max({ax, bx, cx}))));
+                const int y0 = std::max(0, static_cast<int>(std::floor(std::min({ay, by, cy}))));
+                const int y1 = std::min(nw - 1, static_cast<int>(std::ceil(std::max({ay, by, cy}))));
+                if (std::fabs(area) < 1e-6f)
+                {
+                    // (edge-on: its highest point in its cells)
+                    const float h = std::max({ph[a], ph[b], ph[c]});
+                    for (int y = y0; y <= y1; y++)
+                        for (int x = x0; x <= x1; x++)
+                            top[static_cast<size_t>(y) * nu + x] = std::max(top[static_cast<size_t>(y) * nu + x], h);
+                    continue;
+                }
+                for (int y = y0; y <= y1; y++)
+                {
+                    for (int x = x0; x <= x1; x++)
+                    {
+                        const float px = x + 0.5f, py = y + 0.5f;
+                        float l1 = ((bx - px) * (cy - py) - (cx - px) * (by - py)) / area;
+                        float l2 = ((cx - px) * (ay - py) - (ax - px) * (cy - py)) / area;
+                        float l3 = 1 - l1 - l2;
+                        const float m = -0.5f / std::max(1.0f, std::sqrt(std::fabs(area))); // (a half cell's slack)
+                        if (l1 < m || l2 < m || l3 < m)
+                            continue;
+                        l1 = std::clamp(l1, 0.0f, 1.0f), l2 = std::clamp(l2, 0.0f, 1.0f), l3 = std::clamp(l3, 0.0f, 1.0f);
+                        const float h = (l1 * ph[a] + l2 * ph[b] + l3 * ph[c]) / std::max(l1 + l2 + l3, 1e-6f);
+                        float& tp = top[static_cast<size_t>(y) * nu + x];
+                        tp = std::max(tp, h);
+                    }
+                }
+            }
+            const float weight = k == 0 ? 2.0f : 1.0f;
+            for (int i = 0; i < n; i++)
+            {
+                // (the sky on the side it faces; the engine's normals point in)
+                const Vector3 out = -shape->Norm(i);
+                if (out.DotProduct(d) < -0.25f)
+                    continue;
+                faced[i] += weight;
+                const int x = std::clamp(static_cast<int>((pu[i] - u0) / cell), 0, nu - 1);
+                const int y = std::clamp(static_cast<int>((pw[i] - w0) / cell), 0, nw - 1);
+                if (ph[i] >= top[static_cast<size_t>(y) * nu + x] - (0.06f + cell * 1.5f))
+                    seen[i] += weight;
+                else if (k == 0)
+                    roofed[i] = 1;
+            }
+        }
+        // (each wheel on its own: the wheel's points (by selection or texture
+        // name) joined by their faces and by sharing a place into pieces, a
+        // piece about as tall as it is long and narrow across one wheel's part
+        // (its tyre, its disc, its hub), the parts of one wheel by their common
+        // middle. Each point gets where it is from that middle across the
+        // wheel (y, z over its radius: Shape::_snowBody {y, z, 0, 5}), so the
+        // pixels between know how far out they are, on a disc made of its rim's
+        // points alone too: the tyre caked, the hub cleaner; Yev 12-01)
+        {
+            std::vector<int> parent(n);
+            for (int i = 0; i < n; i++)
+                parent[i] = i;
+            auto find = [&](int a)
+            {
+                while (parent[a] != a)
+                    a = parent[a] = parent[parent[a]];
+                return a;
+            };
+            auto unite = [&](int a, int b) { parent[find(a)] = find(b); };
+            for (Offset o = shape->BeginFaces(); o < shape->EndFaces(); shape->NextFace(o))
+            {
+                const Poly& face = shape->Face(o);
+                for (int k = 1; k < face.N(); k++)
+                {
+                    const int a = face.GetVertex(0), b = face.GetVertex(k);
+                    if (a < n && b < n && wheel[a] && wheel[b])
+                        unite(a, b);
+                }
+            }
+            std::unordered_map<long long, int> at;
+            for (int i = 0; i < n; i++)
+            {
+                if (!wheel[i])
+                    continue;
+                const Vector3 q = shape->Pos(i);
+                const long long key = (static_cast<long long>(std::lround(q[0] * 1000)) * 73856093LL) ^
+                                      (static_cast<long long>(std::lround(q[1] * 1000)) * 19349663LL) ^
+                                      (static_cast<long long>(std::lround(q[2] * 1000)) * 83492791LL);
+                auto [it, fresh] = at.try_emplace(key, i);
+                if (!fresh && shape->Pos(it->second).Distance2(q) < 1e-6f)
+                    unite(i, it->second);
+            }
+            struct Piece
+            {
+                Vector3 lo{1e9f, 1e9f, 1e9f}, hi{-1e9f, -1e9f, -1e9f};
+                int count = 0;
+            };
+            std::unordered_map<int, Piece> pieces;
+            for (int i = 0; i < n; i++)
+            {
+                if (!wheel[i])
+                    continue;
+                Piece& pc = pieces[find(i)];
+                const Vector3 q = shape->Pos(i);
+                for (int k = 0; k < 3; k++)
+                    pc.lo[k] = std::min(pc.lo[k], q[k]), pc.hi[k] = std::max(pc.hi[k], q[k]);
+                pc.count++;
+            }
+            struct Wheel
+            {
+                float cx, cy, cz, rad;
+            };
+            std::vector<Wheel> wheels;
+            std::unordered_map<int, Wheel> pieceWheel;
+            for (auto& [root, pc] : pieces)
+            {
+                const float dx = pc.hi[0] - pc.lo[0], dy = pc.hi[1] - pc.lo[1], dz = pc.hi[2] - pc.lo[2];
+                if (pc.count < 4 || dy < 0.1f || std::fabs(dy - dz) > 0.25f * std::max(dy, dz) || dx > 0.9f * dy)
+                    continue; // (not round: a track, a fender)
+                pieceWheel[root] = {0.5f * (pc.lo[0] + pc.hi[0]), 0.5f * (pc.lo[1] + pc.hi[1]), 0.5f * (pc.lo[2] + pc.hi[2]),
+                                    0.5f * std::max(dy, dz)};
+            }
+            // (a hub's or a disc's piece measured by the biggest round piece
+            // about the same middle: its wheel)
+            for (auto& [root, w] : pieceWheel)
+            {
+                Wheel best = w;
+                for (const auto& [r2, o] : pieceWheel)
+                {
+                    if (o.rad > best.rad && std::fabs(o.cy - w.cy) < 0.15f * o.rad && std::fabs(o.cz - w.cz) < 0.15f * o.rad &&
+                        std::fabs(o.cx - w.cx) < o.rad)
+                        best = o;
+                }
+                wheels.push_back(best);
+                w = best;
+            }
+            int onWheels = 0;
+            for (int i = 0; i < n; i++)
+            {
+                if (!wheel[i])
+                    continue;
+                auto it = pieceWheel.find(find(i));
+                if (it == pieceWheel.end())
+                    continue;
+                if (shape->_snowBody.empty())
+                    shape->_snowBody.assign(static_cast<size_t>(n) * 4, 0.0f);
+                const Vector3 q = shape->Pos(i);
+                float* b = &shape->_snowBody[static_cast<size_t>(i) * 4];
+                b[0] = (q[1] - it->second.cy) / it->second.rad;
+                b[1] = (q[2] - it->second.cz) / it->second.rad;
+                b[2] = 0;
+                b[3] = 5; // (a wheel's point)
+                onWheels++;
+            }
+            shape->_snowWheel.assign(n, -1.0f);
+            for (int i = 0; i < n; i++)
+            {
+                if (!shape->_snowBody.empty() && shape->_snowBody[static_cast<size_t>(i) * 4 + 3] > 4.5f)
+                    shape->_snowWheel[i] = 1; // (counted in the log)
+            }
+            (void)onWheels;
+        }
+        shape->_snowInside.assign(n, 0);
+        for (int i = 0; i < n; i++)
+        {
+            // (under its own roof: inside unless it sees nearly all the rest of
+            // the sky, a dashboard's top under a cab's roof with open windows)
+            if (!wheel[i] && faced[i] > 0 && seen[i] < (roofed[i] ? 0.8f : 0.45f) * faced[i])
+                shape->_snowInside[i] = 1, marked++;
+        }
+        total += n;
+    }
+    LOG_INFO(Graphics, "Snow: '{}' {} of {} vertices inside", lShape->GetName() ? (const char*)lShape->GetName() : "-", marked,
+             total);
+    ComputeSnowRest(lShape);
+}
+
+void ComputeSnowRest(LODShape* lShape, bool held)
+{
+    if (!lShape)
+        return;
+    for (int l = 0; l < lShape->NLevels(); l++)
+    {
+        const float res = lShape->Resolution(l);
+        if (res >= 1300.0f || (res >= 900.0f && res < 1000.0f))
+            continue;
+        Shape* shape = lShape->Level(l);
+        if (!shape || shape->NPos() == 0 || !shape->_snowRest.empty())
+            continue;
+        const int n = shape->NPos();
+        float bottom = shape->Pos(0).Y();
+        for (int i = 1; i < n; i++)
+            bottom = std::min(bottom, shape->Pos(i).Y());
+        const bool inside = shape->_snowInside.size() >= static_cast<size_t>(n);
+        shape->_snowRest.resize(static_cast<size_t>(n) * 4);
+        for (int i = 0; i < n; i++)
+        {
+            float* r = &shape->_snowRest[static_cast<size_t>(i) * 4];
+            r[0] = 1;
+            r[1] = -shape->Norm(i).Y(); // (the engine's normals point in)
+            r[2] = held ? 10.0f : shape->Pos(i).Y() - bottom; // (what is held: never down at the boots)
+            // (w: 1 inside; a wheel's point -(0.01 + how far out from its middle))
+            const bool wheelInfo = shape->_snowWheel.size() >= static_cast<size_t>(n) && shape->_snowWheel[i] >= 0;
+            r[3] = inside && shape->_snowInside[i] ? 1.0f : 0.0f;
+            (void)wheelInfo;
+        }
+        // GPDBG_SEASON: what the snow has to go by, per LOD
+        static const bool dbg = std::getenv("GPDBG_SEASON") != nullptr;
+        if (dbg)
+        {
+            int upCount = 0, lowCount = 0, wheelCount = 0;
+            for (int i = 0; i < n; i++)
+            {
+                wheelCount += shape->_snowWheel.size() > static_cast<size_t>(i) && shape->_snowWheel[i] > 0 ? 1 : 0;
+                upCount += shape->_snowRest[static_cast<size_t>(i) * 4 + 1] > 0.6f ? 1 : 0;
+                lowCount += shape->_snowRest[static_cast<size_t>(i) * 4 + 2] < 0.3f ? 1 : 0;
+            }
+            LOG_INFO(Graphics, "Snow rest: '{}' lod {} res {}: {} vertices, {} facing up, {} low, {} on wheels, height {:.2f}",
+                     lShape->GetName() ? (const char*)lShape->GetName() : "-", l, res, n, upCount, lowCount, wheelCount,
+                     lShape->Level(l)->Max().Y() - bottom);
+        }
+    }
 }
 
 // Some converted models (all the Ghost Recon soldiers and weapons) come with

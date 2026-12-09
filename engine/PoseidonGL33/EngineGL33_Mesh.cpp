@@ -154,6 +154,8 @@ void EngineGL33::PrepareMeshTLImpl(const FrameState& frame, const Matrix4& model
     // the season's colours: what is drawn (its sections use it as they are drawn)
     memcpy(_seasonMesh, _drawSeason, sizeof(_seasonMesh));
     memcpy(_snowMesh, _drawSnow, sizeof(_snowMesh));
+    memcpy(_snowMoveMesh, _drawSnowMove, sizeof(_snowMoveMesh));
+    memcpy(_snowDirtMesh, _drawSnowDirt, sizeof(_snowDirtMesh));
     UploadSeason();
     // FLIR: what is drawn, its heat
     const bool thermalOn = ThermalScene();
@@ -194,6 +196,24 @@ void EngineGL33::UploadSeason()
     {
         memcpy(sentSnowObj, _snowMesh, sizeof(_snowMesh));
         UploadPSConstant(PSConstants::SlotSnowObj, _snowMesh);
+    }
+    // men and vehicles: late in the winter, their own snow and dirt
+    const float snow2[4] = {s.topGone, s.slush, s.mud, s.stormStart ? 1.0f : 0.0f};
+    static float sentSnow2[4] = {-1, -1, -1, -1}, sentMove[4] = {-1, -1, -1, -1}, sentDirt[4] = {-1, -1, -1, -1};
+    if (memcmp(snow2, sentSnow2, sizeof(snow2)) != 0)
+    {
+        memcpy(sentSnow2, snow2, sizeof(snow2));
+        UploadPSConstant(PSConstants::SlotSeasonSnow2, snow2);
+    }
+    if (memcmp(_snowMoveMesh, sentMove, sizeof(sentMove)) != 0)
+    {
+        memcpy(sentMove, _snowMoveMesh, sizeof(sentMove));
+        UploadPSConstant(PSConstants::SlotSnowMove, _snowMoveMesh);
+    }
+    if (memcmp(_snowDirtMesh, sentDirt, sizeof(sentDirt)) != 0)
+    {
+        memcpy(sentDirt, _snowDirtMesh, sizeof(sentDirt));
+        UploadPSConstant(PSConstants::SlotSnowDirt, _snowDirtMesh);
     }
 }
 

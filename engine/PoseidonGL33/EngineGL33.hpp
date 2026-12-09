@@ -90,7 +90,10 @@ struct alignas(16) PSConstants
         SlotSeasonScene = 31, // the seasons' colours: {leaves turned, leaves gone, spring green, grass browned}
         SlotSeasonObj = 32,   // what is drawn: {kind of tree, its own number, how its green browns, needles}
         SlotSeasonSnow = 33,  // the snow: {lying, melting now, the spring thaw, on}
-        SlotSnowObj = 34      // what is drawn: {takes snow, bottom, top, kind}
+        SlotSnowObj = 34,     // what is drawn: {takes snow, bottom, top, kind}
+        SlotSnowDirt = 35,    // a man's or vehicle's dirt
+        SlotSeasonSnow2 = 36, // men and vehicles late in the winter: {tops gone, slush, mud, storm at start}
+        SlotSnowMove = 37     // a man's or vehicle's snow: {at the start, settled since}
     };
 
     float fogColor[4] = {0, 0, 0, 1};
@@ -1020,6 +1023,7 @@ class EngineGL33 : public Engine
     // texture bound a conifer's needles; uploaded (c31, c32) when they change
     float _seasonMesh[3] = {0, 0, 0.45f};
     float _snowMesh[4] = {1, 0, 0, 0}; // (its _drawSnow, kept as it is prepared)
+    float _snowMoveMesh[4] = {0, 0, 0, 0}, _snowDirtMesh[4] = {0, 0, 0, 0};
     float _seasonNeedles = 0;
     void UploadSeason();
     void UploadVSMaterialConstants(const Poseidon::TLMaterial& mat, bool sunEnabled);

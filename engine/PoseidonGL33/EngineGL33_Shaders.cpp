@@ -55,6 +55,8 @@ out float vFogTC;
 out vec3 vWorldRel;
 out vec3 vNormalW;  // (the snow: none on screen draws)
 out vec3 vWorldAbs;
+out vec4 vSnowRest;
+out vec4 vSnowBody;
 
 void main() {
     float w = 1.0 / aRhw;
@@ -70,6 +72,8 @@ void main() {
     vWorldRel = vec3(0.0); // screen draws are never shadow-mapped
     vNormalW = vec3(0.0);
     vWorldAbs = vec3(0.0);
+    vSnowRest = vec4(0.0);
+    vSnowBody = vec4(0.0);
 }
 )";
 
@@ -119,6 +123,10 @@ layout(std140) uniform WorldInstances {
 layout(location = 0) in vec3 pos;
 layout(location = 1) in vec3 normal;
 layout(location = 2) in vec2 uv;
+// (men and vehicles: the snow's data from the model as made, ShapeLOD
+// ComputeSnowRest and SnowBody.cpp; unbound: (0, 0, 0, 1))
+layout(location = 3) in vec4 aSnowRest;
+layout(location = 4) in vec4 aSnowBody;
 
 out vec4 vColor;
 out vec4 vSpecColor;
@@ -128,6 +136,8 @@ out float vFogTC;
 out vec3 vWorldRel;
 out vec3 vNormalW;  // the snow (Season.hpp): which way it faces, where it is in the world
 out vec3 vWorldAbs;
+out vec4 vSnowRest;
+out vec4 vSnowBody;
 
 void main() {
     vec4 worldPos    = worldArr[gl_InstanceID] * vec4(pos, 1.0);
@@ -164,6 +174,8 @@ void main() {
     vWorldRel        = worldPos.xyz; // camera-relative world pos for cascade shadow lookup
     vNormalW         = worldNormal;
     vWorldAbs        = worldPos.xyz + swayCamera.xyz;
+    vSnowRest        = aSnowRest;
+    vSnowBody        = aSnowBody;
 
     float NdotL = max(0.0, dot(worldNormal, -sunDir.xyz));
     vec4 litColor;
@@ -268,7 +280,10 @@ layout(std140) uniform PSConstants {
     vec4 seasonScene;  // c31: the seasons: {leaves turned, leaves gone, spring green, grass browned}
     vec4 seasonObj;    // c32: what is drawn: {kind of tree, its own number, how its green browns, needles}
     vec4 seasonSnow;   // c33: the snow: {lying 0..1, melting now, the spring thaw, on}
-    vec4 snowObj;      // c34: what is drawn: {takes snow, its bottom (world y), its top, 0 ground 1 plant 2 object}
+    vec4 snowObj;      // c34: what is drawn: {takes snow, its bottom (world y), its top, 0 ground 1 plant 2 object, 3 man, 4 vehicle}
+    vec4 snowDirt;     // c35: a man's {snow lying, kneeling, mud lying, kneeling}; a vehicle's {mud, 0, 0, 0}
+    vec4 seasonSnow2;  // c36: men and vehicles late in the winter: {tops' snow gone, slush, mud, a snowstorm at the start}
+    vec4 snowMove;     // c37: a man's or vehicle's snow: {at the mission's start, settled since}
 };
 
 uniform sampler2D tex0;
@@ -283,6 +298,8 @@ uniform sampler2DArray shadowMap; // unit 2 — cascade depth-map array (unused 
 in vec3 vWorldRel;
 in vec3 vNormalW;
 in vec3 vWorldAbs;
+in vec4 vSnowRest; // (men and vehicles: the model's own snow data, attribute 3)
+in vec4 vSnowBody; // (attribute 4)
 
 out vec4 fragColor;
 
@@ -370,8 +387,129 @@ float GpSnowNoise(vec2 p) {
     float c = GpSeasonHash(i + vec2(0.0, 1.0)), d = GpSeasonHash(i + vec2(1.0, 1.0));
     return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
 }
+// Snow on men and vehicles (seasons port step 3, from the graphics build, Yev
+// 12-09): by the model's own data (vSnowRest: 1 + his back or 5 his head,
+// how much it faces up on the model as made, height above its bottom (10+
+// what a man holds), inside; vSnowBody: his knees, elbows, hips, 4 + arm, or
+// a wheel's offset from its middle with w 5), so it stays on the same parts
+// however he is posed or the vehicle tilts. The snow it had at the mission's
+// start (snowMove.x), more on its top while it stood still in falling snow
+// (snowMove.y); its lowest part caked (boots, wheels, tracks), going to slush
+// and mud late in the winter (seasonSnow2); his face and what he holds clean
+// unless the mission began in a snowstorm.
+float gpSnowLow = 0.0;
+float GpSnowMoving(vec2 uv, float lum, vec3 n) {
+    bool man = snowObj.w < 3.5;
+    float S = snowMove.x;
+    float accum = snowMove.y;
+    float Slow = max(S, 0.45 * seasonSnow2.z);
+    float snowK = man ? mix(0.45, 1.0, clamp(S + accum, 0.0, 1.0)) : 1.0;
+    if (max(S, Slow) + accum <= 0.002) return 0.0;
+    bool rest = vSnowRest.x > 0.5;
+    float inside = rest ? clamp(vSnowRest.w, 0.0, 1.0) : 0.0;
+    if (inside > 0.99) return 0.0;
+    vec2 q = uv * 9.0;
+    float nz = GpSnowNoise(q * 0.35) * 0.6 + GpSnowNoise(q * 2.7 + 3.0) * 0.4;
+    float up = n.y;
+    float restUp = vSnowRest.y;
+    float Sup = min(1.0, S + accum);
+    float thr = mix(0.80, 0.42, Sup);
+    float slope = smoothstep(thr - 0.05, thr + 0.07, up + (nz - 0.5) * 0.14);
+    if (rest) {
+        float St = S * (1.0 - seasonSnow2.x);
+        float thrS = man ? mix(0.62, 0.22, St) : mix(0.80, 0.42, St);
+        float soft = man ? 0.22 : 0.06;
+        float upR = restUp;
+        float armR = 0.0;
+        if (man) {
+            float flag = vSnowRest.x;
+            bool held = vSnowRest.z > 9.5;
+            float headK = smoothstep(2.1, 4.9, flag);
+            if (held) headK = 1.0;
+            if (headK > 0.0) {
+                snowK *= 1.0 - headK * (seasonSnow2.w < 0.5 ? 1.0 : 0.7);
+                if (snowK <= 0.0) return 0.0;
+            }
+            upR = max(upR, clamp(min(flag, 2.0) - 1.0, 0.0, 1.0) * 0.6 * (1.0 - headK));
+            armR = vSnowBody.w > 3.5 ? clamp(vSnowBody.w - 4.0, 0.0, 1.0) : 0.0;
+        }
+        slope = St > 0.002 ? smoothstep(thrS - soft, thrS + soft, upR + (nz - 0.5) * (man ? 0.3 : 0.14)) : 0.0;
+        if (man) {
+            slope *= mix(0.45, 1.0, smoothstep(0.35, 0.9, upR)) * mix(0.7, 1.0, nz);
+            slope = mix(slope, smoothstep(thrS, thrS + 0.3, up + (nz - 0.5) * 0.3) * 0.35, armR);
+        }
+        if (accum > 0.0) {
+            float SA = min(1.0, St + accum * 1.5);
+            float thrA = man ? mix(0.62, 0.22, SA) : mix(0.80, 0.42, SA);
+            slope = max(slope, smoothstep(thrA - soft, thrA + soft, mix(upR, up * 0.35, armR) + (nz - 0.5) * 0.14) * smoothstep(0.0, 0.15, accum));
+        }
+    }
+    // its lowest part caked whichever way it faces (boots; wheels, tracks, skirts)
+    {
+        float rubber = 1.0 - smoothstep(0.12, 0.35, lum);
+        float wheelR = rest && !man && vSnowBody.w > 4.5 ? min(length(vSnowBody.xy), 1.0) : -1.0;
+        if (wheelR >= 0.0) rubber = smoothstep(0.62, 0.92, wheelR + (nz - 0.5) * 0.14);
+        float top = man ? 0.06 + 0.12 * min(1.0, Slow + accum) : mix(0.28, 1.15, rubber);
+        float above = rest ? vSnowRest.z : vWorldAbs.y - snowObj.y;
+        float low = wheelR >= 0.0 ? mix(0.45, 1.0, rubber) : 1.0 - smoothstep(top, top + (man ? 0.15 : 0.35), above);
+        float fine = GpSnowNoise(uv * 41.0 + 5.0);
+        float caked = man ? low * smoothstep(0.3, 0.65, nz * 0.6 + fine * 0.4 + Slow * 0.25) * mix(0.75, 1.0, Slow) / max(snowK, 0.45)
+                          : low * smoothstep(0.5, 0.8, nz * 0.6 + fine * 0.4 + Slow * 0.15 + rubber * 0.3) * mix(wheelR >= 0.0 ? 0.35 : 0.2, 0.8, rubber);
+        gpSnowLow = caked * low / max(caked * low + slope * (1.0 - low), 1e-4);
+        slope = mix(slope, caked, low);
+    }
+    float depth = smoothstep(0.0, 0.3, max(Sup, Slow) * 1.25 + (nz - 0.5) * 0.5 - (lum - 0.4) * 0.25);
+    return clamp(slope * depth * snowK * (1.0 - inside), 0.0, 1.0);
+}
+// mud: dark wet earth, the texture's grain a little through it
+vec3 GpMudColour(vec3 tex, vec2 uv) {
+    float g = GpSnowNoise(uv * 31.0 + 7.0);
+    return vec3(0.25, 0.20, 0.14) * (0.75 + 0.35 * g) * (0.9 + 0.2 * dot(tex, vec3(0.30, 0.59, 0.11)));
+}
+// a man's dirt from lying and kneeling, a military vehicle's mud low down
+// (snowDirt): {snow, mud, wet} 0..1
+vec3 GpBodyDirt(vec2 uv, float lum) {
+    if (seasonSnow.w < 0.5 || thermal.y > 0.5 || snowObj.x < 0.5 || snowObj.w < 2.5 || vSnowRest.x < 0.5) return vec3(0.0);
+    if (dot(vWorldRel, vWorldRel) <= 0.0) return vec3(0.0);
+    if (vSnowRest.w > 0.99) return vec3(0.0); // (a vehicle's insides)
+    float nz = GpSnowNoise(uv * 3.2) * 0.6 + GpSnowNoise(uv * 23.0 + 3.0) * 0.4;
+    if (snowObj.w < 3.5) {
+        if (vSnowBody.w < 1.5) return vec3(0.0);
+        float hip = vSnowBody.w < 3.5 ? clamp(vSnowBody.w - 2.0, 0.0, 1.0) : 0.0;
+        float lyingR = max(max(vSnowBody.x, vSnowBody.y), max(vSnowBody.z * 0.9, hip * 0.5));
+        float kneelR = max(vSnowBody.y, vSnowBody.x * 0.2);
+        float r = max(lyingR, kneelR);
+        if (r < 0.02) return vec3(0.0);
+        float v = r * 0.65 + nz * 0.45;
+        vec2 amt = vec2(max(snowDirt.x * lyingR, snowDirt.y * kneelR) / max(r, 0.02),
+                        max(snowDirt.z * lyingR, snowDirt.w * kneelR) / max(r, 0.02));
+        vec2 cov = vec2(smoothstep(1.05 - amt.x * 0.6, 1.3 - amt.x * 0.6, v) * step(0.01, amt.x),
+                        smoothstep(1.05 - amt.y * 0.6, 1.3 - amt.y * 0.6, v) * step(0.01, amt.y));
+        cov.x *= 1.0 - 0.5 * max(seasonSnow2.y, seasonSnow2.z);
+        return vec3(cov * smoothstep(0.08, 0.4, r) * 0.6, 0.0);
+    }
+    float wheelR = vSnowBody.w > 4.5 ? min(length(vSnowBody.xy), 1.0) : -1.0;
+    float ring = wheelR >= 0.0 ? smoothstep(0.5, 0.62, wheelR) * (1.0 - smoothstep(0.74, 0.86, wheelR)) : 0.0;
+    float thawWet = max(seasonSnow2.y, seasonSnow2.z);
+    if (snowDirt.x <= 0.0) return vec3(0.0, 0.0, ring * thawWet * 0.8);
+    float rubber = wheelR >= 0.0 ? smoothstep(0.62, 0.92, wheelR + (nz - 0.5) * 0.14) : 1.0 - smoothstep(0.12, 0.35, lum);
+    float top = mix(0.28, 1.2, rubber);
+    float low = wheelR >= 0.0 ? mix(0.45, 1.0, rubber) : 1.0 - smoothstep(top, top + 0.4, vSnowRest.z);
+    float fine = GpSnowNoise(uv * 41.0 + 9.0);
+    float m = low * smoothstep(0.45, 0.75, nz * 0.6 + fine * 0.4 + snowDirt.x * 0.25 + rubber * 0.2) * mix(wheelR >= 0.0 ? 0.35 : 0.2, 0.9, rubber);
+    if (wheelR < 0.0) m *= 1.0 - smoothstep(0.55, 0.85, vSnowRest.y) * smoothstep(0.5, 0.9, vSnowRest.z);
+    m = clamp(m * min(1.0, snowDirt.x * 1.4), 0.0, 1.0);
+    float wet = wheelR >= 0.0 ? max(ring * min(1.0, snowDirt.x * 1.4), ring * thawWet) * 0.8
+                              : (1.0 - smoothstep(top + 0.05, top + 0.55, vSnowRest.z)) * (1.0 - m) * min(1.0, snowDirt.x * 1.4) * 0.6;
+    return vec3(0.0, m, wet);
+}
 float GpSnowCover(vec2 uv, float lum) {
     float S = seasonSnow.x;
+    if (snowObj.w > 2.5) {
+        if (seasonSnow.w < 0.5 || snowObj.x < 0.5 || thermal.y > 0.5) return 0.0;
+        if (dot(vNormalW, vNormalW) < 0.25 || dot(vWorldRel, vWorldRel) <= 0.0) return 0.0;
+        return GpSnowMoving(uv, lum, normalize(vNormalW));
+    }
     if (seasonSnow.w < 0.5 || snowObj.x < 0.5 || S <= 0.002 || thermal.y > 0.5) return 0.0;
     if (dot(vNormalW, vNormalW) < 0.25 || dot(vWorldRel, vWorldRel) <= 0.0) return 0.0;
     vec3 n = normalize(vNormalW);
@@ -409,6 +547,17 @@ float GpSnowCover(vec2 uv, float lum) {
 // faintly through it
 vec3 GpSnowColour(vec3 tex) {
     vec3 sn = vec3(0.90, 0.92, 0.96) * (0.93 + 0.14 * dot(tex, vec3(0.30, 0.59, 0.11)));
+    if (snowObj.w > 2.5) {
+        // (men and vehicles late in the winter: on top wet snow, low down slush then mud)
+        float slushK = clamp(seasonSnow2.y * 1.6, 0.0, 1.0);
+        vec3 top = mix(sn, sn * vec3(0.80, 0.81, 0.82), slushK);
+        if (seasonSnow2.y + seasonSnow2.z > 0.0 && gpSnowLow > 0.0) {
+            float g = dot(tex, vec3(0.30, 0.59, 0.11));
+            vec3 c = mix(sn, vec3(0.50, 0.47, 0.42) * (0.9 + 0.2 * g), slushK);
+            return mix(top, mix(c, vec3(0.25, 0.20, 0.14) * (0.8 + 0.3 * g), smoothstep(0.0, 0.3, seasonSnow2.z)), gpSnowLow);
+        }
+        return top;
+    }
     return mix(sn, sn * vec3(0.78, 0.79, 0.80), seasonSnow.y * 0.6);
 }
 void main() {
@@ -425,7 +574,12 @@ void main() {
     vec4 r0 = vColor * t0s;
     r0 *= constColor; // per-object IsColored tint (opacity + fade); white = no-op
     {
-        float sc = GpSnowCover(vUV0, dot(t0s.rgb, vec3(0.30, 0.59, 0.11))); // (the snow lying)
+        float lum = dot(t0s.rgb, vec3(0.30, 0.59, 0.11));
+        float sc = GpSnowCover(vUV0, lum); // (the snow lying)
+        vec3 dirt = GpBodyDirt(vUV0, lum); // (a man's knees and elbows, a vehicle's mud)
+        if (dirt.z > 0.0) r0.rgb *= 1.0 - 0.3 * dirt.z; // (wet: darker)
+        if (dirt.y > 0.0) r0.rgb = mix(r0.rgb, vColor.rgb * constColor.rgb * GpMudColour(t0s.rgb, vUV0), dirt.y);
+        sc = max(sc, dirt.x);
         if (sc > 0.0) r0.rgb = mix(r0.rgb, vColor.rgb * constColor.rgb * GpSnowColour(t0s.rgb), sc);
     }
     r0.rgb += vSpecColor.rgb;
@@ -556,7 +710,10 @@ layout(std140) uniform PSConstants {
     vec4 seasonScene;  // c31: the seasons: {leaves turned, leaves gone, spring green, grass browned}
     vec4 seasonObj;    // c32: what is drawn: {kind of tree, its own number, how its green browns, needles}
     vec4 seasonSnow;   // c33: the snow: {lying 0..1, melting now, the spring thaw, on}
-    vec4 snowObj;      // c34: what is drawn: {takes snow, its bottom (world y), its top, 0 ground 1 plant 2 object}
+    vec4 snowObj;      // c34: what is drawn: {takes snow, its bottom (world y), its top, 0 ground 1 plant 2 object, 3 man, 4 vehicle}
+    vec4 snowDirt;     // c35: a man's {snow lying, kneeling, mud lying, kneeling}; a vehicle's {mud, 0, 0, 0}
+    vec4 seasonSnow2;  // c36: men and vehicles late in the winter: {tops' snow gone, slush, mud, a snowstorm at the start}
+    vec4 snowMove;     // c37: a man's or vehicle's snow: {at the mission's start, settled since}
 };
 
 uniform sampler2D tex0;
@@ -572,6 +729,8 @@ uniform sampler2DArray shadowMap; // unit 2 — cascade depth-map array (unused 
 in vec3 vWorldRel;
 in vec3 vNormalW;
 in vec3 vWorldAbs;
+in vec4 vSnowRest; // (men and vehicles: the model's own snow data, attribute 3)
+in vec4 vSnowBody; // (attribute 4)
 
 out vec4 fragColor;
 
@@ -659,8 +818,129 @@ float GpSnowNoise(vec2 p) {
     float c = GpSeasonHash(i + vec2(0.0, 1.0)), d = GpSeasonHash(i + vec2(1.0, 1.0));
     return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
 }
+// Snow on men and vehicles (seasons port step 3, from the graphics build, Yev
+// 12-09): by the model's own data (vSnowRest: 1 + his back or 5 his head,
+// how much it faces up on the model as made, height above its bottom (10+
+// what a man holds), inside; vSnowBody: his knees, elbows, hips, 4 + arm, or
+// a wheel's offset from its middle with w 5), so it stays on the same parts
+// however he is posed or the vehicle tilts. The snow it had at the mission's
+// start (snowMove.x), more on its top while it stood still in falling snow
+// (snowMove.y); its lowest part caked (boots, wheels, tracks), going to slush
+// and mud late in the winter (seasonSnow2); his face and what he holds clean
+// unless the mission began in a snowstorm.
+float gpSnowLow = 0.0;
+float GpSnowMoving(vec2 uv, float lum, vec3 n) {
+    bool man = snowObj.w < 3.5;
+    float S = snowMove.x;
+    float accum = snowMove.y;
+    float Slow = max(S, 0.45 * seasonSnow2.z);
+    float snowK = man ? mix(0.45, 1.0, clamp(S + accum, 0.0, 1.0)) : 1.0;
+    if (max(S, Slow) + accum <= 0.002) return 0.0;
+    bool rest = vSnowRest.x > 0.5;
+    float inside = rest ? clamp(vSnowRest.w, 0.0, 1.0) : 0.0;
+    if (inside > 0.99) return 0.0;
+    vec2 q = uv * 9.0;
+    float nz = GpSnowNoise(q * 0.35) * 0.6 + GpSnowNoise(q * 2.7 + 3.0) * 0.4;
+    float up = n.y;
+    float restUp = vSnowRest.y;
+    float Sup = min(1.0, S + accum);
+    float thr = mix(0.80, 0.42, Sup);
+    float slope = smoothstep(thr - 0.05, thr + 0.07, up + (nz - 0.5) * 0.14);
+    if (rest) {
+        float St = S * (1.0 - seasonSnow2.x);
+        float thrS = man ? mix(0.62, 0.22, St) : mix(0.80, 0.42, St);
+        float soft = man ? 0.22 : 0.06;
+        float upR = restUp;
+        float armR = 0.0;
+        if (man) {
+            float flag = vSnowRest.x;
+            bool held = vSnowRest.z > 9.5;
+            float headK = smoothstep(2.1, 4.9, flag);
+            if (held) headK = 1.0;
+            if (headK > 0.0) {
+                snowK *= 1.0 - headK * (seasonSnow2.w < 0.5 ? 1.0 : 0.7);
+                if (snowK <= 0.0) return 0.0;
+            }
+            upR = max(upR, clamp(min(flag, 2.0) - 1.0, 0.0, 1.0) * 0.6 * (1.0 - headK));
+            armR = vSnowBody.w > 3.5 ? clamp(vSnowBody.w - 4.0, 0.0, 1.0) : 0.0;
+        }
+        slope = St > 0.002 ? smoothstep(thrS - soft, thrS + soft, upR + (nz - 0.5) * (man ? 0.3 : 0.14)) : 0.0;
+        if (man) {
+            slope *= mix(0.45, 1.0, smoothstep(0.35, 0.9, upR)) * mix(0.7, 1.0, nz);
+            slope = mix(slope, smoothstep(thrS, thrS + 0.3, up + (nz - 0.5) * 0.3) * 0.35, armR);
+        }
+        if (accum > 0.0) {
+            float SA = min(1.0, St + accum * 1.5);
+            float thrA = man ? mix(0.62, 0.22, SA) : mix(0.80, 0.42, SA);
+            slope = max(slope, smoothstep(thrA - soft, thrA + soft, mix(upR, up * 0.35, armR) + (nz - 0.5) * 0.14) * smoothstep(0.0, 0.15, accum));
+        }
+    }
+    // its lowest part caked whichever way it faces (boots; wheels, tracks, skirts)
+    {
+        float rubber = 1.0 - smoothstep(0.12, 0.35, lum);
+        float wheelR = rest && !man && vSnowBody.w > 4.5 ? min(length(vSnowBody.xy), 1.0) : -1.0;
+        if (wheelR >= 0.0) rubber = smoothstep(0.62, 0.92, wheelR + (nz - 0.5) * 0.14);
+        float top = man ? 0.06 + 0.12 * min(1.0, Slow + accum) : mix(0.28, 1.15, rubber);
+        float above = rest ? vSnowRest.z : vWorldAbs.y - snowObj.y;
+        float low = wheelR >= 0.0 ? mix(0.45, 1.0, rubber) : 1.0 - smoothstep(top, top + (man ? 0.15 : 0.35), above);
+        float fine = GpSnowNoise(uv * 41.0 + 5.0);
+        float caked = man ? low * smoothstep(0.3, 0.65, nz * 0.6 + fine * 0.4 + Slow * 0.25) * mix(0.75, 1.0, Slow) / max(snowK, 0.45)
+                          : low * smoothstep(0.5, 0.8, nz * 0.6 + fine * 0.4 + Slow * 0.15 + rubber * 0.3) * mix(wheelR >= 0.0 ? 0.35 : 0.2, 0.8, rubber);
+        gpSnowLow = caked * low / max(caked * low + slope * (1.0 - low), 1e-4);
+        slope = mix(slope, caked, low);
+    }
+    float depth = smoothstep(0.0, 0.3, max(Sup, Slow) * 1.25 + (nz - 0.5) * 0.5 - (lum - 0.4) * 0.25);
+    return clamp(slope * depth * snowK * (1.0 - inside), 0.0, 1.0);
+}
+// mud: dark wet earth, the texture's grain a little through it
+vec3 GpMudColour(vec3 tex, vec2 uv) {
+    float g = GpSnowNoise(uv * 31.0 + 7.0);
+    return vec3(0.25, 0.20, 0.14) * (0.75 + 0.35 * g) * (0.9 + 0.2 * dot(tex, vec3(0.30, 0.59, 0.11)));
+}
+// a man's dirt from lying and kneeling, a military vehicle's mud low down
+// (snowDirt): {snow, mud, wet} 0..1
+vec3 GpBodyDirt(vec2 uv, float lum) {
+    if (seasonSnow.w < 0.5 || thermal.y > 0.5 || snowObj.x < 0.5 || snowObj.w < 2.5 || vSnowRest.x < 0.5) return vec3(0.0);
+    if (dot(vWorldRel, vWorldRel) <= 0.0) return vec3(0.0);
+    if (vSnowRest.w > 0.99) return vec3(0.0); // (a vehicle's insides)
+    float nz = GpSnowNoise(uv * 3.2) * 0.6 + GpSnowNoise(uv * 23.0 + 3.0) * 0.4;
+    if (snowObj.w < 3.5) {
+        if (vSnowBody.w < 1.5) return vec3(0.0);
+        float hip = vSnowBody.w < 3.5 ? clamp(vSnowBody.w - 2.0, 0.0, 1.0) : 0.0;
+        float lyingR = max(max(vSnowBody.x, vSnowBody.y), max(vSnowBody.z * 0.9, hip * 0.5));
+        float kneelR = max(vSnowBody.y, vSnowBody.x * 0.2);
+        float r = max(lyingR, kneelR);
+        if (r < 0.02) return vec3(0.0);
+        float v = r * 0.65 + nz * 0.45;
+        vec2 amt = vec2(max(snowDirt.x * lyingR, snowDirt.y * kneelR) / max(r, 0.02),
+                        max(snowDirt.z * lyingR, snowDirt.w * kneelR) / max(r, 0.02));
+        vec2 cov = vec2(smoothstep(1.05 - amt.x * 0.6, 1.3 - amt.x * 0.6, v) * step(0.01, amt.x),
+                        smoothstep(1.05 - amt.y * 0.6, 1.3 - amt.y * 0.6, v) * step(0.01, amt.y));
+        cov.x *= 1.0 - 0.5 * max(seasonSnow2.y, seasonSnow2.z);
+        return vec3(cov * smoothstep(0.08, 0.4, r) * 0.6, 0.0);
+    }
+    float wheelR = vSnowBody.w > 4.5 ? min(length(vSnowBody.xy), 1.0) : -1.0;
+    float ring = wheelR >= 0.0 ? smoothstep(0.5, 0.62, wheelR) * (1.0 - smoothstep(0.74, 0.86, wheelR)) : 0.0;
+    float thawWet = max(seasonSnow2.y, seasonSnow2.z);
+    if (snowDirt.x <= 0.0) return vec3(0.0, 0.0, ring * thawWet * 0.8);
+    float rubber = wheelR >= 0.0 ? smoothstep(0.62, 0.92, wheelR + (nz - 0.5) * 0.14) : 1.0 - smoothstep(0.12, 0.35, lum);
+    float top = mix(0.28, 1.2, rubber);
+    float low = wheelR >= 0.0 ? mix(0.45, 1.0, rubber) : 1.0 - smoothstep(top, top + 0.4, vSnowRest.z);
+    float fine = GpSnowNoise(uv * 41.0 + 9.0);
+    float m = low * smoothstep(0.45, 0.75, nz * 0.6 + fine * 0.4 + snowDirt.x * 0.25 + rubber * 0.2) * mix(wheelR >= 0.0 ? 0.35 : 0.2, 0.9, rubber);
+    if (wheelR < 0.0) m *= 1.0 - smoothstep(0.55, 0.85, vSnowRest.y) * smoothstep(0.5, 0.9, vSnowRest.z);
+    m = clamp(m * min(1.0, snowDirt.x * 1.4), 0.0, 1.0);
+    float wet = wheelR >= 0.0 ? max(ring * min(1.0, snowDirt.x * 1.4), ring * thawWet) * 0.8
+                              : (1.0 - smoothstep(top + 0.05, top + 0.55, vSnowRest.z)) * (1.0 - m) * min(1.0, snowDirt.x * 1.4) * 0.6;
+    return vec3(0.0, m, wet);
+}
 float GpSnowCover(vec2 uv, float lum) {
     float S = seasonSnow.x;
+    if (snowObj.w > 2.5) {
+        if (seasonSnow.w < 0.5 || snowObj.x < 0.5 || thermal.y > 0.5) return 0.0;
+        if (dot(vNormalW, vNormalW) < 0.25 || dot(vWorldRel, vWorldRel) <= 0.0) return 0.0;
+        return GpSnowMoving(uv, lum, normalize(vNormalW));
+    }
     if (seasonSnow.w < 0.5 || snowObj.x < 0.5 || S <= 0.002 || thermal.y > 0.5) return 0.0;
     if (dot(vNormalW, vNormalW) < 0.25 || dot(vWorldRel, vWorldRel) <= 0.0) return 0.0;
     vec3 n = normalize(vNormalW);
@@ -698,6 +978,17 @@ float GpSnowCover(vec2 uv, float lum) {
 // faintly through it
 vec3 GpSnowColour(vec3 tex) {
     vec3 sn = vec3(0.90, 0.92, 0.96) * (0.93 + 0.14 * dot(tex, vec3(0.30, 0.59, 0.11)));
+    if (snowObj.w > 2.5) {
+        // (men and vehicles late in the winter: on top wet snow, low down slush then mud)
+        float slushK = clamp(seasonSnow2.y * 1.6, 0.0, 1.0);
+        vec3 top = mix(sn, sn * vec3(0.80, 0.81, 0.82), slushK);
+        if (seasonSnow2.y + seasonSnow2.z > 0.0 && gpSnowLow > 0.0) {
+            float g = dot(tex, vec3(0.30, 0.59, 0.11));
+            vec3 c = mix(sn, vec3(0.50, 0.47, 0.42) * (0.9 + 0.2 * g), slushK);
+            return mix(top, mix(c, vec3(0.25, 0.20, 0.14) * (0.8 + 0.3 * g), smoothstep(0.0, 0.3, seasonSnow2.z)), gpSnowLow);
+        }
+        return top;
+    }
     return mix(sn, sn * vec3(0.78, 0.79, 0.80), seasonSnow.y * 0.6);
 }
 void main() {
@@ -840,7 +1131,10 @@ layout(std140) uniform PSConstants {
     vec4 seasonScene;  // c31: the seasons: {leaves turned, leaves gone, spring green, grass browned}
     vec4 seasonObj;    // c32: what is drawn: {kind of tree, its own number, how its green browns, needles}
     vec4 seasonSnow;   // c33: the snow: {lying 0..1, melting now, the spring thaw, on}
-    vec4 snowObj;      // c34: what is drawn: {takes snow, its bottom (world y), its top, 0 ground 1 plant 2 object}
+    vec4 snowObj;      // c34: what is drawn: {takes snow, its bottom (world y), its top, 0 ground 1 plant 2 object, 3 man, 4 vehicle}
+    vec4 snowDirt;     // c35: a man's {snow lying, kneeling, mud lying, kneeling}; a vehicle's {mud, 0, 0, 0}
+    vec4 seasonSnow2;  // c36: men and vehicles late in the winter: {tops' snow gone, slush, mud, a snowstorm at the start}
+    vec4 snowMove;     // c37: a man's or vehicle's snow: {at the mission's start, settled since}
 };
 
 uniform sampler2D tex0;
@@ -856,6 +1150,8 @@ uniform sampler2DArray shadowMap; // unit 2 — cascade depth-map array (unused 
 in vec3 vWorldRel;
 in vec3 vNormalW;
 in vec3 vWorldAbs;
+in vec4 vSnowRest; // (men and vehicles: the model's own snow data, attribute 3)
+in vec4 vSnowBody; // (attribute 4)
 
 out vec4 fragColor;
 
@@ -943,8 +1239,129 @@ float GpSnowNoise(vec2 p) {
     float c = GpSeasonHash(i + vec2(0.0, 1.0)), d = GpSeasonHash(i + vec2(1.0, 1.0));
     return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
 }
+// Snow on men and vehicles (seasons port step 3, from the graphics build, Yev
+// 12-09): by the model's own data (vSnowRest: 1 + his back or 5 his head,
+// how much it faces up on the model as made, height above its bottom (10+
+// what a man holds), inside; vSnowBody: his knees, elbows, hips, 4 + arm, or
+// a wheel's offset from its middle with w 5), so it stays on the same parts
+// however he is posed or the vehicle tilts. The snow it had at the mission's
+// start (snowMove.x), more on its top while it stood still in falling snow
+// (snowMove.y); its lowest part caked (boots, wheels, tracks), going to slush
+// and mud late in the winter (seasonSnow2); his face and what he holds clean
+// unless the mission began in a snowstorm.
+float gpSnowLow = 0.0;
+float GpSnowMoving(vec2 uv, float lum, vec3 n) {
+    bool man = snowObj.w < 3.5;
+    float S = snowMove.x;
+    float accum = snowMove.y;
+    float Slow = max(S, 0.45 * seasonSnow2.z);
+    float snowK = man ? mix(0.45, 1.0, clamp(S + accum, 0.0, 1.0)) : 1.0;
+    if (max(S, Slow) + accum <= 0.002) return 0.0;
+    bool rest = vSnowRest.x > 0.5;
+    float inside = rest ? clamp(vSnowRest.w, 0.0, 1.0) : 0.0;
+    if (inside > 0.99) return 0.0;
+    vec2 q = uv * 9.0;
+    float nz = GpSnowNoise(q * 0.35) * 0.6 + GpSnowNoise(q * 2.7 + 3.0) * 0.4;
+    float up = n.y;
+    float restUp = vSnowRest.y;
+    float Sup = min(1.0, S + accum);
+    float thr = mix(0.80, 0.42, Sup);
+    float slope = smoothstep(thr - 0.05, thr + 0.07, up + (nz - 0.5) * 0.14);
+    if (rest) {
+        float St = S * (1.0 - seasonSnow2.x);
+        float thrS = man ? mix(0.62, 0.22, St) : mix(0.80, 0.42, St);
+        float soft = man ? 0.22 : 0.06;
+        float upR = restUp;
+        float armR = 0.0;
+        if (man) {
+            float flag = vSnowRest.x;
+            bool held = vSnowRest.z > 9.5;
+            float headK = smoothstep(2.1, 4.9, flag);
+            if (held) headK = 1.0;
+            if (headK > 0.0) {
+                snowK *= 1.0 - headK * (seasonSnow2.w < 0.5 ? 1.0 : 0.7);
+                if (snowK <= 0.0) return 0.0;
+            }
+            upR = max(upR, clamp(min(flag, 2.0) - 1.0, 0.0, 1.0) * 0.6 * (1.0 - headK));
+            armR = vSnowBody.w > 3.5 ? clamp(vSnowBody.w - 4.0, 0.0, 1.0) : 0.0;
+        }
+        slope = St > 0.002 ? smoothstep(thrS - soft, thrS + soft, upR + (nz - 0.5) * (man ? 0.3 : 0.14)) : 0.0;
+        if (man) {
+            slope *= mix(0.45, 1.0, smoothstep(0.35, 0.9, upR)) * mix(0.7, 1.0, nz);
+            slope = mix(slope, smoothstep(thrS, thrS + 0.3, up + (nz - 0.5) * 0.3) * 0.35, armR);
+        }
+        if (accum > 0.0) {
+            float SA = min(1.0, St + accum * 1.5);
+            float thrA = man ? mix(0.62, 0.22, SA) : mix(0.80, 0.42, SA);
+            slope = max(slope, smoothstep(thrA - soft, thrA + soft, mix(upR, up * 0.35, armR) + (nz - 0.5) * 0.14) * smoothstep(0.0, 0.15, accum));
+        }
+    }
+    // its lowest part caked whichever way it faces (boots; wheels, tracks, skirts)
+    {
+        float rubber = 1.0 - smoothstep(0.12, 0.35, lum);
+        float wheelR = rest && !man && vSnowBody.w > 4.5 ? min(length(vSnowBody.xy), 1.0) : -1.0;
+        if (wheelR >= 0.0) rubber = smoothstep(0.62, 0.92, wheelR + (nz - 0.5) * 0.14);
+        float top = man ? 0.06 + 0.12 * min(1.0, Slow + accum) : mix(0.28, 1.15, rubber);
+        float above = rest ? vSnowRest.z : vWorldAbs.y - snowObj.y;
+        float low = wheelR >= 0.0 ? mix(0.45, 1.0, rubber) : 1.0 - smoothstep(top, top + (man ? 0.15 : 0.35), above);
+        float fine = GpSnowNoise(uv * 41.0 + 5.0);
+        float caked = man ? low * smoothstep(0.3, 0.65, nz * 0.6 + fine * 0.4 + Slow * 0.25) * mix(0.75, 1.0, Slow) / max(snowK, 0.45)
+                          : low * smoothstep(0.5, 0.8, nz * 0.6 + fine * 0.4 + Slow * 0.15 + rubber * 0.3) * mix(wheelR >= 0.0 ? 0.35 : 0.2, 0.8, rubber);
+        gpSnowLow = caked * low / max(caked * low + slope * (1.0 - low), 1e-4);
+        slope = mix(slope, caked, low);
+    }
+    float depth = smoothstep(0.0, 0.3, max(Sup, Slow) * 1.25 + (nz - 0.5) * 0.5 - (lum - 0.4) * 0.25);
+    return clamp(slope * depth * snowK * (1.0 - inside), 0.0, 1.0);
+}
+// mud: dark wet earth, the texture's grain a little through it
+vec3 GpMudColour(vec3 tex, vec2 uv) {
+    float g = GpSnowNoise(uv * 31.0 + 7.0);
+    return vec3(0.25, 0.20, 0.14) * (0.75 + 0.35 * g) * (0.9 + 0.2 * dot(tex, vec3(0.30, 0.59, 0.11)));
+}
+// a man's dirt from lying and kneeling, a military vehicle's mud low down
+// (snowDirt): {snow, mud, wet} 0..1
+vec3 GpBodyDirt(vec2 uv, float lum) {
+    if (seasonSnow.w < 0.5 || thermal.y > 0.5 || snowObj.x < 0.5 || snowObj.w < 2.5 || vSnowRest.x < 0.5) return vec3(0.0);
+    if (dot(vWorldRel, vWorldRel) <= 0.0) return vec3(0.0);
+    if (vSnowRest.w > 0.99) return vec3(0.0); // (a vehicle's insides)
+    float nz = GpSnowNoise(uv * 3.2) * 0.6 + GpSnowNoise(uv * 23.0 + 3.0) * 0.4;
+    if (snowObj.w < 3.5) {
+        if (vSnowBody.w < 1.5) return vec3(0.0);
+        float hip = vSnowBody.w < 3.5 ? clamp(vSnowBody.w - 2.0, 0.0, 1.0) : 0.0;
+        float lyingR = max(max(vSnowBody.x, vSnowBody.y), max(vSnowBody.z * 0.9, hip * 0.5));
+        float kneelR = max(vSnowBody.y, vSnowBody.x * 0.2);
+        float r = max(lyingR, kneelR);
+        if (r < 0.02) return vec3(0.0);
+        float v = r * 0.65 + nz * 0.45;
+        vec2 amt = vec2(max(snowDirt.x * lyingR, snowDirt.y * kneelR) / max(r, 0.02),
+                        max(snowDirt.z * lyingR, snowDirt.w * kneelR) / max(r, 0.02));
+        vec2 cov = vec2(smoothstep(1.05 - amt.x * 0.6, 1.3 - amt.x * 0.6, v) * step(0.01, amt.x),
+                        smoothstep(1.05 - amt.y * 0.6, 1.3 - amt.y * 0.6, v) * step(0.01, amt.y));
+        cov.x *= 1.0 - 0.5 * max(seasonSnow2.y, seasonSnow2.z);
+        return vec3(cov * smoothstep(0.08, 0.4, r) * 0.6, 0.0);
+    }
+    float wheelR = vSnowBody.w > 4.5 ? min(length(vSnowBody.xy), 1.0) : -1.0;
+    float ring = wheelR >= 0.0 ? smoothstep(0.5, 0.62, wheelR) * (1.0 - smoothstep(0.74, 0.86, wheelR)) : 0.0;
+    float thawWet = max(seasonSnow2.y, seasonSnow2.z);
+    if (snowDirt.x <= 0.0) return vec3(0.0, 0.0, ring * thawWet * 0.8);
+    float rubber = wheelR >= 0.0 ? smoothstep(0.62, 0.92, wheelR + (nz - 0.5) * 0.14) : 1.0 - smoothstep(0.12, 0.35, lum);
+    float top = mix(0.28, 1.2, rubber);
+    float low = wheelR >= 0.0 ? mix(0.45, 1.0, rubber) : 1.0 - smoothstep(top, top + 0.4, vSnowRest.z);
+    float fine = GpSnowNoise(uv * 41.0 + 9.0);
+    float m = low * smoothstep(0.45, 0.75, nz * 0.6 + fine * 0.4 + snowDirt.x * 0.25 + rubber * 0.2) * mix(wheelR >= 0.0 ? 0.35 : 0.2, 0.9, rubber);
+    if (wheelR < 0.0) m *= 1.0 - smoothstep(0.55, 0.85, vSnowRest.y) * smoothstep(0.5, 0.9, vSnowRest.z);
+    m = clamp(m * min(1.0, snowDirt.x * 1.4), 0.0, 1.0);
+    float wet = wheelR >= 0.0 ? max(ring * min(1.0, snowDirt.x * 1.4), ring * thawWet) * 0.8
+                              : (1.0 - smoothstep(top + 0.05, top + 0.55, vSnowRest.z)) * (1.0 - m) * min(1.0, snowDirt.x * 1.4) * 0.6;
+    return vec3(0.0, m, wet);
+}
 float GpSnowCover(vec2 uv, float lum) {
     float S = seasonSnow.x;
+    if (snowObj.w > 2.5) {
+        if (seasonSnow.w < 0.5 || snowObj.x < 0.5 || thermal.y > 0.5) return 0.0;
+        if (dot(vNormalW, vNormalW) < 0.25 || dot(vWorldRel, vWorldRel) <= 0.0) return 0.0;
+        return GpSnowMoving(uv, lum, normalize(vNormalW));
+    }
     if (seasonSnow.w < 0.5 || snowObj.x < 0.5 || S <= 0.002 || thermal.y > 0.5) return 0.0;
     if (dot(vNormalW, vNormalW) < 0.25 || dot(vWorldRel, vWorldRel) <= 0.0) return 0.0;
     vec3 n = normalize(vNormalW);
@@ -982,6 +1399,17 @@ float GpSnowCover(vec2 uv, float lum) {
 // faintly through it
 vec3 GpSnowColour(vec3 tex) {
     vec3 sn = vec3(0.90, 0.92, 0.96) * (0.93 + 0.14 * dot(tex, vec3(0.30, 0.59, 0.11)));
+    if (snowObj.w > 2.5) {
+        // (men and vehicles late in the winter: on top wet snow, low down slush then mud)
+        float slushK = clamp(seasonSnow2.y * 1.6, 0.0, 1.0);
+        vec3 top = mix(sn, sn * vec3(0.80, 0.81, 0.82), slushK);
+        if (seasonSnow2.y + seasonSnow2.z > 0.0 && gpSnowLow > 0.0) {
+            float g = dot(tex, vec3(0.30, 0.59, 0.11));
+            vec3 c = mix(sn, vec3(0.50, 0.47, 0.42) * (0.9 + 0.2 * g), slushK);
+            return mix(top, mix(c, vec3(0.25, 0.20, 0.14) * (0.8 + 0.3 * g), smoothstep(0.0, 0.3, seasonSnow2.z)), gpSnowLow);
+        }
+        return top;
+    }
     return mix(sn, sn * vec3(0.78, 0.79, 0.80), seasonSnow.y * 0.6);
 }
 void main() {
@@ -1299,7 +1727,7 @@ static GLuint LinkGLProgram(GLuint vs, GLuint fs, const char* name)
 }
 
 static float s_vsShadow[332] = {}; // 83 vec4 slots — through SlotLightVP (c66-c69), the sway's (c70-c76), the hot spots' (c77-c82)
-static float s_psShadow[140] = {}; // 35 vec4 slots (c28-c30 the cockpit screens, c31-c32 the seasons' colours, c33-c34 the snow) — c8-c23 cascadeVP[4], c24 splits, c25 ctl, c26 camFwd, c27 thermal
+static float s_psShadow[152] = {}; // 38 vec4 slots (c28-c30 the cockpit screens, c31-c32 the seasons' colours, c33-c37 the snow) — c8-c23 cascadeVP[4], c24 splits, c25 ctl, c26 camFwd, c27 thermal
 
 static GLuint s_vsUBO = 0;
 static GLuint s_worldUBO = 0;

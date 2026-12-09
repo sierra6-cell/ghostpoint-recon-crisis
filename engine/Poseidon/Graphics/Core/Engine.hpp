@@ -393,6 +393,19 @@ class Engine : public IGraphicsEngine
     {
         _drawSnow[0] = take, _drawSnow[1] = bottom, _drawSnow[2] = top, _drawSnow[3] = kind;
     }
+    // a man's or vehicle's own snow (kind 3 man, 4 vehicle): {its snow at the
+    // mission's start, settled since} and its dirt (a man's {snow lying,
+    // kneeling, mud lying, kneeling}; a vehicle's {mud, 0, 0, 0})
+    float _drawSnowMove[4] = {0, 0, 0, 0};
+    float _drawSnowDirt[4] = {0, 0, 0, 0};
+    void SetDrawSnowMove(float start, float settled)
+    {
+        _drawSnowMove[0] = start, _drawSnowMove[1] = settled;
+    }
+    void SetDrawSnowDirt(float a, float b, float c, float d)
+    {
+        _drawSnowDirt[0] = a, _drawSnowDirt[1] = b, _drawSnowDirt[2] = c, _drawSnowDirt[3] = d;
+    }
     void SetDrawSeason(float kind, float own, float grass)
     {
         _drawSeason[0] = kind, _drawSeason[1] = own, _drawSeason[2] = grass;
