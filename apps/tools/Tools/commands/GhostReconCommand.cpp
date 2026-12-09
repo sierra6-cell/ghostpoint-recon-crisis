@@ -2138,6 +2138,419 @@ void RunBlender(const fs::path& blend, const char* scriptText, const std::string
     }
 }
 
+// The crouched moves' lower back (Yev 12-09): Ghost Recon's crouch bends
+// SpineMid back off SpineLow by up to 30 degrees. The bend between them is
+// held to these (degrees; forward, back, to either side), and what is taken off
+// goes to the joints either side, SpineLow off the pelvis and SpineTop off
+// SpineMid, so that the chest, arms, head and rifle keep their pose: every bone
+// from SpineTop up is left as it was.
+constexpr float CrouchSpineForwardMax = 25.0f;
+constexpr float CrouchSpineBackMax = 12.0f;
+constexpr float CrouchSpineSideMax = 12.0f;
+
+namespace SpineClamp
+{
+using M3 = std::array<float, 9>; // column-major, as GR::Affine's 3x3
+inline float& At(M3& m, int r, int c)
+{
+    return m[c * 3 + r];
+}
+inline float At(const M3& m, int r, int c)
+{
+    return m[c * 3 + r];
+}
+inline M3 Of(const GR::Affine& a)
+{
+    M3 m;
+    std::copy(a.m, a.m + 9, m.begin());
+    return m;
+}
+inline M3 Mul(const M3& a, const M3& b)
+{
+    M3 o{};
+    for (int r = 0; r < 3; r++)
+        for (int c = 0; c < 3; c++)
+            At(o, r, c) = At(a, r, 0) * At(b, 0, c) + At(a, r, 1) * At(b, 1, c) + At(a, r, 2) * At(b, 2, c);
+    return o;
+}
+inline M3 T(const M3& a)
+{
+    M3 o{};
+    for (int r = 0; r < 3; r++)
+        for (int c = 0; c < 3; c++)
+            At(o, r, c) = At(a, c, r);
+    return o;
+}
+inline GR::Vec3 Apply(const M3& m, const GR::Vec3& v)
+{
+    return {At(m, 0, 0) * v.x + At(m, 0, 1) * v.y + At(m, 0, 2) * v.z,
+            At(m, 1, 0) * v.x + At(m, 1, 1) * v.y + At(m, 1, 2) * v.z,
+            At(m, 2, 0) * v.x + At(m, 2, 1) * v.y + At(m, 2, 2) * v.z};
+}
+inline GR::Vec3 Point(const GR::Affine& a, const GR::Vec3& v)
+{
+    const GR::Vec3 r = Apply(Of(a), v);
+    return {r.x + a.m[9], r.y + a.m[10], r.z + a.m[11]};
+}
+inline M3 AxisAngle(GR::Vec3 axis, float angle)
+{
+    const float len = std::sqrt(axis.x * axis.x + axis.y * axis.y + axis.z * axis.z);
+    M3 o{1, 0, 0, 0, 1, 0, 0, 0, 1};
+    if (len < 1e-8f || std::fabs(angle) < 1e-8f)
+        return o;
+    const float x = axis.x / len, y = axis.y / len, z = axis.z / len;
+    const float c = std::cos(angle), s = std::sin(angle), t = 1 - c;
+    At(o, 0, 0) = t * x * x + c;
+    At(o, 0, 1) = t * x * y - s * z;
+    At(o, 0, 2) = t * x * z + s * y;
+    At(o, 1, 0) = t * x * y + s * z;
+    At(o, 1, 1) = t * y * y + c;
+    At(o, 1, 2) = t * y * z - s * x;
+    At(o, 2, 0) = t * x * z - s * y;
+    At(o, 2, 1) = t * y * z + s * x;
+    At(o, 2, 2) = t * z * z + c;
+    return o;
+}
+// a rotation's axis and angle
+inline std::pair<GR::Vec3, float> ToAxisAngle(const M3& m)
+{
+    const float angle = std::acos(std::clamp((At(m, 0, 0) + At(m, 1, 1) + At(m, 2, 2) - 1) * 0.5f, -1.0f, 1.0f));
+    GR::Vec3 axis{At(m, 2, 1) - At(m, 1, 2), At(m, 0, 2) - At(m, 2, 0), At(m, 1, 0) - At(m, 0, 1)};
+    return {axis, angle};
+}
+// the bend of `q` (a joint's rotation, in the body's axes: y up, the front -z),
+// degrees: forward (+) or back, to the side, and the twist about the spine
+struct Bend
+{
+    float pitch, roll, twist;
+};
+inline Bend BendOf(const M3& q)
+{
+    const GR::Vec3 u = Apply(q, {0, 1, 0});
+    const float deg = 180.0f / 3.14159265f;
+    // the twist: what is left once the up axis is swung back
+    const GR::Vec3 axis{u.z, 0, -u.x}; // up x u, reversed
+    const float swing = std::acos(std::clamp(u.y, -1.0f, 1.0f));
+    const M3 back = AxisAngle({-axis.x, -axis.y, -axis.z}, swing);
+    const M3 tw = Mul(back, q);
+    const float twist = std::atan2(At(tw, 0, 2) - At(tw, 2, 0), At(tw, 0, 0) + At(tw, 2, 2)) * deg;
+    return {std::atan2(-u.z, u.y) * deg, std::atan2(u.x, u.y) * deg, twist};
+}
+inline float Over(const Bend& b)
+{
+    return std::max({0.0f, b.pitch - CrouchSpineForwardMax, -b.pitch - CrouchSpineBackMax,
+                     std::fabs(b.roll) - CrouchSpineSideMax});
+}
+} // namespace SpineClamp
+
+// `rtm` with its SpineLow-SpineMid bend held to the limits above (with `fix`;
+// without, only measured); prints what it found and did, when over the limits
+void ClampCrouchSpine(const GR::Model& skeleton, GR::RtmAnimation& rtm, const std::string& name, bool fix = true)
+{
+    using namespace SpineClamp;
+    auto index = [&](const std::string& bone) -> int
+    {
+        auto at = std::find(rtm.bones.begin(), rtm.bones.end(), GR::EngineBoneName(bone));
+        return at == rtm.bones.end() ? -1 : static_cast<int>(at - rtm.bones.begin());
+    };
+    // the skeleton's bones by engine name, and their joints in the RTMs' space
+    // (engine axes, lifted to stand on the origin, as WriteAnimationsBlend has it)
+    const std::vector<GR::Affine> bind = GR::BindPose(skeleton);
+    const float lift = GR::SoldierLift(skeleton, GR::CharacterScale);
+    int sLow = -1;
+    for (size_t i = 0; i < skeleton.bones.size(); i++)
+        if (GR::EngineBoneName(skeleton.bones[i].name) == "SpineLow")
+            sLow = static_cast<int>(i);
+    if (sLow < 0)
+        return;
+    auto jointOf = [&](int s)
+    {
+        const GR::Vec3 e = GR::ToEngine({bind[s].m[9], bind[s].m[10], bind[s].m[11]}, GR::CharacterScale);
+        return GR::Vec3{e.x, e.y + lift, e.z};
+    };
+    int sMid = -1, sTop = -1;
+    for (size_t i = 0; i < skeleton.bones.size(); i++)
+    {
+        if (skeleton.bones[i].parent == sLow)
+            sMid = static_cast<int>(i);
+    }
+    for (size_t i = 0; sMid >= 0 && i < skeleton.bones.size(); i++)
+    {
+        if (skeleton.bones[i].parent == sMid && GR::EngineBoneName(skeleton.bones[i].name) == "SpineTop")
+            sTop = static_cast<int>(i);
+    }
+    const int sRoot = skeleton.bones[sLow].parent;
+    if (sMid < 0 || sTop < 0 || sRoot < 0)
+        return;
+    const int root = index(skeleton.bones[sRoot].name), low = index(skeleton.bones[sLow].name),
+              mid = index(skeleton.bones[sMid].name), top = index(skeleton.bones[sTop].name);
+    if (root < 0 || low < 0 || mid < 0 || top < 0)
+        return;
+    const GR::Vec3 P = jointOf(sLow), J = jointOf(sMid), Tj = jointOf(sTop);
+    auto sub = [](const GR::Vec3& a, const GR::Vec3& b) { return GR::Vec3{a.x - b.x, a.y - b.y, a.z - b.z}; };
+    auto add = [](const GR::Vec3& a, const GR::Vec3& b) { return GR::Vec3{a.x + b.x, a.y + b.y, a.z + b.z}; };
+    auto len = [](const GR::Vec3& a) { return std::sqrt(a.x * a.x + a.y * a.y + a.z * a.z); };
+    float before[2] = {0, 0}, beforeRoll = 0, twistMax = 0, after[2] = {0, 0}, afterRoll = 0, lowWorst = 0, topWorst = 0,
+          moved = 0, seam = 0;
+    int changed = 0;
+    const float rad = 3.14159265f / 180.0f;
+    for (auto& phase : rtm.phases)
+    {
+        auto& ms = phase.matrices;
+        if (static_cast<int>(ms.size()) <= std::max({root, low, mid, top}))
+            continue;
+        const M3 Rr = Of(ms[root]), Rl = Of(ms[low]), Rm = Of(ms[mid]), Rt = Of(ms[top]);
+        const M3 Q = Mul(T(Rl), Rm);
+        const Bend b = BendOf(Q);
+        before[0] = std::max(before[0], b.pitch);
+        before[1] = std::min(before[1], b.pitch);
+        beforeRoll = std::max(beforeRoll, std::fabs(b.roll));
+        twistMax = std::max(twistMax, std::fabs(b.twist));
+        seam = std::max(seam, len(sub(Point(ms[low], J), Point(ms[mid], J))));
+        const float p2 = std::clamp(b.pitch, -CrouchSpineBackMax, CrouchSpineForwardMax);
+        const float r2 = std::clamp(b.roll, -CrouchSpineSideMax, CrouchSpineSideMax);
+        if ((p2 == b.pitch && r2 == b.roll) || !fix)
+        {
+            after[0] = std::max(after[0], b.pitch);
+            after[1] = std::min(after[1], b.pitch);
+            afterRoll = std::max(afterRoll, std::fabs(b.roll));
+            continue;
+        }
+        changed++;
+        // the up axis where the limits allow, swung there (the twist kept)
+        const GR::Vec3 u = Apply(Q, {0, 1, 0});
+        GR::Vec3 u2{std::tan(r2 * rad), 1.0f, -std::tan(p2 * rad)};
+        const float l2 = len(u2);
+        u2 = {u2.x / l2, u2.y / l2, u2.z / l2};
+        const GR::Vec3 cross{u.y * u2.z - u.z * u2.y, u.z * u2.x - u.x * u2.z, u.x * u2.y - u.y * u2.x};
+        const float swing = std::acos(std::clamp(u.x * u2.x + u.y * u2.y + u.z * u2.z, -1.0f, 1.0f));
+        const M3 Q2 = Mul(AxisAngle(cross, swing), Q);
+        // what was taken off (in SpineLow's frame); a share of it to SpineLow,
+        // the rest to SpineTop (kept where it was), the share the one that
+        // leaves SpineTop's joint nearest where it was
+        const auto [axis, excess] = ToAxisAngle(Mul(Q, T(Q2)));
+        const GR::Vec3 offP = sub(Point(ms[low], P), Point(ms[root], P));
+        const GR::Vec3 offJ = sub(Point(ms[mid], J), Point(ms[low], J));
+        const GR::Vec3 topAt = Point(ms[top], Tj);
+        float bestErr = 1e9f, bestOver = 1e9f;
+        GR::Affine bestLow = ms[low], bestMid = ms[mid];
+        Bend bestLowBend{}, bestTopBend{};
+        for (int k = 0; k <= 20; k++)
+        {
+            const float a = k / 20.0f;
+            const M3 Rl2 = Mul(Rl, AxisAngle(axis, excess * a));
+            const M3 Rm2 = Mul(Rl2, Q2);
+            GR::Affine L = ms[low], M = ms[mid];
+            std::copy(Rl2.begin(), Rl2.end(), L.m);
+            std::copy(Rm2.begin(), Rm2.end(), M.m);
+            // SpineLow on at the pelvis, SpineMid on at SpineLow's end
+            const GR::Vec3 pAt = add(Point(ms[root], P), offP), pRot = Apply(Rl2, P);
+            L.m[9] = pAt.x - pRot.x, L.m[10] = pAt.y - pRot.y, L.m[11] = pAt.z - pRot.z;
+            const GR::Vec3 jAt = add(Point(L, J), offJ), jRot = Apply(Rm2, J);
+            M.m[9] = jAt.x - jRot.x, M.m[10] = jAt.y - jRot.y, M.m[11] = jAt.z - jRot.z;
+            const Bend lowBend = BendOf(Mul(T(Rr), Rl2)), topBend = BendOf(Mul(T(Rm2), Rt));
+            const float over = Over(lowBend) + Over(topBend);
+            const float err = len(sub(Point(M, Tj), topAt));
+            if (over < bestOver - 0.01f || (over < bestOver + 0.01f && err < bestErr))
+            {
+                bestOver = over, bestErr = err, bestLow = L, bestMid = M, bestLowBend = lowBend, bestTopBend = topBend;
+            }
+        }
+        ms[low] = bestLow;
+        ms[mid] = bestMid;
+        const Bend nb = BendOf(Mul(T(Of(bestLow)), Of(bestMid)));
+        after[0] = std::max(after[0], nb.pitch);
+        after[1] = std::min(after[1], nb.pitch);
+        afterRoll = std::max(afterRoll, std::fabs(nb.roll));
+        lowWorst = std::max(lowWorst, Over(bestLowBend));
+        topWorst = std::max(topWorst, Over(bestTopBend));
+        moved = std::max(moved, bestErr);
+    }
+    if (before[0] <= CrouchSpineForwardMax && before[1] >= -CrouchSpineBackMax && beforeRoll <= CrouchSpineSideMax)
+    {
+        return;
+    }
+    std::cout << "  " << name << ": SpineMid on SpineLow " << before[1] << ".." << before[0] << " deg, side "
+              << beforeRoll << ", twist " << twistMax << " (joint seam " << seam * 100 << " cm)" << (fix ? "" : ", left as it is");
+    if (changed)
+    {
+        std::cout << "; held in " << changed << " frames to " << after[1] << ".." << after[0] << ", side " << afterRoll
+                  << " (SpineTop's joint off by " << moved * 100 << " cm; over the limits at the pelvis "
+                  << lowWorst << ", at SpineTop " << topWorst << " deg)";
+    }
+    std::cout << std::endl;
+}
+
+// The left arm (Yev 12-09): where Ghost Recon's moves hold the rifle low, the
+// left hand is out of the arm's reach, so the elbow is straight (or bent the
+// wrong way) and the wrist folded. Such an arm is solved again: the hand kept
+// as it is on the rifle, moved in toward the shoulder only as far as the elbow
+// needs to bend this much, the elbow pointing down and out.
+constexpr float LeftElbowMinBend = 15.0f;
+// (what counts as the fault: an elbow bent less than the above, or the wrong
+// way, with a wrist bent more than this, degrees)
+constexpr float LeftWristFolded = 30.0f;
+// (degrees of wrist straightened worth moving the hand in a centimetre for)
+constexpr float LeftHandSlideCost = 4.0f;
+
+// the left elbow's bend (degrees; negative: the wrong way) and the wrist's
+// bend (degrees, its twist left out) in each frame; with `fix`, the arm solved again
+struct ArmReport
+{
+    float elbowMin = 1e9f, wristMax = 0, wristAfter = 0, elbowAfter = 1e9f, moved = 0;
+    int frames = 0, faulty = 0;
+};
+ArmReport FixLeftArm(const GR::Model& skeleton, GR::RtmAnimation& rtm, bool fix)
+{
+    using namespace SpineClamp;
+    ArmReport rep;
+    auto skel = [&](const std::string& engine)
+    {
+        for (size_t i = 0; i < skeleton.bones.size(); i++)
+            if (GR::EngineBoneName(skeleton.bones[i].name) == engine)
+                return static_cast<int>(i);
+        return -1;
+    };
+    auto index = [&](int s) -> int
+    {
+        if (s < 0)
+            return -1;
+        auto at = std::find(rtm.bones.begin(), rtm.bones.end(), GR::EngineBoneName(skeleton.bones[s].name));
+        return at == rtm.bones.end() ? -1 : static_cast<int>(at - rtm.bones.begin());
+    };
+    const int sBicep = skel("LBicep"), sFore = skel("LForearm"), sHand = skel("lruka"), sTop = skel("SpineTop");
+    const int bicep = index(sBicep), fore = index(sFore), hand = index(sHand), top = index(sTop);
+    if (bicep < 0 || fore < 0 || hand < 0 || top < 0)
+        return rep;
+    const std::vector<GR::Affine> bind = GR::BindPose(skeleton);
+    const float lift = GR::SoldierLift(skeleton, GR::CharacterScale);
+    auto jointOf = [&](int s)
+    {
+        const GR::Vec3 e = GR::ToEngine({bind[s].m[9], bind[s].m[10], bind[s].m[11]}, GR::CharacterScale);
+        return GR::Vec3{e.x, e.y + lift, e.z};
+    };
+    auto sub = [](const GR::Vec3& a, const GR::Vec3& b) { return GR::Vec3{a.x - b.x, a.y - b.y, a.z - b.z}; };
+    auto add = [](const GR::Vec3& a, const GR::Vec3& b) { return GR::Vec3{a.x + b.x, a.y + b.y, a.z + b.z}; };
+    auto mul = [](const GR::Vec3& a, float k) { return GR::Vec3{a.x * k, a.y * k, a.z * k}; };
+    auto dot = [](const GR::Vec3& a, const GR::Vec3& b) { return a.x * b.x + a.y * b.y + a.z * b.z; };
+    auto crossV = [](const GR::Vec3& a, const GR::Vec3& b)
+    { return GR::Vec3{a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x}; };
+    auto len = [&](const GR::Vec3& a) { return std::sqrt(dot(a, a)); };
+    auto unit = [&](const GR::Vec3& a) { const float l = len(a); return l > 1e-8f ? mul(a, 1 / l) : a; };
+    const float deg = 180.0f / 3.14159265f;
+    const GR::Vec3 S0 = jointOf(sBicep), E0 = jointOf(sFore), W0 = jointOf(sHand);
+    const float a = len(sub(E0, S0)), b = len(sub(W0, E0));
+    const GR::Vec3 upperRest = unit(sub(E0, S0)), foreRest = unit(sub(W0, E0));
+    // the hand's own line at rest: on along the forearm's (as WriteAnimationsBlend draws it)
+    const GR::Vec3 handRest = foreRest;
+    // a bend's direction: the elbow bends the forearm forward (-z) at rest
+    auto rot = [&](const M3& from, const M3& to) { return Mul(T(from), to); };
+    for (auto& phase : rtm.phases)
+    {
+        auto& ms = phase.matrices;
+        if (static_cast<int>(ms.size()) <= std::max({bicep, fore, hand, top}))
+            continue;
+        rep.frames++;
+        const M3 Rb = Of(ms[bicep]), Rf = Of(ms[fore]), Rh = Of(ms[hand]);
+        // the elbow: the forearm's line in the upper arm's frame
+        const GR::Vec3 fl = Apply(rot(Rb, Rf), foreRest);
+        float elbow = std::acos(std::clamp(dot(fl, foreRest), -1.0f, 1.0f)) * deg;
+        // (bent back, away from the front: the wrong way)
+        const GR::Vec3 bendDir = sub(fl, mul(foreRest, dot(fl, foreRest)));
+        if (len(bendDir) > 1e-4f && unit(bendDir).z > 0.3f)
+            elbow = -elbow;
+        const GR::Vec3 hl = Apply(rot(Rf, Rh), handRest);
+        const float wrist = std::acos(std::clamp(dot(hl, handRest), -1.0f, 1.0f)) * deg;
+        rep.elbowMin = std::min(rep.elbowMin, elbow);
+        rep.wristMax = std::max(rep.wristMax, wrist);
+        const bool faulty = elbow < LeftElbowMinBend && wrist > LeftWristFolded;
+        if (!faulty || !fix)
+        {
+            rep.wristAfter = std::max(rep.wristAfter, wrist);
+            rep.elbowAfter = std::min(rep.elbowAfter, elbow);
+            continue;
+        }
+        rep.faulty++;
+        // where the shoulder, wrist are now
+        const GR::Vec3 S = Point(ms[bicep], S0), W = Point(ms[hand], W0);
+        GR::Vec3 sw = sub(W, S);
+        const float d = len(sw);
+        // (the bend measured from the arm's rest line, a little kinked at the elbow)
+        const float kink = std::acos(std::clamp(dot(upperRest, foreRest), -1.0f, 1.0f)) * deg;
+        M3 Rb2 = Rb, Rf2 = Rf;
+        GR::Vec3 E = S, W2 = W;
+        float bestWrist = 1e9f, bestCost = 1e9f;
+        const M3 Rt = Of(ms[top]);
+        const GR::Vec3 down = Apply(Rt, GR::Vec3{0, -1, 0});
+        // each bone swung onto its new line, its twist kept
+        auto swing = [&](const M3& R, const GR::Vec3& restDir, const GR::Vec3& want)
+        {
+            const GR::Vec3 now = Apply(R, restDir);
+            const GR::Vec3 c = crossV(now, want);
+            const float ang = std::atan2(len(c), dot(now, want));
+            return Mul(AxisAngle(c, ang), R);
+        };
+        // the elbow bent at least LeftElbowMinBend, more if that straightens
+        // the wrist enough to be worth moving the hand in (LeftHandSlideCost degrees
+        // of wrist a centimetre), round the shoulder-wrist line where the wrist is
+        // straightest, pointing down (the chest's down) and bending the right way
+        for (float extra = 0; extra <= 20.0f; extra += 5.0f)
+        {
+            const float most = std::sqrt(a * a + b * b + 2 * a * b * std::cos((LeftElbowMinBend + extra + kink + 0.5f) / deg));
+            const GR::Vec3 w2 = d > most ? add(S, mul(sw, most / d)) : W;
+            const GR::Vec3 sw2 = sub(w2, S);
+            const float d2 = len(sw2);
+            const GR::Vec3 axis = unit(sw2);
+            const float along = (a * a - b * b + d2 * d2) / (2 * d2);
+            const float out = std::sqrt(std::max(0.0f, a * a - along * along));
+            GR::Vec3 ref = sub(down, mul(axis, dot(down, axis)));
+            if (len(ref) < 1e-4f)
+                ref = Apply(Rt, GR::Vec3{1, 0, 0});
+            ref = unit(ref);
+            const GR::Vec3 ref2 = crossV(axis, ref);
+            for (int k = 0; k < 72; k++)
+            {
+                const float t = k * 5.0f / deg;
+                const GR::Vec3 pole = add(mul(ref, std::cos(t)), mul(ref2, std::sin(t)));
+                if (dot(pole, down) < 0)
+                    continue;
+                const GR::Vec3 e = add(add(S, mul(axis, along)), mul(pole, out));
+                const M3 rb = swing(Rb, upperRest, unit(sub(e, S)));
+                const M3 rf = swing(Rf, foreRest, unit(sub(w2, e)));
+                const GR::Vec3 f = Apply(rot(rb, rf), foreRest);
+                const GR::Vec3 bd = sub(f, mul(foreRest, dot(f, foreRest)));
+                if (len(bd) > 1e-4f && unit(bd).z > 0.3f)
+                    continue; // bent back: hyperextended
+                const GR::Vec3 h = Apply(rot(rf, Rh), handRest);
+                const float w = std::acos(std::clamp(dot(h, handRest), -1.0f, 1.0f)) * deg;
+                const float cost = w + len(sub(w2, W)) * 100 * LeftHandSlideCost;
+                if (cost < bestCost)
+                    bestCost = cost, bestWrist = w, Rb2 = rb, Rf2 = rf, E = e, W2 = w2;
+            }
+        }
+        if (bestWrist > 1e8f)
+        {
+            continue;
+        }
+        auto place = [&](GR::Affine& m, const M3& R, const GR::Vec3& rest, const GR::Vec3& at)
+        {
+            std::copy(R.begin(), R.end(), m.m);
+            const GR::Vec3 r = Apply(R, rest);
+            m.m[9] = at.x - r.x, m.m[10] = at.y - r.y, m.m[11] = at.z - r.z;
+        };
+        place(ms[bicep], Rb2, S0, S);
+        place(ms[fore], Rf2, E0, E);
+        const GR::Vec3 shift = sub(W2, W);
+        ms[hand].m[9] += shift.x, ms[hand].m[10] += shift.y, ms[hand].m[11] += shift.z;
+        rep.moved = std::max(rep.moved, len(shift));
+        const GR::Vec3 fl2 = Apply(rot(Rb2, Rf2), foreRest);
+        rep.elbowAfter = std::min(rep.elbowAfter, std::acos(std::clamp(dot(fl2, foreRest), -1.0f, 1.0f)) * deg);
+        const GR::Vec3 hl2 = Apply(rot(Rf2, Rh), handRest);
+        rep.wristAfter = std::max(rep.wristAfter, std::acos(std::clamp(dot(hl2, handRest), -1.0f, 1.0f)) * deg);
+    }
+    return rep;
+}
+
 // The soldier and `anims` (by name, with the states using each) as an
 // animations .blend.
 void WriteAnimationsBlend(const GR::Model& soldier, const std::vector<std::pair<std::string, GR::RtmAnimation>>& anims,
@@ -27036,6 +27449,140 @@ HeadMarks ReadMouthMarks(const fs::path& chr, const fs::path& work)
     return marks;
 }
 
+// The user's corrections to Ghost Recon's skinning of the soldiers' bodies
+// (Yev 12-09): Ghost Recon gives SpineLow the chest's lowest rings, 10-15 cm
+// above SpineMid's joint, so the chest bent with the lower back. Yev moved them
+// to SpineMid on the US rifleman's body (models\soldier_skin.txt, from his
+// crouching.blend: each "V u v x y z bone=weight..." line a vertex by its UV,
+// v down, and its place in the .blend, given those bones' weights alone). The
+// other bodies have other meshes: on them the rule his edit follows, every
+// point moved mostly by SpineLow standing more than SkinSpineLowTop above
+// SpineMid's joint given to SpineMid.
+constexpr float SkinSpineLowTop = 0.05f;
+
+void ApplySoldierSkinOverrides(std::vector<Poseidon::Asset::Formats::MLOD::WriterLod>& lods, const GR::Model& model,
+                               const std::string& name)
+{
+    using Sel = Poseidon::Asset::Formats::MLOD::WriterSelection;
+    static std::vector<std::pair<std::array<float, 5>, std::vector<std::pair<std::string, float>>>> overrides;
+    static bool read = false;
+    if (!read)
+    {
+        read = true;
+        std::ifstream in(GModelFolder / "soldier_skin.txt");
+        std::string line;
+        while (std::getline(in, line))
+        {
+            std::istringstream ls(line);
+            std::string tag;
+            ls >> tag;
+            if (tag != "V")
+                continue;
+            std::array<float, 5> at{};
+            for (float& f : at)
+                ls >> f;
+            at[1] = 1 - at[1];
+            std::vector<std::pair<std::string, float>> bones;
+            std::string bw;
+            while (ls >> bw)
+            {
+                const size_t eq = bw.find('=');
+                if (eq != std::string::npos)
+                    bones.push_back({bw.substr(0, eq), std::stof(bw.substr(eq + 1))});
+            }
+            if (!bones.empty())
+                overrides.push_back({at, bones});
+        }
+        if (!overrides.empty())
+            std::cout << "  soldier_skin.txt: " << overrides.size() << " vertices" << std::endl;
+    }
+    if (overrides.empty() || lods.empty())
+        return;
+    std::set<std::string> boneNames;
+    for (const auto& b : model.bones)
+        boneNames.insert(GR::EngineBoneName(b.name));
+    auto boneSels = [&](Poseidon::Asset::Formats::MLOD::WriterLod& lod)
+    {
+        std::map<std::string, Sel*> out;
+        for (auto& s : lod.selections)
+            if (boneNames.count(s.name) && s.pointWeights.size() == lod.points.size())
+                out[s.name] = &s;
+        return out;
+    };
+    auto dominant = [](const std::map<std::string, Sel*>& sels, size_t p)
+    {
+        std::string best;
+        float most = 0;
+        for (const auto& [n, s] : sels)
+            if (s->pointWeights[p] > most)
+                most = s->pointWeights[p], best = n;
+        return best;
+    };
+    auto give = [](std::map<std::string, Sel*>& sels, size_t p, const std::vector<std::pair<std::string, float>>& bones)
+    {
+        for (auto& [n, s] : sels)
+            s->pointWeights[p] = 0;
+        for (const auto& [n, w] : bones)
+            if (auto it = sels.find(n); it != sels.end())
+                it->second->pointWeights[p] = w;
+    };
+    // SpineMid's joint, in the LODs' space
+    const std::vector<GR::Affine> bind = GR::BindPose(model);
+    float jointY = 0;
+    for (size_t i = 0; i < model.bones.size(); i++)
+        if (GR::EngineBoneName(model.bones[i].name) == "SpineMid")
+            jointY = GR::ToEngine({bind[i].m[9], bind[i].m[10], bind[i].m[11]}, GR::CharacterScale).y +
+                     GR::SoldierLift(model, GR::CharacterScale);
+    // the listed vertices, by UV (within 0.002) and place across the body
+    // (within 3 cm), when most of them are on this body (another body's UVs
+    // hit one or two by chance)
+    auto& first = lods[0];
+    std::map<size_t, const std::vector<std::pair<std::string, float>>*> listed;
+    for (const auto& f : first.faces)
+        for (const auto& v : f.vertices)
+            for (const auto& [at, bones] : overrides)
+            {
+                const auto& p = first.points[v.point];
+                if (!listed.count(v.point) && std::fabs(v.u - at[0]) < 0.002f && std::fabs(v.v - at[1]) < 0.002f &&
+                    std::fabs(p.x - at[2]) < 0.03f && std::fabs(p.z - at[3]) < 0.03f)
+                    listed[v.point] = &bones;
+            }
+    const bool ownList = listed.size() * 5 >= overrides.size() * 4;
+    std::cout << "  " << name << ": skin: " << (ownList ? "soldier_skin.txt's body" : "SpineLow above SpineMid's joint");
+    for (size_t l = 0; l < lods.size(); l++)
+    {
+        auto sels = boneSels(lods[l]);
+        if (sels.empty() || !sels.count("SpineLow") || !sels.count("SpineMid"))
+            continue;
+        int n = 0;
+        for (size_t p = 0; p < lods[l].points.size(); p++)
+        {
+            if (l == 0 && ownList)
+            {
+                if (auto it = listed.find(p); it != listed.end())
+                {
+                    give(sels, p, *it->second);
+                    n++;
+                }
+                continue;
+            }
+            if (dominant(sels, p) == "SpineLow" && lods[l].points[p].y > jointY + SkinSpineLowTop)
+            {
+                give(sels, p, {{"SpineMid", 1.0f}});
+                n++;
+            }
+        }
+        std::cout << ", LOD " << l << " " << n;
+    }
+    std::cout << " (SpineMid's joint at " << jointY << ", the first LOD from " << [&]
+    {
+        float lo = 1e9f;
+        for (const auto& p : first.points)
+            lo = std::min(lo, p.y);
+        return lo;
+    }() << ")" << std::endl;
+}
+
 GR::Model BuildSoldier(const fs::path& chr, const std::string& name, const std::string& prefix, const fs::path& staging,
                        GR::CamoPattern jacket = GR::CamoPattern::None, GR::CamoPattern trousers = GR::CamoPattern::None,
                        uint32_t camoSeed = 0)
@@ -27149,6 +27696,11 @@ GR::Model BuildSoldier(const fs::path& chr, const std::string& name, const std::
         }
     }
     auto lods = GR::ToSoldierLods(lodModels, options);
+    // The user's corrections to the bodies' skinning (models\soldier_skin.txt,
+    // SoldierSkinOverrides): on the first LOD each listed vertex by its UV and
+    // place; on the coarser ones the points whose nearest first-LOD point was
+    // one of them, if moved by the same bones
+    ApplySoldierSkinOverrides(lods, models.front(), name);
     // The face (the HEAD material's texture: the soldiers' shared head.rsb, or a
     // specialist's own face): the engine dresses it in one of the class's
     // grFaces[], and swaps in its blinking picture while the eyes are shut
@@ -27847,6 +28399,34 @@ GR::Model BuildSoldier(const fs::path& chr, const std::string& name, const std::
                         n++;
                     }
                 }
+                // and each marked point's nearest face point here (within 3 cm),
+                // so a coarse LOD keeps every group (a mouth corner's one point
+                // may be nearer another first-LOD point)
+                float far = 0;
+                for (const auto& at : points)
+                {
+                    float best = 0.03f * 0.03f;
+                    int nearest = -1;
+                    for (size_t p = 0; p < lod.points.size(); p++)
+                    {
+                        if (!onFace[p])
+                            continue;
+                        const float dx = lod.points[p].x - at[0], dy = lod.points[p].y - at[1], dz = lod.points[p].z - at[2];
+                        const float d2 = dx * dx + dy * dy + dz * dz;
+                        if (d2 < best)
+                            best = d2, nearest = static_cast<int>(p);
+                    }
+                    if (nearest < 0)
+                        far++;
+                    else if (sel->pointWeights[nearest] == 0)
+                    {
+                        sel->pointWeights[nearest] = 1;
+                        n++;
+                    }
+                }
+                if (far > 0)
+                    std::cout << "  " << name << ": LOD " << l << " \"" << group << "\": " << far
+                              << " marked points with no face point within 3 cm" << std::endl;
                 for (size_t f = 0; f < lod.faces.size(); f++)
                 {
                     bool all = !lod.faces[f].vertices.empty();
@@ -29077,6 +29657,34 @@ void SetupMod(CLI::App& gr)
                         if (part.size() >= 2)
                         {
                             rtm.phases = std::move(part);
+                        }
+                    }
+                    // (the lower back held, ClampCrouchSpine, and the left arm
+                    // solved again, FixLeftArm, Yev 12-09: not where the pose
+                    // needs it, prone and the deaths, nor in the user's edited
+                    // animations, where only told)
+                    if (const std::string animName = fs::path(plan.rtm).stem().string();
+                        !Contains(state, "Lying") && !Contains(state, "Prone") && !Contains(state, "Die") &&
+                        !Contains(state, "Dead") && plan.rtm.rfind("d_", 0) != 0)
+                    {
+                        const bool edited = editedAnims.count(animName) > 0;
+                        ClampCrouchSpine(skeleton, rtm, animName + " (" + state + ")", !edited);
+                        const ArmReport arm = FixLeftArm(skeleton, rtm, !edited);
+                        if (arm.faulty > 0 || (edited && arm.elbowMin < LeftElbowMinBend && arm.wristMax > LeftWristFolded))
+                        {
+                            std::cout << "  " << animName << " (" << state << "): left elbow " << arm.elbowMin
+                                      << " deg, wrist " << arm.wristMax << " deg";
+                            if (arm.faulty > 0)
+                            {
+                                std::cout << "; solved again in " << arm.faulty << " of " << arm.frames
+                                          << " frames: elbow " << arm.elbowAfter << ", wrist " << arm.wristAfter
+                                          << " deg, the hand moved in " << arm.moved * 100 << " cm";
+                            }
+                            else
+                            {
+                                std::cout << ", left as it is (edited)";
+                            }
+                            std::cout << std::endl;
                         }
                     }
                     if (const std::string set = animSet(state); !set.empty())
