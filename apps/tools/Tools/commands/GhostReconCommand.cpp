@@ -19078,12 +19078,15 @@ const AttachmentFamily AttachmentFamilies[] = {
         {"r", "OKP-7", {"sight_okp-7"}, NoSightRange},
         {"n", "1PN58", {"sight_1pn58"}, NoSightRange}}},
       {"Muzzle", {{"", "Muzzle brake", {}}, {"s", "PBS-1", {"suppressor_pbs-1"}}}},
-      // (a flashlight under the barrel: Yev 12-08)
+      // (a flashlight under the barrel: Yev 12-08; or the LTSU infrared laser
+      // in the palm rest's place, the Spetsnaz's only (Yev 12-09): "l", laser=1,
+      // out of the model's LaserOrigin, seen in night vision, L on and off)
       {"Underbarrel",
-       {{"", "None", {}},
-        {"w", "Flashlight", {"flashlight"}, "\t\tflashlight=1;\n"},
-        {"e", "Flashlight (red)", {"flashlight"}, "\t\tflashlight=2;\n"},
-        {"j", "Flashlight (IR)", {"flashlight"}, "\t\tflashlight=3;\n"}}}},
+       {{"", "None", {"palmrest_s74"}},
+        {"w", "Flashlight", {"flashlight", "palmrest_s74"}, "\t\tflashlight=1;\n"},
+        {"e", "Flashlight (red)", {"flashlight", "palmrest_s74"}, "\t\tflashlight=2;\n"},
+        {"j", "Flashlight (IR)", {"flashlight", "palmrest_s74"}, "\t\tflashlight=3;\n"},
+        {"l", "LTSU (IR laser)", {"ltsu-2"}, nullptr, "Spetsnaz"}}}},
      {},
      {},
      true,
@@ -20742,7 +20745,7 @@ std::string BuildAttachmentFamilies(const fs::path& staging, const std::vector<s
               << "\tday[]={\"GR_AKS74U\",\"GR_AKS74U_r\",\"GR_AKS74U\",\"GR_AK47_ix\",\"GR_AK47_rx\",\"GR_AK47_px\""
               << (vss ? ",\"GR_VSS\",\"GR_VSS_ix\",\"GR_VSS_rx\"" : "") << "};\n"
               << "\tnight[]={\"GR_AKS74U_is\",\"GR_AKS74U_rs\",\"GR_AKS74U_ns\",\"GR_AK47_isx\",\"GR_AK47_rsx\",\"GR_AK47_nsx\","
-                 "\"GR_AKS74U_isj\",\"GR_AKS74U_isw\",\"GR_AK47_isjx\""
+                 "\"GR_AKS74U_isj\",\"GR_AKS74U_isw\",\"GR_AK47_isjx\",\"GR_AKS74U_isl\",\"GR_AKS74U_rsl\""
               << (vss ? ",\"GR_VSS_n\",\"GR_VSS_nx\",\"GR_VSS_ixj\"" : "") << "};\n"
               << "};\n";
     }
