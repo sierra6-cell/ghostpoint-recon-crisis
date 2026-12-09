@@ -27133,6 +27133,42 @@ GR::Model BuildSoldier(const fs::path& chr, const std::string& name, const std::
             }
         }
     }
+    // A mouth marked by hand (<chr>_mouth.blend, ReadMouthMarks): the marked
+    // points found on the first LOD by their UVs, as the model's own face has
+    // them (before the specialists' faces are laid out as the Ghosts', which
+    // moves their UVs), the line where the lips part
+    const auto mouthMarks = ReadMouthMarks(chr, staging.parent_path() / "mouthmarks");
+    std::vector<std::array<float, 3>> markedLine;
+    if (!mouthMarks.empty() && !lods.empty())
+    {
+        const auto& lod = lods[0];
+        std::set<size_t> found;
+        for (const auto& f : lod.faces)
+        {
+            if (!faceTextures.count(Lower(f.texture)))
+                continue;
+            for (const auto& v : f.vertices)
+            {
+                for (size_t m = 0; m < mouthMarks.size(); m++)
+                {
+                    if (std::fabs(v.u - mouthMarks[m][0]) < 0.002f && std::fabs(v.v - mouthMarks[m][1]) < 0.002f)
+                    {
+                        found.insert(m);
+                        const auto& q = lod.points[v.point];
+                        const std::array<float, 3> at{q.x, q.y, q.z};
+                        if (std::find(markedLine.begin(), markedLine.end(), at) == markedLine.end())
+                            markedLine.push_back(at);
+                    }
+                }
+            }
+        }
+        std::sort(markedLine.begin(), markedLine.end());
+        std::cout << "  " << name << ": " << found.size() << " of " << mouthMarks.size() << " mouth marks on the face, "
+                  << markedLine.size() << " points" << std::endl;
+        if (found.size() < mouthMarks.size())
+            std::cerr << "  warning: " << name << ": some mouth marks not on the face (" << chr.stem().string()
+                      << "_mouth.blend not exported from this model?)" << std::endl;
+    }
     // the specialists' skin laid out as the Ghosts' head (GhostHeadLayout): their
     // face selection that skin alone, worn with the Ghost faces (Yev 12-06)
     {
@@ -27170,9 +27206,6 @@ GR::Model BuildSoldier(const fs::path& chr, const std::string& name, const std::
         {"lkoutek", 0.38f, 0.45f, 0.65f, 0.72f},
         {"pkoutek", 0.55f, 0.62f, 0.65f, 0.72f},
     };
-    // (a mouth marked by hand: its marks, and the line they make on the first LOD)
-    const auto mouthMarks = ReadMouthMarks(chr, staging.parent_path() / "mouthmarks");
-    std::vector<std::array<float, 3>> markedLine;
     float markedDepth = 0.035f;
     for (size_t l = 0; l < lods.size(); l++)
     {
@@ -27455,107 +27488,8 @@ GR::Model BuildSoldier(const fs::path& chr, const std::string& name, const std::
         // the first LOD by the marks' UVs and on the coarser ones by where the
         // line is (Yev 12-08: the rebel leader's lower lip had lost its top edge
         // to the upper lip).
-        // A head not marked itself: the line Yev marked on the rebel leader
-        // (Yev 12-09: other faces' lower lips moved wrong as his had), carried
-        // over by the corners found above. The leader's line, in half mouth
-        // widths from the middle between its corners (x across, y up, z out of
-        // the face: -z): the corners at x -1 and 1, the line's points between
-        // them a little above the corners and forward. Each is put on this
-        // face's point nearest it (within a fifth of the half width).
-        if (any && l == 0 && mouthMarks.empty())
+        if (any && !markedLine.empty())
         {
-            static const std::array<std::array<float, 3>, 3> leaderLine = {
-                {{-0.382f, 0.139f, -0.266f}, {0.0f, 0.093f, -0.436f}, {0.382f, 0.139f, -0.266f}}};
-            std::array<std::array<float, 3>, 2> corner{};
-            bool found = true;
-            for (int s = 0; s < 2; s++)
-            {
-                // (the outermost point of each corner's selection)
-                int best = -1;
-                for (size_t p = 0; p < lod.points.size(); p++)
-                {
-                    if (mouth[1 + s].pointWeights[p] <= 0)
-                        continue;
-                    if (best < 0 || (s == 0 ? lod.points[p].x < lod.points[best].x
-                                            : lod.points[p].x > lod.points[best].x))
-                        best = static_cast<int>(p);
-                }
-                found = found && best >= 0;
-                if (best >= 0)
-                    corner[s] = {lod.points[best].x, lod.points[best].y, lod.points[best].z};
-            }
-            const float half = found ? (corner[1][0] - corner[0][0]) / 2 : 0;
-            if (half > 0.01f)
-            {
-                std::vector<std::array<float, 3>> line{corner[0], corner[1]};
-                int matched = 0;
-                for (const auto& t : leaderLine)
-                {
-                    const std::array<float, 3> want{(corner[0][0] + corner[1][0]) / 2 + t[0] * half,
-                                                    (corner[0][1] + corner[1][1]) / 2 + t[1] * half,
-                                                    (corner[0][2] + corner[1][2]) / 2 + t[2] * half};
-                    int best = -1;
-                    float bestD = (0.2f * half) * (0.2f * half);
-                    for (size_t p = 0; p < lod.points.size(); p++)
-                    {
-                        if (face.pointWeights[p] <= 0)
-                            continue;
-                        const auto& q = lod.points[p];
-                        const float d2 = (q.x - want[0]) * (q.x - want[0]) + (q.y - want[1]) * (q.y - want[1]) +
-                                         (q.z - want[2]) * (q.z - want[2]);
-                        if (d2 < bestD)
-                            bestD = d2, best = static_cast<int>(p);
-                    }
-                    if (best < 0)
-                        continue;
-                    const std::array<float, 3> at{lod.points[best].x, lod.points[best].y, lod.points[best].z};
-                    if (std::find(line.begin(), line.end(), at) == line.end())
-                    {
-                        line.push_back(at);
-                        matched++;
-                    }
-                }
-                if (matched == 3)
-                {
-                    markedLine = line;
-                    std::sort(markedLine.begin(), markedLine.end());
-                    std::cout << "  " << name << ": mouth on the leader's marked line" << std::endl;
-                }
-                else
-                {
-                    std::cout << "  " << name << ": the leader's marked line not matched (" << matched
-                              << " of 3 points), the mouth as found" << std::endl;
-                }
-            }
-            else
-            {
-                std::cout << "  " << name << ": no mouth corners for the leader's marked line" << std::endl;
-            }
-        }
-        if (any && (!mouthMarks.empty() || !markedLine.empty()))
-        {
-            if (l == 0)
-            {
-                for (size_t f = 0; f < lod.faces.size(); f++)
-                {
-                    if (!face.faces[f])
-                        continue;
-                    for (const auto& v : lod.faces[f].vertices)
-                    {
-                        for (const auto& m : mouthMarks)
-                        {
-                            if (std::fabs(v.u - m[0]) < 0.002f && std::fabs(v.v - m[1]) < 0.002f)
-                            {
-                                const auto& q = lod.points[v.point];
-                                const std::array<float, 3> at{q.x, q.y, q.z};
-                                if (std::find(markedLine.begin(), markedLine.end(), at) == markedLine.end())
-                                    markedLine.push_back(at);
-                            }
-                        }
-                    }
-                }
-                std::sort(markedLine.begin(), markedLine.end());
-            }
             if (markedLine.size() >= 2)
             {
                 // the line's height (and depth) at x
