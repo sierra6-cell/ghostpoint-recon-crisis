@@ -1001,6 +1001,17 @@ void Ragdoll::SolveRifle()
     if (!_rifleHeld)
     {
         ground(_rifleG, _rifleGp, _rifleGroundG);
+        // (its middle too: over a hump or a log's ridge it lies across it,
+        // not through it, Yev 12-09; lifted at both ends, no bounce)
+        const float gMid = _rifleGroundMid + 0.03f;
+        const float mid = (_rifleG.Y() + _rifleM.Y()) * 0.5f;
+        if (mid < gMid)
+        {
+            const float lift = gMid - mid;
+            _rifleG[1] += lift, _rifleM[1] += lift;
+            _rifleGp[1] = std::max(_rifleGp.Y(), _rifleG.Y());
+            _rifleMp[1] = std::max(_rifleMp.Y(), _rifleM.Y());
+        }
         // (stood on an end, it topples: a nudge to the top, away from him)
         const Vector3 d = _rifleM - _rifleG;
         if (std::fabs(d.Y()) > 0.85f * kRifleLength)
@@ -1069,6 +1080,8 @@ void Ragdoll::Step(float deltaT, const Matrix4& toWorld, const Matrix4Array* tar
     {
         _rifleGroundG = GLandscape ? GLandscape->RoadSurfaceY(_rifleG + Vector3(0, 0.6f, 0)) : -1e9f;
         _rifleGroundM = GLandscape ? GLandscape->RoadSurfaceY(_rifleM + Vector3(0, 0.6f, 0)) : -1e9f;
+        _rifleGroundMid =
+            GLandscape ? GLandscape->RoadSurfaceY((_rifleG + _rifleM) * 0.5f + Vector3(0, 0.6f, 0)) : -1e9f;
         // (let go: once he is down and the hand is at the ground, or soon after)
         if (_rifleHeld && _age > 0.6f &&
             (_x[JHaR].Y() < _ground[JHaR] + _radius[JHaR] + 0.06f || _age > 1.2f))
