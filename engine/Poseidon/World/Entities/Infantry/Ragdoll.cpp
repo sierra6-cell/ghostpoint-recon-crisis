@@ -596,6 +596,26 @@ void Ragdoll::Solve()
         _x[r.a] += corr * wa;
         _x[r.b] -= corr * wb;
     }
+    // (the limits below absorb what pushes into them, Yev 12-09: a limit's push
+    // moved the joint and so, Verlet's speed being its travel, gave it speed
+    // back out of the limit: the body sprang off its own limits. Now the step
+    // before moves with it, so the push stops the limb dead; and each limit is
+    // cushioned, a gentle push starting a little short of it, so a limb slows
+    // as it nears the end of its reach instead of slamming into it.
+    // GHOSTPOINT_RAGDOLL_ABSORB=0..1 (1 dead stop, 0 the old springing),
+    // GHOSTPOINT_RAGDOLL_CUSHION the cushion's width (0 none))
+    static const float absorb = std::getenv("GHOSTPOINT_RAGDOLL_ABSORB")
+                                    ? std::clamp(float(atof(std::getenv("GHOSTPOINT_RAGDOLL_ABSORB"))), 0.0f, 1.0f)
+                                    : 0.85f;
+    static const float cushion = std::getenv("GHOSTPOINT_RAGDOLL_CUSHION")
+                                     ? std::max(0.0f, float(atof(std::getenv("GHOSTPOINT_RAGDOLL_CUSHION"))))
+                                     : 0.08f;
+    const float cushionK = 0.07f; // (per pass of the solver's eight: about 40% of the way a step)
+    auto move = [&](int i, Vector3Par v)
+    {
+        _x[i] += v;
+        _xp[i] += v * absorb;
+    };
     // knees bend forwards only
     const Vector3 up = _x[JWaist] - Mid(-1);
     const Vector3 fwd = (_x[JHipR] - _x[JHipL]).CrossProduct(up);
@@ -618,25 +638,34 @@ void Ragdoll::Solve()
             {
                 continue;
             }
-            float a = d.DotProduct(u) / L, b = d.DotProduct(f) / L, c = d.DotProduct(side) / L;
             const float outward = leg == 0 ? -1.0f : 1.0f; // (left leg out is -side)
-            const float a0 = a, b0 = b, c0 = c;
-            a = std::min(a, 0.5f);
-            b = std::max(b, -0.17f); // (back: about 10 degrees)
-            c = outward > 0 ? std::clamp(c, -0.34f, 0.64f) : std::clamp(c, -0.64f, 0.34f);
-            if (a == a0 && b == b0 && c == c0)
+            // (m: how far inside the limits; k: how much of the way)
+            for (const auto [m, k] : {std::pair<float, float>{0.0f, 1.0f}, {cushion, cushionK}})
             {
-                continue;
+                if (k <= 0 || (m > 0 && cushion <= 0))
+                {
+                    continue;
+                }
+                const Vector3 dd = _x[knee] - _x[hip];
+                float a = dd.DotProduct(u) / L, b = dd.DotProduct(f) / L, c = dd.DotProduct(side) / L;
+                const float a0 = a, b0 = b, c0 = c;
+                a = std::min(a, 0.5f - m);
+                b = std::max(b, -0.17f + m); // (back: about 10 degrees)
+                c = outward > 0 ? std::clamp(c, -0.34f + m, 0.64f - m) : std::clamp(c, -0.64f + m, 0.34f - m);
+                if (a == a0 && b == b0 && c == c0)
+                {
+                    continue;
+                }
+                Vector3 want = u * a + f * b + side * c;
+                if (want.SquareSize() < 1e-8f)
+                {
+                    continue;
+                }
+                want = _x[hip] + want.Normalized() * L;
+                const Vector3 corr = (want - _x[knee]) * k;
+                move(knee, corr * 0.8f);
+                move(hip, corr * -0.2f);
             }
-            Vector3 want = u * a + f * b + side * c;
-            if (want.SquareSize() < 1e-8f)
-            {
-                continue;
-            }
-            want = _x[hip] + want.Normalized() * L;
-            const Vector3 corr = want - _x[knee];
-            _x[knee] += corr * 0.8f;
-            _x[hip] -= corr * 0.2f;
         }
     }
     // the shoulders and the neck: each upper arm, and the head, within its
@@ -655,33 +684,43 @@ void Ragdoll::Solve()
             // bMin, outwards >= cMin; corrections shared wj1 : wj0)
             auto cone = [&](int j0, int j1, int j2, float outward, float aMin, float bMin, float cMin, float w1)
             {
-                const Vector3 d = _x[j1] - _x[j0];
-                const float L = d.Size();
-                if (L < 1e-4f)
+                for (const auto [m, k] : {std::pair<float, float>{0.0f, 1.0f}, {cushion, cushionK}})
                 {
-                    return;
+                    if (m > 0 && cushion <= 0)
+                    {
+                        continue;
+                    }
+                    const Vector3 d = _x[j1] - _x[j0];
+                    const float L = d.Size();
+                    if (L < 1e-4f)
+                    {
+                        return;
+                    }
+                    // (a bound at -1 is none: no cushion short of it)
+                    const float mm = m;
+                    auto in = [mm](float lo) { return lo <= -0.999f ? lo : lo + mm; };
+                    float a = d.DotProduct(u) / L, b = d.DotProduct(f) / L, c = d.DotProduct(side) / L * outward;
+                    const float a0 = a, b0 = b, c0 = c;
+                    a = std::max(a, in(aMin));
+                    b = std::max(b, in(bMin));
+                    c = std::max(c, in(cMin));
+                    if (a == a0 && b == b0 && c == c0)
+                    {
+                        continue;
+                    }
+                    Vector3 want = u * a + f * b + side * (c * outward);
+                    if (want.SquareSize() < 1e-8f)
+                    {
+                        continue;
+                    }
+                    const Vector3 corr = (_x[j0] + want.Normalized() * L - _x[j1]) * k;
+                    move(j1, corr * w1);
+                    if (j2 >= 0)
+                    {
+                        move(j2, corr * w1); // (the next joint carried with it)
+                    }
+                    move(j0, corr * (-(1 - w1) * 0.5f));
                 }
-                float a = d.DotProduct(u) / L, b = d.DotProduct(f) / L, c = d.DotProduct(side) / L * outward;
-                const float a0 = a, b0 = b, c0 = c;
-                a = std::max(a, aMin);
-                b = std::max(b, bMin);
-                c = std::max(c, cMin);
-                if (a == a0 && b == b0 && c == c0)
-                {
-                    return;
-                }
-                Vector3 want = u * a + f * b + side * (c * outward);
-                if (want.SquareSize() < 1e-8f)
-                {
-                    return;
-                }
-                const Vector3 corr = _x[j0] + want.Normalized() * L - _x[j1];
-                _x[j1] += corr * w1;
-                if (j2 >= 0)
-                {
-                    _x[j2] += corr * w1; // (the next joint carried with it)
-                }
-                _x[j0] -= corr * (1 - w1) * 0.5f;
             };
             // (arms: about 30 degrees behind the body at most, across the chest
             // to about 50 degrees)
@@ -721,12 +760,15 @@ void Ragdoll::Solve()
             const Vector3 m = (_x[hg.a] + _x[hg.c]) * 0.5f;
             const float d = (_x[hg.b] - m).DotProduct(k);
             const float minBend = 0.01f;
-            if (d < minBend)
+            // (the hard stop, then the cushion a few centimetres before it)
+            const float soft = minBend + cushion * 0.4f;
+            const float need = d < minBend ? minBend - d : d < soft ? (soft - d) * cushionK : 0.0f;
+            if (need > 0)
             {
-                const Vector3 push = k * (minBend - d);
-                _x[hg.b] += push * 0.7f;
-                _x[hg.a] -= push * 0.1f;
-                _x[hg.c] -= push * 0.2f;
+                const Vector3 push = k * need;
+                move(hg.b, push * 0.7f);
+                move(hg.a, push * -0.1f);
+                move(hg.c, push * -0.2f);
             }
         }
     }
@@ -856,7 +898,9 @@ void Ragdoll::Collide(float h)
             _xp[i][1] = g;
             // (a slow slide stops: it holds, like a body on the ground does)
             const float sx = _x[i].X() - _xp[i].X(), sz = _x[i].Z() - _xp[i].Z();
-            const float keep = sx * sx + sz * sz < Square(0.0015f) ? 0.0f : 0.35f;
+            // (a grip a little firmer: a body on the ground slides and rolls less,
+            // Yev 12-09)
+            const float keep = sx * sx + sz * sz < Square(0.0025f) ? 0.0f : 0.25f;
             _xp[i][0] = _x[i].X() - sx * keep;
             _xp[i][2] = _x[i].Z() - sz * keep;
         }
