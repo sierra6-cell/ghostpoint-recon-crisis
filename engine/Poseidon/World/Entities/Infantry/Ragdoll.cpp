@@ -1030,6 +1030,7 @@ void Ragdoll::SolveRifle()
                     away = Vector3(1, 0, 0);
                 }
                 top += away.Normalized() * 0.02f;
+                // (and its bottom kept where it stands, so it tips rather than slides)
             }
         }
     }
@@ -1210,7 +1211,11 @@ void Ragdoll::Step(float deltaT, const Matrix4& toWorld, const Matrix4Array* tar
             // (let go, its spin dies fast: it tumbled end over end, Yev 12-09.
             // The ends' speeds pulled towards their mean, the turn damped)
             Vector3 g = vg * 0.99f, m = vm * 0.99f;
-            if (!_rifleHeld)
+            // (only in the air: on the ground the same damping held a rifle
+            // stood on end from toppling, and it froze upright by his head,
+            // Yev 12-09)
+            const bool airborne = _rifleG.Y() > _rifleGroundG + 0.1f && _rifleM.Y() > _rifleGroundM + 0.1f;
+            if (!_rifleHeld && airborne)
             {
                 const Vector3 mean = (g + m) * 0.5f;
                 g = mean + (g - mean) * 0.93f;
