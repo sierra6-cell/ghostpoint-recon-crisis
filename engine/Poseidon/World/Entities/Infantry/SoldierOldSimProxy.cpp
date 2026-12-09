@@ -812,7 +812,9 @@ void Man::SimulateGearLight()
                 break;
             case GearLight::InfraredGoggles:
                 color = Color(0.9f, 0.9f, 0.85f) * GogglesIRNear;
-                brightness = GogglesIR * GogglesIRNear;
+                // (LightReflector::SetBrightness: the fall-off from 200 x
+                // sqrt(brightness / the colour's), so this puts it at the reach)
+                brightness = color.Brightness() * Square(GogglesIRReach / 200.0f);
                 break;
             default:
                 break;

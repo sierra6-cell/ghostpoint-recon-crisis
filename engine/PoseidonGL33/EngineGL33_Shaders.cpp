@@ -201,6 +201,7 @@ void main() {
             continue;
 
         float cone = 1.0;
+        bool ownCone = localLightDir[i].w > 0.5 && localLightDir[i].w < 1.5;
         if (localLightDir[i].w > 0.5)
         {
             // inside = (vertex - light) . beamDir; cos^2(angleFromAxis) = inside^2/size2
@@ -221,6 +222,11 @@ void main() {
         }
 
         float atten = (size2 >= startAtten2) ? (startAtten2 / size2) : 1.0;
+        // (a light of its own cone a short one: gone by 2.5 times its
+        // full-strength distance, fading from 1.5 times it; the goggles'
+        // illuminator, Yev 12-09)
+        if (ownCone)
+            atten *= 1.0 - smoothstep(2.25 * startAtten2, 6.25 * startAtten2, size2);
         float cosFi = dot(toLight, worldNormal);
         vec3 contrib;
         if (cosFi > 0.0)
