@@ -24669,9 +24669,19 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
                     }
                     if (const auto shown = MagazineParts.find(plan.className); shown != MagazineParts.end())
                     {
+                        // (a part off only if none of its magazines is the weapon's own: the
+                        // AKM's "magazine" is both GR_AK47's and the stock AK47's, Yev 12-09)
+                        std::set<std::string> own;
                         for (const auto& [part, magazine] : shown->second)
                         {
-                            if (std::string(magazine) != plan.className)
+                            if (std::string(magazine) == plan.className)
+                            {
+                                own.insert(part);
+                            }
+                        }
+                        for (const auto& [part, magazine] : shown->second)
+                        {
+                            if (!own.count(part))
                             {
                                 off.insert(part);
                             }

@@ -755,6 +755,12 @@ Man::GearLight Man::ShownLight(Vector3& pos, Vector3& dir) const
     if (manual && _pilotLight && _hasNVG)
     {
         dir = GunTransform().Rotate(_headTrans.Direction());
+        // (the man the camera is on: where the view looks, not where the
+        // cursor aims; Yev 12-09)
+        if (GWorld && GWorld->CameraOn() == this && GScene && GScene->GetCamera())
+        {
+            dir = GScene->GetCamera()->Direction();
+        }
         dir.Normalize();
         pos = GetHeadCenter() + VUp * 0.08f + dir * 0.12f;
         return GearLight::InfraredGoggles;
@@ -789,7 +795,9 @@ void Man::SimulateGearLight()
         switch (kind)
         {
             case GearLight::Red:
-                color = Color(1.0f, 0.12f, 0.08f);
+                // (a deep red: with any green or blue in it, lit ground came out
+                // near white once the eye adjusted; Yev 12-09)
+                color = Color(1.0f, 0.02f, 0.0f);
                 brightness = FlashlightRed;
                 break;
             case GearLight::InfraredWeapon:
