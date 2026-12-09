@@ -105,6 +105,7 @@ class Ragdoll
     Vector3 Mid(int a0) const;
     void Solve();
     void Collide(float h);
+    void SelfCollide();
     void SolveRifle();
     bool RifleDown() const;
 };

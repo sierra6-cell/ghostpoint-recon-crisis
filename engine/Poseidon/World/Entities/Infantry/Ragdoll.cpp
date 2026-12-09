@@ -776,6 +776,134 @@ void Ragdoll::Solve()
 
 // (the rifle out of his hand and lying, not stood on an end: the body isn't
 // settled before it; frozen with him, it stood up out of him as a post)
+// (his limbs kept out of his own body and out of each other, Yev 12-09: arms
+// sank into the chest and legs through each other; only bones joined to each
+// other were kept apart before. The torso is two capsules, pelvis to chest and
+// chest to neck, the head a ball; points along the arms and legs are pushed
+// out of them, the limb taking most of the push, and the pushes absorbed like
+// the joint limits' so nothing springs off them. GHOSTPOINT_RAGDOLL_NO_SELF=1 off)
+void Ragdoll::SelfCollide()
+{
+    static const bool off = std::getenv("GHOSTPOINT_RAGDOLL_NO_SELF") != nullptr;
+    if (off)
+    {
+        return;
+    }
+    static const float absorb = std::getenv("GHOSTPOINT_RAGDOLL_ABSORB")
+                                    ? std::clamp(float(atof(std::getenv("GHOSTPOINT_RAGDOLL_ABSORB"))), 0.0f, 1.0f)
+                                    : 0.85f;
+    auto move = [&](int i, Vector3Par v)
+    {
+        _x[i] += v;
+        _xp[i] += v * absorb;
+    };
+    // a point on a limb: a joint (b < 0) or the middle of a bone a..b
+    struct LimbPt
+    {
+        int a, b;
+        float r;
+    };
+    auto at = [&](const LimbPt& p) { return p.b < 0 ? _x[p.a] : (_x[p.a] + _x[p.b]) * 0.5f; };
+    // (push a limb point by v: a joint whole, a bone's middle half to each end)
+    auto pushLimb = [&](const LimbPt& p, Vector3Par v)
+    {
+        if (p.b < 0)
+        {
+            move(p.a, v);
+        }
+        else
+        {
+            move(p.a, v);
+            move(p.b, v);
+        }
+    };
+    auto closest = [](Vector3Par a, Vector3Par b, Vector3Par p, float& t)
+    {
+        const Vector3 ab = b - a;
+        const float l2 = ab.SquareSize();
+        t = l2 > 1e-8f ? std::clamp((p - a).DotProduct(ab) / l2, 0.0f, 1.0f) : 0.0f;
+        return a + ab * t;
+    };
+    const Vector3 pelvis = Mid(-1);
+    // the arms: elbows, forearms, wrists, hands against the torso and the head
+    static const LimbPt arms[] = {{JElL, -1, 0.05f}, {JElL, JWrL, 0.045f}, {JWrL, -1, 0.04f}, {JHaL, -1, 0.04f},
+                                  {JElR, -1, 0.05f}, {JElR, JWrR, 0.045f}, {JWrR, -1, 0.04f}, {JHaR, -1, 0.04f}};
+    // the legs: knees, shins, ankles, toes against the torso (a smaller
+    // margin low down: knelt on his heels, the heels sit close under him)
+    static const LimbPt legs[] = {{JKnL, -1, 0.06f}, {JKnL, JAnL, 0.05f}, {JAnL, -1, 0.04f}, {JToL, -1, 0.03f},
+                                  {JKnR, -1, 0.06f}, {JKnR, JAnR, 0.05f}, {JAnR, -1, 0.04f}, {JToR, -1, 0.03f}};
+    struct Seg
+    {
+        int a, b; // (a < 0: the pelvis' middle)
+        float r;
+    };
+    const Seg torso[] = {{-1, JChest, 0.11f}, {JChest, JNeck, 0.11f}};
+    auto torsoPush = [&](const LimbPt& p, const Seg& s, float extra)
+    {
+        const Vector3 a = s.a < 0 ? pelvis : _x[s.a];
+        const Vector3 b = _x[s.b];
+        const Vector3 q = at(p);
+        float t;
+        const Vector3 c = closest(a, b, q, t);
+        const Vector3 d = q - c;
+        const float l = d.Size();
+        const float r = s.r + p.r + extra;
+        if (l >= r || l < 1e-5f)
+        {
+            return;
+        }
+        const Vector3 n = d * (1.0f / l);
+        const float depth = r - l;
+        // (the limb most of the way, the body a little: an arm doesn't shove a man over)
+        pushLimb(p, n * (depth * 0.8f));
+        const Vector3 back = n * (-depth * 0.2f);
+        if (s.a < 0)
+        {
+            move(JHipL, back * (1 - t));
+            move(JHipR, back * (1 - t));
+        }
+        else
+        {
+            move(s.a, back * (1 - t));
+        }
+        move(s.b, back * t);
+    };
+    for (const LimbPt& p : arms)
+    {
+        for (const Seg& s : torso)
+        {
+            torsoPush(p, s, 0);
+        }
+        // the head
+        const Vector3 d = at(p) - _x[JHead];
+        const float l = d.Size(), r = 0.1f + p.r;
+        if (l < r && l > 1e-5f)
+        {
+            pushLimb(p, d * ((r - l) / l * 0.8f));
+            move(JHead, d * (-(r - l) / l * 0.2f));
+        }
+    }
+    for (const LimbPt& p : legs)
+    {
+        torsoPush(p, torso[0], -0.04f);
+        torsoPush(p, torso[1], 0);
+    }
+    // the legs apart from each other: knee from knee, shin from shin, ankle from ankle
+    for (int k = 0; k < 4; k++)
+    {
+        const LimbPt& l = legs[k];
+        const LimbPt& r = legs[k + 4];
+        const Vector3 d = at(r) - at(l);
+        const float dist = d.Size(), minD = l.r + r.r;
+        if (dist < minD && dist > 1e-5f)
+        {
+            const Vector3 v = d * ((minD - dist) / dist * 0.5f);
+            pushLimb(r, v);
+            pushLimb(l, -v);
+        }
+    }
+}
+
 bool Ragdoll::RifleDown() const
 {
     return !_rifle || (!_rifleHeld && std::fabs((_rifleM - _rifleG).Y()) < 0.4f * kRifleLength);
@@ -840,11 +968,12 @@ void Ragdoll::SolveRifle()
                 }
                 const Vector3 push = flat.Normalized() * ((r - l) * 0.5f);
                 // (the rifle moves, the body hardly)
-                if (!_rifleHeld)
-                {
-                    _rifleG += push * (1 - t);
-                }
-                _rifleM += push * (_rifleHeld ? 1.0f : t);
+                // (absorbed: pushed out from under him, it doesn't fly off; it
+                // bounced about, Yev 12-09)
+                _rifleG += push * (1 - t);
+                _rifleGp += push * (1 - t) * 0.9f;
+                _rifleM += push * t;
+                _rifleMp += push * t * 0.9f;
             }
         }
     }
@@ -852,12 +981,20 @@ void Ragdoll::SolveRifle()
     auto ground = [](Vector3& x, Vector3& xp, float g)
     {
         g += 0.03f;
-        if (x.Y() < g)
+        if (x.Y() < g + 0.01f)
         {
-            x[1] = g;
-            xp[1] = g;
-            xp[0] = x.X() - (x.X() - xp.X()) * 0.15f;
-            xp[2] = x.Z() - (x.Z() - xp.Z()) * 0.15f;
+            if (x.Y() < g)
+            {
+                x[1] = g;
+            }
+            // (no bounce up off it, and it grips: it doesn't skid or spin on
+            // the ground, Yev 12-09)
+            if (xp.Y() < x.Y())
+            {
+                xp[1] = x.Y();
+            }
+            xp[0] = x.X() - (x.X() - xp.X()) * 0.05f;
+            xp[2] = x.Z() - (x.Z() - xp.Z()) * 0.05f;
         }
     };
     ground(_rifleM, _rifleMp, _rifleGroundM);
@@ -888,19 +1025,26 @@ void Ragdoll::SolveRifle()
 void Ragdoll::Collide(float h)
 {
     (void)h;
+    // (the ground's grip, Yev 12-09 twice: limbs still slid along it. Now it
+    // also holds a part resting on it, not only one pushed into it this pass,
+    // a slow slide stops dead, and a fast one keeps a tenth of its speed.
+    // GHOSTPOINT_RAGDOLL_SLIDE = the share kept, 0..1)
+    static const float slide = std::getenv("GHOSTPOINT_RAGDOLL_SLIDE")
+                                   ? std::clamp(float(atof(std::getenv("GHOSTPOINT_RAGDOLL_SLIDE"))), 0.0f, 1.0f)
+                                   : 0.1f;
     for (int i = 0; i < NJoints; i++)
     {
         const float g = _ground[i] + _radius[i];
-        if (_x[i].Y() < g)
+        if (_x[i].Y() < g + 0.01f)
         {
-            _x[i][1] = g;
-            // (no bounce; the ground holds most of the slide)
-            _xp[i][1] = g;
-            // (a slow slide stops: it holds, like a body on the ground does)
+            if (_x[i].Y() < g)
+            {
+                _x[i][1] = g;
+                // (no bounce)
+                _xp[i][1] = g;
+            }
             const float sx = _x[i].X() - _xp[i].X(), sz = _x[i].Z() - _xp[i].Z();
-            // (a grip a little firmer: a body on the ground slides and rolls less,
-            // Yev 12-09)
-            const float keep = sx * sx + sz * sz < Square(0.0025f) ? 0.0f : 0.25f;
+            const float keep = sx * sx + sz * sz < Square(0.004f) ? 0.0f : slide;
             _xp[i][0] = _x[i].X() - sx * keep;
             _xp[i][2] = _x[i].Z() - sz * keep;
         }
@@ -1047,8 +1191,17 @@ void Ragdoll::Step(float deltaT, const Matrix4& toWorld, const Matrix4Array* tar
             _rifleGp = _rifleG;
             _rifleMp = _rifleM;
             // (a heavy thing: it falls, it doesn't flutter; pushes barely turn it)
-            _rifleG += vg * 0.99f + Vector3(0, -9.81f * h * h, 0);
-            _rifleM += vm * 0.99f + Vector3(0, -9.81f * h * h, 0);
+            // (let go, its spin dies fast: it tumbled end over end, Yev 12-09.
+            // The ends' speeds pulled towards their mean, the turn damped)
+            Vector3 g = vg * 0.99f, m = vm * 0.99f;
+            if (!_rifleHeld)
+            {
+                const Vector3 mean = (g + m) * 0.5f;
+                g = mean + (g - mean) * 0.93f;
+                m = mean + (m - mean) * 0.93f;
+            }
+            _rifleG += g + Vector3(0, -9.81f * h * h, 0);
+            _rifleM += m + Vector3(0, -9.81f * h * h, 0);
         }
         _hPrev = h;
         // (the limbs damped: they swing with the body, not freely about it; the
@@ -1075,6 +1228,7 @@ void Ragdoll::Step(float deltaT, const Matrix4& toWorld, const Matrix4Array* tar
         for (int it = 0; it < 8; it++)
         {
             Solve();
+            SelfCollide();
             Collide(h);
             if (_rifle)
             {
