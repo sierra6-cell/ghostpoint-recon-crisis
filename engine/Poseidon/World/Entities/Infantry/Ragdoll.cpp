@@ -840,7 +840,7 @@ void Ragdoll::SelfCollide()
         float r;
     };
     const Seg torso[] = {{-1, JChest, 0.11f}, {JChest, JNeck, 0.11f}};
-    auto torsoPush = [&](const LimbPt& p, const Seg& s, float extra)
+    auto torsoPush = [&](const LimbPt& p, const Seg& s, float extra, float bodyShare)
     {
         const Vector3 a = s.a < 0 ? pelvis : _x[s.a];
         const Vector3 b = _x[s.b];
@@ -856,9 +856,9 @@ void Ragdoll::SelfCollide()
         }
         const Vector3 n = d * (1.0f / l);
         const float depth = r - l;
-        // (the limb most of the way, the body a little: an arm doesn't shove a man over)
-        pushLimb(p, n * (depth * 0.8f));
-        const Vector3 back = n * (-depth * 0.2f);
+        // (the limb most of the way, the body a little (bodyShare): an arm doesn't shove a man over)
+        pushLimb(p, n * (depth * (1 - bodyShare)));
+        const Vector3 back = n * (-depth * bodyShare);
         if (s.a < 0)
         {
             move(JHipL, back * (1 - t));
@@ -874,7 +874,7 @@ void Ragdoll::SelfCollide()
     {
         for (const Seg& s : torso)
         {
-            torsoPush(p, s, 0);
+            torsoPush(p, s, 0, 0.2f);
         }
         // the head
         const Vector3 d = at(p) - _x[JHead];
@@ -885,10 +885,12 @@ void Ragdoll::SelfCollide()
             move(JHead, d * (-(r - l) / l * 0.2f));
         }
     }
+    // (a leg out of the body the leg moves alone: pushing his hips back drove
+    // the pelvis down through the ground under a leg, Yev 12-10)
     for (const LimbPt& p : legs)
     {
-        torsoPush(p, torso[0], -0.04f);
-        torsoPush(p, torso[1], 0);
+        torsoPush(p, torso[0], -0.04f, 0.0f);
+        torsoPush(p, torso[1], 0, 0.0f);
     }
     // the legs apart from each other: knee from knee, shin from shin, ankle from ankle
     for (int k = 0; k < 4; k++)
@@ -1016,7 +1018,7 @@ void Ragdoll::SolveRifle()
         }
         // (stood on an end, it topples: a nudge to the top, away from him)
         const Vector3 d = _rifleM - _rifleG;
-        if (std::fabs(d.Y()) > 0.85f * kRifleLength)
+        if (std::fabs(d.Y()) > 0.5f * kRifleLength)
         {
             const bool muzzleUp = d.Y() > 0;
             Vector3& top = muzzleUp ? _rifleM : _rifleG;
@@ -1029,7 +1031,7 @@ void Ragdoll::SolveRifle()
                 {
                     away = Vector3(1, 0, 0);
                 }
-                top += away.Normalized() * 0.02f;
+                top += away.Normalized() * (0.02f + 0.03f * std::max(0.0f, std::fabs(d.Y()) / kRifleLength - 0.5f));
                 // (and its bottom kept where it stands, so it tips rather than slides)
             }
         }
@@ -1265,6 +1267,35 @@ void Ragdoll::Step(float deltaT, const Matrix4& toWorld, const Matrix4Array* tar
             moved = std::max(moved, std::max((_rifleG - _rifleGp).SquareSize(), (_rifleM - _rifleMp).SquareSize()));
         }
     }
+    // (let go and still stood on an end after a while (propped by him, or
+    // balanced): laid over, away from him, kinematically, Yev 12-10)
+    if (_rifle && !_rifleHeld && _age > 2.0f && !RifleDown())
+    {
+        const bool muzzleUp = _rifleM.Y() > _rifleG.Y();
+        Vector3& top = muzzleUp ? _rifleM : _rifleG;
+        Vector3& topP = muzzleUp ? _rifleMp : _rifleGp;
+        const Vector3& bottom = muzzleUp ? _rifleG : _rifleM;
+        const float gB = muzzleUp ? _rifleGroundG : _rifleGroundM;
+        if (bottom.Y() < gB + 0.12f)
+        {
+            Vector3 flat = top - bottom;
+            flat[1] = 0;
+            if (flat.SquareSize() < 1e-6f)
+            {
+                flat = bottom - _x[JChest];
+                flat[1] = 0;
+            }
+            if (flat.SquareSize() < 1e-6f)
+            {
+                flat = Vector3(1, 0, 0);
+            }
+            const Vector3 target = bottom + flat.Normalized() * kRifleLength;
+            const float k = 1 - expf(-deltaT * 4.0f);
+            top += (target - top) * k;
+            topP = top;
+            _stillFor = 0;
+        }
+    }
     // (let go, it rolls onto its side as it comes to rest on the ground, the
     // way a rifle lies, not on its magazine or its sight, Yev 12-09.
     // GHOSTPOINT_RIFLE_NO_SIDE=1 off)
@@ -1399,13 +1430,17 @@ void Ragdoll::Pose(Matrix4Array& matrix, const Matrix4& toModel) const
                 }
                 else if (_rifleUp.SquareSize() > 1e-8f)
                 {
-                    // (let go: turned by its own roll, not the hand's)
+                    // (let go: swung onto the rod as before, then only turned
+                    // about the rod by its own roll, not the hand's; built
+                    // whole from its axes it stood every rifle up, Yev 12-10)
                     const Vector3 vn = v.Normalized();
-                    Vector3 upN = _rifleUp - vn * vn.DotProduct(_rifleUp);
-                    if (upN.SquareSize() > 1e-8f)
+                    Vector3 cur = rr * up0;
+                    cur = cur - vn * vn.DotProduct(cur);
+                    Vector3 want = _rifleUp - vn * vn.DotProduct(_rifleUp);
+                    if (cur.SquareSize() > 1e-8f && want.SquareSize() > 1e-8f)
                     {
-                        rr = Matrix3(MDirection, vn, upN.Normalized()) *
-                             Matrix3(MDirection, _rifleU0, up0).InverseRotation();
+                        rr = Matrix3(MDirection, vn, want.Normalized()) *
+                             Matrix3(MDirection, vn, cur.Normalized()).InverseRotation() * rr;
                     }
                 }
             }

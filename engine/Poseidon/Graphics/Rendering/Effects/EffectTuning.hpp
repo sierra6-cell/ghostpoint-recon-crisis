@@ -314,7 +314,10 @@ constexpr float FlashlightGlow = 0.15f;
 // distance beyond, fading out from 1.5 times it and gone by 2.5 times it (the
 // GL33 light loop, for a light with a cone of its own); it reached about 80 m
 // before (Yev 12-09)
-constexpr float GogglesConeInner = 6.0f, GogglesConeOuter = 21.0f;
+// (the graphics build's lights per pixel show the cone's edge plainly: its
+// full strength across the goggles' whole 40-degree view, fading just past
+// it, Yev 12-10)
+constexpr float GogglesConeInner = 17.0f, GogglesConeOuter = 25.0f;
 constexpr float GogglesIRNear = 0.55f;
 constexpr float GogglesIRReach = 10.0f;
 constexpr float FlashlightSeenRange = 600.0f, RedLightSeenRange = 250.0f, IRLightSeenRange = 500.0f;
