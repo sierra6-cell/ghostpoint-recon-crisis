@@ -508,7 +508,9 @@ void SmokeSourceVehicle::SimulateExplosion()
             SetSourceTimes(0, EffectTuning::VehicleSmokeLive * rndTime, EffectTuning::VehicleSmokeOut * rndTime);
             SetColor(EffectTuning::VehicleSmokeColor * (0.8f + 0.4f * GRandGen.RandomValue()));
             SetDensity(EffectTuning::VehicleSmokeDensity);
-            SmokeSource::SetSize(_size * EffectTuning::VehicleSmokeSize, _sourceSize);
+            // (from the wreck's own size, not the size its burning-out smoke
+            // was tuned to: the two had multiplied, Yev 12-10)
+            SmokeSource::SetSize(_sourceSize * EffectTuning::VehicleSmokeSize, _sourceSize);
             SetTimes(EffectTuning::VehicleSmokeCloudletTime, 3.0f);
             // (a column, Yev 12-08: born small and thin over the wreck, so it
             // stays in sight, swelling and darkening as it rises, drifting downwind)

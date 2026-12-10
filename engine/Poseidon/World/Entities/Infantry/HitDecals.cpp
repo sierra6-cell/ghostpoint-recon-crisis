@@ -1,6 +1,7 @@
 #include <Poseidon/World/Entities/Infantry/HitDecals.hpp>
 
 #include <Poseidon/World/Entities/Infantry/SoldierOldCommon.hpp>
+#include <Poseidon/Graphics/Rendering/Effects/EffectTuning.hpp>
 #include <Random/randomGen.hpp>
 
 #include <array>
@@ -292,6 +293,8 @@ bool HitDecals::AddDecal(Object& man, Vector3Par modelPos, Vector3Par modelDir, 
     const Poly& lookFace = look->Face(look->BeginFaces());
 
     Decal decal;
+    decal.kind = kindIndex;
+    decal.born = Glob.time.toFloat();
     const Vector3 from = modelPos - modelDir * RayBack;
     for (int level = 0; level < lodShape->NLevels(); level++)
     {
@@ -534,8 +537,20 @@ void HitDecals::Draw(Object& man, int level, const Matrix4& transform, const Mat
     }
     const Shape* body = man.GetShape()->LevelOpaque(level);
     const float lift = dyn_cast<Man>(&man) ? Lift : VehicleLift;
+    const bool thermal = GEngine->ThermalScene();
     for (const Decal& decal : _decals)
     {
+        // (a round's mark on a vehicle, in a thermal sight: hot when fresh,
+        // cooling to a little over the hull's warmth; Yev 12-10)
+        float markHeat = -1;
+        if (thermal && decal.kind >= Scuff && decal.kind <= Soot)
+        {
+            const float own = man.ThermalHeat();
+            const float age = std::max(0.0f, Glob.time.toFloat() - decal.born);
+            const float fresh = EffectTuning::MarkHeatFresh[decal.kind - Scuff];
+            markHeat = own + EffectTuning::MarkHeatResidual +
+                       std::max(0.0f, fresh - own - EffectTuning::MarkHeatResidual) * std::exp(-age / EffectTuning::MarkCoolTime);
+        }
         for (const LevelMesh& levelMesh : decal.levels)
         {
             if (levelMesh.level != level || !levelMesh.mesh)
@@ -588,7 +603,15 @@ void HitDecals::Draw(Object& man, int level, const Matrix4& transform, const Mat
                 spec |= NoDropdown | FogDisabled;
             }
             shape->PrepareTextures(z2, spec);
+            if (markHeat >= 0)
+            {
+                GEngine->OverrideHeat(true, markHeat);
+            }
             shape->Draw(&man, lights, ClipAll, spec, transform, invTransform);
+            if (markHeat >= 0)
+            {
+                GEngine->OverrideHeat(false);
+            }
         }
     }
 }

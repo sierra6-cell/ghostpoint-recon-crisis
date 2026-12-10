@@ -67,6 +67,8 @@ class HitDecals
     struct Decal
     {
         std::vector<LevelMesh> levels;
+        int kind = 0;      // (0 bullet, 1 burn, 2 speckle; a VehicleMark)
+        float born = 0;    // Glob.time, s: a mark's heat (fresh, hot to a thermal sight)
     };
     std::vector<Decal> _decals;
 };
