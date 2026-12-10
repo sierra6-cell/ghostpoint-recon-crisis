@@ -477,10 +477,11 @@ inline void SetupMuzzleFlash(CloudletSource& flash)
 // blue, faint) that hangs about for a minute or so, and pale dust thrown along
 // the ground that lingers like the vehicles'.
 constexpr float BlastFlashTime = 0.4f;       // x stock emission time
-constexpr float BlastFlashSize = 2.1f;       // x stock puff size (1.8 at interval x6, 1.3 at x3)
+constexpr float BlastFlashSize = 2.4f;       // x stock puff size (2.1 at x10, 1.8 at interval x6, 1.3 at x3)
 constexpr float BlastFlashFullSize = 0.25f;  // explosion size from which the puffs are full size
 constexpr float BlastFlashSourceSize = 0.5f; // x stock spread (2.6 scattered the puffs metres off the blast)
-constexpr float BlastFlashInterval = 10.0f;  // x stock (fewer, larger puffs; was 6, Yev 12-09)
+constexpr float BlastFlashInterval = 13.0f;  // x stock (fewer, larger puffs; 10, 6 before, Yev 12-09/10)
+constexpr float BlastFlashBurst = 2.0f;      // m/s outward per metre off the middle (stock 4)
 constexpr float BlastFlashDuration = 0.07f;  // seconds each puff lasts (stock 0.2)
 constexpr float BlastFlashFadeOut = 0.1f;    // (stock 0.2)
 constexpr float BlastFlashLight = 0.12f;     // seconds of light (stock 0.2)
@@ -502,19 +503,19 @@ inline const Color FireTint(1.0f, 0.56f, 0.32f); // x the table: it renders yell
 inline const Color BlastFlashTint(1.0f, 0.66f, 0.38f); // a blast's puffs, a little brighter
 
 constexpr float BlastSmokeAlpha = 0.14f;     // per cloudlet
-constexpr float BlastSmokeSize = 2.6f;       // x crater size (2.1 every 0.12 s, 1.5 every 0.06 s) (a cloudlet is 4-6 times this across)
+constexpr float BlastSmokeSize = 3.0f;       // x crater size (2.6 every 0.2 s, 2.1 every 0.12 s, 1.5 every 0.06 s) (a cloudlet is 4-6 times this across)
 constexpr float BlastSmokeGrowFrom = 0.3f;
 constexpr float BlastSmokeGrowUp = 40.0f;
 constexpr float BlastSmokeDuration = 20.0f;
 constexpr float BlastSmokeFadeOut = 60.0f;
-constexpr float BlastSmokeInterval = 0.2f;   // (was 0.12; Yev 12-09)
+constexpr float BlastSmokeInterval = 0.26f;  // (0.2, 0.12 before; Yev 12-09/10)
 constexpr float BlastSmokeEmit = 2.5f;       // seconds the crater gives off smoke, then fading over as long
 // the guns' smoke colour, greyed: massed in a big cloud it reads much bluer
 inline const Color BlastSmokeColor(0.46f, 0.5f, 0.58f);
 
 constexpr float BlastDustAlpha = 0.07f;
 constexpr float BlastDustSize = 3.0f;        // x crater size
-constexpr float BlastDustOutward = 5.0f;     // m/s along the ground
+constexpr float BlastDustOutward = 2.5f;     // m/s along the ground (5; Yev 12-10: slower)
 inline const Color BlastDustColor(0.55f, 0.5f, 0.38f);
 
 // Soldiers and vehicles pushed by a blast: shares of the stock push (soldiers
@@ -526,17 +527,17 @@ constexpr float BlastPushOther = 0.25f;
 // and black smoke billowing from it for about three minutes, fading over two.
 // (Yev 12-09: still many small puffs flying about: far fewer, a little larger,
 // thrown out much slower, their flipbooks a little quicker)
-constexpr float VehicleFireSize = 5.0f;      // x stock (was 4)
-constexpr float VehicleFireSpread = 0.8f;    // x size: the puffs' spread (was 1.2)
+constexpr float VehicleFireSize = 5.75f;     // x stock (5, 4 before)
+constexpr float VehicleFireSpread = 0.6f;    // x size: the puffs' spread (0.8, 1.2 before)
 constexpr float VehicleFireAlpha = 0.5f;
-constexpr float VehicleFireInterval = 8.0f;  // x stock (was 2)
-constexpr float VehicleFireBurst = 1.2f;     // m/s outward per metre off the middle (stock 4, to 25 m/s)
+constexpr float VehicleFireInterval = 10.0f; // x stock (8, 2 before; Yev 12-10: a little fewer, larger, much slower)
+constexpr float VehicleFireBurst = 0.6f;     // m/s outward per metre off the middle (1.2; stock 4, to 25 m/s)
 constexpr float ExplosionFlip = 1.3f;        // its fire's and smoke's flipbooks x faster
 constexpr float VehicleFireDuration = 0.45f;  // seconds a puff burns (stock 0.2)
 constexpr float VehicleSmokeLive = 180.0f;   // seconds
 constexpr float VehicleSmokeOut = 120.0f;
 constexpr float VehicleSmokeDensity = 1.1f;
-constexpr float VehicleSmokeSize = 1.4f;     // x stock (1.1 at x1.5 the interval, 0.9 before, Yev 12-09; 1.6 hid the wreck and the ground round it)
+constexpr float VehicleSmokeSize = 1.9f;     // x stock (1.4, Yev 12-10: too small) (1.1 at x1.5 the interval, 0.9 before, Yev 12-09; 1.6 hid the wreck and the ground round it)
 inline const Color VehicleSmokeColor(0.05f, 0.05f, 0.05f);
 
 inline void TuneBlastFlash(WeaponCloudsSource& fire)
@@ -548,6 +549,7 @@ inline void TuneBlastFlash(WeaponCloudsSource& fire)
     fire.SetTemperatures(FireInitT, FireDeltaT);
     fire.SetColor(BlastFlashTint);
     fire.SetFlipbookRate(ExplosionFlip);
+    fire.SetBurst(BlastFlashBurst);
 }
 
 // Rapid-fire cannons' high explosive rounds (explosive bullets: the Shilka's,
@@ -582,16 +584,16 @@ inline void TuneCannonSmoke(SmokeSource& smoke, float craterSize)
 constexpr float CookOffDelay = 0.25f;        // seconds after the fireball starts
 constexpr float CookOffTimeMin = 1.2f;       // seconds
 constexpr float CookOffTimeMax = 2.0f;
-constexpr float CookOffInterval = 0.07f;     // seconds between flames (0.025 at 3.4 m, 0.012 at 2.6 m; Yev 12-09)
-constexpr float CookOffSize = 4.2f;          // metres (x the explosion's fire size)
-constexpr float CookOffSpeedMin = 4.0f;      // m/s, upwards in a wide cone (was 8-22)
-constexpr float CookOffSpeedMax = 11.0f;
+constexpr float CookOffInterval = 0.09f;     // seconds between flames (0.07 at 4.2 m, 0.025 at 3.4 m; Yev 12-09/10)
+constexpr float CookOffSize = 4.8f;          // metres (x the explosion's fire size)
+constexpr float CookOffSpeedMin = 2.0f;      // m/s, upwards in a wide cone (4-11, 8-22 before)
+constexpr float CookOffSpeedMax = 5.5f;
 constexpr float CookOffDuration = 0.4f;      // seconds a flame burns
 constexpr float CookOffFadeOut = 0.35f;
-constexpr float SparkInterval = 0.03f;       // (was 0.012; Yev 12-09)
+constexpr float SparkInterval = 0.04f;       // (0.03, 0.012 before; Yev 12-09/10)
 constexpr float SparkSize = 0.3f;            // metres
-constexpr float SparkSpeedMin = 10.0f;
-constexpr float SparkSpeedMax = 26.0f;
+constexpr float SparkSpeedMin = 6.0f;        // (10-26 before; Yev 12-10: slower)
+constexpr float SparkSpeedMax = 15.0f;
 constexpr float SparkTime = 1.2f;            // seconds a spark flies before fading
 // white hot, cooling to orange as they fly (the stock fire's colour table)
 constexpr float SparkInitT = 2400.0f;
@@ -676,15 +678,15 @@ constexpr float EmberSize = 1.8f;            // metres
 constexpr float EmberAlpha = 0.8f;
 inline const Color EmberColor(1.0f, 0.55f, 0.2f);
 // the black smoke rising higher: each cloudlet climbs faster and for longer
-constexpr float VehicleSmokeRise = 3.0f;     // m/s, fastest (was 6, Yev 12-09: too fast; 4 stock)
+constexpr float VehicleSmokeRise = 1.6f;     // m/s, fastest (3, 6 before; Yev 12-10: still too fast; 4 stock)
 constexpr float VehicleSmokeLift = 0.05f;    // m/s^2 (was 0.15; -0.3 stock: slowing)
-constexpr float VehicleSmokeBirthRise = 1.5f; // m/s at birth (was 1.5 + 2 x its size: 5-11)
+constexpr float VehicleSmokeBirthRise = 0.8f; // m/s at birth (1.5; stock 1.5 + 2 x its size: 5-11)
 constexpr float VehicleSmokeSpread = 0.3f;   // its scatter (1 stock)
 constexpr float VehicleSmokeDrag = 0.8f;     // 1/s, the burst dying into the wind's drift
 constexpr float VehicleSmokeInterval = 2.5f; // x (0.3 / density: every 0.27 s; 1.5 still clumps)
 constexpr float VehicleSmokeFlip = 1.3f;     // its flipbook x faster than over its life
-constexpr float VehicleSmokeCloudletTime = 8.0f;   // seconds at full strength (was 4)
-constexpr float VehicleSmokeCloudletFade = 16.0f;  // seconds fading (was 10)
+constexpr float VehicleSmokeCloudletTime = 13.0f;  // seconds at full strength (8, 4 before)
+constexpr float VehicleSmokeCloudletFade = 26.0f;  // seconds fading (16, 10 before)
 // ... and a column (Yev 12-08): each puff born at VehicleSmokeGrowFrom of its size,
 // swelling to it over VehicleSmokeGrowUp s as it climbs, fading in over
 // VehicleSmokeFadeIn s (thin at the wreck, which stays in sight); born within
@@ -694,7 +696,7 @@ constexpr float VehicleSmokeGrowFrom = 0.3f;
 constexpr float VehicleSmokeGrowUp = 14.0f;
 constexpr float VehicleSmokeFadeIn = 3.0f;
 constexpr float VehicleSmokeAcross = 0.35f;
-constexpr float VehicleSmokeWind = 0.6f;     // (was 1, Yev 12-09: drifting off too fast)
+constexpr float VehicleSmokeWind = 0.35f;    // (0.6, 1 before; Yev 12-09/10: drifting off too fast)
 
 // Call after loading the sparks with the stock fire (CfgCloudlets Explosion).
 inline void SetupSparks(CloudletSource& sparks)
@@ -746,6 +748,7 @@ struct SmokeColumn
     float life;              // x its time at full strength
     float fadeIn, fadeOut;   // s
     float flip;              // its flipbook this many times faster than over its life
+    float wind = 0.5f;       // its share of the wind's drift (0.5 stock)
 };
 inline void TuneSmokeColumn(SmokeSource& smoke, const SmokeColumn& c)
 {
@@ -755,35 +758,39 @@ inline void TuneSmokeColumn(SmokeSource& smoke, const SmokeColumn& c)
     smoke.SetFades(c.growUp, c.fadeIn, c.fadeOut);
     smoke.SetTimes(smoke.GetDuration() * c.life, smoke.GetAnimPeriod() * c.life);
     smoke.SetRise(c.rise, c.spread);
-    smoke.SetColumn(c.across, smoke._wind);
+    smoke.SetColumn(c.across, c.wind);
     smoke.SetClimbRate(c.lift, 0.0f, c.maxRise);
     smoke.SetDrag(c.drag);
     smoke.SetFlipbookRate(c.flip);
 }
 // a campfire (the stock Fire >> Smoke: every 0.01 s, 0.4-0.6 m, rising 1.7 m/s)
-inline constexpr SmokeColumn CampfireSmoke{6.0f, 2.6f, 0.3f, 4.0f, 0.6f, 0.3f, 0.35f, 0.03f, 0.9f, 1.5f, 1.5f, 0.5f, 7.0f, 1.4f};
+// (Yev 12-10: the count right, but the puffs too small and drifting off too
+// fast: ~1.7x the size, half the rise and the wind's drift, living ~1.7x
+// longer to stand as tall; was size 2.6, rise 0.6, lift 0.03, max 0.9, life 1.5)
+inline constexpr SmokeColumn CampfireSmoke{6.0f, 4.4f, 0.3f, 7.0f, 0.3f, 0.2f, 0.35f, 0.015f, 0.45f, 1.5f, 2.6f, 0.5f, 10.0f, 1.4f, 0.25f};
 // a burning hatch or compartment (TankComponents: every 0.3 s, rising 4.5 m/s)
-inline constexpr SmokeColumn HatchFireSmoke{3.0f, 1.75f, 0.3f, 10.0f, 1.2f, 0.3f, 0.35f, 0.05f, 2.5f, 1.0f, 2.0f, 1.5f, 8.0f, 1.4f};
+inline constexpr SmokeColumn HatchFireSmoke{3.0f, 3.0f, 0.3f, 16.0f, 0.6f, 0.2f, 0.35f, 0.025f, 1.25f, 1.0f, 3.4f, 1.5f, 12.0f, 1.4f, 0.25f};
 // a damaged engine (every 0.3/damage s, rising 3.5 m/s)
-inline constexpr SmokeColumn EngineDamageSmoke{3.0f, 1.75f, 0.35f, 6.0f, 1.0f, 0.3f, 0.35f, 0.05f, 2.0f, 1.0f, 2.0f, 1.0f, 5.0f, 1.4f};
+inline constexpr SmokeColumn EngineDamageSmoke{3.0f, 3.0f, 0.35f, 10.0f, 0.5f, 0.2f, 0.35f, 0.025f, 1.0f, 1.0f, 3.4f, 1.0f, 8.0f, 1.4f, 0.25f};
 // a wreck burning out (DestructEngine: every 0.3/density s, rising 1 m/s)
-inline constexpr SmokeColumn WreckSmoke{3.0f, 1.75f, 0.35f, 10.0f, 0.8f, 0.3f, 0.35f, 0.05f, 1.8f, 1.0f, 2.0f, 1.5f, 5.0f, 1.4f};
+inline constexpr SmokeColumn WreckSmoke{3.0f, 3.0f, 0.35f, 16.0f, 0.4f, 0.2f, 0.35f, 0.025f, 0.9f, 1.0f, 3.4f, 1.5f, 8.0f, 1.4f, 0.25f};
 // a smoke grenade (the stock SmokeShell >> Smoke: every 0.01 s, 1-1.5 m,
 // thrown 1.25 m/s sideways): the same screen, in fewer, larger, slower puffs
 inline constexpr SmokeColumn SmokeGrenadeSmoke{2.0f, 1.45f, 0.35f, 6.0f, 0.6f, 0.4f, 0.6f, -0.1f, 1.0f, 0.8f, 1.3f, 0.5f, 6.0f, 1.4f};
 // a vehicle's exhaust: thin, close to it (stock every 0.05 s, out of the pipe
 // at 9 m/s on a big vehicle, gone in about a second)
 constexpr float ExhaustInterval = 0.2f;   // s (stock 0.05; 0.1 still small clumps, Yev 12-09)
-constexpr float ExhaustSize = 2.2f;       // x stock (was 1.4)
-constexpr float ExhaustMinSize = 0.35f;   // m: a car's puffs no smaller (theirs were 0.1-0.4 m)
-constexpr float ExhaustSpeed = 2.5f;      // m/s out of the pipe, x min(1, its size) (stock 9)
-constexpr float ExhaustScatter = 0.4f;    // x stock random burst
+constexpr float ExhaustSize = 3.6f;       // x stock (2.2, 1.4 before; Yev 12-10: as the fires', too small)
+constexpr float ExhaustMinSize = 0.6f;    // m: a car's puffs no smaller (0.35; theirs were 0.1-0.4 m)
+constexpr float ExhaustSpeed = 1.25f;     // m/s out of the pipe, x min(1, its size) (2.5; stock 9)
+constexpr float ExhaustScatter = 0.2f;    // x stock random burst (0.4)
 constexpr float ExhaustDrag = 2.5f;       // 1/s into the wind's drift (stock friction 1.5 m/s^2)
 constexpr float ExhaustGrowFrom = 0.3f;   // (stock 0)
 constexpr float ExhaustGrowUp = 1.5f;     // s (stock 0.1)
-constexpr float ExhaustDuration = 0.3f;   // s at full strength (stock 0.1)
-constexpr float ExhaustFadeOut = 1.8f;    // s (stock 1)
+constexpr float ExhaustDuration = 0.5f;   // s at full strength (0.3; stock 0.1)
+constexpr float ExhaustFadeOut = 2.8f;    // s (1.8; stock 1)
 constexpr float ExhaustFlip = 1.4f;       // its flipbook x faster than over its life
+constexpr float ExhaustWind = 0.25f;      // its share of the wind's drift (0.5 stock)
 inline void TuneExhaust(ExhaustSource& exhaust)
 {
     exhaust.SetInterval(ExhaustInterval);
@@ -794,7 +801,8 @@ inline void TuneExhaust(ExhaustSource& exhaust)
     exhaust.SetGrowFrom(ExhaustGrowFrom);
     exhaust.SetFades(ExhaustGrowUp, 0.2f, ExhaustFadeOut);
     exhaust.SetTimes(ExhaustDuration, 1.5f);
-    exhaust.SetClimbRate(0.2f, -0.3f, 0.8f); // (stock -2, -2, 2: thrown up and dropping)
+    exhaust.SetClimbRate(0.1f, -0.15f, 0.4f); // (0.2, -0.3, 0.8; stock -2, -2, 2: thrown up and dropping)
+    exhaust.SetWindCoef(ExhaustWind);
     exhaust.SetFlipbookRate(ExhaustFlip);
 }
 
@@ -819,12 +827,12 @@ inline void TuneBlastDust(DustSource& dust, float craterSize)
     dust.ResetTemperatureTable();
     dust.SetColor(BlastDustColor);
     dust.SetAlpha(BlastDustAlpha);
-    dust.SetSize(BlastDustSize * 1.25f * craterSize, 1.5f * craterSize); // (x1.25 at half the rate, Yev 12-09)
+    dust.SetSize(BlastDustSize * 1.45f * craterSize, 1.5f * craterSize); // (x1.45 every 0.2 s; x1.25 every 0.16 s, Yev 12-09/10)
     dust.SetGrowFrom(VehicleDustGrowFrom);
     dust.SetTimes(VehicleDustDuration, 1.0f);
     dust.SetFades(VehicleDustGrowUp, 0.2f, VehicleDustFadeOut);
     dust.SetClimbRate(VehicleDustAccY, -VehicleDustMaxFall, VehicleDustMaxRise);
-    dust.SetInterval(0.16f); // (was 0.08)
+    dust.SetInterval(0.2f); // (0.16, 0.08 before)
     dust.SetFlipbookRate(ExplosionFlip);
 }
 // Light thrown by flashes and fires onto the ground, soldiers and vehicles
