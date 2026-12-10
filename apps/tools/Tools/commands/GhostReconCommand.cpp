@@ -5262,6 +5262,27 @@ const char* StockPistolOptics(const std::string& className)
     return className == "GR_CZ75" ? "\\O\\Guns\\optika_CZ75" : nullptr;
 }
 
+// A weapon .blend's meshes cut down (Blender's Decimate, collapse) to a share
+// of their faces, saved as another .blend: a lower LOD of a hand weapon built
+// from one mesh (Yev's stock-model pistols, 12-10). Args: the output, the ratio.
+const char* const DecimateScript = R"PY(
+import bpy, sys
+args = sys.argv[sys.argv.index("--") + 1:]
+out, ratio = args[0], float(args[1])
+dg = bpy.context.evaluated_depsgraph_get()
+for ob in list(bpy.data.objects):
+    if ob.type != 'MESH' or len(ob.data.polygons) <= 12:
+        continue
+    mod = ob.modifiers.new("lod", 'DECIMATE')
+    mod.ratio = ratio
+    dg = bpy.context.evaluated_depsgraph_get()
+    me = bpy.data.meshes.new_from_object(ob.evaluated_get(dg))
+    ob.modifiers.remove(mod)
+    ob.data = me
+    print("LOD", ob.name, len(me.polygons))
+bpy.ops.wm.save_as_mainfile(filepath=out, relative_remap=False, copy=True)
+)PY";
+
 // The M60's rate of fire (rounds a minute; the M240's data is faster).
 constexpr float M60Rate = 550;
 
@@ -25190,7 +25211,30 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
                 {
                     addMuzzle("masterkey", *mk);
                 }
-                data = Poseidon::Asset::Formats::MLOD::WriteMlod(GR::ToWeaponLods(mine, own));
+                std::vector<MLODW::WriterLod> blendLods = GR::ToWeaponLods(mine, own);
+                // a pistol of one mesh (Yev's stock-model ones): lower LODs cut
+                // down from it (the engine casts the shadow from the LOD drawn)
+                if (std::string(plan.base) == PistolBase)
+                {
+                    const fs::path work = staging.parent_path() / "blend";
+                    size_t at = 1; // (after the full one, before the memory LOD)
+                    for (const auto& [ratio, resolution] :
+                         {std::pair{0.5f, 2.0f}, std::pair{0.25f, 4.0f}, std::pair{0.12f, 8.0f}})
+                    {
+                        const fs::path low = work / (file + "_lod" + std::to_string(static_cast<int>(resolution)) + ".blend");
+                        RunBlender(blend, DecimateScript, "decimate.py", {low.string(), std::to_string(ratio)}, work);
+                        std::vector<std::pair<std::string, std::string>> lowImages;
+                        GR::Model lowModel = ReadBlend(low, work, lowImages);
+                        lowModel.points = mine.points;
+                        std::vector<MLODW::WriterLod> lowLods = GR::ToWeaponLods(lowModel, own);
+                        lowLods[0].resolution = resolution;
+                        std::cout << "  " << blend.filename().string() << ": lod " << resolution << ", "
+                                  << lowLods[0].faces.size() << " faces (of " << blendLods[0].faces.size() << ")"
+                                  << std::endl;
+                        blendLods.insert(blendLods.begin() + static_cast<std::ptrdiff_t>(at++), std::move(lowLods[0]));
+                    }
+                }
+                data = Poseidon::Asset::Formats::MLOD::WriteMlod(blendLods);
                 std::vector<std::string>& parts = GBlendParts[plan.className];
                 for (const auto& obj : mine.objects)
                 {
