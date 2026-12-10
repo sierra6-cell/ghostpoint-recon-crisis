@@ -362,6 +362,78 @@ const Ragdoll::Joints& FindJoints(const Skeleton* skeleton, LODShape* lShape, co
     j.pos[JNeck] = joint(BHrudnik, BKrk), j.moves[JNeck] = j.bone[BKrk];
     j.pos[JHead] = joint(BKrk, BHlava), j.moves[JHead] = j.bone[BHlava];
     j.pos[JHeadTop] = end(BHlava, j.pos[JHead], -1), j.moves[JHeadTop] = j.bone[BHlava];
+    {
+        // (the head's far end can be the face or a cap's peak on some models
+        // (Ibrahim's lay 17 cm in front of the head joint, 3 cm above it):
+        // the top of the head is its highest points instead, kept over the
+        // head joint)
+        std::vector<std::pair<float, int>> high;
+        for (int i : pts[BHlava])
+        {
+            high.push_back({-shape->OrigPos(i).Y(), i});
+        }
+        std::sort(high.begin(), high.end());
+        std::vector<int> pick;
+        for (size_t k = 0; k < high.size() && k < std::max<size_t>(3, high.size() / 10); k++)
+        {
+            pick.push_back(high[k].second);
+        }
+        if (!pick.empty())
+        {
+            const Vector3 top = centroid(pick);
+            const float up = top.Y() - j.pos[JHead].Y();
+            if (up > 0.12f)
+            {
+                Vector3 side = top - j.pos[JHead];
+                side[1] = 0;
+                const float sl = side.Size();
+                if (sl > 0.06f)
+                {
+                    side *= 0.06f / sl;
+                }
+                Vector3 t = j.pos[JHead] + side;
+                t[1] = top.Y();
+                if (t.Distance2(j.pos[JHeadTop]) > Square(0.04f))
+                {
+                    char buf[160];
+                    snprintf(buf, sizeof(buf), " (head top moved %.2f,%.2f,%.2f -> %.2f,%.2f,%.2f)", j.pos[JHeadTop].X(),
+                             j.pos[JHeadTop].Y(), j.pos[JHeadTop].Z(), t.X(), t.Y(), t.Z());
+                    j.unmapped += buf;
+                }
+                j.pos[JHeadTop] = t;
+            }
+        }
+    }
+    {
+        // (a thinly weighted spine gives joints that zigzag forward and back
+        // (Ibrahim: 15 cm back, then 17 forward), so every spine rod starts
+        // bent past its limits: keep the waist and chest within 5 cm of the
+        // line from the hips to the neck, at their own heights)
+        const Vector3 hipC = (j.pos[JHipL] + j.pos[JHipR]) * 0.5f;
+        const Vector3 neck = j.pos[JNeck];
+        const float h = neck.Y() - hipC.Y();
+        if (h > 0.2f)
+        {
+            for (int jt : {JWaist, JChest})
+            {
+                const float t = std::clamp((j.pos[jt].Y() - hipC.Y()) / h, 0.05f, 0.95f);
+                const Vector3 on = hipC + (neck - hipC) * t;
+                Vector3 off = j.pos[jt] - on;
+                off[1] = 0;
+                const float ol = off.Size();
+                if (ol > 0.05f)
+                {
+                    Vector3 p = on + off * (0.05f / ol);
+                    p[1] = std::max(j.pos[jt].Y(), on.Y() - 0.1f);
+                    char buf[160];
+                    snprintf(buf, sizeof(buf), " (spine joint %d moved %.2f,%.2f,%.2f -> %.2f,%.2f,%.2f)", jt,
+                             j.pos[jt].X(), j.pos[jt].Y(), j.pos[jt].Z(), p.X(), p.Y(), p.Z());
+                    j.unmapped += buf;
+                    j.pos[jt] = p;
+                }
+            }
+        }
+    }
     j.pos[JShL] = joint(BHrudnik, BLBiceps), j.moves[JShL] = j.bone[BLBiceps];
     j.pos[JElL] = joint(BLBiceps, BLLoket), j.moves[JElL] = j.bone[BLLoket];
     j.pos[JWrL] = joint(BLLoket, BLRuka), j.moves[JWrL] = j.bone[BLRuka];
