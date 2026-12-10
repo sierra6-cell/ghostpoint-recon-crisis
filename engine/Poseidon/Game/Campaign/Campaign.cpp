@@ -492,7 +492,7 @@ float GameSeconds()
     return GWorld && GWorld->GetGameState() ? float(GWorld->GetGameState()->Evaluate("time")) : 0.f;
 }
 
-constexpr int MaxPhysicalEnemy = 48;
+constexpr int MaxPhysicalEnemy = 64; // (48 before the area's towns and patrols, Yev 12-10)
 constexpr int MaxGroupSize = 8;
 constexpr float OutsideFail = 200; // metres past the boundary that fail the mission
 
@@ -4657,6 +4657,102 @@ void SpawnRadar(bool night)
              s_radar ? "placed" : "failed", p.x, p.z, Distance(p, radar->pos), radar->id % 2 == 1 ? ", an NSV" : "");
 }
 
+// The rest of the mission area lived in (Yev 12-10: "populate the enemy units
+// in nearby towns, add patrols"): each town of his in it without a garrison
+// of the campaign's held by a few men, a patrol walking round it; and patrols
+// of their own walking the area's woods and fields, away from where the team
+// comes in. Their ids are past the campaign's units' (TownGuards,
+// AreaPatrols): their losses count for nothing in the campaign's units.
+constexpr int TownGuards = 2000000, AreaPatrols = 3000000;
+constexpr float TownReach = 300;        // towns this far past the area's edge too
+constexpr int AreaPatrolCount = 2;      // and one more for each 600 m of the area's radius past 900 m
+constexpr int AreaPatrolMen = 4;
+void SpawnAreaPopulation(int& budget, bool night)
+{
+    int towns = 0, patrols = 0;
+    for (const Site& site : s_state.sites)
+    {
+        if (budget <= 3 || site.owner != Side::East || site.kind == SiteKind::Hill || site.id == s_mission.siteId ||
+            std::find(s_mission.stages.begin(), s_mission.stages.end(), site.id) != s_mission.stages.end() ||
+            Distance(site.pos, s_mission.centre) > s_mission.boundary + TownReach ||
+            Distance(site.pos, s_mission.insertion) < 500 || s_state.GarrisonOf(site.id))
+        {
+            continue;
+        }
+        const int held = site.kind == SiteKind::Capital || site.kind == SiteKind::City ? 6
+                         : site.kind == SiteKind::Village                              ? 4
+                                                                                       : 3;
+        const int n = std::min(held, budget);
+        budget -= n;
+        Spawned guard = SpawnGroup(TEast, TownGuards + site.id, n, site.pos, 35, 0.45f);
+        if (guard.group)
+        {
+            Waypoints(guard.group, "gpcampgroup setBehaviour \"SAFE\"");
+            if (night)
+            {
+                Equip(guard.group, true);
+            }
+        }
+        s_spawned.push_back(std::move(guard));
+        const int m = std::min(3, budget);
+        if (m >= 2)
+        {
+            budget -= m;
+            Spawned round = SpawnGroup(TEast, TownGuards + site.id, m, Nearest({site.pos.x + 150, site.pos.z}, 40, StandingGround),
+                                       8, 0.45f);
+            if (round.group)
+            {
+                Walk(round, Circle(site.pos, 180, 5));
+                if (night)
+                {
+                    Equip(round.group, true);
+                }
+            }
+            s_spawned.push_back(std::move(round));
+        }
+        towns++;
+    }
+    const int count = AreaPatrolCount + std::max(0, int((s_mission.boundary - 900) / 600));
+    for (int k = 0; k < count && budget >= AreaPatrolMen; k++)
+    {
+        // a loop of three points in the area, woods first, at least 500 m from
+        // the insertion
+        std::vector<Pos> loop;
+        for (int tries = 0; tries < 40 && loop.size() < 3; tries++)
+        {
+            const float a = GRandGen.RandomValue() * 6.2831853f;
+            const float r = s_mission.boundary * (0.2f + 0.65f * GRandGen.RandomValue());
+            const Pos want{s_mission.centre.x + r * std::sin(a), s_mission.centre.z + r * std::cos(a)};
+            const Pos p = tries < 20 ? Nearest(want, 80, [](Pos q) { return StandingGround(q) && Woods(q); })
+                                     : Nearest(want, 80, StandingGround);
+            if (StandingGround(p) && Distance(p, s_mission.insertion) >= 500 &&
+                (loop.empty() || Distance(p, loop.back()) >= 250))
+            {
+                loop.push_back(p);
+            }
+        }
+        if (loop.size() < 2)
+        {
+            continue;
+        }
+        budget -= AreaPatrolMen;
+        Spawned patrol = SpawnGroup(TEast, AreaPatrols + k, AreaPatrolMen, loop.front(), 8, 0.45f);
+        if (patrol.group)
+        {
+            std::rotate(loop.begin(), loop.begin() + 1, loop.end());
+            Walk(patrol, loop);
+            if (night)
+            {
+                Equip(patrol.group, true);
+            }
+        }
+        s_spawned.push_back(std::move(patrol));
+        patrols++;
+    }
+    LOG_INFO(Mission, "Campaign: the area lived in: {} towns held, {} patrols of its own ({} m across)", towns, patrols,
+             int(s_mission.boundary * 2));
+}
+
 void BuildMission()
 {
     s_spawned.clear();
@@ -4913,6 +5009,11 @@ void BuildMission()
                                : std::vector<Pos>{{u.pos.x + 250, u.pos.z + 150}, u.pos});
         }
         s_spawned.push_back(std::move(spawned));
+    }
+    // his towns and patrols in the rest of the area (Yev 12-10)
+    if (s_mission.type != MissionType::Defend && !s_mission.landing)
+    {
+        SpawnAreaPopulation(budget, night);
     }
     // ours round the mission: the base camp, its snipers, our towns' patrols
     if (!s_mission.landing)
@@ -8954,7 +9055,8 @@ void UpdateAir()
     const bool assault = s_mission.type == MissionType::Assault;
     if (s_mission.airSupport && !s_ourAirSent && s_ourAirAt < 0 && s_onGround && (!assault || s_assaulting))
     {
-        s_ourAirAt = s_clock + (assault ? 45 : 60);
+        // (the saboteurs': our rear's helicopter already up, Yev 12-10)
+        s_ourAirAt = s_clock + (assault ? 45 : s_mission.type == MissionType::Saboteurs ? 10 : 60);
     }
     if (s_ourAirAt >= 0 && s_clock >= s_ourAirAt && !s_ourAirSent)
     {
@@ -9419,6 +9521,10 @@ SupplyConvoy s_supply;
 int s_sabTarget = -1; // in s_assets
 Pos s_sabStaging, s_sabHide, s_sabLz;
 float s_sabSince = 0, s_sabLastSeen = -1000, s_nextSabCall = 0;
+float s_sabNextUpdate = 0; // the helicopter's next report on them (Yev 12-10)
+constexpr float SabUpdateEvery = 150; // seconds between its reports
+constexpr float SabUpdateSlack = 450; // m: how far off its "suspected" grid may be, not seen
+constexpr float SabUpdateSeenSlack = 150; // ... and seen in the open lately
 bool s_sabFighting = false;
 float s_sabNextOrder = 0; // their move given again (the AI stalls)
 bool s_sabProne = false;  // the last 40 m in
@@ -9684,6 +9790,7 @@ void BuildSaboteurs()
     s_sabSince = s_clock;
     s_sabLastSeen = -1000;
     s_nextSabCall = 0;
+    s_sabNextUpdate = s_clock + 120;
     s_sabFighting = false;
     s_sabAssetLost = false;
     s_sabNextOrder = s_clock + 20;
@@ -9896,6 +10003,52 @@ void UpdateSaboteurs(Pos at)
         SabMoveTo(s_sabPhase == SabPhase::Withdraw ? s_sabHide : s_sabPhase == SabPhase::Approach ? s_sabStaging
                                                                                                    : target ? target->at : s_sabStaging);
         LOG_INFO(Mission, "Campaign: saboteurs broke contact");
+    }
+    // our helicopter's reports, every few minutes while it is up: where they
+    // may be (a 6-figure grid, a few hundred metres off unless it saw them in
+    // the open lately) and what of ours they could be going for (Yev 12-10)
+    if (s_clock >= s_sabNextUpdate && !free.empty())
+    {
+        s_sabNextUpdate = s_clock + SabUpdateEvery;
+        bool up = false;
+        for (const Aircraft& air : s_aircraft)
+        {
+            up = up || (air.spotter && !air.lost && air.heli);
+        }
+        if (up)
+        {
+            Pos p{0, 0};
+            for (EntityAI* man : free)
+            {
+                const Pos q = ToPos(man->Position());
+                p = Pos{p.x + q.x / free.size(), p.z + q.z / free.size()};
+            }
+            const float slack = s_clock - s_sabLastSeen < 180 ? SabUpdateSeenSlack : SabUpdateSlack;
+            const float a = float(GRandGen.RandomValue()) * 6.2831853f, r = slack * float(GRandGen.RandomValue());
+            const Pos rough{p.x + r * std::sin(a), p.z + r * std::cos(a)};
+            // the two of ours nearest that grid
+            std::vector<std::pair<float, const AssetObject*>> near;
+            for (const AssetObject& o : s_assets)
+            {
+                if (!o.object || o.object->GetTotalDammage() < 1)
+                {
+                    near.push_back({Distance(o.at, rough), &o});
+                }
+            }
+            std::sort(near.begin(), near.end(), [](const auto& x, const auto& y) { return x.first < y.first; });
+            std::string targets;
+            for (size_t k = 0; k < near.size() && k < 2; k++)
+            {
+                targets += (k ? " or " : "") + std::string(AssetName(near[k].second->kind)) + " at " + GridText(near[k].second->at);
+            }
+            if (s_supply.on && !s_supply.started)
+            {
+                targets += (targets.empty() ? "" : ", or ") + std::string("the supply convoy's road");
+            }
+            Hint("Papa Bear (helicopter): saboteurs suspected near grid " + GridText(rough) + "." +
+                 (targets.empty() ? std::string() : " They may be going for " + targets + "."));
+            LOG_INFO(Mission, "Campaign: saboteurs: the helicopter's report {} ({:.0f} m off)", GridText(rough), Distance(rough, p));
+        }
     }
     // our helicopter's search: one in the open within 600 m of it
     if (s_clock >= s_nextSighting)
@@ -11247,10 +11400,25 @@ void DrawMap(const MapView& v, const MissionOffer* offer)
     {
         d->AddRectFilled(v.min, max, IM_COL32(14, 18, 14, 255));
     }
+    // the grid: a line every kilometre, numbered along the top and the left
+    // edge as the reports' grids count them (easting, then northing: 6-figure
+    // 053 128 is 300 m into square 05, 800 m into 12); Yev 12-10
     for (float km = 1000; km < v.world; km += 1000)
     {
-        d->AddLine(v.To({km, 0}), v.To({km, v.world}), IM_COL32(0, 0, 0, 60));
-        d->AddLine(v.To({0, km}), v.To({v.world, km}), IM_COL32(0, 0, 0, 60));
+        d->AddLine(v.To({km, 0}), v.To({km, v.world}), IM_COL32(0, 0, 0, 110));
+        d->AddLine(v.To({0, km}), v.To({v.world, km}), IM_COL32(0, 0, 0, 110));
+    }
+    if (v.Metres(1000) >= 18)
+    {
+        char label[8];
+        for (int k = 0; k * 1000 < v.world; k++)
+        {
+            snprintf(label, sizeof label, "%02d", k);
+            const ImVec2 top = v.To({k * 1000.0f + 500, v.world});
+            MapText(d, ImVec2(top.x - 6, top.y + 2), IM_COL32(230, 230, 210, 220), label);
+            const ImVec2 left = v.To({0, k * 1000.0f + 500});
+            MapText(d, ImVec2(left.x + 3, left.y - 7), IM_COL32(230, 230, 210, 220), label);
+        }
     }
     d->AddRect(v.min, max, Dim);
 
