@@ -125,8 +125,32 @@ void Man::SimulateRagdoll(float deltaT, SimulationImportance prec)
         {
             const ProxyObject& proxy = _shape->MemoryLevel()->Proxy(Type()->_priWeaponIndex);
             const Matrix4 m = AnimateProxyMatrix(_shape->FindMemoryLevel(), proxy);
-            const Vector3 dir = DirectionModelToWorld(m.Rotate(VForward));
-            const Vector3 up = DirectionModelToWorld(m.Rotate(VUp));
+            // (the barrel as the weapon's own muzzle points give it, not the
+            // proxy's forward: models made from stock ones may lie across it,
+            // and their rifles fell standing on end, Yev 12-10)
+            Vector3 barrel = VForward;
+            for (int i = 0; i < NMagazineSlots(); i++)
+            {
+                const MagazineSlot& slot = GetMagazineSlot(i);
+                if (slot._weapon && (slot._weapon->_weaponType & MaskSlotPrimary) && slot._muzzle &&
+                    slot._muzzle->_muzzleDir.SquareSize() > 1e-6f)
+                {
+                    barrel = slot._muzzle->_muzzleDir.Normalized();
+                    break;
+                }
+            }
+            const Vector3 dir = DirectionModelToWorld(m.Rotate(barrel));
+            Vector3 upM = VUp - barrel * barrel.DotProduct(VUp);
+            if (upM.SquareSize() < 1e-4f)
+            {
+                upM = VForward - barrel * barrel.DotProduct(VForward);
+            }
+            const Vector3 up = DirectionModelToWorld(m.Rotate(upM.Normalized()));
+            if (log)
+            {
+                LOG_INFO(Physics, "Ragdoll: rifle muzzle dir in its model [{:.2f},{:.2f},{:.2f}]", barrel.X(), barrel.Y(),
+                         barrel.Z());
+            }
             if (dir.SquareSize() > 1e-8f)
             {
                 _ragdoll->SetRifleAxis(dir.Normalized(), up);
