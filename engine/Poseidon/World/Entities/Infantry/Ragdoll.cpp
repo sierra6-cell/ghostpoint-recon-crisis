@@ -381,8 +381,9 @@ const Ragdoll::Joints& FindJoints(const Skeleton* skeleton, LODShape* lShape, co
         if (!pick.empty())
         {
             const Vector3 top = centroid(pick);
-            const float up = top.Y() - j.pos[JHead].Y();
-            if (up > 0.12f)
+            // (at least 15 cm of head above the head joint: Ibrahim's head
+            // joint sat high on a two-point neck, so his top was only 3 cm up)
+            const float up = std::max(top.Y() - j.pos[JHead].Y(), 0.15f);
             {
                 Vector3 side = top - j.pos[JHead];
                 side[1] = 0;
@@ -392,7 +393,7 @@ const Ragdoll::Joints& FindJoints(const Skeleton* skeleton, LODShape* lShape, co
                     side *= 0.06f / sl;
                 }
                 Vector3 t = j.pos[JHead] + side;
-                t[1] = top.Y();
+                t[1] = j.pos[JHead].Y() + up;
                 if (t.Distance2(j.pos[JHeadTop]) > Square(0.04f))
                 {
                     char buf[160];
