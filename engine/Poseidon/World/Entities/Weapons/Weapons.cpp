@@ -748,7 +748,7 @@ void WeaponType::InitShape() const
 {
     RStringB wModelName = (*_parClass) >> "model";
     const_cast<WeaponType*>(this)->_handForward =
-        !stricmp(GetName(), "Tokarev") || !stricmp(GetName(), "GR_Makarov") ? 0.10f : 0.0f;
+        !stricmp(GetName(), "Tokarev") ? 0.10f : 0.0f; // (the Makarov now Yev's model, set in the hand by his Grip point)
 
     if (wModelName.GetLength() > 0)
     {
