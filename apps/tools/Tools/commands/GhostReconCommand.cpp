@@ -5242,6 +5242,17 @@ struct WeaponPlan
     float velocity = 0;
 };
 
+// The stock (Resistance, O.pbo) pistols' sight pictures, for the mod's pistols
+// on their models (Yev 12-10), with their zoom (0.35); null for the others.
+const char* StockPistolOptics(const std::string& className)
+{
+    if (className == "GR_M92FS" || className == "GR_M92FSSD")
+    {
+        return "\\O\\Guns\\optika_beretta92";
+    }
+    return className == "GR_CZ75" ? "\\O\\Guns\\optika_CZ75" : nullptr;
+}
+
 // The M60's rate of fire (rounds a minute; the M240's data is faster).
 constexpr float M60Rate = 550;
 
@@ -5357,6 +5368,9 @@ const WeaponPlan WeaponPlans[] = {
     {"m9.gun", "GR_M92FS", PistolBase, "Beretta 92FS", true, std::nullopt, "iw_pistol_barretta92fs.qob"},
     {"m9SD.gun", "GR_M92FSSD", PistolBase, "Beretta 92FS SD", true, std::nullopt,
      "iw_pistol_barretta92fs_sil.qob"},
+    // the Resistance's CZ 75 (Yev 12-10): the stock one's model, prepared as
+    // <mod>\models\cz75.blend (on the M9's data: 9 mm, 15 rounds)
+    {"m9.gun", "GR_CZ75", PistolBase, "CZ 75", true, std::nullopt, nullptr, nullptr, nullptr, 15},
 };
 
 // First-person camera shift for Ghost Recon soldiers (metres: right, up,
@@ -5720,10 +5734,10 @@ struct GuerrillaSoldier
 // AK-47s, vz. 58s (AK47CZ) and AK-47 / GP-25s the user's AKM, GR_AK47, and
 // the AKM with its GP-25)
 const GuerrillaSoldier GuerrillaSoldiers[] = {
-    {"SoldierGB", "Soldier", "res_rebel2", R"("GR_AK47","CZ75","Throw","Put")",
-     R"("GR_AK47","GR_AK47","GR_AK47","GR_AK47","GR_AK47","GR_AK47","CZ75Mag","CZ75Mag","HandGrenade","HandGrenade","SmokeShell","SmokeShell")"},
-    {"SoldierGMedic", "SoldierGB", "res_rebel6", R"("GR_AK47","CZ75","Throw","Put")",
-     R"("GR_AK47","GR_AK47","GR_AK47","GR_AK47","GR_AK47","GR_AK47","CZ75Mag","CZ75Mag")"},
+    {"SoldierGB", "Soldier", "res_rebel2", R"("GR_AK47","GR_CZ75","Throw","Put")",
+     R"("GR_AK47","GR_AK47","GR_AK47","GR_AK47","GR_AK47","GR_AK47","GR_CZ75","GR_CZ75","HandGrenade","HandGrenade","SmokeShell","SmokeShell")"},
+    {"SoldierGMedic", "SoldierGB", "res_rebel6", R"("GR_AK47","GR_CZ75","Throw","Put")",
+     R"("GR_AK47","GR_AK47","GR_AK47","GR_AK47","GR_AK47","GR_AK47","GR_CZ75","GR_CZ75")"},
     {"SoldierGCrew", "SoldierGB", nullptr, R"("GR_AK47","NVGoggles","Throw","Put")", R"("GR_AK47","GR_AK47","GR_AK47","GR_AK47")"},
     {"SoldierGPilot", "SoldierGB", nullptr, R"("GR_AK47","NVGoggles","Throw","Put")", R"("GR_AK47","GR_AK47","GR_AK47","GR_AK47")"},
     {"SoldierGG", "SoldierGB", "res_rebel3", R"("GR_AK47_ig","Throw","Put")",
@@ -5735,10 +5749,10 @@ const GuerrillaSoldier GuerrillaSoldiers[] = {
      R"("GR_AK47","GR_AK47","GR_AK47","GR_AK47","GR_AK47","GR_AK47","AT4Launcher")"},
     {"SoldierGAA", "SoldierGLAW", "res_rebel5", R"("GR_AK47","9K32Launcher","Throw","Put")",
      R"("GR_AK47","GR_AK47","GR_AK47","GR_AK47","GR_AK47","GR_AK47","9K32Launcher")"},
-    {"OfficerG", "SoldierGB", "res_leader", R"("GR_AK47","Binocular","CZ75","Throw","Put")",
-     R"("GR_AK47","GR_AK47","GR_AK47","GR_AK47","GR_AK47","GR_AK47","CZ75Mag","CZ75Mag","HandGrenade","HandGrenade","SmokeShell","SmokeShell")"},
-    {"OfficerGNight", "SoldierGB", "res_leader", R"("GR_AK47_ig","Binocular","NVGoggles","CZ75","Throw","Put")",
-     R"("GR_AK47","GR_AK47","GR_AK47","GR_AK47","GR_AK47","GR_AK47","GrenadeLauncher","GrenadeLauncher","GrenadeLauncher","CZ75Mag","CZ75Mag","Flare","Flare")"},
+    {"OfficerG", "SoldierGB", "res_leader", R"("GR_AK47","Binocular","GR_CZ75","Throw","Put")",
+     R"("GR_AK47","GR_AK47","GR_AK47","GR_AK47","GR_AK47","GR_AK47","GR_CZ75","GR_CZ75","HandGrenade","HandGrenade","SmokeShell","SmokeShell")"},
+    {"OfficerGNight", "SoldierGB", "res_leader", R"("GR_AK47_ig","Binocular","NVGoggles","GR_CZ75","Throw","Put")",
+     R"("GR_AK47","GR_AK47","GR_AK47","GR_AK47","GR_AK47","GR_AK47","GrenadeLauncher","GrenadeLauncher","GrenadeLauncher","GR_CZ75","GR_CZ75","Flare","Flare")"},
 };
 
 // Each Resistance class in a few of the rebels (Yev 12-08: the riflemen
@@ -5806,7 +5820,7 @@ struct WeaponPool
 // sidearms and launchers by faction
 #define GR_WEST_PISTOLS R"("GR_M9","GR_M9SD","GR_M1911","GR_M92FS","GR_M92FSSD")"
 #define GR_EAST_PISTOLS R"("Tokarev","GR_Makarov","GR_M9")"
-#define GR_RES_PISTOLS R"("CZ75","Tokarev","GR_Makarov","GR_HK4","GR_M1911","GR_M92FS")"
+#define GR_RES_PISTOLS R"("GR_CZ75","Tokarev","GR_Makarov","GR_HK4","GR_M1911","GR_M92FS")"
 #define GR_WEST_LAUNCHERS R"("GR_AT4","LAWLauncher","CarlGustavLauncher","AALauncher")"
 #define GR_EAST_LAUNCHERS R"("GR_RPG29","RPGLauncher","AT4Launcher","9K32Launcher")"
 #define GR_RES_LAUNCHERS R"("RPGLauncher","LAWLauncher","GR_RPG29")"
@@ -5905,7 +5919,7 @@ const std::vector<Calibre> Calibres = {
     // 12.7x99 M33: 890 m/s, 690 m/s
     {-0.00051f, {"GR_M82"}, 20.0f},
     // 9x19: 400 m/s, 335 m/s at 100 m
-    {-0.00170f, {"GR_MP5", "GR_MP5SD", "GR_M9", "GR_M9SD", "GR_M92FS", "GR_M92FSSD", "GR_Z84", "GR_SA25", "HK", "CZ75"}},
+    {-0.00170f, {"GR_MP5", "GR_MP5SD", "GR_M9", "GR_M9SD", "GR_M92FS", "GR_M92FSSD", "GR_Z84", "GR_SA25", "HK", "CZ75", "GR_CZ75"}},
     // 9x18, .380, .45 ACP, 7.62x25: slower, blunter pistol rounds
     {-0.00180f, {"GR_Makarov", "GR_Bizon", "GR_HK4", "GR_M1911", "Tokarev"}},
 };
@@ -6031,7 +6045,7 @@ std::string MagazineLabel(const std::string& weapon, const std::string& rounds)
         {"7.62x54R", {"GR_PKM", "GR_DP", "GR_RP46", "GR_SVD", "GR_SVDS"}},
         {"9x39", {"GR_9A91", "GR_Groza", "GR_VSS"}},
         {".50 BMG", {"GR_M82"}},
-        {"9mm", {"GR_MP5", "GR_MP5SD", "GR_M9", "GR_M9SD", "GR_M92FS", "GR_M92FSSD", "GR_Z84", "GR_SA25"}},
+        {"9mm", {"GR_MP5", "GR_MP5SD", "GR_M9", "GR_M9SD", "GR_M92FS", "GR_M92FSSD", "GR_CZ75", "GR_Z84", "GR_SA25"}},
         {"9x18", {"GR_Makarov", "GR_Bizon"}},
         {".380", {"GR_HK4"}},
         {".45", {"GR_M1911"}},
@@ -6292,6 +6306,7 @@ float WeaponGroupMoa(const std::string& className)
         {"GR_Makarov", 7.0f}, // Makarov PM
         {"GR_M92FS", 6.0f},  // Beretta 92FS
         {"GR_M92FSSD", 7.0f},
+        {"GR_CZ75", 6.0f},   // CZ 75
     };
     auto it = moa.find(className);
     return it == moa.end() ? 0.0f : it->second;
@@ -25427,6 +25442,12 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
             float z = sightZoom > 0 ? sightZoom : zoom.empty() ? UnmagnifiedSightZoom : std::strtof(zoom.c_str(), nullptr);
             optics = WriteSight(staging, *plan.sight, z, file + "_sight");
         }
+        else if (const char* stockOptics = StockPistolOptics(plan.className))
+        {
+            // the stock pistol's own sight picture (Yev 12-10: the 92F's, the CZ 75's)
+            optics = stockOptics;
+            zoom = "0.35";
+        }
         else if (std::string(plan.base) == PistolBase)
         {
             // a pistol: the default ADS view, the picture its own model makes
@@ -25463,6 +25484,10 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
         if (!optics.empty())
         {
             cfg << "\t\tmodelOptics=\"" << optics << "\";\n";
+            if (StockPistolOptics(plan.className))
+            {
+                cfg << "\t\topticsZoomMin=" << zoom << ";\n\t\topticsZoomMax=" << zoom << ";\n";
+            }
         }
         // iron sights the player sets for range (sightRangeMax: as far as the
         // rear sight goes); a weapon with an attachment menu sets it by optic
@@ -30269,9 +30294,9 @@ void SetupMod(CLI::App& gr)
                     stock << "\tclass GR_SoldierGSniper: SoldierGB\n\t{\n\t\tscope=2;\n\t\tdisplayName=\"Sniper\";\n"
                              "\t\tgrKitClass=\"Sniper\";\n\t\tmodel=\"\\gr\\res_osadze\";\n\t\tmoves=\"CfgMovesGR\";\n"
                           << GRCameraOffset
-                          << "\t\tweapons[]={\"GR_SVD\",\"CZ75\",\"Throw\",\"Put\"};\n"
-                             "\t\tmagazines[]={\"GR_SVD\",\"GR_SVD\",\"GR_SVD\",\"GR_SVD\",\"GR_SVD\",\"GR_SVD\",\"CZ75Mag\","
-                             "\"CZ75Mag\",\"HandGrenade\",\"SmokeShell\"};\n\t\tcost=60000;\n\t};\n"
+                          << "\t\tweapons[]={\"GR_SVD\",\"GR_CZ75\",\"Throw\",\"Put\"};\n"
+                             "\t\tmagazines[]={\"GR_SVD\",\"GR_SVD\",\"GR_SVD\",\"GR_SVD\",\"GR_SVD\",\"GR_SVD\",\"GR_CZ75\","
+                             "\"GR_CZ75\",\"HandGrenade\",\"SmokeShell\"};\n\t\tcost=60000;\n\t};\n"
                              "\tclass GR_SoldierGHunter: SoldierGB\n\t{\n\t\tscope=2;\n\t\tdisplayName=\"Hunter\";\n"
                              "\t\tmodel=\"\\gr\\res_galinsky\";\n\t\tmoves=\"CfgMovesGR\";\n"
                              // (her own face: a woman's, not the Ghosts' camouflaged men's; Yev 12-06)
@@ -30279,10 +30304,10 @@ void SetupMod(CLI::App& gr)
                              // her voice: Ghost Recon's woman's
                              "\t\tgrVoices[]={\"tf1\"};\n"
                           << GRCameraOffset
-                          << "\t\tweapons[]={\"Kozlice\",\"CZ75\",\"Throw\",\"Put\"};\n"
+                          << "\t\tweapons[]={\"Kozlice\",\"GR_CZ75\",\"Throw\",\"Put\"};\n"
                              "\t\tmagazines[]={\"KozliceBall\",\"KozliceBall\",\"KozliceBall\",\"KozliceBall\","
                              "\"KozliceBall\",\"KozliceBall\",\"KozliceBall\",\"KozliceBall\",\"KozliceBall\","
-                             "\"KozliceBall\",\"CZ75Mag\",\"CZ75Mag\"};\n\t\tcost=40000;\n\t};\n";
+                             "\"KozliceBall\",\"GR_CZ75\",\"GR_CZ75\"};\n\t\tcost=40000;\n\t};\n";
                     // The West spy in Soviet uniform wears the Soviet model, now a
                     // Ghost Recon one, so he needs its moves too.
                     stock << "\tclass SoldierWFakeE: SoldierEB\n\t{\n\t\tmoves=\"CfgMovesGR\";\n\t};\n";
