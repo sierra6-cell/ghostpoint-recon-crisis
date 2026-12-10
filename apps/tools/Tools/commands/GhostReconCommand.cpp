@@ -27236,6 +27236,47 @@ int ArmsOnItLayout(std::vector<Poseidon::Asset::Formats::MLOD::WriterLod>& lods,
                 }
             }
         }
+        // ... and a face lying in that skin, every corner on it and two of its
+        // edges shared with it, whatever its own picture under it shows (a
+        // triangle of the sleeve's green left on his forearm, Yev 12-10)
+        for (bool grew = true; grew;)
+        {
+            grew = false;
+            std::set<std::pair<int, int>> skinEdges;
+            std::vector<char> skinPoint(lod.points.size(), 0);
+            for (size_t fi = 0; fi < lod.faces.size(); fi++)
+            {
+                if (!taken[fi])
+                    continue;
+                const auto& vs = lod.faces[fi].vertices;
+                for (size_t k = 0; k < vs.size(); k++)
+                {
+                    const int a = vs[k].point, b = vs[(k + 1) % vs.size()].point;
+                    skinEdges.insert({std::min(a, b), std::max(a, b)});
+                    skinPoint[a] = 1;
+                }
+            }
+            for (size_t fi = 0; fi < lod.faces.size(); fi++)
+            {
+                const auto& f = lod.faces[fi];
+                if (taken[fi] || f.vertices.size() < 3 || headTextures.count(Lower(f.texture)) ||
+                    Lower(f.texture) == Lower(ghostFace))
+                    continue;
+                bool inside = true;
+                int shared = 0;
+                for (size_t k = 0; k < f.vertices.size(); k++)
+                {
+                    const int a = f.vertices[k].point, b = f.vertices[(k + 1) % f.vertices.size()].point;
+                    inside = inside && skinPoint[a] && std::fabs(lod.points[a].x) >= 0.3f;
+                    shared += skinEdges.count({std::min(a, b), std::max(a, b)}) ? 1 : 0;
+                }
+                if (inside && shared >= 2)
+                {
+                    taken[fi] = 1;
+                    grew = true;
+                }
+            }
+        }
         for (size_t fi = 0; fi < lod.faces.size(); fi++)
         {
             if (!taken[fi])

@@ -561,6 +561,7 @@ void Helicopter::Simulate(float deltaT, SimulationImportance prec)
     SimulateTrails(deltaT, prec);
     SimulateDownwash(deltaT);
     SimulateFcr(deltaT);
+    SimulateTadsZoom();
     SimulateEngineFire(deltaT);
     // its tail torn off when shot to pieces (its tail rotor wrecked), still
     // flying: no tail rotor any more, spinning harder (Yev 11-22: tails off
@@ -1904,6 +1905,40 @@ void Helicopter::SurviveCrash(float impact)
         hurt(GetManCargo()[i]);
     }
     LOG_INFO(AI, "{}: crash survived at {:.1f} m/s", (const char*)GetDebugName(), impact);
+}
+
+// The AH-64's TADS (fire control 11) zooming in on a target as the gunner locks
+// it: his sight to its narrowest field once, at the lock (his zoom keys his own
+// again after it); the pilot's screen, its picture, zoomed with it as long as
+// the lock holds (Transport::PipZoom). Yev 12-10.
+bool Transport::TadsLocked() const
+{
+    if (Type()->_fireControl != 11)
+    {
+        return false;
+    }
+    const Target* target = GetFireTarget();
+    return _sightTrack || (target && target->idExact && !target->idExact->IsDammageDestroyed());
+}
+
+void Helicopter::SimulateTadsZoom()
+{
+    const bool locked = TadsLocked();
+    if (locked && !_tadsLocked && GWorld)
+    {
+        const AIUnit* gunner = GunnerUnit();
+        if (gunner && gunner == GWorld->FocusOn() && GWorld->GetCameraType() == CamGunner && !_sightTrack)
+        {
+            if (const ParamEntry* optics = Type()->_par->FindEntry("ViewOptics"))
+            {
+                if (const ParamEntry* minFov = optics->FindEntry("minFov"))
+                {
+                    GWorld->SetOpticsFov(*minFov);
+                }
+            }
+        }
+    }
+    _tadsLocked = locked;
 }
 
 void Helicopter::SimulateFcr(float deltaT)

@@ -270,6 +270,10 @@ class Car: public TankOrCar
 
 	bool AimWeapon( int weapon, Vector3Par direction ) override;
 	bool AimWeapon( int weapon, Target *target ) override;
+	// (a command-guided missile, the HMMWV TOW's: flown on the player gunner's
+	// sight line, as a tank's; Yev 12-10: it flew straight, Car had none)
+	bool MissileSight(Vector3& from, Vector3& dir) const override;
+	Vector3 _guideSight = VZero; // the player gunner's aim (MissileSight)
 	Vector3 GetWeaponDirection( int weapon ) const override;
 	Vector3 GetWeaponCenter( int weapon ) const override;
 	Vector3 GetWeaponDirectionWanted( int weapon ) const override;

@@ -271,6 +271,9 @@ class Helicopter: public Transport
 	// the enemy's vehicles in its reach and line of sight found and known by type
 	// to its group (onto the map screen's tracker)
 	void SimulateFcr(float deltaT);
+	// (the AH-64's TADS: zoomed in on a target as it is locked, Yev 12-10)
+	void SimulateTadsZoom();
+	bool _tadsLocked = false;
 	float _fcrSweep = 0;
 	float _dustDue = 0;
 	// flares (EffectTuning::HeliFlares)
