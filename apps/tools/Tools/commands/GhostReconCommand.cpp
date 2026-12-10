@@ -1865,11 +1865,15 @@ GR::Model ReadBlend(const fs::path& blend, const fs::path& work,
         }
     }
     // an attachment Blender renamed on a copy ("att_ub_foregrip.001", Yev's
-    // M4.blend 12-08): its own name back, if no other part has it
+    // M4.blend 12-08; "Sight_1P78.001", his VSS 12-10): its own name back, if
+    // no other part has it
     for (auto& obj : model.objects)
     {
         const size_t dot = obj.name.size() > 4 ? obj.name.size() - 4 : std::string::npos;
-        if (Lower(obj.name).rfind("att_", 0) != 0 || dot == std::string::npos || obj.name[dot] != '.' ||
+        const std::string lower = Lower(obj.name);
+        const bool part = lower.rfind("att_", 0) == 0 || lower.rfind("sight_", 0) == 0 ||
+                          lower.rfind("suppressor_", 0) == 0 || lower.rfind("pso-1", 0) == 0;
+        if (!part || dot == std::string::npos || obj.name[dot] != '.' ||
             !std::all_of(obj.name.begin() + static_cast<std::ptrdiff_t>(dot) + 1, obj.name.end(),
                          [](char c) { return c >= '0' && c <= '9'; }))
         {
@@ -19474,9 +19478,10 @@ const AttachmentFamily AttachmentFamilies[] = {
      {{"GR_M240NV", "n"}}, // (Island Thunder's M240G with its night sight)
      {},
      false},
-    // The AK-74 (the user's ak_74.blend): Russian optics on the side rail, the
-    // PBS-1 suppressor, the GP-25, and three sets of furniture (cosmetic:
-    // AK-74 wood, AKS-74 folding stock, AK-74M polymer)
+    // The AK-74 (the user's ak_74.blend): Russian optics on the side rail (the
+    // PSO-1 too, Yev 12-10), the PBS-1 suppressor, the GP-25, and three sets of
+    // furniture (cosmetic: AK-74 wood, AKS-74 folding stock, AK-74M polymer;
+    // each with its magazine since Yev's 12-10 model, its own _mag before)
     {"GR_AK74",
      "i",
      "ak_74_proxy_lod5_1100m",
@@ -19484,7 +19489,8 @@ const AttachmentFamily AttachmentFamilies[] = {
        {{"i", "Iron sights", {}, SightRange1000},
         {"r", "OKP-7", {"sight_okp-7"}, NoSightRange},
         {"p", "1P78", {"sight_1p78"}, NoSightRange},
-        {"n", "1PN58", {"sight_1pn58"}, NoSightRange}}},
+        {"n", "1PN58", {"sight_1pn58"}, NoSightRange},
+        {"q", "PSO-1", {"sight_pso-1"}, NoSightRange}}},
       {"Muzzle", {{"", "Muzzle brake", {}}, {"s", "PBS-1", {"suppressor_pbs-1"}}}},
       // (the flashlight under the barrel, in the GP-25's place: Yev 12-08)
       {"Underbarrel",
@@ -19559,16 +19565,18 @@ const AttachmentFamily AttachmentFamilies[] = {
      "AK74GrenadeLauncher",
      "GrenadesMuzzle",
      {{"r", {GR::SightKind::OKP7, "okp7"}}, {"p", {GR::SightKind::Kashtan, "1p78"}}, {"n", {GR::SightKind::PN58, "1pn58"}}}},
-    // The AKS-74U (the user's aks_74u.blend): the OKP-7, the 1PN58 and the
-    // PBS-1 (its rounds stay supersonic: its own report muffled)
+    // The AKS-74U (the user's aks_74u.blend): the OKP-7, the 1P78 (Yev 12-10),
+    // the 1PN58 and the PBS-4 (the PBS-1 before Yev's 12-10 model; its rounds
+    // stay supersonic: its own report muffled)
     {"GR_AKS74U",
      "i",
      "ak_74_proxy_lod5_1100m",
      {{"Optic",
        {{"i", "Iron sights", {}, AksSightRanges},
         {"r", "OKP-7", {"sight_okp-7"}, NoSightRange},
+        {"p", "1P78", {"sight_1p78"}, NoSightRange},
         {"n", "1PN58", {"sight_1pn58"}, NoSightRange}}},
-      {"Muzzle", {{"", "Muzzle brake", {}}, {"s", "PBS-1", {"suppressor_pbs-1"}}}},
+      {"Muzzle", {{"", "Muzzle brake", {}}, {"s", "PBS-4", {"suppressor_pbs-4", "suppressor_pbs-1"}}}},
       // (a flashlight under the barrel: Yev 12-08; or the LTSU infrared laser
       // in the palm rest's place, the Spetsnaz's only (Yev 12-09): "l", laser=1,
       // out of the model's LaserOrigin, seen in night vision, L on and off)
@@ -19583,7 +19591,7 @@ const AttachmentFamily AttachmentFamilies[] = {
      true,
      "AK74GrenadeLauncher",
      "GrenadesMuzzle",
-     {{"r", {GR::SightKind::OKP7, "okp7"}}, {"n", {GR::SightKind::PN58, "1pn58"}}},
+     {{"r", {GR::SightKind::OKP7, "okp7"}}, {"p", {GR::SightKind::Kashtan, "1p78"}}, {"n", {GR::SightKind::PN58, "1pn58"}}},
      true},
     // The SVD (the user's svd_dragunov_proxy.blend, the stock ArmA SVD): its
     // PSO-1 (the rifle's own sight), its iron sights (to 1200 m), the AK-74's
