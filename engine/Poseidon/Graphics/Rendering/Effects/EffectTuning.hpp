@@ -535,7 +535,10 @@ constexpr float VehicleFireDuration = 0.45f;  // seconds a puff burns (stock 0.2
 constexpr float VehicleSmokeLive = 180.0f;   // seconds
 constexpr float VehicleSmokeOut = 120.0f;
 constexpr float VehicleSmokeDensity = 1.1f;
-constexpr float VehicleSmokeSize = 1.9f;     // x stock (1.4, Yev 12-10: too small) (1.1 at x1.5 the interval, 0.9 before, Yev 12-09; 1.6 hid the wreck and the ground round it)
+// x the wreck's own size (its smoke's source; Yev 12-10 16:34: ~25 m across, it
+// had been x the wreck smoke's tuned size, 1.2 x WreckSmoke's 3 x 1.9 = 6.8 in all;
+// 2.9 in all the evening before, 1.65 the morning)
+constexpr float VehicleSmokeSize = 2.0f;
 inline const Color VehicleSmokeColor(0.05f, 0.05f, 0.05f);
 
 inline void TuneBlastFlash(WeaponCloudsSource& fire)
@@ -580,6 +583,15 @@ inline void TuneCannonSmoke(SmokeSource& smoke, float craterSize)
 // sparks flying (its ammunition cooking off) for a second or two, then the
 // smoke, with flames still licking at its foot for a minute.
 constexpr float CookOffDelay = 0.25f;        // seconds after the fireball starts
+// the wreck's parts (the turret) thrown this long after the fireball starts
+// (Yev 12-10: it was already in the air as the blast began)
+constexpr float WreckShedAfterBlast = 0.15f;
+// a round's mark on a vehicle in a thermal sight (Yev 12-10: they looked cold):
+// hot when fresh, by kind (scuff, gouge, scorch, soot), cooling over a minute
+// to a little over the hull round it
+inline constexpr float MarkHeatFresh[4] = {0.75f, 0.95f, 1.15f, 1.0f};
+constexpr float MarkCoolTime = 25.0f;   // s: its warmth over the hull's down to 1/e
+constexpr float MarkHeatResidual = 0.08f;
 constexpr float CookOffTimeMin = 1.2f;       // seconds
 constexpr float CookOffTimeMax = 2.0f;
 constexpr float CookOffInterval = 0.09f;     // seconds between flames (0.07 at 4.2 m, 0.025 at 3.4 m; Yev 12-09/10)
@@ -693,7 +705,7 @@ constexpr float VehicleSmokeCloudletFade = 26.0f;  // seconds fading (16, 10 bef
 constexpr float VehicleSmokeGrowFrom = 0.3f;
 constexpr float VehicleSmokeGrowUp = 14.0f;
 constexpr float VehicleSmokeFadeIn = 3.0f;
-constexpr float VehicleSmokeAcross = 0.35f;
+constexpr float VehicleSmokeAcross = 0.25f;   // (0.35, Yev 12-10: spread too wide)
 constexpr float VehicleSmokeWind = 0.35f;    // (0.6, 1 before; Yev 12-09/10: drifting off too fast)
 
 // Call after loading the sparks with the stock fire (CfgCloudlets Explosion).

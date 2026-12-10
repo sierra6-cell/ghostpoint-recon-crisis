@@ -114,6 +114,10 @@ class TankOrCar: public Transport
 	void Destroy(EntityAI *killer, float overkill, float minExp, float maxExp) override;
 	void ShedWreckParts();
 	unsigned _wreckShed = 0; // (its wreck's parts gone: TankOrCarType::_wreckParts' bits)
+	// (destroyed: its parts to be thrown once its fireball has begun, at
+	// _shedAt (Glob.time, s; < 0 not yet known))
+	bool _shedPending = false;
+	float _shedAt = -1;
 	// (some of the parts thrown left burning where they land a while: each,
 	// its fire's start and end, s, its size, its next flame)
 	struct DebrisFire

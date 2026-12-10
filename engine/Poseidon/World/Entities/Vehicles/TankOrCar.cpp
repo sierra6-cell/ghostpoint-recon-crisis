@@ -275,7 +275,7 @@ void TankOrCar::Deanimate(int level)
 
 void TankOrCar::Destroy(EntityAI* killer, float overkill, float minExp, float maxExp)
 {
-    const bool wasAlive = !_isDead && _wreckShed == 0;
+    const bool wasAlive = !_isDead && _wreckShed == 0 && !_shedPending;
     base::Destroy(killer, overkill, minExp, maxExp);
     if (wasAlive)
     {
@@ -285,7 +285,14 @@ void TankOrCar::Destroy(EntityAI* killer, float overkill, float minExp, float ma
         {
             ChangeHit(i, floatMax(GetHitCont(*GetType()->GetHitPoints()[i]), WreckCharBase()));
         }
-        ShedWreckParts();
+        // (thrown once the fireball has begun, not before it: Simulate; the
+        // turret's fate decided now, so the blast can come at once if it goes)
+        if (_forceToss < 0 && !Type()->_wreckParts.empty())
+        {
+            _forceToss = GRandGen.RandomValue() < (Type()->_autoloader ? 0.65f : 0.12f) ? 1 : 0;
+        }
+        _shedPending = true;
+        _shedAt = -1;
     }
 }
 
@@ -422,9 +429,20 @@ void TankOrCar::Simulate(float deltaT, SimulationImportance prec)
         SmokeSourceVehicle* smoke = dyn_cast<SmokeSourceVehicle>(GetSmoke());
         if (smoke)
         {
-            float explosionDelay = GRandGen.Gauss(0.2f, 0.5f, 1.5f);
+            // (a turret about to be tossed: the blast at once, Yev 12-10)
+            float explosionDelay = _shedPending && _forceToss == 1 ? 0.0f : GRandGen.Gauss(0.2f, 0.5f, 1.5f);
             Time explosionTime = Glob.time + explosionDelay;
             smoke->Explode(explosionTime);
+            if (_shedPending && _shedAt < 0)
+            {
+                _shedAt = Glob.time.toFloat() + explosionDelay + EffectTuning::WreckShedAfterBlast;
+            }
+        }
+        // its parts thrown a moment after the fireball begins (at once with no smoke)
+        if (_shedPending && (!smoke || _shedAt < 0 || Glob.time.toFloat() >= _shedAt))
+        {
+            _shedPending = false;
+            ShedWreckParts();
         }
         NeverDestroy();
     }
