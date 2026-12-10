@@ -797,6 +797,23 @@ Vector3 Ragdoll::Centre() const
     return (_x[JWaist] + _x[JChest]) * 0.5f;
 }
 
+float Ragdoll::Trace(int& fastest, float& lowY, float& highY) const
+{
+    float best = 0;
+    fastest = -1, lowY = 1e9f, highY = -1e9f;
+    const float h = _hPrev > 1e-4f ? _hPrev : 1.0f / 60;
+    for (int i = 0; i < NJoints && i < int(_x.size()); i++)
+    {
+        const float v = _x[i].Distance(_xp[i]) / h;
+        if (v > best)
+        {
+            best = v, fastest = i;
+        }
+        lowY = std::min(lowY, _x[i].Y()), highY = std::max(highY, _x[i].Y());
+    }
+    return best;
+}
+
 void Ragdoll::Kick(Vector3Par worldPoint, Vector3Par vel, float radius, float whole)
 {
     const float h = _hPrev;

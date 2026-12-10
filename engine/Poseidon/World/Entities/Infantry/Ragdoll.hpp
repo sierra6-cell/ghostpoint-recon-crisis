@@ -54,6 +54,8 @@ class Ragdoll
     bool Settled() const { return _settled; }
     // where the body lies (world), for whoever wants it
     Vector3 Centre() const;
+    // (for the log) the fastest joint's speed (m/s) and index, the lowest/highest joint heights
+    float Trace(int& fastest, float& lowY, float& highY) const;
 
     struct Joints; // the joints' bind positions, per model
 

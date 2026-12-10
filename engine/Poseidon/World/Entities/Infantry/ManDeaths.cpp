@@ -236,6 +236,21 @@ void Man::SimulateRagdoll(float deltaT, SimulationImportance prec)
             _ragdoll->LimitSpeed(2.5f - 1.7f * floatMin(a / 1.5f, 1.0f));
         }
     }
+    if (log && _ragdoll->Age() < 10.0f)
+    {
+        // (a trace every half second: who flails, how high the body goes)
+        const float a = _ragdoll->Age();
+        if (std::floor(a * 2) != std::floor((a - deltaT) * 2))
+        {
+            int fj;
+            float lo, hi;
+            const float v = _ragdoll->Trace(fj, lo, hi);
+            const Vector3 c = _ragdoll->Centre();
+            const float gy = GLandscape->SurfaceYAboveWater(c.X(), c.Z());
+            LOG_INFO(Physics, "Ragdoll: {} t {:.1f} drive {:.2f} fastest joint {} {:.1f} m/s, joints {:.2f}..{:.2f} m above ground, centre {:.2f}",
+                     (const char*)GetType()->GetName(), a, floatMax(drive, 0.0f), fj, v, lo - gy, hi - gy, c.Y() - gy);
+        }
+    }
     if (log && _ragdoll->Settled())
     {
         const Vector3 c = _ragdoll->Centre();
