@@ -455,6 +455,9 @@ class EntityAI: public Entity
 	virtual void PerformAction(const UIAction &action, AIUnit *unit);
 	//! Get list of available actions
 	virtual void GetActions(UIActions &actions, AIUnit *unit, bool now);
+	// where it is supplied from (rearm, take a weapon): its type's supply point;
+	// a dead man's body where it lies
+	virtual Vector3 SupplyWorldPosition() const;
 
 	//! Check if some action is beign processed
 	//! (used for actions connected to animation)

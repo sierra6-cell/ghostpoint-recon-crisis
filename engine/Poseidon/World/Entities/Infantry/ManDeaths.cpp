@@ -212,6 +212,7 @@ void Man::SimulateRagdoll(float deltaT, SimulationImportance prec)
     _ragdollBypass = false;
     const bool wasDriven = age < release;
     _ragdoll->Step(deltaT, Transform(), &target, floatMax(drive, 0.0f), tone);
+    _bodyCentre = _ragdoll->Centre(), _bodyCentreOk = true;
     // (let go of the animation: not flung on with all its speed, a thrown
     // death's leap ends where it lands)
     // (while it is held, no more than a man's own falling speed, unless a
@@ -223,6 +224,17 @@ void Man::SimulateRagdoll(float deltaT, SimulationImportance prec)
     if (wasDriven && _ragdoll->Age() >= release)
     {
         _ragdoll->LimitSpeed(3.0f);
+    }
+    // (once down it calms: after the fall no part flails faster than 2.5 m/s,
+    // easing to 0.8 over a second and a half; some bodies tumbled for seconds,
+    // Yev 12-10; a blast's throw first runs its course)
+    {
+        const float calmAt = _blasted ? release + 2.5f : release + 0.6f;
+        const float a = _ragdoll->Age() - calmAt;
+        if (a > 0)
+        {
+            _ragdoll->LimitSpeed(2.5f - 1.7f * floatMin(a / 1.5f, 1.0f));
+        }
     }
     if (log && _ragdoll->Settled())
     {
@@ -257,6 +269,16 @@ void Man::SimulateRagdoll(float deltaT, SimulationImportance prec)
 bool Man::RagdollSettled() const
 {
     return !_ragdoll || _ragdoll->Settled();
+}
+
+// a dead man is supplied from (his weapons taken off) where his body lies
+Vector3 Man::SupplyWorldPosition() const
+{
+    if (_isDead && _bodyCentreOk)
+    {
+        return _bodyCentre;
+    }
+    return base::SupplyWorldPosition();
 }
 
 Vector3 Man::RestingBodyPosition()

@@ -89,6 +89,7 @@ class Ragdoll
     int _chestFrame = -1;
     int _handFrame = -1;          // the right hand's (the rifle goes with it)
     std::vector<int> _gunBones;   // the weapon's bone(s), skeleton index
+    std::vector<int> _follow;     // a bone without a frame: the mapped bone it goes with (-1 the chest)
     // the rifle: grip and muzzle points (world), the step before; its grip and
     // barrel direction when he died
     bool _rifle = false, _rifleHeld = false;

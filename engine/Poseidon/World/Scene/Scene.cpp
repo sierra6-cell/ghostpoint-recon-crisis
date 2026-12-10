@@ -909,7 +909,7 @@ void Scene::ObjectForDrawing(Object* obj, int forceLOD, ClipFlags clip)
     {
         return; // nothing to draw
     }
-    float radius = obj->GetRadius();
+    float radius = obj->DrawRadius();
     // get object position in clipping coordinates
 
     if (obj != GWorld->CameraOn())

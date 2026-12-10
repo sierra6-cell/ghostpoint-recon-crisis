@@ -158,6 +158,12 @@ struct Ragdoll::Joints
     int bone[NBoneNames];
     Vector3 pos[NJoints];
     int moves[NJoints]; // the bone index each joint moves with
+    // (a bone of the skeleton the ragdoll has no frame of (a Ghost Recon
+    // skeleton's own pelvis, hips, twist and helper bones): the mapped bone
+    // whose points lie nearest its own, so its skin goes with that part, not
+    // the chest; Yev 12-10, pelvises popping out and sinking)
+    std::vector<int> follow;
+    std::string unmapped; // (for the log)
 };
 
 namespace
@@ -335,6 +341,59 @@ const Ragdoll::Joints& FindJoints(const Skeleton* skeleton, LODShape* lShape, co
     j.pos[JAnR] = joint(BPHolen, BPChodidlo), j.moves[JAnR] = j.bone[BPChodidlo];
     j.pos[JToR] = end(BPChodidlo, j.pos[JAnR], BPPrsty), j.moves[JToR] = j.bone[BPChodidlo];
     // (a sane body: the head above the hips, the hips apart)
+    {
+        j.follow.assign(skeleton->NBones(), -1);
+        std::vector<bool> mapped(skeleton->NBones(), false);
+        for (int b = 0; b < NBoneNames; b++)
+        {
+            if (j.bone[b] >= 0 && j.bone[b] < skeleton->NBones())
+            {
+                mapped[j.bone[b]] = true;
+            }
+        }
+        for (int sb = 0; sb < skeleton->NBones(); sb++)
+        {
+            if (mapped[sb])
+            {
+                continue;
+            }
+            std::vector<int> own;
+            for (int i = 0; i < n; i++)
+            {
+                if (weightOf(i, sb) >= 0.3f)
+                {
+                    own.push_back(i);
+                }
+            }
+            if (own.empty())
+            {
+                continue;
+            }
+            const Vector3 c = centroid(own);
+            int best = -1;
+            float bestD = 1e18f;
+            for (int b = 0; b < NBoneNames; b++)
+            {
+                if (j.bone[b] < 0)
+                {
+                    continue;
+                }
+                for (int i : pts[b])
+                {
+                    const float d = shape->OrigPos(i).Distance2(c);
+                    if (d < bestD)
+                    {
+                        bestD = d, best = j.bone[b];
+                    }
+                }
+            }
+            j.follow[sb] = best;
+            char buf[160];
+            snprintf(buf, sizeof(buf), " %s(%d pts)->%s", (const char*)skeleton->GetBone(sb), int(own.size()),
+                     best >= 0 ? (const char*)skeleton->GetBone(best) : "-");
+            j.unmapped += buf;
+        }
+    }
     j.ok = j.pos[JHeadTop].Y() > j.pos[JHipL].Y() + 0.5f && j.pos[JHipL].Distance(j.pos[JHipR]) > 0.08f;
     if (!j.ok)
     {
@@ -387,6 +446,11 @@ std::shared_ptr<Ragdoll> Ragdoll::Create(const Skeleton* skeleton, LODShape* sha
     r->_x0.resize(NJoints);
     r->_bindJoint.assign(j.pos, j.pos + NJoints);
     r->_jointBone.assign(j.moves, j.moves + NJoints);
+    r->_follow = j.follow;
+    if (std::getenv("GPDBG_RAGDOLL") && !j.unmapped.empty())
+    {
+        LOG_INFO(Physics, "Ragdoll: skeleton '{}' bones without a frame:{}", (const char*)skeleton->GetName(), j.unmapped);
+    }
     r->_ground.assign(NJoints, -1e9f);
     r->_radius.resize(NJoints);
     const float h0 = 1.0f / 90;
@@ -1088,19 +1152,38 @@ void Ragdoll::Step(float deltaT, const Matrix4& toWorld, const Matrix4Array* tar
         _rifleGroundMid =
             GLandscape ? GLandscape->RoadSurfaceY((_rifleG + _rifleM) * 0.5f + Vector3(0, 0.6f, 0)) : -1e9f;
         // (let go: once he is down and the hand is at the ground, or soon after)
-        if (_rifleHeld && _age > 0.6f &&
-            (_x[JHaR].Y() < _ground[JHaR] + _radius[JHaR] + 0.06f || _age > 1.2f))
+        // (or as soon as its muzzle digs into the ground as he falls: held
+        // stiffly in his hand it was levered out and flew off, Yev 12-10)
+        const bool dug = _age > 0.15f && _rifleM.Y() < _rifleGroundM + 0.03f;
+        if (_rifleHeld && (dug || (_age > 0.6f && (_x[JHaR].Y() < _ground[JHaR] + _radius[JHaR] + 0.06f || _age > 1.2f))))
         {
             _rifleHeld = false;
             _rifleUp = _rifleUpSeen.SquareSize() > 1e-8f ? _rifleUpSeen : _rifleUpW0;
             // (dropped, not thrown)
-            const float maxStep = 1.0f * _hPrev;
+            const float maxStep = (dug ? 0.4f : 0.8f) * _hPrev;
             for (auto [x, xp] : {std::pair<Vector3*, Vector3*>{&_rifleG, &_rifleGp}, {&_rifleM, &_rifleMp}})
             {
                 const Vector3 d = *x - *xp;
                 if (d.SquareSize() > Square(maxStep))
                 {
                     *xp = *x - d.Normalized() * maxStep;
+                }
+            }
+        }
+        // (loose, it never skips away: at most 2 m/s, and near the ground 0.8)
+        if (!_rifleHeld)
+        {
+            const bool low = _rifleG.Y() < _rifleGroundG + 0.25f || _rifleM.Y() < _rifleGroundM + 0.25f;
+            const float maxStep = (low ? 0.8f : 2.0f) * _hPrev;
+            for (auto [x, xp] : {std::pair<Vector3*, Vector3*>{&_rifleG, &_rifleGp}, {&_rifleM, &_rifleMp}})
+            {
+                // (sideways and up only: falling isn't held back)
+                const Vector3 d = *x - *xp;
+                const Vector3 h(d.X(), std::max(d.Y(), 0.0f), d.Z());
+                if (h.SquareSize() > Square(maxStep))
+                {
+                    const Vector3 keep = h.Normalized() * maxStep;
+                    *xp = *x - Vector3(keep.X(), d.Y() > 0 ? keep.Y() : d.Y(), keep.Z());
                 }
             }
         }
@@ -1454,6 +1537,13 @@ void Ragdoll::Pose(Matrix4Array& matrix, const Matrix4& toModel) const
             {
                 done[b] = _handFrame;
             }
+        }
+    }
+    for (int b = 0; b < _nBones && b < int(_follow.size()); b++)
+    {
+        if (done[b] < 0 && _follow[b] >= 0 && _follow[b] < _nBones && done[_follow[b]] >= 0)
+        {
+            done[b] = done[_follow[b]];
         }
     }
     for (int b = 0; b < _nBones; b++)

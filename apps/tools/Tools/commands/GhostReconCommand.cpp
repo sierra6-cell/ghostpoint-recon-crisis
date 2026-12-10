@@ -30257,7 +30257,7 @@ void SetupMod(CLI::App& gr)
                         }
                     }
                     // the Resistance's sniper (Guram Osadze, the SVD) and hunter (Astra
-                    // Galinsky, the stock scoped hunting rifle, Kozlice.pbo): new classes
+                    // Galinsky, the stock scoped hunting rifle): new classes
                     stock << "\tclass GR_SoldierGSniper: SoldierGB\n\t{\n\t\tscope=2;\n\t\tdisplayName=\"Sniper\";\n"
                              "\t\tgrKitClass=\"Sniper\";\n\t\tmodel=\"\\gr\\res_osadze\";\n\t\tmoves=\"CfgMovesGR\";\n"
                           << GRCameraOffset
@@ -30271,10 +30271,11 @@ void SetupMod(CLI::App& gr)
                              // her voice: Ghost Recon's woman's
                              "\t\tgrVoices[]={\"tf1\"};\n"
                           << GRCameraOffset
-                          << "\t\tweapons[]={\"Kozlice\",\"CZ75\",\"Throw\",\"Put\"};\n"
-                             "\t\tmagazines[]={\"KozliceBall\",\"KozliceBall\",\"KozliceBall\",\"KozliceBall\","
-                             "\"KozliceBall\",\"KozliceBall\",\"KozliceBall\",\"KozliceBall\",\"KozliceBall\","
-                             "\"KozliceBall\",\"CZ75Mag\",\"CZ75Mag\"};\n\t\tcost=40000;\n\t};\n";
+                          // (the scoped hunting rifle, not the Kozlice, Yev 12-10)
+                          << "\t\tweapons[]={\"HuntingRifle\",\"CZ75\",\"Throw\",\"Put\"};\n"
+                             "\t\tmagazines[]={\"HuntingRifle\",\"HuntingRifle\",\"HuntingRifle\",\"HuntingRifle\","
+                             "\"HuntingRifle\",\"HuntingRifle\",\"HuntingRifle\",\"HuntingRifle\",\"CZ75Mag\","
+                             "\"CZ75Mag\"};\n\t\tcost=40000;\n\t};\n";
                     // The West spy in Soviet uniform wears the Soviet model, now a
                     // Ghost Recon one, so he needs its moves too.
                     stock << "\tclass SoldierWFakeE: SoldierEB\n\t{\n\t\tmoves=\"CfgMovesGR\";\n\t};\n";

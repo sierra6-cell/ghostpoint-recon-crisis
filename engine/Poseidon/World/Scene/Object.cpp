@@ -1639,7 +1639,7 @@ void Object::DrawPoints(int level, ClipFlags clipFlags, const FrameBase& frame)
     if (clipFlags)
     {
         // try to clip bounding sphere; if the whole sphere is out the object is already skipped
-        clipFlags &= GScene->GetCamera()->MayBeClipped(frame.Position(), GetRadius(), 1);
+        clipFlags &= GScene->GetCamera()->MayBeClipped(frame.Position(), DrawRadius(), 1);
     }
 
     // determine which LOD will be used
@@ -1701,7 +1701,7 @@ void Object::DrawLines(int level, ClipFlags clipFlags, const FrameBase& frame)
     if (clipFlags)
     {
         // try to clip bounding sphere; if the whole sphere is out the object is already skipped
-        clipFlags &= GScene->GetCamera()->MayBeClipped(frame.Position(), GetRadius(), 1);
+        clipFlags &= GScene->GetCamera()->MayBeClipped(frame.Position(), DrawRadius(), 1);
     }
 
     // determine which LOD will be used

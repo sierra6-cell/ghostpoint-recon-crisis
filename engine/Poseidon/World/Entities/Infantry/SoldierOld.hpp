@@ -679,6 +679,10 @@ class Man : public Person
     bool _launcherExtended = false; // his LAW opened out (it stays so: UpdateLauncherExtended)
     // What dying leaves behind (the blood pool) is done.
     bool _deadActionDone = false;
+    // where his body lies once he is down (a death animation or the ragdoll
+    // carries it a metre or more from his position): drawn and reached there
+    Vector3 _bodyCentre = VZero;
+    bool _bodyCentreOk = false;
     // Ghost Recon's death for the way he was killed (CfgGRDeaths), or MoveIdNone.
     MoveId ChooseDeathMove(MoveId& dying) const;
     LODShapeWithShadow* LauncherModel(const WeaponType* launcher) const;
@@ -690,6 +694,11 @@ class Man : public Person
     // The centre of his body as it is posed now (a corpse: where it came to rest), in
     // world space.
     Vector3 RestingBodyPosition();
+    float DrawRadius() const override
+    {
+        return _bodyCentreOk ? GetRadius() + Position().Distance(_bodyCentre) : GetRadius();
+    }
+    Vector3 SupplyWorldPosition() const override;
 
   protected:
     bool _nearCover; // weapon can rest on an obstacle just in front
