@@ -367,15 +367,22 @@ vec3 GpSeasonFoliage(vec3 c, vec2 uv) {
     float dead = clamp(seasonScene.y * 1.2 - 0.1 + (own - 0.5) * 0.3, 0.0, 1.0);
     float v = GpSeasonHash(cell + 0.37);
     if (kind == 8) {
-        // (a tall, narrow crown (poplars, firs the names miss): at most half its
-        // leaves fall, the rest dull brown; with snow lying, snow-laden, Yev 12-10)
+        // (a tall, narrow crown (poplars, firs the names miss): it keeps its
+        // crown, a dark dull green-brown; with snow lying the whole crown alike
+        // snow-dusted, its lighter texels (the clumps' tops) the most, by the
+        // texture itself, not by leaf cells or cards (those came out patchy,
+        // card by card; Yev 12-10). Without snow up to a third of its fine
+        // texels thin out.)
         float snowy = seasonSnow.w > 0.5 ? smoothstep(0.03, 0.35, seasonSnow.x) * (1.0 - 0.7 * seasonSnow.y) : 0.0;
-        if (leafy > 0.35 && v < dead * 1.02 && GpSeasonHash(cell + 2.9) < 0.5 - 0.35 * snowy) gpLeafGone = true;
-        if (dead > 0.0) c = mix(c, GpRetint(c, brown) * 0.7, leafy * clamp(dead * 1.5, 0.0, 1.0));
+        float lumC = dot(c, vec3(0.30, 0.59, 0.11));
+        float fineV = GpSeasonHash(floor(uv * 256.0) + 0.37);
+        if (snowy < 0.05 && leafy > 0.35 && fineV < dead * 0.33) gpLeafGone = true;
+        float dull = clamp(dead * 1.5, 0.0, 1.0);
+        if (dull > 0.0) c = mix(c, GpRetint(c, vec3(0.24, 0.25, 0.16)) * 0.85, dull);
         if (snowy > 0.0) {
-            vec3 sn = vec3(0.88, 0.90, 0.95) * (0.82 + 0.22 * w);
-            float s = snowy * leafy * smoothstep(0.15, 0.55, GpSeasonHash(cell + 7.7) + 0.3 * snowy);
-            c = mix(c, sn, clamp(s * 1.2, 0.0, 0.92));
+            vec3 sn = vec3(0.88, 0.90, 0.95) * (0.86 + 0.14 * fineV);
+            float s = snowy * (0.42 + 0.4 * smoothstep(0.12, 0.5, lumC));
+            c = mix(c, sn, clamp(s, 0.0, 0.85));
         }
     } else {
         if (leafy > 0.35 && v < dead * 1.02) gpLeafGone = true;
@@ -547,6 +554,7 @@ float GpSnowCover(vec2 uv, float lum) {
         if (H > 3.0 && wp.y - snowObj.y < max(2.2, 0.55 * H)) return 0.0;
     }
     bool plant = kind == 1;
+    if (plant && int(floor(seasonObj.x + 0.01)) == 8) return 0.0; // (a tall narrow crown: its snow its own, GpSeasonFoliage)
     vec2 q = plant ? uv * 9.0 + seasonObj.y * 37.0 : wp.xz;
     float nz = GpSnowNoise(q * 0.35) * 0.6 + GpSnowNoise(q * 2.7 + 3.0) * 0.4;
     float cov;
@@ -811,15 +819,22 @@ vec3 GpSeasonFoliage(vec3 c, vec2 uv) {
     float dead = clamp(seasonScene.y * 1.2 - 0.1 + (own - 0.5) * 0.3, 0.0, 1.0);
     float v = GpSeasonHash(cell + 0.37);
     if (kind == 8) {
-        // (a tall, narrow crown (poplars, firs the names miss): at most half its
-        // leaves fall, the rest dull brown; with snow lying, snow-laden, Yev 12-10)
+        // (a tall, narrow crown (poplars, firs the names miss): it keeps its
+        // crown, a dark dull green-brown; with snow lying the whole crown alike
+        // snow-dusted, its lighter texels (the clumps' tops) the most, by the
+        // texture itself, not by leaf cells or cards (those came out patchy,
+        // card by card; Yev 12-10). Without snow up to a third of its fine
+        // texels thin out.)
         float snowy = seasonSnow.w > 0.5 ? smoothstep(0.03, 0.35, seasonSnow.x) * (1.0 - 0.7 * seasonSnow.y) : 0.0;
-        if (leafy > 0.35 && v < dead * 1.02 && GpSeasonHash(cell + 2.9) < 0.5 - 0.35 * snowy) gpLeafGone = true;
-        if (dead > 0.0) c = mix(c, GpRetint(c, brown) * 0.7, leafy * clamp(dead * 1.5, 0.0, 1.0));
+        float lumC = dot(c, vec3(0.30, 0.59, 0.11));
+        float fineV = GpSeasonHash(floor(uv * 256.0) + 0.37);
+        if (snowy < 0.05 && leafy > 0.35 && fineV < dead * 0.33) gpLeafGone = true;
+        float dull = clamp(dead * 1.5, 0.0, 1.0);
+        if (dull > 0.0) c = mix(c, GpRetint(c, vec3(0.24, 0.25, 0.16)) * 0.85, dull);
         if (snowy > 0.0) {
-            vec3 sn = vec3(0.88, 0.90, 0.95) * (0.82 + 0.22 * w);
-            float s = snowy * leafy * smoothstep(0.15, 0.55, GpSeasonHash(cell + 7.7) + 0.3 * snowy);
-            c = mix(c, sn, clamp(s * 1.2, 0.0, 0.92));
+            vec3 sn = vec3(0.88, 0.90, 0.95) * (0.86 + 0.14 * fineV);
+            float s = snowy * (0.42 + 0.4 * smoothstep(0.12, 0.5, lumC));
+            c = mix(c, sn, clamp(s, 0.0, 0.85));
         }
     } else {
         if (leafy > 0.35 && v < dead * 1.02) gpLeafGone = true;
@@ -991,6 +1006,7 @@ float GpSnowCover(vec2 uv, float lum) {
         if (H > 3.0 && wp.y - snowObj.y < max(2.2, 0.55 * H)) return 0.0;
     }
     bool plant = kind == 1;
+    if (plant && int(floor(seasonObj.x + 0.01)) == 8) return 0.0; // (a tall narrow crown: its snow its own, GpSeasonFoliage)
     vec2 q = plant ? uv * 9.0 + seasonObj.y * 37.0 : wp.xz;
     float nz = GpSnowNoise(q * 0.35) * 0.6 + GpSnowNoise(q * 2.7 + 3.0) * 0.4;
     float cov;
@@ -1245,15 +1261,22 @@ vec3 GpSeasonFoliage(vec3 c, vec2 uv) {
     float dead = clamp(seasonScene.y * 1.2 - 0.1 + (own - 0.5) * 0.3, 0.0, 1.0);
     float v = GpSeasonHash(cell + 0.37);
     if (kind == 8) {
-        // (a tall, narrow crown (poplars, firs the names miss): at most half its
-        // leaves fall, the rest dull brown; with snow lying, snow-laden, Yev 12-10)
+        // (a tall, narrow crown (poplars, firs the names miss): it keeps its
+        // crown, a dark dull green-brown; with snow lying the whole crown alike
+        // snow-dusted, its lighter texels (the clumps' tops) the most, by the
+        // texture itself, not by leaf cells or cards (those came out patchy,
+        // card by card; Yev 12-10). Without snow up to a third of its fine
+        // texels thin out.)
         float snowy = seasonSnow.w > 0.5 ? smoothstep(0.03, 0.35, seasonSnow.x) * (1.0 - 0.7 * seasonSnow.y) : 0.0;
-        if (leafy > 0.35 && v < dead * 1.02 && GpSeasonHash(cell + 2.9) < 0.5 - 0.35 * snowy) gpLeafGone = true;
-        if (dead > 0.0) c = mix(c, GpRetint(c, brown) * 0.7, leafy * clamp(dead * 1.5, 0.0, 1.0));
+        float lumC = dot(c, vec3(0.30, 0.59, 0.11));
+        float fineV = GpSeasonHash(floor(uv * 256.0) + 0.37);
+        if (snowy < 0.05 && leafy > 0.35 && fineV < dead * 0.33) gpLeafGone = true;
+        float dull = clamp(dead * 1.5, 0.0, 1.0);
+        if (dull > 0.0) c = mix(c, GpRetint(c, vec3(0.24, 0.25, 0.16)) * 0.85, dull);
         if (snowy > 0.0) {
-            vec3 sn = vec3(0.88, 0.90, 0.95) * (0.82 + 0.22 * w);
-            float s = snowy * leafy * smoothstep(0.15, 0.55, GpSeasonHash(cell + 7.7) + 0.3 * snowy);
-            c = mix(c, sn, clamp(s * 1.2, 0.0, 0.92));
+            vec3 sn = vec3(0.88, 0.90, 0.95) * (0.86 + 0.14 * fineV);
+            float s = snowy * (0.42 + 0.4 * smoothstep(0.12, 0.5, lumC));
+            c = mix(c, sn, clamp(s, 0.0, 0.85));
         }
     } else {
         if (leafy > 0.35 && v < dead * 1.02) gpLeafGone = true;
@@ -1425,6 +1448,7 @@ float GpSnowCover(vec2 uv, float lum) {
         if (H > 3.0 && wp.y - snowObj.y < max(2.2, 0.55 * H)) return 0.0;
     }
     bool plant = kind == 1;
+    if (plant && int(floor(seasonObj.x + 0.01)) == 8) return 0.0; // (a tall narrow crown: its snow its own, GpSeasonFoliage)
     vec2 q = plant ? uv * 9.0 + seasonObj.y * 37.0 : wp.xz;
     float nz = GpSnowNoise(q * 0.35) * 0.6 + GpSnowNoise(q * 2.7 + 3.0) * 0.4;
     float cov;
