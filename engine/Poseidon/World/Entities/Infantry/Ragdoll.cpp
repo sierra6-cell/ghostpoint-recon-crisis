@@ -251,6 +251,37 @@ const Ragdoll::Joints& FindJoints(const Skeleton* skeleton, LODShape* lShape, co
                 }
             }
         }
+        if (pts[b].empty() && b == BBricho)
+        {
+            // (Ghost Recon's us_soldier weights its whole pelvis to
+            // SpineRoot01 and nothing to the bone we call the pelvis: take the
+            // pelvis-named bones' points instead)
+            for (int sb = 0; sb < skeleton->NBones(); sb++)
+            {
+                std::string lower = (const char*)skeleton->GetBone(sb);
+                for (char& ch : lower)
+                {
+                    ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+                }
+                if (sb == j.bone[b] || (lower.find("spineroot") == std::string::npos &&
+                                        lower.find("pelvis") == std::string::npos &&
+                                        lower.find("zadek") == std::string::npos && lower.find("hips") == std::string::npos))
+                {
+                    continue;
+                }
+                for (int i = 0; i < n; i++)
+                {
+                    if (weightOf(i, sb) >= 0.3f)
+                    {
+                        pts[b].push_back(i);
+                    }
+                }
+            }
+            if (!pts[b].empty())
+            {
+                j.unmapped += " (pelvis points from a pelvis-named bone: " + std::to_string(pts[b].size()) + ")";
+            }
+        }
         if (pts[b].empty() && b < BLPrsty)
         {
             j.why = std::string("bone '") + kBoneNames[b] + "' moves no point of LOD 0 (" + std::to_string(n) + " points)";
