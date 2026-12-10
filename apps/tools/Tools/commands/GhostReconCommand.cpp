@@ -18400,6 +18400,84 @@ void WriteViewIcon(const OrthoView& view, const fs::path& file)
     WriteShadedIcon(w, h, rgb, cover, file);
 }
 
+// A launcher's or a crew-served part's icon for the weapon selection (Yev
+// 12-10: the AT items had none), from its own built model: its first visual
+// LOD from the side, its length across the picture, textured with what it
+// was built with (gr\... from the staging folder, data\... the stock ones).
+void WriteModelIcon(const std::vector<MLODW::WriterLod>& lods, const fs::path& cwaDir, const fs::path& staging,
+                    const std::string& className)
+{
+    const MLODW::WriterLod* visual = FirstVisualLod(lods);
+    if (GIconFolder.empty() || !visual)
+    {
+        return;
+    }
+    MLODW::WriterLod lod = WithoutFlash(*visual);
+    float lo[3], hi[3];
+    TexturedBounds(lod, lo, hi);
+    if (hi[2] - lo[2] > hi[0] - lo[0])
+    {
+        for (auto& p : lod.points) // (its length along Z: turned to lie along X)
+        {
+            const float x = p.x;
+            p.x = p.z, p.z = -x;
+        }
+    }
+    static std::unique_ptr<StockTextures> stock;
+    if (!stock)
+    {
+        stock = std::make_unique<StockTextures>(cwaDir, staging.parent_path() / "icontex");
+    }
+    std::map<std::string, Picture> own;
+    const TextureLookup lookup = [&](const std::string& path) -> const Picture*
+    {
+        std::string key = Lower(path);
+        if (key.rfind("gr\\", 0) != 0)
+        {
+            const Picture* p = stock->Get(key);
+            return p && p->valid() ? p : nullptr;
+        }
+        auto it = own.find(key);
+        if (it == own.end())
+        {
+            std::string rel = key.substr(3);
+            std::replace(rel.begin(), rel.end(), '\\', '/');
+            Picture picture;
+            const fs::path file = staging / rel;
+            if (fs::exists(file))
+            {
+                const Poseidon::DecodedImage image = Poseidon::DecodePAAFile(file.string());
+                if (image.valid())
+                {
+                    picture.width = image.width, picture.height = image.height, picture.rgba = image.rgba;
+                }
+            }
+            it = own.emplace(key, std::move(picture)).first;
+        }
+        return it->second.valid() ? &it->second : nullptr;
+    };
+    WriteViewIcon(RenderView(lod, 1, lookup, 960), GIconFolder / (className + ".png"));
+}
+
+// The stock launchers' icons, from their stock models.
+void WriteStockLauncherIcons(const fs::path& cwaDir, const fs::path& staging)
+{
+    static const std::pair<const char*, const char*> launchers[] = {{"AALauncher", "stinger_proxy"},
+                                                                    {"RPGLauncher", "rpg7_proxy"},
+                                                                    {"AT4Launcher", "at-4_spigotb_proxy"},
+                                                                    {"9K32Launcher", "9k32_strela_proxy"}};
+    for (const auto& [weapon, model] : launchers)
+    {
+        const std::vector<MLODW::WriterLod> lods = ReadStockModel(cwaDir, staging.parent_path() / "stockicons", model);
+        if (lods.empty())
+        {
+            std::cerr << "  warning: " << model << ".p3d not found: no icon for " << weapon << std::endl;
+            continue;
+        }
+        WriteModelIcon(lods, cwaDir, staging, weapon);
+    }
+}
+
 // A projected texture written as a weapon texture: exposed for editing as
 // <mod>\textures\default\weapons\<raw>.png, the user's picture of that name
 // used instead when there is one.
@@ -24044,6 +24122,7 @@ std::map<std::string, std::string> BuildM2Parts(const fs::path& cwaDir, const fs
         std::ofstream(staging / "w" / (std::string(part.file) + ".p3d"), std::ios::binary)
             .write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
         models[part.weapon] = std::string("\\gr\\w\\") + part.file;
+        WriteModelIcon(lods, cwaDir, staging, part.weapon);
         std::cout << "  " << part.weapon << ": " << blend.filename().string() << " (" << mesh.tris.size()
                   << " triangles, " << (mhi.z - mlo.z) << " m long)" << std::endl;
     }
@@ -24144,6 +24223,10 @@ std::string BuildLaw(const fs::path& cwaDir, const fs::path& staging, const fs::
         const auto bytes = MLODW::WriteMlod(lods);
         std::ofstream(staging / "w" / (std::string(file) + ".p3d"), std::ios::binary)
             .write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+        if (!folded)
+        {
+            WriteModelIcon(lods, cwaDir, staging, "LAWLauncher");
+        }
     };
     write("law_ext", false);
     write("law_col", true);
@@ -24404,6 +24487,7 @@ std::string BuildCarlGustaf(const fs::path& cwaDir, const fs::path& staging, con
     const auto bytes = MLODW::WriteMlod(lods);
     std::ofstream(staging / "w" / "carlgustaf84.p3d", std::ios::binary)
         .write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+    WriteModelIcon(lods, cwaDir, staging, "CarlGustavLauncher");
     GCarlGustafParts.assign(parts.begin(), parts.end());
     cfg << "\t\tmodel=\"\\gr\\w\\carlgustaf84\";\n\t\tloadSequence=1;\n\t\tpartSelections[]={";
     bool first = true;
@@ -25746,6 +25830,7 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
     GM2PartModels = BuildM2Parts(cwaDir, staging, staging.parent_path() / "m2parts");
     GCarlGustafConfig = BuildCarlGustaf(cwaDir, staging, staging.parent_path() / "carlgustaf");
     GLawConfig = BuildLaw(cwaDir, staging, staging.parent_path() / "law");
+    WriteStockLauncherIcons(cwaDir, staging);
     cfg << BuildCrewServedParts();
     cfg << "};\n";
     // The stock models' muzzle flash ("zasleh") is hidden between shots by
@@ -27233,6 +27318,47 @@ int ArmsOnItLayout(std::vector<Poseidon::Asset::Formats::MLOD::WriterLod>& lods,
                         taken[other] = 1;
                         queue.push_back(other);
                     }
+                }
+            }
+        }
+        // ... and a face lying in that skin, every corner on it and two of its
+        // edges shared with it, whatever its own picture under it shows (a
+        // triangle of the sleeve's green left on his forearm, Yev 12-10)
+        for (bool grew = true; grew;)
+        {
+            grew = false;
+            std::set<std::pair<int, int>> skinEdges;
+            std::vector<char> skinPoint(lod.points.size(), 0);
+            for (size_t fi = 0; fi < lod.faces.size(); fi++)
+            {
+                if (!taken[fi])
+                    continue;
+                const auto& vs = lod.faces[fi].vertices;
+                for (size_t k = 0; k < vs.size(); k++)
+                {
+                    const int a = vs[k].point, b = vs[(k + 1) % vs.size()].point;
+                    skinEdges.insert({std::min(a, b), std::max(a, b)});
+                    skinPoint[a] = 1;
+                }
+            }
+            for (size_t fi = 0; fi < lod.faces.size(); fi++)
+            {
+                const auto& f = lod.faces[fi];
+                if (taken[fi] || f.vertices.size() < 3 || headTextures.count(Lower(f.texture)) ||
+                    Lower(f.texture) == Lower(ghostFace))
+                    continue;
+                bool inside = true;
+                int shared = 0;
+                for (size_t k = 0; k < f.vertices.size(); k++)
+                {
+                    const int a = f.vertices[k].point, b = f.vertices[(k + 1) % f.vertices.size()].point;
+                    inside = inside && skinPoint[a] && std::fabs(lod.points[a].x) >= 0.3f;
+                    shared += skinEdges.count({std::min(a, b), std::max(a, b)}) ? 1 : 0;
+                }
+                if (inside && shared >= 2)
+                {
+                    taken[fi] = 1;
+                    grew = true;
                 }
             }
         }

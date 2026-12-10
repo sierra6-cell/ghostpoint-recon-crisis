@@ -131,9 +131,10 @@ void Finish(MissionOffer& o, float margin)
     }
 }
 
-constexpr float AssaultMargin = 350;
-constexpr float ReconMargin = 700;
-constexpr float DefendMargin = 500;
+// (Yev 12-10: "really expand the patrol area": 350, 700 and 500 before)
+constexpr float AssaultMargin = 600;
+constexpr float ReconMargin = 1100;
+constexpr float DefendMargin = 700;
 constexpr int MaxAssaultEstimate = 12; // the player's team plus one AI squad
 constexpr int PlayerTeam = 4;
 constexpr float MaxReach = 3000;             // missions go at most this far from a base
@@ -1106,9 +1107,10 @@ std::vector<MissionOffer> Offers(const CampaignState& state)
         o.brief = "An enemy helicopter put men down near " + GridText(i.pos) + ", inside our lines: saboteurs, " +
                   RangeText(i.low, i.high) + " of them, Spetsnaz. What they are after is not known: it may be "
                   "anything of ours within reach. Find them and stop them: your team of 4 in a HMMWV" +
-                  (state.westAir > 0 && !EastAirDefence(state, i.pos) ? ", one of our helicopters searching" : "") +
+                  ", one of our helicopters patrolling the area and reporting where they may be" +
                   ". If they destroy what they came for, the mission fails and cannot be tried again.";
-        o.airSupport = state.westAir > 0 && !EastAirDefence(state, i.pos);
+        // (in our rear: always a helicopter of ours up, Yev 12-10)
+        o.airSupport = true;
         offers.push_back(o);
     }
     // his recon patrols seen this turn: intercept them
@@ -1281,8 +1283,12 @@ std::vector<MissionOffer> Offers(const CampaignState& state)
         {
             for (const Radar& r : state.radars)
             {
-                if (o.radarId < 0 && RadarActive(state, r) && Distance(o.centre, r.pos) < o.boundary - 100)
+                // (or within 2 km of the objective: the area stretched to take
+                // it in, so the team can run into it; Yev 12-10)
+                if (o.radarId < 0 && RadarActive(state, r) &&
+                    (Distance(o.centre, r.pos) < o.boundary - 100 || Distance(o.objective, r.pos) < RadarNearObjective))
                 {
+                    o.boundary = std::max(o.boundary, Distance(o.centre, r.pos) + 400);
                     o.radarId = r.id;
                     o.radarReported = r.reported;
                     if (r.reported)
@@ -5569,6 +5575,10 @@ void MoveRadar(CampaignState& state, Radar& radar)
     radar.quietUntil = state.turn + RandRange(state, RadarQuietMin, RadarQuietMax);
     radar.moveTurn = radar.quietUntil + RandRange(state, RadarStayMin, RadarStayMax);
     radar.reported = false;
+    // (a new emitter to us when it comes up again somewhere else: its own
+    // designation, so its bearings are never mixed with the old spot's; Yev
+    // 12-10, two bearings that never crossed)
+    radar.id = ++state.radarSerial;
 }
 
 void RemoveRadar(CampaignState& state, int id)
@@ -5587,6 +5597,13 @@ std::string Bearing3(Pos from, Pos to)
     return buf;
 }
 } // namespace
+
+// An emitter's designation in the reports: R-<n>, its own for as long as it
+// stays where it is.
+std::string RadarName(const Radar& radar)
+{
+    return "R-" + std::to_string(radar.id);
+}
 
 bool RadarSpot(CampaignState& state, Pos avoid, Pos& spot)
 {
@@ -5652,6 +5669,8 @@ std::vector<std::string> RadarTurn(CampaignState& state)
     {
         if (RadarActive(state, radar) && state.turn >= radar.moveTurn)
         {
+            lines.push_back("Papa Bear: emitter " + RadarName(radar) +
+                            " has gone off the air. It may be moving: its old bearings no longer hold.");
             MoveRadar(state, radar);
         }
         if (!RadarActive(state, radar))
@@ -5687,12 +5706,16 @@ std::vector<std::string> RadarTurn(CampaignState& state)
         {
             continue;
         }
-        const float a = Rand01(state) * 6.2832f, r = 800 + 2200 * Rand01(state);
-        const Pos at{std::max(100.f, from->pos.x + r * std::sin(a)), std::max(100.f, from->pos.z + r * std::cos(a))};
+        const float a = Rand01(state) * 6.2832f, r = 1200 + 1800 * Rand01(state);
+        Pos at{std::max(100.f, from->pos.x + r * std::sin(a)), std::max(100.f, from->pos.z + r * std::cos(a))};
+        // (a 6-figure grid, the middle of its 100 m square, and the bearing from
+        // there: every bearing of one emitter crosses at it, within a degree or
+        // two of the square's slack and the direction finder's own; Yev 12-10)
+        at = Pos{std::floor(at.x / 100) * 100 + 50, std::floor(at.z / 100) * 100 + 50};
         const bool aircraft = state.westAir > 0 && Rand01(state) < 0.5f;
-        lines.push_back(std::string("Papa Bear: a friendly ") + (aircraft ? "aircraft" : "reconnaissance vehicle") +
-                        " passing grid " + GridText8(at) + " detected a faint radar signal on bearing " +
-                        Bearing3(at, radar.pos) + ".");
+        lines.push_back("Papa Bear: emitter " + RadarName(radar) + ", a faint radar signal, picked up by a friendly " +
+                        (aircraft ? "aircraft" : "reconnaissance vehicle") + " at grid " + GridText(at) +
+                        " on bearing " + Bearing3(at, radar.pos) + " (true north, degrees).");
     }
     if (quiet)
     {

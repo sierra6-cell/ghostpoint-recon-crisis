@@ -1058,6 +1058,7 @@ constexpr int RadarStayMin = 3, RadarStayMax = 5;
 constexpr int RadarQuietMin = 2, RadarQuietMax = 3;
 constexpr int RadarReplaceTurns = 4;
 constexpr float RadarRange = 4000;
+constexpr float RadarNearObjective = 2000; // a mission takes in a radar this near its objective (Yev 12-10)
 constexpr float RadarReportFind = 150; // an armour line this near it reports it
 constexpr int RadarReportReward = 120, RadarIntelReward = 80, RadarDestroyReward = 150, RadarAlertDeduction = 50,
               RadarCaptureReward = 250;
@@ -1068,6 +1069,7 @@ const Radar* FindRadar(const CampaignState& state, int id);
 // Where one goes: in the woods (the game's probe) behind his lines, in
 // reach of ours, away from every site and the other radars and `avoid`.
 bool RadarSpot(CampaignState& state, Pos avoid, Pos& spot);
+std::string RadarName(const Radar& radar);
 // Each turn: new ones out, the due ones moving, what they tell him, and the
 // signal lines for the player.
 std::vector<std::string> RadarTurn(CampaignState& state);

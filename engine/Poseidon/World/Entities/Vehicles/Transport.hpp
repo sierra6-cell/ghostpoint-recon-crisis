@@ -1011,6 +1011,8 @@ protected:
 	float _raduRange = -1; // (the Raduga's range along its line, -1 none)
 	Ref<IWave> _gunnerTone;
 	bool SightTracking() const {return _sightTrack;}
+	// (the AH-64's TADS on a target: held on it, or its gunner's target locked)
+	bool TadsLocked() const;
 	// (a pilot's own locking seeker, the A-10's Maverick (config pilotSightLockView):
 	// its gimbals' half-angle, rad (pilotSightGimbal, degrees, 30 by default);
 	// 0 none)

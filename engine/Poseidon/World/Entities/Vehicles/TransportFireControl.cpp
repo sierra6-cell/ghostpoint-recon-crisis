@@ -2837,7 +2837,8 @@ bool Transport::PilotSightLock()
 
 float Transport::PipZoom() const
 {
-    if (!_sightTrack)
+    // (or the TADS's gunner on a locked target: TadsLocked)
+    if (!_sightTrack && !TadsLocked())
     {
         return 1;
     }

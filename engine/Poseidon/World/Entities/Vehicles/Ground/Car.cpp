@@ -2474,6 +2474,22 @@ bool Car::AimWeapon(int weapon, Vector3Par direction)
     {
         CancelStop();
     }
+    // (the line the missile is kept on: MissileSight)
+    if (Gunner() && Gunner()->QIsManual() && direction.SquareSize() > 1e-6f)
+    {
+        _guideSight = direction.Normalized();
+    }
+    return true;
+}
+
+bool Car::MissileSight(Vector3& from, Vector3& dir) const
+{
+    if (!HasTurret() || !Gunner() || !Gunner()->QIsManual() || _guideSight.SquareSize() < 0.5f)
+    {
+        return false;
+    }
+    from = PositionModelToWorld(GunTurretTransform().FastTransform(Type()->_turret._pos));
+    dir = _guideSight;
     return true;
 }
 

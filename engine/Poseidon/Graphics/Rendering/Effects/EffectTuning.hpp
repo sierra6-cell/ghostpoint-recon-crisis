@@ -779,9 +779,9 @@ inline constexpr SmokeColumn WreckSmoke{3.0f, 3.0f, 0.35f, 16.0f, 0.4f, 0.2f, 0.
 inline constexpr SmokeColumn SmokeGrenadeSmoke{2.0f, 1.45f, 0.35f, 6.0f, 0.6f, 0.4f, 0.6f, -0.1f, 1.0f, 0.8f, 1.3f, 0.5f, 6.0f, 1.4f};
 // a vehicle's exhaust: thin, close to it (stock every 0.05 s, out of the pipe
 // at 9 m/s on a big vehicle, gone in about a second)
-constexpr float ExhaustInterval = 0.2f;   // s (stock 0.05; 0.1 still small clumps, Yev 12-09)
-constexpr float ExhaustSize = 3.6f;       // x stock (2.2, 1.4 before; Yev 12-10: as the fires', too small)
-constexpr float ExhaustMinSize = 0.6f;    // m: a car's puffs no smaller (0.35; theirs were 0.1-0.4 m)
+constexpr float ExhaustInterval = 0.14f;  // s (stock 0.05; 0.1 small clumps, 0.2 too rare, Yev 12-09/10)
+constexpr float ExhaustSize = 2.8f;       // x stock (3.6 too large, 2.2 too small; Yev 12-10)
+constexpr float ExhaustMinSize = 0.45f;   // m: a car's puffs no smaller (0.6, 0.35; theirs were 0.1-0.4 m)
 constexpr float ExhaustSpeed = 1.25f;     // m/s out of the pipe, x min(1, its size) (2.5; stock 9)
 constexpr float ExhaustScatter = 0.2f;    // x stock random burst (0.4)
 constexpr float ExhaustDrag = 2.5f;       // 1/s into the wind's drift (stock friction 1.5 m/s^2)

@@ -2171,7 +2171,10 @@ void Missile::Simulate(float deltaT, SimulationImportance prec)
     bool forceExplosion = false;
     if (_lock == Locked)
     {
-        Vector3 cmdDir;
+        // (nothing to steer it, no target and no sight line: straight on; it was
+        // left unset, and the HMMWV TOW's, its car without a MissileSight, shot
+        // up; Yev 12-10)
+        Vector3 cmdDir = Speed().SquareSize() > 1e-4f ? Speed() : Direction();
         float estT = 0.3;
         // command guidance (SACLOS, MCLOS): on the player gunner's sight line,
         // a little ahead of where it is along it
