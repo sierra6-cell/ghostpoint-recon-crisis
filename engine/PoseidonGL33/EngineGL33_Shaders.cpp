@@ -814,7 +814,8 @@ bool GpSeasonFoliage(inout vec3 c, vec2 uv, int cls) {
     // leaves fall, the rest dull brown; with snow lying, snow-laden, Yev 12-10)
     bool tall = kind == 8;
     float snowy = tall ? smoothstep(0.03, 0.35, skySeason.z) * (1.0 - 0.7 * skySeason2.z) : 0.0;
-    if (leafy > 0.35 && v < loss * 1.02 && (!tall || gpHash(cell + 2.9) < 0.5 - 0.35 * snowy)) return false;
+    float fineV = gpHash(floor(uv * 256.0) + 0.37);
+    if (leafy > 0.35 && (tall ? snowy < 0.05 && fineV < loss * 0.33 : v < loss * 1.02)) return false;
     // turning
     float a = clamp(skySeason.x * 1.35 - own * 0.35, 0.0, 1.0);
     if (a > 0.0) {
@@ -833,11 +834,13 @@ bool GpSeasonFoliage(inout vec3 c, vec2 uv, int cls) {
         c = mix(c, GpRetint(c, t) * 1.08, aLeaf * leafy);
     }
     if (tall && loss > 0.0) {
-        c = mix(c, GpRetint(c, vec3(0.45, 0.30, 0.14)) * 0.7, leafy * clamp(loss * 1.5, 0.0, 1.0));
+        // (the whole crown alike, by the texture itself, not by leaf cells or
+        // cards: those came out patchy, card by card, Yev 12-10)
+        float lumC = dot(c, vec3(0.30, 0.59, 0.11));
+        c = mix(c, GpRetint(c, vec3(0.24, 0.25, 0.16)) * 0.85, clamp(loss * 1.5, 0.0, 1.0));
         if (snowy > 0.0) {
-            vec3 sn = vec3(0.88, 0.90, 0.95) * (0.82 + 0.22 * gpHash(cell + 5.1));
-            float sc = snowy * leafy * smoothstep(0.15, 0.55, gpHash(cell + 7.7) + 0.3 * snowy);
-            c = mix(c, sn, clamp(sc * 1.2, 0.0, 0.92));
+            vec3 sn = vec3(0.88, 0.90, 0.95) * (0.86 + 0.14 * fineV);
+            c = mix(c, sn, clamp(snowy * (0.42 + 0.4 * smoothstep(0.12, 0.5, lumC)), 0.0, 0.85));
         }
     }
     // spring: fresh, light green
@@ -900,6 +903,7 @@ float GpSnowCover(vec3 p, vec3 nGeo, vec3 nrm, int cls, bool ground, float lum, 
     // (any tree's or bush's leaves, whatever its texture is called: a flat card of
     // them facing up took a whole sheet of snow; Yev 12-02)
     if (cls == 5 || (plant && cls != 6)) {
+        if (plant && int(seasonObj.x + 0.5) == 8) return 0.0; // (a tall narrow crown: its snow its own, GpSeasonFoliage)
         float clump = smoothstep(0.35, 0.75, gpNoise(plant ? q * 0.7 : wp.xz * 6.0 + wp.y * 3.0));
         if (plant) clump *= smoothstep(0.2, 0.6, gpNoise(q * 2.3 + 1.7)) * 0.8;
         return smoothstep(0.1, 0.6, moving && rest ? restUp : nGeo.y) * clump * smoothstep(0.05, 0.5, S + accum) * 0.85 * snowK * (1.0 - inside);
