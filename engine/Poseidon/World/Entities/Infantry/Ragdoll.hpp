@@ -72,6 +72,7 @@ class Ragdoll
         int a0, a1;      // axis from a0 to a1 (a0 < 0: between the hips)
         int s0, s1;      // side (torso kind)
         int parent;      // frame index (swing kind)
+        int c = -1;      // (swing kind with twist: the joint after a1, its bend's plane setting the bone's turn about itself)
     };
 
     std::vector<Vector3> _x, _xp;     // world positions, the step before

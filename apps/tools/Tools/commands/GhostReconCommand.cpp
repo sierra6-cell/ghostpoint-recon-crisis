@@ -19365,6 +19365,9 @@ struct AttachmentOption
     // who may pick it in the weapon select ("East,Spetsnaz": sides and kit
     // classes; null: anyone)
     const char* forWho = nullptr;
+    // the weapon's own name with it (the VSS with the AS Val's metal stock is
+    // the AS Val, Yev 12-10); its label then left out of the name
+    const char* weaponName = nullptr;
 };
 struct AttachmentSlot
 {
@@ -19622,7 +19625,7 @@ const AttachmentFamily AttachmentFamilies[] = {
         {"r", "OKP-7", {"sight_okp-7"}, NoSightRange},
         {"p", "1P78", {"sight_1p78"}, NoSightRange},
         {"n", "1PN58", {"sight_1pn58"}, NoSightRange}}},
-      {"Stock", {{"", "VSS (wood)", {"stock_wood"}}, {"x", "AS Val (metal)", {"stock_val"}}}},
+      {"Stock", {{"", "VSS (wood)", {"stock_wood"}}, {"x", "AS Val (metal)", {"stock_val"}, nullptr, nullptr, "AS Val"}}},
       {"Underbarrel",
        {{"", "None", {}, "\t\tbipod=0;\n"},
         {"b", "Bipod", {"bipod", "bipodopen"}, "\t\tbipod=1;\n\t\thandheldSwayCoef=1.15;\n\t\thandheldRecoilCoef=1.1;\n"},
@@ -21012,10 +21015,17 @@ std::string BuildAttachmentFamilies(const fs::path& staging, const std::vector<s
             std::string codes, label = baseName;
             for (size_t s = 0; s < family.slots.size(); s++)
             {
+                if (const char* own = family.slots[s].options[at[s]].weaponName)
+                {
+                    label = own;
+                }
+            }
+            for (size_t s = 0; s < family.slots.size(); s++)
+            {
                 const AttachmentOption& o = family.slots[s].options[at[s]];
                 pick.push_back(&o);
                 codes += o.code;
-                if (*o.code)
+                if (*o.code && !o.weaponName)
                 {
                     label += std::string(" / ") + o.label;
                 }

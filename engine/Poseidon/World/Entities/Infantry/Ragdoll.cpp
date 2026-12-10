@@ -168,12 +168,17 @@ struct Ragdoll::Joints
 
 namespace
 {
-std::map<const void*, Ragdoll::Joints> s_joints;
+// (by the model's address and name: a model freed with a mission leaves its
+// address to another, which then took the first's joints, rods it fought
+// against: one body somersaulted for seconds, Yev 12-10)
+std::map<std::pair<const void*, std::string>, Ragdoll::Joints> s_joints;
 std::string s_lastFailure;
 
 const Ragdoll::Joints& FindJoints(const Skeleton* skeleton, LODShape* lShape, const WeightInfo& weights)
 {
-    const void* key = lShape;
+    const auto key = std::make_pair(static_cast<const void*>(lShape),
+                                    std::string(lShape && lShape->GetName() ? (const char*)lShape->GetName() : "") +
+                                        "|" + (skeleton ? (const char*)skeleton->GetName() : ""));
     auto it = s_joints.find(key);
     if (it != s_joints.end())
     {
@@ -451,6 +456,19 @@ std::shared_ptr<Ragdoll> Ragdoll::Create(const Skeleton* skeleton, LODShape* sha
     {
         LOG_INFO(Physics, "Ragdoll: skeleton '{}' bones without a frame:{}", (const char*)skeleton->GetName(), j.unmapped);
     }
+    if (std::getenv("GPDBG_RAGDOLL"))
+    {
+        // (where it found each joint on the model as made: a misplaced one
+        // makes rods the solver fights, and the body spins)
+        std::string js;
+        for (int i = 0; i < NJoints; i++)
+        {
+            char buf[64];
+            snprintf(buf, sizeof(buf), " %d[%.2f,%.2f,%.2f]", i, j.pos[i].X(), j.pos[i].Y(), j.pos[i].Z());
+            js += buf;
+        }
+        LOG_INFO(Physics, "Ragdoll: '{}' joints:{}", shape && shape->GetName() ? (const char*)shape->GetName() : "-", js);
+    }
     r->_ground.assign(NJoints, -1e9f);
     r->_radius.resize(NJoints);
     const float h0 = 1.0f / 90;
@@ -552,10 +570,22 @@ std::shared_ptr<Ragdoll> Ragdoll::Create(const Skeleton* skeleton, LODShape* sha
     r->_chestFrame = fChest;
     const int fNeck = swing(BKrk, JNeck, JHead, fChest);
     swing(BHlava, JHead, JHeadTop, fNeck);
-    const int fLB = swing(BLBiceps, JShL, JElL, fChest);
+    // (an upper arm or a thigh also turned about itself as its elbow or knee
+    // bends, the forearm or shin then bending in its own plane: swung only, a
+    // leg turned out bent its shin sideways off a thigh facing forwards, the
+    // knee and elbow twisted, Yev 12-10)
+    auto twisted = [&](int f, int c, int s0, int s1)
+    {
+        if (f >= 0)
+        {
+            r->_frames[f].c = c, r->_frames[f].s0 = s0, r->_frames[f].s1 = s1;
+        }
+        return f;
+    };
+    const int fLB = twisted(swing(BLBiceps, JShL, JElL, fChest), JWrL, JShL, JShR);
     const int fLL = swing(BLLoket, JElL, JWrL, fLB);
     swing(BLRuka, JWrL, JHaL, fLL);
-    const int fPB = swing(BPBiceps, JShR, JElR, fChest);
+    const int fPB = twisted(swing(BPBiceps, JShR, JElR, fChest), JWrR, JShL, JShR);
     const int fPL = swing(BPLoket, JElR, JWrR, fPB);
     r->_handFrame = swing(BPRuka, JWrR, JHaR, fPL);
     // the rifle (and what else rides on the weapon's bone) held in his right
@@ -590,11 +620,11 @@ std::shared_ptr<Ragdoll> Ragdoll::Create(const Skeleton* skeleton, LODShape* sha
             r->_rifleMp = r->_rifleM - speed * h0;
         }
     }
-    const int fLS = swing(BLStehno, JHipL, JKnL, fPelvis);
+    const int fLS = twisted(swing(BLStehno, JHipL, JKnL, fPelvis), JAnL, JHipL, JHipR);
     const int fLH = swing(BLHolen, JKnL, JAnL, fLS);
     swing(BLChodidlo, JAnL, JToL, fLH);
     swing(BLPrsty, JAnL, JToL, fLH);
-    const int fPS = swing(BPStehno, JHipR, JKnR, fPelvis);
+    const int fPS = twisted(swing(BPStehno, JHipR, JKnR, fPelvis), JAnR, JHipL, JHipR);
     const int fPH = swing(BPHolen, JKnR, JAnR, fPS);
     swing(BPChodidlo, JAnR, JToR, fPH);
     swing(BPPrsty, JAnR, JToR, fPH);
@@ -835,6 +865,56 @@ void Ragdoll::Solve()
                 move(hg.b, push * 0.7f);
                 move(hg.a, push * -0.1f);
                 move(hg.c, push * -0.2f);
+            }
+        }
+    }
+    // the ankles (Yev 12-10: the feet bent too far): the foot from the shin
+    // between pointed (about 50 degrees past square) and pulled up (about 20),
+    // and turned in or out about 20; the toe moves, the ankle a little
+    {
+        const Vector3 hips = _x[JHipR] - _x[JHipL];
+        const int feet[2][3] = {{JKnL, JAnL, JToL}, {JKnR, JAnR, JToR}};
+        for (const auto& ft : feet)
+        {
+            const Vector3 shin = _x[ft[1]] - _x[ft[0]];
+            if (shin.SquareSize() < 1e-6f)
+            {
+                continue;
+            }
+            const Vector3 sn = shin.Normalized();
+            Vector3 side = hips - sn * sn.DotProduct(hips);
+            if (side.SquareSize() < 1e-6f)
+            {
+                continue;
+            }
+            side = side.Normalized();
+            const Vector3 fw = side.CrossProduct(sn); // (square to both: the foot's forward, by sign below)
+            for (const auto [m, k] : {std::pair<float, float>{0.0f, 1.0f}, {cushion, cushionK}})
+            {
+                if (m > 0 && cushion <= 0)
+                {
+                    continue;
+                }
+                const Vector3 d = _x[ft[2]] - _x[ft[1]];
+                const float L = d.Size();
+                if (L < 1e-4f)
+                {
+                    break;
+                }
+                // (a: along the shin, + pointed; c: sideways; b: forwards)
+                float a = d.DotProduct(sn) / L, c = d.DotProduct(side) / L, b = d.DotProduct(fw) / L;
+                const float a0 = a, c0 = c;
+                a = std::clamp(a, -0.34f + m, 0.77f - m);
+                c = std::clamp(c, -0.34f + m, 0.34f - m);
+                if (a == a0 && c == c0)
+                {
+                    continue;
+                }
+                const float bb = std::sqrt(std::max(0.0f, 1 - a * a - c * c));
+                const Vector3 want = (sn * a + side * c + fw * (b < 0 ? -bb : bb)) * L;
+                const Vector3 corr = (_x[ft[1]] + want - _x[ft[2]]) * k;
+                move(ft[2], corr * 0.85f);
+                move(ft[1], corr * -0.15f);
             }
         }
     }
@@ -1331,6 +1411,65 @@ void Ragdoll::Step(float deltaT, const Matrix4& toWorld, const Matrix4Array* tar
                 _x[i] -= rel * limbDamp;
             }
         }
+        // (spin capped, Yev 12-10: limbs whipped round and some bodies
+        // somersaulted for seconds. Each bone turns about the joint before it
+        // at most 14 rad/s, and once he has fallen the whole body at most
+        // 6 rad/s about its middle; falling and sliding speed untouched.
+        // GHOSTPOINT_RAGDOLL_SPIN=<rad/s> the bones' cap, 0 off)
+        {
+            static const float spin = std::getenv("GHOSTPOINT_RAGDOLL_SPIN")
+                                          ? float(atof(std::getenv("GHOSTPOINT_RAGDOLL_SPIN")))
+                                          : 14.0f;
+            if (spin > 0)
+            {
+                static const int bones[][2] = {{JHipL, JKnL}, {JKnL, JAnL}, {JAnL, JToL}, {JHipR, JKnR}, {JKnR, JAnR},
+                                               {JAnR, JToR},  {JShL, JElL}, {JElL, JWrL}, {JWrL, JHaL}, {JShR, JElR},
+                                               {JElR, JWrR},  {JWrR, JHaR}, {JNeck, JHead}, {JHead, JHeadTop}};
+                for (const auto& b : bones)
+                {
+                    const Vector3 d = _x[b[1]] - _x[b[0]];
+                    const float L = d.Size();
+                    if (L < 1e-4f)
+                    {
+                        continue;
+                    }
+                    const Vector3 n = d * (1 / L);
+                    const Vector3 rel = (_x[b[1]] - _xp[b[1]]) - (_x[b[0]] - _xp[b[0]]);
+                    const Vector3 across = rel - n * n.DotProduct(rel);
+                    const float maxAcross = spin * L * h;
+                    if (across.SquareSize() > Square(maxAcross))
+                    {
+                        _x[b[1]] -= across * (1 - maxAcross / across.Size());
+                    }
+                }
+                if (_age > 0.8f)
+                {
+                    Vector3 c = VZero, cv = VZero;
+                    for (int i = 0; i < NJoints; i++)
+                    {
+                        c += _x[i], cv += _x[i] - _xp[i];
+                    }
+                    c = c / float(NJoints), cv = cv / float(NJoints);
+                    for (int i = 0; i < NJoints; i++)
+                    {
+                        const Vector3 r = _x[i] - c;
+                        const float R = r.Size();
+                        if (R < 0.05f)
+                        {
+                            continue;
+                        }
+                        const Vector3 rn = r * (1 / R);
+                        const Vector3 rel = (_x[i] - _xp[i]) - cv;
+                        const Vector3 across = rel - rn * rn.DotProduct(rel);
+                        const float maxAcross = 6.0f * R * h;
+                        if (across.SquareSize() > Square(maxAcross))
+                        {
+                            _x[i] -= across * (1 - maxAcross / across.Size());
+                        }
+                    }
+                }
+            }
+        }
         for (int it = 0; it < 8; it++)
         {
             Solve();
@@ -1481,6 +1620,52 @@ void Ragdoll::Pose(Matrix4Array& matrix, const Matrix4& toModel) const
             const Vector3 u = rp * (_x0[bf.a1] - _x0[bf.a0]);
             const Vector3 v = _x[bf.a1] - _x[bf.a0];
             rot[f] = Swing(u, v) * rp;
+            static const bool noTwist = std::getenv("GHOSTPOINT_RAGDOLL_NO_TWIST") != nullptr;
+            if (bf.c >= 0 && !noTwist && v.SquareSize() > 1e-8f)
+            {
+                // (its turn about itself: the axis of the bend at the joint after
+                // it, as the bone carries it from the bind pose (where the bind
+                // pose is near straight, the body's across), onto the axis of
+                // the bend now; near straight now, left as swung)
+                const Vector3 vn = v.Normalized();
+                auto perp = [&](Vector3Par w) { return w - vn * vn.DotProduct(w); };
+                const Vector3 b1 = _x0[bf.a1] - _x0[bf.a0], b2 = _x0[bf.c] - _x0[bf.a1];
+                Vector3 P0 = b1.CrossProduct(b2);
+                const Vector3 across0 = _x0[bf.s1] - _x0[bf.s0];
+                if (P0.SquareSize() < Square(0.15f) * b1.SquareSize() * b2.SquareSize())
+                {
+                    P0 = across0;
+                }
+                else if (P0.DotProduct(across0) < 0)
+                {
+                    P0 = -P0;
+                }
+                Vector3 P = perp(rot[f] * P0);
+                const Vector3 next = _x[bf.c] - _x[bf.a1];
+                Vector3 N = v.CrossProduct(next);
+                if (P.SquareSize() > 1e-6f * P0.SquareSize() && next.SquareSize() > 1e-8f && N.SquareSize() > 1e-12f)
+                {
+                    P = P.Normalized();
+                    const float bend = std::sqrt(N.SquareSize() / (v.SquareSize() * next.SquareSize()));
+                    float wb = std::clamp((bend - 0.15f) / 0.3f, 0.0f, 1.0f);
+                    wb = wb * wb * (3 - 2 * wb);
+                    N = perp(N);
+                    if (wb > 0 && N.SquareSize() > 1e-12f)
+                    {
+                        N = N.Normalized();
+                        if (N.DotProduct(P) < 0)
+                        {
+                            N = -N; // (the bend the other way: a hinge has one axis, either sign)
+                        }
+                        const Vector3 A = P * (1 - wb) + N * wb;
+                        if (A.SquareSize() > 1e-8f)
+                        {
+                            rot[f] = Matrix3(MDirection, vn, A.Normalized()) * Matrix3(MDirection, vn, P).InverseRotation() *
+                                     rot[f];
+                        }
+                    }
+                }
+            }
         }
         Matrix4 d(MIdentity);
         d.SetOrientation(rot[f]);
