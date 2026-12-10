@@ -30273,8 +30273,8 @@ void SetupMod(CLI::App& gr)
                           << GRCameraOffset
                           // (the scoped hunting rifle, not the Kozlice, Yev 12-10)
                           << "\t\tweapons[]={\"HuntingRifle\",\"CZ75\",\"Throw\",\"Put\"};\n"
-                             "\t\tmagazines[]={\"HuntingRifle\",\"HuntingRifle\",\"HuntingRifle\",\"HuntingRifle\","
-                             "\"HuntingRifle\",\"HuntingRifle\",\"HuntingRifle\",\"HuntingRifle\",\"CZ75Mag\","
+                             "\t\tmagazines[]={\"HuntingRifleMag\",\"HuntingRifleMag\",\"HuntingRifleMag\",\"HuntingRifleMag\","
+                             "\"HuntingRifleMag\",\"HuntingRifleMag\",\"HuntingRifleMag\",\"HuntingRifleMag\",\"CZ75Mag\","
                              "\"CZ75Mag\"};\n\t\tcost=40000;\n\t};\n";
                     // The West spy in Soviet uniform wears the Soviet model, now a
                     // Ghost Recon one, so he needs its moves too.
