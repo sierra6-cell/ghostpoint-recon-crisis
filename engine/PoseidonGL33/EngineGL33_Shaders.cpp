@@ -810,7 +810,11 @@ bool GpSeasonFoliage(inout vec3 c, vec2 uv, int cls) {
     float v = gpHash(cell + 0.37);
     // falling: the trees bare at their own pace, each leaf in turn
     float loss = clamp(skySeason.y * 1.2 - 0.1 + (own - 0.5) * 0.3, 0.0, 1.0);
-    if (leafy > 0.35 && v < loss * 1.02) return false;
+    // (a tall, narrow crown (poplars, firs the names miss): at most half its
+    // leaves fall, the rest dull brown; with snow lying, snow-laden, Yev 12-10)
+    bool tall = kind == 8;
+    float snowy = tall ? smoothstep(0.03, 0.35, skySeason.z) * (1.0 - 0.7 * skySeason2.z) : 0.0;
+    if (leafy > 0.35 && v < loss * 1.02 && (!tall || gpHash(cell + 2.9) < 0.5 - 0.35 * snowy)) return false;
     // turning
     float a = clamp(skySeason.x * 1.35 - own * 0.35, 0.0, 1.0);
     if (a > 0.0) {
@@ -818,7 +822,7 @@ bool GpSeasonFoliage(inout vec3 c, vec2 uv, int cls) {
         vec3 red = vec3(0.64, 0.15, 0.07), brown = vec3(0.45, 0.30, 0.14), russet = vec3(0.56, 0.33, 0.12);
         float w = gpHash(cell + 5.1);
         vec3 t;
-        if (kind == 2) t = mix(yellow, golden, w);
+        if (kind == 2 || kind == 8) t = mix(yellow, golden, w);
         else if (kind == 3) t = mix(brown, russet, w);
         else if (kind == 4) t = mix(orange, red, w * 0.7);
         else if (kind == 6) t = mix(red, brown, w);
@@ -827,6 +831,14 @@ bool GpSeasonFoliage(inout vec3 c, vec2 uv, int cls) {
         float aLeaf = clamp(a * 1.4 - (1.0 - w) * 0.4, 0.0, 1.0);
         t = mix(t, brown, skySeason.y * 0.6);
         c = mix(c, GpRetint(c, t) * 1.08, aLeaf * leafy);
+    }
+    if (tall && loss > 0.0) {
+        c = mix(c, GpRetint(c, vec3(0.45, 0.30, 0.14)) * 0.7, leafy * clamp(loss * 1.5, 0.0, 1.0));
+        if (snowy > 0.0) {
+            vec3 sn = vec3(0.88, 0.90, 0.95) * (0.82 + 0.22 * gpHash(cell + 5.1));
+            float sc = snowy * leafy * smoothstep(0.15, 0.55, gpHash(cell + 7.7) + 0.3 * snowy);
+            c = mix(c, sn, clamp(sc * 1.2, 0.0, 0.92));
+        }
     }
     // spring: fresh, light green
     if (skySeason2.x > 0.0)
