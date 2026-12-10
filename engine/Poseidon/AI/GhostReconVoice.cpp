@@ -55,7 +55,10 @@ const SentenceLines Table[] = {
     {"SentClear", {"enemy_killed_all", "enemy_killed_generic"}},
     {"SentSupportDone", {"path_end"}},
     {"SentSupportReady", {"orders_generic"}},
-    {"SentFireReady", {"orders_generic"}},
+    // (a man with an enemy in his sights, waiting for the word to fire: said
+    // as he sees one, so the enemy report's lines, not "Orders received";
+    // Yev 12-10)
+    {"SentFireReady", {"detect_generic"}},
 };
 
 // The player's own sentences with a Ghost Recon line of their own: the rules
