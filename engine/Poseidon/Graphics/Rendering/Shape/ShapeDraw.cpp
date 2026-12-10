@@ -199,10 +199,14 @@ void VehicleDirtOn(const Poseidon::Object* obj, const Poseidon::SeasonState& sea
 int SeasonKindOf(const Poseidon::LODShape* lod)
 {
     using namespace Poseidon;
-    static std::unordered_map<const LODShape*, int> cache;
-    if (auto it = cache.find(lod); it != cache.end())
+    // (by the model's address and name: a model freed with the last mission
+    // or the menu's scene leaves its address to another, a tree's kind to a
+    // tank; its green paint then dropped as winter leaves, Yev 12-10)
+    static std::unordered_map<const LODShape*, std::pair<std::string, int>> cache;
+    const char* lodName = lod->Name() ? lod->Name() : "";
+    if (auto it = cache.find(lod); it != cache.end() && it->second.first == lodName)
     {
-        return it->second;
+        return it->second.second;
     }
     const MapType type = lod->GetMapType();
     const bool tree = type == MapTree || type == MapSmallTree || type == MapForestBorder || type == MapForestTriangle ||
@@ -261,7 +265,18 @@ int SeasonKindOf(const Poseidon::LODShape* lod)
             kind = 5;
         }
     }
-    cache[lod] = kind;
+    // (a tall, narrow crown (a poplar, or a fir the names above miss): it holds
+    // its snow in the winter instead of going bare, Yev 12-10)
+    if (kind == 2 || kind == 5)
+    {
+        const Vector3 lo = lod->Min(), hi = lod->Max();
+        const float h = hi.Y() - lo.Y(), w = std::max(hi.X() - lo.X(), hi.Z() - lo.Z());
+        if (has({"topol", "poplar"}) || (h > 7.0f && w > 0.1f && h > 2.0f * w))
+        {
+            kind = 8;
+        }
+    }
+    cache[lod] = {lodName, kind};
     return kind;
 }
 } // namespace

@@ -352,7 +352,7 @@ vec3 GpSeasonFoliage(vec3 c, vec2 uv) {
         vec3 yellow = vec3(0.80, 0.66, 0.16), golden = vec3(0.86, 0.55, 0.12), orange = vec3(0.84, 0.38, 0.08);
         vec3 red = vec3(0.64, 0.15, 0.07), russet = vec3(0.56, 0.33, 0.12);
         vec3 t;
-        if (kind == 2) t = mix(yellow, golden, w);
+        if (kind == 2 || kind == 8) t = mix(yellow, golden, w);
         else if (kind == 3) t = mix(brown, russet, w);
         else if (kind == 4) t = mix(orange, red, w * 0.7);
         else if (kind == 6) t = mix(red, brown, w);
@@ -366,8 +366,21 @@ vec3 GpSeasonFoliage(vec3 c, vec2 uv) {
     // and branches stay); the last ones dead and a dull brown
     float dead = clamp(seasonScene.y * 1.2 - 0.1 + (own - 0.5) * 0.3, 0.0, 1.0);
     float v = GpSeasonHash(cell + 0.37);
-    if (leafy > 0.35 && v < dead * 1.02) gpLeafGone = true;
-    if (dead > 0.0) c = mix(c, GpRetint(c, brown) * 0.85, leafy * clamp((dead * 1.02 - v) * 4.0 + dead * 0.5, 0.0, 1.0));
+    if (kind == 8) {
+        // (a tall, narrow crown (poplars, firs the names miss): at most half its
+        // leaves fall, the rest dull brown; with snow lying, snow-laden, Yev 12-10)
+        float snowy = seasonSnow.w > 0.5 ? smoothstep(0.03, 0.35, seasonSnow.x) * (1.0 - 0.7 * seasonSnow.y) : 0.0;
+        if (leafy > 0.35 && v < dead * 1.02 && GpSeasonHash(cell + 2.9) < 0.5 - 0.35 * snowy) gpLeafGone = true;
+        if (dead > 0.0) c = mix(c, GpRetint(c, brown) * 0.7, leafy * clamp(dead * 1.5, 0.0, 1.0));
+        if (snowy > 0.0) {
+            vec3 sn = vec3(0.88, 0.90, 0.95) * (0.82 + 0.22 * w);
+            float s = snowy * leafy * smoothstep(0.15, 0.55, GpSeasonHash(cell + 7.7) + 0.3 * snowy);
+            c = mix(c, sn, clamp(s * 1.2, 0.0, 0.92));
+        }
+    } else {
+        if (leafy > 0.35 && v < dead * 1.02) gpLeafGone = true;
+        if (dead > 0.0) c = mix(c, GpRetint(c, brown) * 0.85, leafy * clamp((dead * 1.02 - v) * 4.0 + dead * 0.5, 0.0, 1.0));
+    }
     // spring: fresh, light green
     if (seasonScene.z > 0.0)
         c = mix(c, GpRetint(c, vec3(0.42, 0.78, 0.22)) * 1.1, seasonScene.z * leafy * 0.6);
@@ -783,7 +796,7 @@ vec3 GpSeasonFoliage(vec3 c, vec2 uv) {
         vec3 yellow = vec3(0.80, 0.66, 0.16), golden = vec3(0.86, 0.55, 0.12), orange = vec3(0.84, 0.38, 0.08);
         vec3 red = vec3(0.64, 0.15, 0.07), russet = vec3(0.56, 0.33, 0.12);
         vec3 t;
-        if (kind == 2) t = mix(yellow, golden, w);
+        if (kind == 2 || kind == 8) t = mix(yellow, golden, w);
         else if (kind == 3) t = mix(brown, russet, w);
         else if (kind == 4) t = mix(orange, red, w * 0.7);
         else if (kind == 6) t = mix(red, brown, w);
@@ -797,8 +810,21 @@ vec3 GpSeasonFoliage(vec3 c, vec2 uv) {
     // and branches stay); the last ones dead and a dull brown
     float dead = clamp(seasonScene.y * 1.2 - 0.1 + (own - 0.5) * 0.3, 0.0, 1.0);
     float v = GpSeasonHash(cell + 0.37);
-    if (leafy > 0.35 && v < dead * 1.02) gpLeafGone = true;
-    if (dead > 0.0) c = mix(c, GpRetint(c, brown) * 0.85, leafy * clamp((dead * 1.02 - v) * 4.0 + dead * 0.5, 0.0, 1.0));
+    if (kind == 8) {
+        // (a tall, narrow crown (poplars, firs the names miss): at most half its
+        // leaves fall, the rest dull brown; with snow lying, snow-laden, Yev 12-10)
+        float snowy = seasonSnow.w > 0.5 ? smoothstep(0.03, 0.35, seasonSnow.x) * (1.0 - 0.7 * seasonSnow.y) : 0.0;
+        if (leafy > 0.35 && v < dead * 1.02 && GpSeasonHash(cell + 2.9) < 0.5 - 0.35 * snowy) gpLeafGone = true;
+        if (dead > 0.0) c = mix(c, GpRetint(c, brown) * 0.7, leafy * clamp(dead * 1.5, 0.0, 1.0));
+        if (snowy > 0.0) {
+            vec3 sn = vec3(0.88, 0.90, 0.95) * (0.82 + 0.22 * w);
+            float s = snowy * leafy * smoothstep(0.15, 0.55, GpSeasonHash(cell + 7.7) + 0.3 * snowy);
+            c = mix(c, sn, clamp(s * 1.2, 0.0, 0.92));
+        }
+    } else {
+        if (leafy > 0.35 && v < dead * 1.02) gpLeafGone = true;
+        if (dead > 0.0) c = mix(c, GpRetint(c, brown) * 0.85, leafy * clamp((dead * 1.02 - v) * 4.0 + dead * 0.5, 0.0, 1.0));
+    }
     // spring: fresh, light green
     if (seasonScene.z > 0.0)
         c = mix(c, GpRetint(c, vec3(0.42, 0.78, 0.22)) * 1.1, seasonScene.z * leafy * 0.6);
@@ -1204,7 +1230,7 @@ vec3 GpSeasonFoliage(vec3 c, vec2 uv) {
         vec3 yellow = vec3(0.80, 0.66, 0.16), golden = vec3(0.86, 0.55, 0.12), orange = vec3(0.84, 0.38, 0.08);
         vec3 red = vec3(0.64, 0.15, 0.07), russet = vec3(0.56, 0.33, 0.12);
         vec3 t;
-        if (kind == 2) t = mix(yellow, golden, w);
+        if (kind == 2 || kind == 8) t = mix(yellow, golden, w);
         else if (kind == 3) t = mix(brown, russet, w);
         else if (kind == 4) t = mix(orange, red, w * 0.7);
         else if (kind == 6) t = mix(red, brown, w);
@@ -1218,8 +1244,21 @@ vec3 GpSeasonFoliage(vec3 c, vec2 uv) {
     // and branches stay); the last ones dead and a dull brown
     float dead = clamp(seasonScene.y * 1.2 - 0.1 + (own - 0.5) * 0.3, 0.0, 1.0);
     float v = GpSeasonHash(cell + 0.37);
-    if (leafy > 0.35 && v < dead * 1.02) gpLeafGone = true;
-    if (dead > 0.0) c = mix(c, GpRetint(c, brown) * 0.85, leafy * clamp((dead * 1.02 - v) * 4.0 + dead * 0.5, 0.0, 1.0));
+    if (kind == 8) {
+        // (a tall, narrow crown (poplars, firs the names miss): at most half its
+        // leaves fall, the rest dull brown; with snow lying, snow-laden, Yev 12-10)
+        float snowy = seasonSnow.w > 0.5 ? smoothstep(0.03, 0.35, seasonSnow.x) * (1.0 - 0.7 * seasonSnow.y) : 0.0;
+        if (leafy > 0.35 && v < dead * 1.02 && GpSeasonHash(cell + 2.9) < 0.5 - 0.35 * snowy) gpLeafGone = true;
+        if (dead > 0.0) c = mix(c, GpRetint(c, brown) * 0.7, leafy * clamp(dead * 1.5, 0.0, 1.0));
+        if (snowy > 0.0) {
+            vec3 sn = vec3(0.88, 0.90, 0.95) * (0.82 + 0.22 * w);
+            float s = snowy * leafy * smoothstep(0.15, 0.55, GpSeasonHash(cell + 7.7) + 0.3 * snowy);
+            c = mix(c, sn, clamp(s * 1.2, 0.0, 0.92));
+        }
+    } else {
+        if (leafy > 0.35 && v < dead * 1.02) gpLeafGone = true;
+        if (dead > 0.0) c = mix(c, GpRetint(c, brown) * 0.85, leafy * clamp((dead * 1.02 - v) * 4.0 + dead * 0.5, 0.0, 1.0));
+    }
     // spring: fresh, light green
     if (seasonScene.z > 0.0)
         c = mix(c, GpRetint(c, vec3(0.42, 0.78, 0.22)) * 1.1, seasonScene.z * leafy * 0.6);

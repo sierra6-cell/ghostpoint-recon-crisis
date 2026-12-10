@@ -753,22 +753,24 @@ void EngineGL33::SetTexture(const TextureGL33* tex, const Poseidon::render::Lega
     }
     // (the seasons: a conifer's needles stay green whatever tree they are on)
     {
-        static std::unordered_map<const TextureGL33*, bool> needles;
+        // (by address and name: a freed texture's address reused by another)
+        static std::unordered_map<const TextureGL33*, std::pair<std::string, bool>> needles;
         bool isNeedles = false;
         if (tex)
         {
+            const char* texName = tex->Name() ? tex->Name() : "";
             auto it = needles.find(tex);
-            if (it == needles.end())
+            if (it == needles.end() || it->second.first != texName)
             {
-                std::string n = tex->Name() ? tex->Name() : "";
+                std::string n = texName;
                 for (char& c : n)
                     c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
                 bool hit = false;
                 for (const char* w : {"jehl", "smrk", "smrc", "borov", "jedl", "pine", "spruce", "conif", "needle", "kosodrev"})
                     hit = hit || n.find(w) != std::string::npos;
-                it = needles.emplace(tex, hit).first;
+                it = needles.insert_or_assign(tex, std::make_pair(std::string(texName), hit)).first;
             }
-            isNeedles = it->second;
+            isNeedles = it->second.second;
         }
         _seasonNeedles = isNeedles ? 1.0f : 0.0f;
         UploadSeason();
