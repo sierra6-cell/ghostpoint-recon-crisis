@@ -374,6 +374,44 @@ const Ragdoll::Joints& FindJoints(const Skeleton* skeleton, LODShape* lShape, co
             {
                 continue;
             }
+            // (by name first: a Ghost Recon skeleton's SpineRoot01 is its pelvis
+            // and went with the left thigh, the stock civilian's buttocks
+            // (zadek) with the elbows; the shoulder blades (rameno) go with
+            // the chest)
+            std::string lower = (const char*)skeleton->GetBone(sb);
+            for (char& ch : lower)
+            {
+                ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+            }
+            auto named = [&](std::initializer_list<const char*> words)
+            {
+                for (const char* w : words)
+                {
+                    if (lower.find(w) != std::string::npos)
+                    {
+                        return true;
+                    }
+                }
+                return false;
+            };
+            int byName = -1;
+            if (named({"spineroot", "pelvis", "zadek", "hips", "panev", "hip_"}))
+            {
+                byName = j.bone[BBricho];
+            }
+            else if (named({"rameno", "clavicle", "shoulder", "lopatk"}))
+            {
+                byName = j.bone[BHrudnik];
+            }
+            if (byName >= 0)
+            {
+                j.follow[sb] = byName;
+                char buf[160];
+                snprintf(buf, sizeof(buf), " %s(%d pts)=>%s", (const char*)skeleton->GetBone(sb), int(own.size()),
+                         (const char*)skeleton->GetBone(byName));
+                j.unmapped += buf;
+                continue;
+            }
             const Vector3 c = centroid(own);
             int best = -1;
             float bestD = 1e18f;
