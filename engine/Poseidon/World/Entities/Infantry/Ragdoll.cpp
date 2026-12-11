@@ -1587,8 +1587,18 @@ void Ragdoll::Step(float deltaT, const Matrix4& toWorld, const Matrix4Array* tar
         {
             const float k = 1 - expf(-deltaT * 18.0f * drive);
             const bool prevOk = _tPrev.size() == size_t(NJoints);
+            // (once his body is on the ground the legs are no longer pulled
+            // along: the stock civilian's death on his back throws both legs
+            // straight up, and pulled along it the ragdoll did too, Troska,
+            // Yev 12-10)
+            const bool bodyDown = _x[JWaist].Y() < _ground[JWaist] + _radius[JWaist] + 0.15f ||
+                                  Mid(-1).Y() < std::min(_ground[JHipL], _ground[JHipR]) + _radius[JHipL] + 0.15f;
             for (int i = 0; i < NJoints; i++)
             {
+                if (bodyDown && (i == JKnL || i == JAnL || i == JToL || i == JKnR || i == JAnR || i == JToR))
+                {
+                    continue;
+                }
                 // (pulled along kinematically: being pulled gives him no speed of
                 // its own; he takes the animation's own speed, in proportion.
                 // Held longer (Yev 12-06), the pull against the ground built up
