@@ -108,6 +108,9 @@ class Ragdoll
     // in, so parts that overlap there aren't flung apart)
     std::vector<float> _selfR;
     bool _selfInit = false;
+    // (each hip's limit backwards: about 10 degrees, or further where his
+    // model already stands with the thigh further back of his pelvis' line)
+    float _hipBackMin[2] = {-0.17f, -0.17f};
     std::vector<float> _selfDepth; // (for the log: each pair's deepest push in the first 2 s)
     bool _selfLogged = false;
     std::vector<Vector3> _tPrev;      // the animation's joints the step before (while driven)

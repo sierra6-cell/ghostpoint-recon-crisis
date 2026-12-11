@@ -644,6 +644,34 @@ std::shared_ptr<Ragdoll> Ragdoll::Create(const Skeleton* skeleton, LODShape* sha
     r->_xp.resize(NJoints);
     r->_x0.resize(NJoints);
     r->_bindJoint.assign(j.pos, j.pos + NJoints);
+    {
+        // (the hips' backward limit from how his model stands: the stock
+        // civilian's waist sits behind his hips, so his thighs stood past the
+        // 10 degree limit already, and falling on his back the limit threw
+        // both legs up over him, Yev 12-10)
+        const Vector3 hipMid = (j.pos[JHipL] + j.pos[JHipR]) * 0.5f;
+        const Vector3 up = j.pos[JWaist] - hipMid;
+        const Vector3 side = j.pos[JHipR] - j.pos[JHipL];
+        const Vector3 fwd = side.CrossProduct(up);
+        if (fwd.SquareSize() > 1e-8f)
+        {
+            const Vector3 f = fwd.Normalized();
+            const int legs[2][2] = {{JHipL, JKnL}, {JHipR, JKnR}};
+            for (int leg = 0; leg < 2; leg++)
+            {
+                const Vector3 d = j.pos[legs[leg][1]] - j.pos[legs[leg][0]];
+                if (d.SquareSize() > 1e-8f)
+                {
+                    const float b0 = d.Normalized().DotProduct(f);
+                    r->_hipBackMin[leg] = std::max(-0.7f, std::min(-0.17f, b0 - 0.12f));
+                }
+            }
+            if (std::getenv("GPDBG_RAGDOLL"))
+            {
+                LOG_INFO(Physics, "Ragdoll: hips' back limits {:.2f} {:.2f}", r->_hipBackMin[0], r->_hipBackMin[1]);
+            }
+        }
+    }
     r->_jointBone.assign(j.moves, j.moves + NJoints);
     r->_follow = j.follow;
     if (std::getenv("GPDBG_RAGDOLL") && !j.unmapped.empty())
@@ -957,7 +985,7 @@ void Ragdoll::Solve()
                 float a = dd.DotProduct(u) / L, b = dd.DotProduct(f) / L, c = dd.DotProduct(side) / L;
                 const float a0 = a, b0 = b, c0 = c;
                 a = std::min(a, 0.5f - m);
-                b = std::max(b, -0.17f + m); // (back: about 10 degrees)
+                b = std::max(b, _hipBackMin[leg] + m); // (back: about 10 degrees, or as he stands)
                 c = outward > 0 ? std::clamp(c, -0.34f + m, 0.64f - m) : std::clamp(c, -0.64f + m, 0.34f - m);
                 if (a == a0 && b == b0 && c == c0)
                 {
