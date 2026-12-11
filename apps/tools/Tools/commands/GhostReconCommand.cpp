@@ -1237,7 +1237,14 @@ std::string WriteSight(const fs::path& staging, GR::SightKind kind, float zoom, 
     {
         fs::create_directories(GSightFolder / "default" / "drawn");
         img.Save((GSightFolder / "default" / "drawn" / (file + ".png")).string());
-        const fs::path edited = GSightFolder / (file + ".png");
+        fs::path edited = GSightFolder / (file + ".png");
+        // (or named the other way round: sight_<weapon>.png for <weapon>_sight,
+        // Yev's sight_m14.png 12-11)
+        if (const std::string tail = "_sight"; !fs::exists(edited) && file.size() > tail.size() &&
+                                               file.compare(file.size() - tail.size(), tail.size(), tail) == 0)
+        {
+            edited = GSightFolder / ("sight_" + file.substr(0, file.size() - tail.size()) + ".png");
+        }
         if (fs::exists(edited))
         {
             Poseidon::Image mine = Poseidon::Image::FromFile(edited.string());
