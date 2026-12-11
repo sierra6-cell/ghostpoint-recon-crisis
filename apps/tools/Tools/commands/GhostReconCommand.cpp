@@ -1681,13 +1681,21 @@ fs::path FindBlender()
 //   T <n> <stem>|<path> texture n: the image file's name and full path
 //   F <n> then per corner: <position> u v nx ny nz   (one triangle, texture n)
 //   E <name> x y z      an empty (an arrow: also <name>_end, 2 cm along it)
-// Left out: what the render hides and collections named "ignore".
+// Left out: what the render hides and collections named "ignore"; with
+// "weapon" after the output file, also the stock ArmA LODs a weapon blend was
+// built on (in collections named by resolution, "0m", "1m", "2m.001", ...,
+// and "Memory"), hidden or not: Yev's saves have shown them again (12-11).
 const char* BlendDumpScript = R"PY(
-import bpy, mathutils, os, sys
-out = sys.argv[sys.argv.index("--") + 1]
+import bpy, mathutils, os, re, sys
+args = sys.argv[sys.argv.index("--") + 1:]
+out = args[0]
+weapon = "weapon" in args[1:]
+stocklod = re.compile(r"^(\d+m(\.\d+)?|memory)$")
 dg = bpy.context.evaluated_depsgraph_get()
 def ignored(ob):
     if ob.hide_render:
+        return True
+    if weapon and any(stocklod.match(c.name.lower()) for c in ob.users_collection):
         return True
     return any(c.hide_render or c.name.lower() == "ignore" for c in ob.users_collection)
 textures = {}
@@ -1782,7 +1790,7 @@ bpy.ops.wm.save_mainfile()
 // empties as attachment points. `textures` gets each texture's file name stem
 // and full path, by the model's texture index.
 GR::Model ReadBlend(const fs::path& blend, const fs::path& work,
-                    std::vector<std::pair<std::string, std::string>>& textures)
+                    std::vector<std::pair<std::string, std::string>>& textures, bool weapon = false)
 {
     const fs::path blender = FindBlender();
     if (blender.empty())
@@ -1797,8 +1805,8 @@ GR::Model ReadBlend(const fs::path& blend, const fs::path& work,
         fs::remove(dump, removeEc);
     }
     const std::string command = "\"\"" + blender.string() + "\" -b \"" + blend.string() + "\" --python \"" +
-                                script.string() + "\" -- \"" + dump.string() + "\" > \"" +
-                                (work / "blender.log").string() + "\" 2>&1\"";
+                                script.string() + "\" -- \"" + dump.string() + "\"" + (weapon ? " weapon" : "") +
+                                " > \"" + (work / "blender.log").string() + "\" 2>&1\"";
     if (std::system(command.c_str()) != 0 || !fs::exists(dump))
     {
         throw std::runtime_error("Blender could not read " + blend.string() + " (see " +
@@ -18591,8 +18599,11 @@ void WriteViewIcon(const OrthoView& view, const fs::path& file)
 // 12-10: the AT items had none), from its own built model: its first visual
 // LOD from the side, its length across the picture, textured with what it
 // was built with (gr\... from the staging folder, data\... the stock ones).
+// `axis` 2 looks down on it instead (the Carl Gustav's rounds case: from the
+// side only one tube shows, from above how many it holds, Yev 12-11); the
+// `hidden` selections are left out (the launcher's open venturi and rounds).
 void WriteModelIcon(const std::vector<MLODW::WriterLod>& lods, const fs::path& cwaDir, const fs::path& staging,
-                    const std::string& className)
+                    const std::string& className, int axis = 1, const std::set<std::string>& hidden = {})
 {
     const MLODW::WriterLod* visual = FirstVisualLod(lods);
     if (GIconFolder.empty() || !visual)
@@ -18600,6 +18611,20 @@ void WriteModelIcon(const std::vector<MLODW::WriterLod>& lods, const fs::path& c
         return;
     }
     MLODW::WriterLod lod = WithoutFlash(*visual);
+    for (const auto& sel : visual->selections)
+    {
+        if (!hidden.count(Lower(sel.name)))
+        {
+            continue;
+        }
+        for (size_t f = 0; f < sel.faces.size() && f < lod.faces.size(); f++)
+        {
+            if (sel.faces[f])
+            {
+                lod.faces[f].texture.clear(); // (untextured: not drawn)
+            }
+        }
+    }
     float lo[3], hi[3];
     TexturedBounds(lod, lo, hi);
     if (hi[2] - lo[2] > hi[0] - lo[0])
@@ -18643,7 +18668,7 @@ void WriteModelIcon(const std::vector<MLODW::WriterLod>& lods, const fs::path& c
         }
         return it->second.valid() ? &it->second : nullptr;
     };
-    WriteViewIcon(RenderView(lod, 1, lookup, 960), GIconFolder / (className + ".png"));
+    WriteViewIcon(RenderView(lod, axis, lookup, 960), GIconFolder / (className + ".png"));
 }
 
 // The stock launchers' icons, from their stock models.
@@ -24480,7 +24505,8 @@ std::map<std::string, std::string> BuildM2Parts(const fs::path& cwaDir, const fs
         std::ofstream(staging / "w" / (std::string(part.file) + ".p3d"), std::ios::binary)
             .write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
         models[part.weapon] = std::string("\\gr\\w\\") + part.file;
-        WriteModelIcon(lods, cwaDir, staging, part.weapon);
+        // (the Carl Gustav's rounds case from above: its rounds side by side)
+        WriteModelIcon(lods, cwaDir, staging, part.weapon, std::string(part.weapon) == "GR_CarlGustavRounds" ? 2 : 1);
         std::cout << "  " << part.weapon << ": " << blend.filename().string() << " (" << mesh.tris.size()
                   << " triangles, " << (mhi.z - mlo.z) << " m long)" << std::endl;
     }
@@ -24845,7 +24871,17 @@ std::string BuildCarlGustaf(const fs::path& cwaDir, const fs::path& staging, con
     const auto bytes = MLODW::WriteMlod(lods);
     std::ofstream(staging / "w" / "carlgustaf84.p3d", std::ios::binary)
         .write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
-    WriteModelIcon(lods, cwaDir, staging, "CarlGustavLauncher");
+    // (its picture closed and empty, Yev 12-11: not the open venturi, the
+    // case or the rounds the reload shows)
+    std::set<std::string> notInPicture = {"venturiopen", "casing"};
+    for (const auto& p : parts)
+    {
+        if (Lower(p).rfind("round", 0) == 0)
+        {
+            notInPicture.insert(Lower(p));
+        }
+    }
+    WriteModelIcon(lods, cwaDir, staging, "CarlGustavLauncher", 1, notInPicture);
     GCarlGustafParts.assign(parts.begin(), parts.end());
     cfg << "\t\tmodel=\"\\gr\\w\\carlgustaf84\";\n\t\tloadSequence=1;\n\t\tpartSelections[]={";
     bool first = true;
@@ -25281,7 +25317,7 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
             if (fs::exists(blend))
             {
                 std::vector<std::pair<std::string, std::string>> images;
-                GR::Model mine = ReadBlend(blend, staging.parent_path() / "blend", images);
+                GR::Model mine = ReadBlend(blend, staging.parent_path() / "blend", images, true);
                 // Yev's stock-model pistols sit lower in the hand than their
                 // Grip points put them (the grip check, 12-11: the slide rode
                 // on the fists, the trigger guard at the knuckles)
@@ -25550,7 +25586,7 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
                         const fs::path low = work / (file + "_lod" + std::to_string(static_cast<int>(resolution)) + ".blend");
                         RunBlender(blend, DecimateScript, "decimate.py", {low.string(), std::to_string(ratio)}, work);
                         std::vector<std::pair<std::string, std::string>> lowImages;
-                        GR::Model lowModel = ReadBlend(low, work, lowImages);
+                        GR::Model lowModel = ReadBlend(low, work, lowImages, true);
                         if (lowerInHand)
                         {
                             LowerInHand(lowModel, false);
