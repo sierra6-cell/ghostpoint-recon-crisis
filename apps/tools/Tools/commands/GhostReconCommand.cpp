@@ -5259,7 +5259,17 @@ const char* StockPistolOptics(const std::string& className)
     {
         return "\\O\\Guns\\optika_TokarevT33";
     }
+    if (className == "GR_Uzi" || className == "GR_UziSD")
+    {
+        return "\\O\\Guns\\optika_uzi";
+    }
     return className == "GR_CZ75" ? "\\O\\Guns\\optika_CZ75" : nullptr;
+}
+
+// Their zoom: the stock pistols' 0.35, the Uzi's (its base, HK) 0.3.
+const char* StockOpticsZoom(const std::string& className)
+{
+    return className == "GR_Uzi" || className == "GR_UziSD" ? "0.3" : "0.35";
 }
 
 // A weapon .blend's meshes cut down (Blender's Decimate, collapse) to a share
@@ -5407,6 +5417,11 @@ const WeaponPlan WeaponPlans[] = {
     {"m9.gun", "GR_Glock17", PistolBase, "Glock 17", true, std::nullopt, nullptr, nullptr, nullptr, 17},
     {"m9SD.gun", "GR_Glock17SD", PistolBase, "Glock 17 SD", true, std::nullopt, nullptr, nullptr, nullptr, 17},
     {"makarov.gun", "GR_TT33", PistolBase, "Tokarev TT-33", true, std::nullopt, nullptr, nullptr, nullptr, 8, 420},
+    // Yev's Uzi (the stock one's model, 12-11), set in the hands by his Grip
+    // point where the MP5's is: on the MP5's data, 32 rounds; its suppressed
+    // form on the MP5SD's; the stock Uzi's sight picture
+    {"mp5.GUN", "GR_Uzi", "HK", "Uzi", true, std::nullopt, nullptr, nullptr, nullptr, 32, 400},
+    {"mp5SD.GUN", "GR_UziSD", "HK", "Uzi SD", true, std::nullopt, nullptr, nullptr, nullptr, 32},
 };
 
 // First-person camera shift for Ghost Recon soldiers (metres: right, up,
@@ -5876,7 +5891,7 @@ const WeaponPool WeaponPools[] = {
      R"("GR_M24","GR_M21","GR_SR25","GR_M82","GR_M98","GR_L96","GR_PSG1","GR_M16","GR_M4CCO")",
      GR_WEST_PISTOLS, ""},
     // (the Black Ops: the suppressed MP5 first, any of its combinations theirs)
-    {"West", "BlackOps", R"("GR_MP5_s","GR_M4","GR_M4CCO","GR_M16","GR_SR25","GR_OICW")", GR_WEST_PISTOLS,
+    {"West", "BlackOps", R"("GR_MP5_s","GR_Uzi","GR_M4","GR_M4CCO","GR_M16","GR_SR25","GR_OICW")", GR_WEST_PISTOLS,
      GR_WEST_LAUNCHERS},
     {"East", "Rifleman", R"("GR_AK74","GR_AK47","GR_AKS74U","GR_AK74GL","GR_AN94","GR_AN94GL","GR_9A91","GR_Groza")",
      GR_EAST_PISTOLS, ""},
@@ -5891,11 +5906,11 @@ const WeaponPool WeaponPools[] = {
      R"("GR_AKS74U","GR_AK47_ix","GR_AK74","GR_AN94","GR_9A91","GR_Groza","GR_Bizon","GR_VSS")",
      GR_EAST_PISTOLS, GR_EAST_LAUNCHERS},
     // (the AKM in place of the vz. 58)
-    {"Resistance", "Rifleman", R"("GR_AK47","GR_AK74","GR_AKS74U","GR_FAL","GR_M16","GR_SA25","GR_Z84")",
+    {"Resistance", "Rifleman", R"("GR_AK47","GR_AK74","GR_AKS74U","GR_FAL","GR_M16","GR_SA25","GR_Z84","GR_Uzi")",
      GR_RES_PISTOLS, ""},
     {"Resistance", "Support", R"("GR_PKM","GR_RPK74","GR_DP","GR_RP46","GR_M60","GR_M240","GR_M240NV","GR_MG3")",
      GR_RES_PISTOLS, ""},
-    {"Resistance", "Specialist", R"("GR_AK47","GR_AKS74U","GR_AK74","GR_SA25","GR_Z84","GR_Bizon","GR_MM1")",
+    {"Resistance", "Specialist", R"("GR_AK47","GR_AKS74U","GR_AK74","GR_SA25","GR_Z84","GR_Bizon","GR_Uzi","GR_MM1")",
      GR_RES_PISTOLS, GR_RES_LAUNCHERS},
     {"Resistance", "Sniper", R"("GR_SVD","GR_SVDS","GR_M21","GR_FAL","GR_AK47")", GR_RES_PISTOLS, ""},
 };
@@ -5912,6 +5927,7 @@ const std::vector<std::vector<const char*>> MagazineFamilies = {
     {"GR_MP5", "GR_MP5SD"},                                  // 9 mm
     {"GR_M9", "GR_M9SD", "GR_M92FS", "GR_M92FSSD"},          // 9 mm pistol (Beretta 92 magazines)
     {"GR_Glock17", "GR_Glock17SD"},                          // 9 mm, Glock 17 magazines
+    {"GR_Uzi", "GR_UziSD"},                                  // 9 mm, Uzi magazines
     {"GR_DP", "GR_RP46"},                                    // 7.62x54R pans
     {"GR_9A91", "GR_Groza"},                                 // 9x39 mm
     {"GR_VSS", "GR_VSS10"},                                  // 9x39 mm, the VSS / AS Val's
@@ -5956,7 +5972,7 @@ const std::vector<Calibre> Calibres = {
     // 12.7x99 M33: 890 m/s, 690 m/s
     {-0.00051f, {"GR_M82"}, 20.0f},
     // 9x19: 400 m/s, 335 m/s at 100 m
-    {-0.00170f, {"GR_MP5", "GR_MP5SD", "GR_M9", "GR_M9SD", "GR_M92FS", "GR_M92FSSD", "GR_Z84", "GR_SA25", "HK", "CZ75", "GR_CZ75", "GR_Glock17", "GR_Glock17SD"}},
+    {-0.00170f, {"GR_MP5", "GR_MP5SD", "GR_M9", "GR_M9SD", "GR_M92FS", "GR_M92FSSD", "GR_Z84", "GR_SA25", "HK", "CZ75", "GR_CZ75", "GR_Glock17", "GR_Glock17SD", "GR_Uzi", "GR_UziSD"}},
     // 9x18, .380, .45 ACP, 7.62x25: slower, blunter pistol rounds
     {-0.00180f, {"GR_Makarov", "GR_Bizon", "GR_HK4", "GR_M1911", "Tokarev", "GR_TT33"}},
 };
@@ -6082,7 +6098,7 @@ std::string MagazineLabel(const std::string& weapon, const std::string& rounds)
         {"7.62x54R", {"GR_PKM", "GR_DP", "GR_RP46", "GR_SVD", "GR_SVDS"}},
         {"9x39", {"GR_9A91", "GR_Groza", "GR_VSS"}},
         {".50 BMG", {"GR_M82"}},
-        {"9mm", {"GR_MP5", "GR_MP5SD", "GR_M9", "GR_M9SD", "GR_M92FS", "GR_M92FSSD", "GR_CZ75", "GR_Glock17", "GR_Glock17SD", "GR_Z84", "GR_SA25"}},
+        {"9mm", {"GR_MP5", "GR_MP5SD", "GR_M9", "GR_M9SD", "GR_M92FS", "GR_M92FSSD", "GR_CZ75", "GR_Glock17", "GR_Glock17SD", "GR_Uzi", "GR_UziSD", "GR_Z84", "GR_SA25"}},
         {"9x18", {"GR_Makarov", "GR_Bizon"}},
         {"7.62x25", {"GR_TT33"}},
         {".380", {"GR_HK4"}},
@@ -6348,6 +6364,8 @@ float WeaponGroupMoa(const std::string& className)
         {"GR_Glock17", 6.0f}, // Glock 17
         {"GR_Glock17SD", 7.0f},
         {"GR_TT33", 7.0f},   // TT-33
+        {"GR_Uzi", 5.0f},    // Uzi
+        {"GR_UziSD", 5.0f},
     };
     auto it = moa.find(className);
     return it == moa.end() ? 0.0f : it->second;
@@ -19425,6 +19443,9 @@ struct AttachmentOption
     // who may pick it in the weapon select ("East,Spetsnaz": sides and kit
     // classes; null: anyone)
     const char* forWho = nullptr;
+    // another slot's option it goes only with (its code: the 9A-91's bipod,
+    // foregrip and flashlights on its suppressor, Yev 12-11; null: any)
+    const char* needs = nullptr;
     // the weapon's own name with it (the VSS with the AS Val's metal stock is
     // the AS Val, Yev 12-10); its label then left out of the name
     const char* weaponName = nullptr;
@@ -19689,7 +19710,7 @@ const AttachmentFamily AttachmentFamilies[] = {
         {"r", "OKP-7", {"sight_okp-7"}, NoSightRange},
         {"p", "1P78", {"sight_1p78"}, NoSightRange},
         {"n", "1PN58", {"sight_1pn58"}, NoSightRange}}},
-      {"Stock", {{"", "VSS (wood)", {"stock_wood"}}, {"x", "AS Val (metal)", {"stock_val"}, nullptr, nullptr, "AS Val"}}},
+      {"Stock", {{"", "VSS (wood)", {"stock_wood"}}, {"x", "AS Val (metal)", {"stock_val"}, nullptr, nullptr, nullptr, "AS Val"}}},
       {"Underbarrel",
        {{"", "None", {}, "\t\tbipod=0;\n"},
         {"b", "Bipod", {"bipod", "bipodopen"}, "\t\tbipod=1;\n\t\thandheldSwayCoef=1.15;\n\t\thandheldRecoilCoef=1.1;\n"},
@@ -19713,13 +19734,14 @@ const AttachmentFamily AttachmentFamilies[] = {
     // fixed stock and barrel): the standard barrel or the integrated
     // suppressor (the MP5SD's report and subsonic magazines), the fixed or
     // collapsible stock, and the IR laser (the Black Ops'). Its own iron sights.
+    // (and the M4's Aimpoint CCO on top, Yev 12-11: its sight picture)
     {"GR_MP5",
      "",
      "hkm5_sd6_proxy_lod5_1100m",
-     {{"Barrel",
-       {{"", "Standard", {"standard.001"}, "\t\tsightRangeMax=400;\n"},
-        {"s", "Suppressed", {"integratedsuppressor"},
-         "\t\tsightRangeMax=400;\n\t\tmagazines[]={\"GR_MP5SD\",\"GR_MP5\"};\n"}}},
+     {{"Optic", {{"", "Iron sights", {}, "\t\tsightRangeMax=400;\n"}, {"c", "Aimpoint", {"att_optic_cco"}, NoSightRange}}},
+      {"Barrel",
+       {{"", "Standard", {"standard.001"}},
+        {"s", "Suppressed", {"integratedsuppressor"}, "\t\tmagazines[]={\"GR_MP5SD\",\"GR_MP5\"};\n"}}},
       {"Stock", {{"", "Fixed", {"fixed_stock"}}, {"x", "Collapsible", {"collapsible_stock"}}}},
       {"Rail",
        {{"", "None", {}},
@@ -19730,6 +19752,40 @@ const AttachmentFamily AttachmentFamilies[] = {
      {{"GR_MP5SD", "s"}}, // (Ghost Recon's MP5SD: as the suppressed MP5 in the menus)
      {},
      false},
+    // The 9A-91 (Yev's 9A91.blend, 12-11): its iron sights (100 and 200 m),
+    // the Russian optics and the PSO-1; a suppressor (quiet, its 9x39 rounds
+    // subsonic either way), without which it is lighter, steadier standing and
+    // climbs less on full auto; the bipod, the foregrip and the flashlights
+    // only on the suppressor, the LTSU (the Spetsnaz's) on either.
+    {"GR_9A91",
+     "i",
+     "rifle",
+     {{"Optic",
+       {{"i", "Iron sights", {}, "\t\tsightRangeMax=200;\n\t\tsightRanges[]={100,200};\n"},
+        {"r", "OKP-7", {"sight_okp-7"}, NoSightRange},
+        {"p", "1P78", {"sight_1p78"}, NoSightRange},
+        {"n", "1PN58", {"sight_1pn58"}, NoSightRange},
+        {"q", "PSO-1", {"pso-1"}, NoSightRange}}},
+      {"Muzzle",
+       {{"", "None", {}},
+        {"s", "Suppressor", {"suppressor"},
+         "\t\thandling=\"rifle\";\n\t\thandheldSwayCoef=1.25;\n\t\trecoilAutoCoef=1.3;\n"}}},
+      {"Underbarrel",
+       {{"", "None", {}, "\t\tbipod=0;\n"},
+        {"b", "Bipod", {"bipod", "bipodopen"}, "\t\tbipod=1;\n\t\thandheldSwayCoef=1.15;\n\t\thandheldRecoilCoef=1.1;\n",
+         nullptr, "s"},
+        {"f", "Foregrip", {"att_ub_foregrip"}, "\t\tbipod=0;\n\t\thandheldSwayCoef=0.9;\n\t\thandheldRecoilCoef=0.9;\n",
+         nullptr, "s"},
+        {"w", "Flashlight", {"flashlight"}, "\t\tbipod=0;\n\t\tflashlight=1;\n", nullptr, "s"},
+        {"e", "Flashlight (red)", {"flashlight"}, "\t\tbipod=0;\n\t\tflashlight=2;\n", nullptr, "s"},
+        {"j", "Flashlight (IR)", {"flashlight"}, "\t\tbipod=0;\n\t\tflashlight=3;\n", nullptr, "s"},
+        {"l", "LTSU (IR laser)", {"ltsu-2"}, "\t\tbipod=0;\n", "Spetsnaz"}}}},
+     {},
+     {},
+     false,
+     "AK74GrenadeLauncher",
+     "GrenadesMuzzle",
+     {{"r", {GR::SightKind::OKP7, "okp7"}}, {"p", {GR::SightKind::Kashtan, "1p78"}}, {"n", {GR::SightKind::PN58, "1pn58"}}}},
 };
 
 // Weapons Ghost Recon made in versions with and without an attachment, each its
@@ -19749,6 +19805,7 @@ const ClassFamily ClassFamilies[] = {
     {"Muzzle", {{"", "None"}, {"s", "Suppressor"}}, {{"", "GR_MP5"}, {"s", "GR_MP5SD"}}},
     {"Muzzle", {{"", "None"}, {"s", "Suppressor"}}, {{"", "GR_M9"}, {"s", "GR_M9SD"}}},
     {"Muzzle", {{"", "None"}, {"s", "Suppressor"}}, {{"", "GR_M92FS"}, {"s", "GR_M92FSSD"}}},
+    {"Muzzle", {{"", "None"}, {"s", "Suppressor"}}, {{"", "GR_Uzi"}, {"s", "GR_UziSD"}}},
 };
 
 const AttachmentFamily* FamilyOf(const std::string& weapon)
@@ -20951,6 +21008,61 @@ std::vector<const AttachmentOption*> BaseCombination(const AttachmentFamily& fam
     return pick;
 }
 
+// One attachment combination's class with the handling its options each set
+// (handheldSwayCoef, handheldRecoilCoef, recoilAutoCoef) multiplied into one
+// line each: the 9A-91's suppressor makes it heavier, and its bipod or
+// foregrip then handle on top of that (Yev 12-11). Other lines as they are.
+std::string MergeHandling(const std::string& body)
+{
+    static const char* const keys[] = {"handheldSwayCoef", "handheldRecoilCoef", "recoilAutoCoef"};
+    std::map<std::string, float> product;
+    std::map<std::string, int> count;
+    std::istringstream in(body);
+    std::vector<std::string> lines;
+    for (std::string line; std::getline(in, line);)
+    {
+        lines.push_back(line);
+        for (const char* key : keys)
+        {
+            const std::string prefix = std::string("\t\t") + key + "=";
+            if (line.rfind(prefix, 0) == 0)
+            {
+                const float v = std::strtof(line.c_str() + prefix.size(), nullptr);
+                product.emplace(key, 1.0f);
+                product[key] *= v;
+                count[key]++;
+            }
+        }
+    }
+    if (std::none_of(count.begin(), count.end(), [](const auto& c) { return c.second > 1; }))
+    {
+        return body;
+    }
+    std::ostringstream out;
+    std::set<std::string> written;
+    for (const std::string& line : lines)
+    {
+        bool merged = false;
+        for (const char* key : keys)
+        {
+            const std::string prefix = std::string("\t\t") + key + "=";
+            if (line.rfind(prefix, 0) == 0 && count[key] > 1)
+            {
+                merged = true;
+                if (written.insert(key).second)
+                {
+                    out << prefix << product[key] << ";\n";
+                }
+            }
+        }
+        if (!merged)
+        {
+            out << line << "\n";
+        }
+    }
+    return out.str();
+}
+
 // The other combinations' classes (on the base class: its data, magazines and
 // firing modes), and CfgGRAttachments, the attachment menu's table.
 std::string BuildAttachmentFamilies(const fs::path& staging, const std::vector<std::string>& gameConfig,
@@ -21094,8 +21206,16 @@ std::string BuildAttachmentFamilies(const fs::path& staging, const std::vector<s
                     label += std::string(" / ") + o.label;
                 }
             }
-            if (pick != base)
+            const bool needsMet = std::all_of(pick.begin(), pick.end(), [&](const AttachmentOption* o)
             {
+                return !o->needs || std::any_of(pick.begin(), pick.end(), [&](const AttachmentOption* other)
+                                                 { return std::string(other->code) == o->needs; });
+            });
+            if (pick != base && needsMet)
+            {
+                std::ostringstream& familyCfg = cfg;
+                std::ostringstream classCfg;
+                std::ostringstream& cfg = classCfg; // (this class's lines, merged below)
                 const std::string name = weapon + "_" + codes;
                 cfg << "\tclass " << name << ": " << weapon << "\n\t{\n"
                     << "\t\tscopeWeapon=1;\n\t\tscopeMagazine=0;\n"
@@ -21208,6 +21328,7 @@ std::string BuildAttachmentFamilies(const fs::path& staging, const std::vector<s
                     masterKey = true;
                 }
                 cfg << "\t};\n";
+                familyCfg << MergeHandling(classCfg.str());
                 classes++;
             }
             size_t s = 0;
@@ -21240,16 +21361,23 @@ std::string BuildAttachmentFamilies(const fs::path& staging, const std::vector<s
         table << "};\n";
         for (const auto& slot : family.slots)
         {
-            std::vector<std::string> codes, labels, forWho;
+            std::vector<std::string> codes, labels, forWho, needs;
+            bool anyNeeds = false;
             for (const auto& o : slot.options)
             {
                 codes.push_back(o.code);
                 labels.push_back(o.label);
                 forWho.push_back(o.forWho ? o.forWho : "");
+                needs.push_back(o.needs ? o.needs : "");
+                anyNeeds = anyNeeds || o.needs;
             }
             table << "\t\tclass " << slot.name << "\n\t\t{\n\t\t\tcodes[]={" << QuotedList(codes)
                   << "};\n\t\t\tlabels[]={" << QuotedList(labels) << "};\n\t\t\tallowed[]={" << QuotedList(forWho)
                   << "};\n";
+            if (anyNeeds)
+            {
+                table << "\t\t\tneeds[]={" << QuotedList(needs) << "};\n"; // (the menu keeps them together)
+            }
             // (where its parts are on the weapon's icons: x0, y0, x1, y1 as fractions)
             if (const auto boxes = GIconSlotBoxes.find(weapon); boxes != GIconSlotBoxes.end())
             {
@@ -25520,7 +25648,7 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
         {
             // the stock pistol's own sight picture (Yev 12-10: the 92F's, the CZ 75's)
             optics = stockOptics;
-            zoom = "0.35";
+            zoom = StockOpticsZoom(plan.className);
         }
         else if (std::string(plan.base) == PistolBase)
         {

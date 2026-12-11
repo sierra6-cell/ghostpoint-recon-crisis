@@ -7656,7 +7656,7 @@ const std::vector<ArmoryItem>& Armory()
         {"acog_sniper", "ACOG (snipers)", "The 4x ACOG on the snipers' rifles.", 250, 2, "sniper", {}, {"ACOG"}, {},
          "Sniper"},
         {"suppressors", "Suppressors", "Suppressed MP5s and pistols, and the suppressor attachments.", 300, 1, "",
-         {"GR_MP5SD", "GR_M9SD", "GR_M92FSSD", "GR_Glock17SD"}, {"Suppress"}, {}},
+         {"GR_MP5SD", "GR_M9SD", "GR_M92FSSD", "GR_Glock17SD", "GR_UziSD"}, {"Suppress"}, {}},
         {"m240", "M240 for the gunners", "The M240G (and the MG3) in the gunner's kit: 7.62 mm belts, 100 a box.",
          150, 1, "", {"GR_M240", "GR_MG3"}, {}, {}},
         {"sniper", "Snipers", "The sniper class on the gear screen: the M24 and the M21.", 300, 1, "",
