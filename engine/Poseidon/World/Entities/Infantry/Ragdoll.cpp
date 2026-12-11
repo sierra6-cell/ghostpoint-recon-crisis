@@ -568,6 +568,12 @@ const Ragdoll::Joints& FindJoints(const Skeleton* skeleton, LODShape* lShape, co
         Vector3 hipFwd = (j.pos[JHipR] - j.pos[JHipL]).CrossProduct(up);
         Vector3 feet = (j.pos[JToL] - j.pos[JAnL]) + (j.pos[JToR] - j.pos[JAnR]);
         hipFwd[1] = 0, feet[1] = 0;
+        {
+            char buf[200];
+            snprintf(buf, sizeof(buf), " (front from hips %.2f,%.2f, from feet %.2f,%.2f)", hipFwd.X(), hipFwd.Z(), feet.X(),
+                     feet.Z());
+            j.unmapped += buf;
+        }
         if (hipFwd.SquareSize() > 1e-6f && feet.SquareSize() > 1e-4f &&
             hipFwd.Normalized().DotProduct(feet.Normalized()) < -0.3f)
         {
