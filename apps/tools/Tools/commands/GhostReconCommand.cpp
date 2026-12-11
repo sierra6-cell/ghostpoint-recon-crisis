@@ -1237,7 +1237,14 @@ std::string WriteSight(const fs::path& staging, GR::SightKind kind, float zoom, 
     {
         fs::create_directories(GSightFolder / "default" / "drawn");
         img.Save((GSightFolder / "default" / "drawn" / (file + ".png")).string());
-        const fs::path edited = GSightFolder / (file + ".png");
+        fs::path edited = GSightFolder / (file + ".png");
+        // (or named the other way round: sight_<weapon>.png for <weapon>_sight,
+        // Yev's sight_m14.png 12-11)
+        if (const std::string tail = "_sight"; !fs::exists(edited) && file.size() > tail.size() &&
+                                               file.compare(file.size() - tail.size(), tail.size(), tail) == 0)
+        {
+            edited = GSightFolder / ("sight_" + file.substr(0, file.size() - tail.size()) + ".png");
+        }
         if (fs::exists(edited))
         {
             Poseidon::Image mine = Poseidon::Image::FromFile(edited.string());
@@ -5422,6 +5429,12 @@ const WeaponPlan WeaponPlans[] = {
     // form on the MP5SD's; the stock Uzi's sight picture
     {"mp5.GUN", "GR_Uzi", "HK", "Uzi", true, std::nullopt, nullptr, nullptr, nullptr, 32, 400},
     {"mp5SD.GUN", "GR_UziSD", "HK", "Uzi SD", true, std::nullopt, nullptr, nullptr, nullptr, 32},
+    // the M14 (Yev's m21_proxy.blend, 12-11: the stock M21 with its scope an
+    // attachment, iron sights without it; <mod>\models\m14.blend, the stock
+    // model as the game had it, at its real length): single shots or full
+    // auto (the AK-47's data, no burst), 20 rounds of 7.62 mm NATO at 850 m/s,
+    // the M24's points for the hands
+    {"ak47.gun", "GR_M14", "AK47", "M14", true, GR::SightKind::M16, "iw_srifle_m24.qob", nullptr, nullptr, 20, 850},
 };
 
 // First-person camera shift for Ghost Recon soldiers (metres: right, up,
@@ -5888,7 +5901,7 @@ const WeaponPool WeaponPools[] = {
     {"West", "Specialist", R"("GR_M4","GR_M4CCO","GR_M16","GR_OICW","GR_MP5","GR_MP5SD","GR_MM1")", GR_WEST_PISTOLS,
      GR_WEST_LAUNCHERS "," GR_WEST_CREW},
     {"West", "Sniper",
-     R"("GR_M24","GR_M21","GR_SR25","GR_M82","GR_M98","GR_L96","GR_PSG1","GR_M16","GR_M4CCO")",
+     R"("GR_M24","GR_M14","GR_SR25","GR_M82","GR_M98","GR_L96","GR_PSG1","GR_M16","GR_M4CCO")",
      GR_WEST_PISTOLS, ""},
     // (the Black Ops: the suppressed MP5 first, any of its combinations theirs)
     {"West", "BlackOps", R"("GR_MP5_s","GR_Uzi","GR_M4","GR_M4CCO","GR_M16","GR_SR25","GR_OICW")", GR_WEST_PISTOLS,
@@ -5912,7 +5925,7 @@ const WeaponPool WeaponPools[] = {
      GR_RES_PISTOLS, ""},
     {"Resistance", "Specialist", R"("GR_AK47","GR_AKS74U","GR_AK74","GR_SA25","GR_Z84","GR_Bizon","GR_Uzi","GR_MM1")",
      GR_RES_PISTOLS, GR_RES_LAUNCHERS},
-    {"Resistance", "Sniper", R"("GR_SVD","GR_SVDS","GR_M21","GR_FAL","GR_AK47")", GR_RES_PISTOLS, ""},
+    {"Resistance", "Sniper", R"("GR_SVD","GR_SVDS","GR_M14","GR_FAL","GR_AK47")", GR_RES_PISTOLS, ""},
 };
 
 // Cold War Assault weapon classes the plans derive from, with their bases, as
@@ -5957,9 +5970,9 @@ const std::vector<Calibre> Calibres = {
     // 7.62x39 M43: 715 m/s, 340 m/s
     {-0.00149f, {"GR_AK47", "GR_VZ58", "AK47", "AK47CZ"}, 6.0f},
     // 7.62x51 M80 ball: 853 m/s, 540 m/s
-    {-0.00091f, {"GR_M240", "GR_M240NV", "GR_MG3", "GR_M60", "GR_FAL", "M60"}, 9.0f},
+    {-0.00091f, {"GR_M240", "GR_M240NV", "GR_MG3", "GR_M60", "GR_FAL", "GR_M14", "M60"}, 9.0f},
     // 7.62x51 M118 match (the sniper rifles): 790 m/s, 560 m/s
-    {-0.00069f, {"GR_M24", "GR_M21", "GR_SR25", "GR_PSG1", "GR_L96", "GR_M98", "M21"}, 9.0f},
+    {-0.00069f, {"GR_M24", "GR_SR25", "GR_PSG1", "GR_L96", "GR_M98", "M21"}, 9.0f},
     // 7.62x54R LPS: 830 m/s, 530 m/s
     {-0.00090f, {"GR_PKM", "GR_DP", "GR_RP46", "PK"}, 9.0f},
     // 7.62x54R 7N1 sniper (SVD): 823 m/s, 555 m/s
@@ -6093,7 +6106,7 @@ std::string MagazineLabel(const std::string& weapon, const std::string& rounds)
         {"5.56", {"GR_M16", "GR_M4", "GR_M4CCO", "GR_SA80", "GR_OICW", "GR_M249"}},
         {"5.45", {"GR_AK74", "GR_AKS74U", "GR_RPK74", "GR_AN94"}},
         {"7.62x39", {"GR_AK47", "GR_VZ58"}},
-        {"7.62", {"GR_M240", "GR_M240NV", "GR_MG3", "GR_M60", "GR_FAL", "GR_M24", "GR_M21", "GR_SR25", "GR_PSG1",
+        {"7.62", {"GR_M240", "GR_M240NV", "GR_MG3", "GR_M60", "GR_FAL", "GR_M24", "GR_M14", "GR_SR25", "GR_PSG1",
                   "GR_L96", "GR_M98"}},
         {"7.62x54R", {"GR_PKM", "GR_DP", "GR_RP46", "GR_SVD", "GR_SVDS"}},
         {"9x39", {"GR_9A91", "GR_Groza", "GR_VSS"}},
@@ -6290,7 +6303,6 @@ const ScopeSpec WeaponScopes[] = {
     {"GR_SR25", 10, nullptr, nullptr},  // Leupold Mark 4 10x
     {"GR_PSG1", 6, nullptr, nullptr},   // Hensoldt 6x42
     {"GR_M98", 10, nullptr, nullptr},
-    {"GR_M21", 9, nullptr, nullptr},    // ART II, 3-9x at 9x
     {"GR_SVDS", 4, nullptr, nullptr},   // PSO-1, 4x
     {"GR_VSS", 4, "optika_snpiere", nullptr}, // PSO-1-1, 4x (the SVD's picture)
 };
@@ -6339,7 +6351,7 @@ float WeaponGroupMoa(const std::string& className)
         {"GR_SR25", 1.0f},   // SR-25, M118 match
         {"GR_PSG1", 1.0f},   // PSG-1
         {"GR_M98", 0.75f},   // Barrett M98, .338 Lapua
-        {"GR_M21", 1.5f},    // M21 (M14 accurized)
+        {"GR_M14", 2.0f},    // M14 (not the M21's accurized one)
         {"GR_SVDS", 1.25f},  // SVD
         {"GR_DP", 5.0f},     // DP-28 from the bipod
         {"GR_RP46", 5.0f},   // RP-46 from the bipod
@@ -18631,7 +18643,7 @@ struct StockWeaponPlan
 };
 
 const StockWeaponPlan StockWeaponPlans[] = {
-    {"m21_proxy", "GR_M21", "M21", "M21", 1.118f, 20},
+    // (the M21: the M14, Yev 12-11, a WeaponPlan on his .blend)
     {"svd_dragunov_proxy", "GR_SVDS", "SVDDragunov", "SVD (classic)", 1.225f, 10, nullptr, "GR_SVD"},
 };
 
@@ -19521,10 +19533,41 @@ const AttachmentSlot ScopeOptics = {"Optic",
                                      {"a", "ACOG", {"att_optic_acog"}, NoSightRange},
                                      {"n", "AN/PVS-4", {"att_optic_anpvs4"}, NoSightRange}}};
 const AttachmentSlot Covers = {"Covers", {{"", "None", {}}, {"v", "Covers", {"riflecover", "scopecover"}}}};
+// The bipods of the user's M24 and M82A1 (12-11): on, or off and the rifle a
+// little lighter offhand
+const AttachmentSlot SniperBipod = {
+    "Underbarrel",
+    {{"", "Bipod", {"bipodbase", "bipodleft", "bipodright", "bipodleftopen", "bipodrightopen"}, "\t\tbipod=1;\n"},
+     {"p", "None", {}, "\t\tbipod=0;\n\t\thandheldSwayCoef=0.9;\n"}}};
+const AttachmentSlot M82Bipod = {
+    "Underbarrel",
+    {{"", "Bipod", {"bipod_left", "bipod_right", "bipod_left_open", "bipod_right_open"}, "\t\tbipod=1;\n"},
+     {"p", "None", {}, "\t\tbipod=0;\n\t\thandheldSwayCoef=0.9;\n"}}};
 const AttachmentFamily AttachmentFamilies[] = {
     {"GR_M4", "r", "m4_rifle_body", RifleSlots, {{"GR_M4CCO", "c"}}},     // (Island Thunder's Aimpoint M4)
     {"GR_M16", "r", "m16_rifle_body", RifleSlots, {{"GR_M16GL", "ig"}}}, // (Ghost Recon's M16A2 / M203)
-    {"GR_M24", "o", "scene root.001", {ScopeOptics, Covers}, {}, {{"scopecover", "scope"}}, false},
+    // (the user's new M24, 12-11: its receiver and stock, a bipod)
+    {"GR_M24", "o", "receiver", {ScopeOptics, SniperBipod, Covers}, {}, {{"scopecover", "scope"}}, false},
+    // The M14 (the user's M21, 12-11): its iron sights, or the M21's ART II
+    // scope, an ACOG, an Aimpoint or an AN/PVS-4 on the scope mount; a bipod
+    // (steadier resting, heavier offhand); covers (cosmetic), the scope's only on
+    // the scope.
+    {"GR_M14",
+     "i",
+     "rifle",
+     {{"Optic",
+       {{"i", "Iron sights", {}, SightRange1000},
+        {"o", "Scope (ART II)", {"scope", "scopemount"}, SightRange1000},
+        {"a", "ACOG", {"att_optic_acog", "scopemount"}, NoSightRange},
+        {"c", "Aimpoint", {"att_optic_cco", "scopemount"}, NoSightRange},
+        {"n", "AN/PVS-4", {"att_optic_anpvs4", "scopemount"}, NoSightRange}}},
+      {"Underbarrel",
+       {{"", "None", {}, "\t\tbipod=0;\n"},
+        {"b", "Bipod", {"bipodbase", "bipodleft", "bipodright", "bipodleftopen", "bipodrightopen"},
+         "\t\tbipod=1;\n\t\thandheldSwayCoef=1.15;\n\t\thandheldRecoilCoef=1.1;\n"}}},
+      Covers},
+     {},
+     {{"scopecover", "scope"}}},
     {"GR_SR25",
      "o",
      "scene root",
@@ -19547,7 +19590,7 @@ const AttachmentFamily AttachmentFamilies[] = {
      {},
      {{"scopecover", "scope"}},
      false},
-    {"GR_M82", "o", "scene root", {ScopeOptics}, {}, {}, false},
+    {"GR_M82", "o", "scene root", {ScopeOptics, M82Bipod}, {}, {}, false},
     {"GR_M240",
      "o",
      "scene root.001",
@@ -21155,6 +21198,13 @@ std::string BuildAttachmentFamilies(const fs::path& staging, const std::vector<s
                 // centre 100 m (the drop marked below it)
                 o << "\t\tmodelOptics=" << InheritedValue(gameConfig, "SVDDragunov", "modelOptics")
                   << ";\n\t\topticsZoomMin=0.0875;\n\t\topticsZoomMax=0.0875;\n\t\tzeroRange=100;\n";
+            }
+            else if (code == "o")
+            {
+                // the M14's scope: the stock M21's ART II picture, at 9x
+                o << "\t\tmodelOptics=" << InheritedValue(gameConfig, "M21", "modelOptics")
+                  << ";\n\t\topticsZoomMin=" << UnmagnifiedZoom / 9 << ";\n\t\topticsZoomMax=" << UnmagnifiedZoom / 9
+                  << ";\n";
             }
             else if (code == "i")
             {
@@ -25612,7 +25662,7 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
         // the AKs and the PP-19 Bizon fire single shots or full auto, no burst
         // (Ghost Recon gave the AKS-74U and the Bizon one)
         const std::string firing = plan.className;
-        if ((firing.rfind("GR_AK", 0) == 0 || firing.rfind("GR_Bizon", 0) == 0) && fire.size() > 1)
+        if ((firing.rfind("GR_AK", 0) == 0 || firing.rfind("GR_Bizon", 0) == 0 || firing == "GR_M14") && fire.size() > 1)
         {
             fire.erase(std::remove_if(fire.begin(), fire.end(),
                                       [](const FireOption& f) { return f.rounds > 1 && !f.fullAuto; }),

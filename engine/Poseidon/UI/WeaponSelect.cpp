@@ -1281,7 +1281,7 @@ const CrateMapping CrateMappings[] = {
     {"m16grenadelauncher", {"GR_M16"}},      // (its M203 an attachment)
     {"m16", {"GR_M16"}},
     {"m60", {"GR_M249", "GR_M240", "GR_M60"}}, // a US machine gun
-    {"m21", {"GR_M24", "GR_M21", "GR_SR25"}},  // a US sniper rifle
+    {"m21", {"GR_M24", "GR_M14", "GR_SR25"}},  // a US sniper rifle (the M21: the M14)
     {"hk", {"GR_MP5"}},                        // the MP5SD
     {"mm1", {"GR_MM1"}},
     {"ak74su", {"GR_AKS74U"}},
