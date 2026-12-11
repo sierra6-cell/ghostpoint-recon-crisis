@@ -5870,7 +5870,7 @@ struct WeaponPool
 };
 // sidearms and launchers by faction
 #define GR_WEST_PISTOLS R"("GR_M9","GR_M9SD","GR_M1911","GR_M92FS","GR_M92FSSD","GR_Glock17","GR_Glock17SD")"
-#define GR_EAST_PISTOLS R"("GR_Makarov","GR_TT33","GR_M9")"
+#define GR_EAST_PISTOLS R"("GR_Makarov")" // (the Russians' only pistol; the TT-33 the Resistance's: Yev 12-11)
 #define GR_RES_PISTOLS R"("GR_CZ75","GR_TT33","GR_Makarov","GR_HK4","GR_M1911","GR_M92FS")"
 #define GR_WEST_LAUNCHERS R"("GR_AT4","LAWLauncher","CarlGustavLauncher","AALauncher")"
 #define GR_EAST_LAUNCHERS R"("GR_RPG29","RPGLauncher","AT4Launcher","9K32Launcher")"
