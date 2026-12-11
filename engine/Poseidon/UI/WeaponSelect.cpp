@@ -187,6 +187,8 @@ struct AttachmentSlot
     std::vector<std::string> labels;  // "ACOG"
     // who may pick each option: sides and kit classes ("East,Spetsnaz"; "": anyone)
     std::vector<std::string> allowed;
+    // the code of another slot's option each goes only with ("": any)
+    std::vector<std::string> needs;
     // where its parts are on the weapon's icons (fractions: x0, y0, x1, y1)
     bool hasBox = false;
     float box[4] = {0, 0, 1, 1};
@@ -285,11 +287,13 @@ AttachmentFamily LoadFamily(const std::string& base)
         const ParamEntry& codes = cls >> "codes";
         const ParamEntry& labels = cls >> "labels";
         const ParamEntry* allowed = cls.FindEntry("allowed");
+        const ParamEntry* needs = cls.FindEntry("needs");
         for (int o = 0; o < codes.GetSize() && o < labels.GetSize(); o++)
         {
             slot.codes.push_back((const char*)RStringB(codes[o]));
             slot.labels.push_back((const char*)RStringB(labels[o]));
             slot.allowed.push_back(allowed && o < allowed->GetSize() ? (const char*)RStringB((*allowed)[o]) : "");
+            slot.needs.push_back(needs && o < needs->GetSize() ? (const char*)RStringB((*needs)[o]) : "");
         }
         if (const ParamEntry* box = cls.FindEntry("iconBox"); box && box->IsArray() && box->GetSize() == 4)
         {
@@ -377,6 +381,57 @@ std::vector<int> ChoicesOf(const AttachmentFamily& family, const std::string& we
         }
     }
     return choice;
+}
+
+// Options that go only with another (the 9A-91's bipod on its suppressor):
+// the one just picked in slot `picked` brings what it needs along; any other
+// whose need is gone goes back to its slot's default.
+void ApplyNeeds(const AttachmentFamily& family, std::vector<int>& choice, size_t picked)
+{
+    auto has = [&](const std::string& code)
+    {
+        for (size_t t = 0; t < family.slots.size(); t++)
+        {
+            if (family.slots[t].codes[choice[t]] == code)
+            {
+                return true;
+            }
+        }
+        return false;
+    };
+    for (size_t s = 0; s < family.slots.size(); s++)
+    {
+        const AttachmentSlot& slot = family.slots[s];
+        const std::string need = choice[s] < static_cast<int>(slot.needs.size()) ? slot.needs[choice[s]] : "";
+        if (need.empty() || has(need))
+        {
+            continue;
+        }
+        if (s == picked)
+        {
+            for (size_t t = 0; t < family.slots.size(); t++)
+            {
+                for (size_t o = 0; o < family.slots[t].codes.size(); o++)
+                {
+                    if (t != s && family.slots[t].codes[o] == need)
+                    {
+                        choice[t] = static_cast<int>(o);
+                    }
+                }
+            }
+        }
+        else
+        {
+            for (size_t o = 0; o < slot.codes.size(); o++)
+            {
+                if (slot.codes[o].empty())
+                {
+                    choice[s] = static_cast<int>(o);
+                    break;
+                }
+            }
+        }
+    }
 }
 
 // The class for one option of each slot.
@@ -2241,6 +2296,7 @@ void Draw()
                 if (clicked)
                 {
                     choice[s] = static_cast<int>(o);
+                    ApplyNeeds(family, choice, s);
                     changed = true;
                 }
             };
