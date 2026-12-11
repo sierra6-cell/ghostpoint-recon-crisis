@@ -104,6 +104,10 @@ class Ragdoll
     Vector3 _xsRifle[2];
     float _age = 0;
     float _hPrev = 1.0f / 90; // (the last step's length)
+    // (self-collision: each pair's reach, no more than in the pose he died
+    // in, so parts that overlap there aren't flung apart)
+    std::vector<float> _selfR;
+    bool _selfInit = false;
     std::vector<Vector3> _tPrev;      // the animation's joints the step before (while driven)
     float _stillFor = 0;
     std::vector<Vector3> _xs;         // the joints half a second ago (settling)

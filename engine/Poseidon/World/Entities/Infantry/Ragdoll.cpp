@@ -1182,6 +1182,25 @@ void Ragdoll::SelfCollide()
         return a + ab * t;
     };
     const Vector3 pelvis = Mid(-1);
+    // (the pair's reach: on the first call, no more than the distance it
+    // starts at (Troska's stock civilian started with limbs inside his body
+    // and kicked them up over him, Yev 12-10), later as recorded)
+    int pairIdx = 0;
+    auto reach = [&](float r, float l)
+    {
+        const int i = pairIdx++;
+        if (!_selfInit)
+        {
+            _selfR.push_back(l < r ? std::max(l * 0.95f, 0.0f) : r);
+        }
+        if (i >= int(_selfR.size()))
+        {
+            return r;
+        }
+        // (and once they come apart, their full reach again)
+        _selfR[i] = std::min(r, std::max(_selfR[i], l));
+        return _selfR[i];
+    };
     // the arms: elbows, forearms, wrists, hands against the torso and the head
     static const LimbPt arms[] = {{JElL, -1, 0.05f}, {JElL, JWrL, 0.045f}, {JWrL, -1, 0.04f}, {JHaL, -1, 0.04f},
                                   {JElR, -1, 0.05f}, {JElR, JWrR, 0.045f}, {JWrR, -1, 0.04f}, {JHaR, -1, 0.04f}};
@@ -1204,7 +1223,7 @@ void Ragdoll::SelfCollide()
         const Vector3 c = closest(a, b, q, t);
         const Vector3 d = q - c;
         const float l = d.Size();
-        const float r = s.r + p.r + extra;
+        const float r = reach(s.r + p.r + extra, l);
         if (l >= r || l < 1e-5f)
         {
             return;
@@ -1233,7 +1252,7 @@ void Ragdoll::SelfCollide()
         }
         // the head
         const Vector3 d = at(p) - _x[JHead];
-        const float l = d.Size(), r = 0.1f + p.r;
+        const float l = d.Size(), r = reach(0.1f + p.r, l);
         if (l < r && l > 1e-5f)
         {
             pushLimb(p, d * ((r - l) / l * 0.8f));
@@ -1253,7 +1272,7 @@ void Ragdoll::SelfCollide()
         const LimbPt& l = legs[k];
         const LimbPt& r = legs[k + 4];
         const Vector3 d = at(r) - at(l);
-        const float dist = d.Size(), minD = l.r + r.r;
+        const float dist = d.Size(), minD = reach(l.r + r.r, d.Size());
         if (dist < minD && dist > 1e-5f)
         {
             const Vector3 v = d * ((minD - dist) / dist * 0.5f);
@@ -1261,6 +1280,7 @@ void Ragdoll::SelfCollide()
             pushLimb(l, -v);
         }
     }
+    _selfInit = true;
 }
 
 bool Ragdoll::RifleDown() const
