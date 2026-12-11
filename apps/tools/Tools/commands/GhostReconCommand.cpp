@@ -19538,11 +19538,11 @@ const AttachmentSlot Covers = {"Covers", {{"", "None", {}}, {"v", "Covers", {"ri
 const AttachmentSlot SniperBipod = {
     "Underbarrel",
     {{"", "Bipod", {"bipodbase", "bipodleft", "bipodright", "bipodleftopen", "bipodrightopen"}, "\t\tbipod=1;\n"},
-     {"p", "None", {}, "\t\tbipod=0;\n\t\thandheldSwayCoef=0.9;\n"}}};
+     {"p", "No bipod", {}, "\t\tbipod=0;\n\t\thandheldSwayCoef=0.9;\n"}}};
 const AttachmentSlot M82Bipod = {
     "Underbarrel",
     {{"", "Bipod", {"bipod_left", "bipod_right", "bipod_left_open", "bipod_right_open"}, "\t\tbipod=1;\n"},
-     {"p", "None", {}, "\t\tbipod=0;\n\t\thandheldSwayCoef=0.9;\n"}}};
+     {"p", "No bipod", {}, "\t\tbipod=0;\n\t\thandheldSwayCoef=0.9;\n"}}};
 const AttachmentFamily AttachmentFamilies[] = {
     {"GR_M4", "r", "m4_rifle_body", RifleSlots, {{"GR_M4CCO", "c"}}},     // (Island Thunder's Aimpoint M4)
     {"GR_M16", "r", "m16_rifle_body", RifleSlots, {{"GR_M16GL", "ig"}}}, // (Ghost Recon's M16A2 / M203)
@@ -19579,7 +19579,7 @@ const AttachmentFamily AttachmentFamilies[] = {
        {{"", "Bipod", {"bipodbase", "bipodleft", "bipodright", "bipodleftopen", "bipodrightopen"},
          "\t\tbipod=1;\n\t\thandheldSwayCoef=1.2;\n\t\thandheldRecoilCoef=1.15;\n"},
         {"f", "Foregrip", {"att_ub_foregrip"}, "\t\tbipod=0;\n\t\thandheldSwayCoef=0.85;\n\t\thandheldRecoilCoef=0.85;\n"},
-        {"p", "None", {}, "\t\tbipod=0;\n"}}},
+        {"p", "No bipod", {}, "\t\tbipod=0;\n"}}},
       {"Rail",
        {{"", "None", {}},
         {"l", "PEQ-2", {"att_leftbarrel_peq"}},
