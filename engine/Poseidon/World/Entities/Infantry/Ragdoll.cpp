@@ -362,6 +362,36 @@ const Ragdoll::Joints& FindJoints(const Skeleton* skeleton, LODShape* lShape, co
     j.pos[JNeck] = joint(BHrudnik, BKrk), j.moves[JNeck] = j.bone[BKrk];
     j.pos[JHead] = joint(BKrk, BHlava), j.moves[JHead] = j.bone[BHlava];
     j.pos[JHeadTop] = end(BHlava, j.pos[JHead], -1), j.moves[JHeadTop] = j.bone[BHlava];
+    j.pos[JShL] = joint(BHrudnik, BLBiceps), j.moves[JShL] = j.bone[BLBiceps];
+    j.pos[JElL] = joint(BLBiceps, BLLoket), j.moves[JElL] = j.bone[BLLoket];
+    j.pos[JWrL] = joint(BLLoket, BLRuka), j.moves[JWrL] = j.bone[BLRuka];
+    j.pos[JHaL] = end(BLRuka, j.pos[JWrL], -1), j.moves[JHaL] = j.bone[BLRuka];
+    j.pos[JShR] = joint(BHrudnik, BPBiceps), j.moves[JShR] = j.bone[BPBiceps];
+    j.pos[JElR] = joint(BPBiceps, BPLoket), j.moves[JElR] = j.bone[BPLoket];
+    j.pos[JWrR] = joint(BPLoket, BPRuka), j.moves[JWrR] = j.bone[BPRuka];
+    j.pos[JHaR] = end(BPRuka, j.pos[JWrR], -1), j.moves[JHaR] = j.bone[BPRuka];
+    j.pos[JKnL] = joint(BLStehno, BLHolen), j.moves[JKnL] = j.bone[BLHolen];
+    j.pos[JAnL] = joint(BLHolen, BLChodidlo), j.moves[JAnL] = j.bone[BLChodidlo];
+    j.pos[JToL] = end(BLChodidlo, j.pos[JAnL], BLPrsty), j.moves[JToL] = j.bone[BLChodidlo];
+    j.pos[JKnR] = joint(BPStehno, BPHolen), j.moves[JKnR] = j.bone[BPHolen];
+    j.pos[JAnR] = joint(BPHolen, BPChodidlo), j.moves[JAnR] = j.bone[BPChodidlo];
+    j.pos[JToR] = end(BPChodidlo, j.pos[JAnR], BPPrsty), j.moves[JToR] = j.bone[BPChodidlo];
+    if (pts[BKrk].size() < 8)
+    {
+        // (a neck of a couple of points (Ibrahim's two) puts the neck and
+        // head joints wherever those points are, at the back of the neck: set
+        // them over the middle of the shoulders, as on the other men)
+        Vector3 d = (j.pos[JShL] + j.pos[JShR]) * 0.5f - j.pos[JNeck];
+        d[1] = 0;
+        if (d.SquareSize() > Square(0.02f))
+        {
+            char buf[160];
+            snprintf(buf, sizeof(buf), " (thin neck, %d points: neck and head moved %.2f,%.2f sideways/forwards)",
+                     int(pts[BKrk].size()), d.X(), d.Z());
+            j.unmapped += buf;
+            j.pos[JNeck] += d, j.pos[JHead] += d;
+        }
+    }
     {
         // (the head's far end can be the face or a cap's peak on some models
         // (Ibrahim's lay 17 cm in front of the head joint, 3 cm above it):
@@ -435,20 +465,6 @@ const Ragdoll::Joints& FindJoints(const Skeleton* skeleton, LODShape* lShape, co
             }
         }
     }
-    j.pos[JShL] = joint(BHrudnik, BLBiceps), j.moves[JShL] = j.bone[BLBiceps];
-    j.pos[JElL] = joint(BLBiceps, BLLoket), j.moves[JElL] = j.bone[BLLoket];
-    j.pos[JWrL] = joint(BLLoket, BLRuka), j.moves[JWrL] = j.bone[BLRuka];
-    j.pos[JHaL] = end(BLRuka, j.pos[JWrL], -1), j.moves[JHaL] = j.bone[BLRuka];
-    j.pos[JShR] = joint(BHrudnik, BPBiceps), j.moves[JShR] = j.bone[BPBiceps];
-    j.pos[JElR] = joint(BPBiceps, BPLoket), j.moves[JElR] = j.bone[BPLoket];
-    j.pos[JWrR] = joint(BPLoket, BPRuka), j.moves[JWrR] = j.bone[BPRuka];
-    j.pos[JHaR] = end(BPRuka, j.pos[JWrR], -1), j.moves[JHaR] = j.bone[BPRuka];
-    j.pos[JKnL] = joint(BLStehno, BLHolen), j.moves[JKnL] = j.bone[BLHolen];
-    j.pos[JAnL] = joint(BLHolen, BLChodidlo), j.moves[JAnL] = j.bone[BLChodidlo];
-    j.pos[JToL] = end(BLChodidlo, j.pos[JAnL], BLPrsty), j.moves[JToL] = j.bone[BLChodidlo];
-    j.pos[JKnR] = joint(BPStehno, BPHolen), j.moves[JKnR] = j.bone[BPHolen];
-    j.pos[JAnR] = joint(BPHolen, BPChodidlo), j.moves[JAnR] = j.bone[BPChodidlo];
-    j.pos[JToR] = end(BPChodidlo, j.pos[JAnR], BPPrsty), j.moves[JToR] = j.bone[BPChodidlo];
     // (a sane body: the head above the hips, the hips apart)
     {
         j.follow.assign(skeleton->NBones(), -1);
@@ -539,6 +555,36 @@ const Ragdoll::Joints& FindJoints(const Skeleton* skeleton, LODShape* lShape, co
             snprintf(buf, sizeof(buf), " %s(%d pts)->%s", (const char*)skeleton->GetBone(sb), int(own.size()),
                      best >= 0 ? (const char*)skeleton->GetBone(best) : "-");
             j.unmapped += buf;
+        }
+    }
+    {
+        // (left and right as the limits take them: his front is the hips'
+        // left-to-right crossed with up. A model whose 'left' bones are on his
+        // right (the stock civilian's, turned about in its file) got its knees
+        // and hips limited backwards: the legs kicked up over him and he lay
+        // arched, Yev 12-10. His feet say which way he faces; where they
+        // disagree, his sides swap)
+        const Vector3 up(0, 1, 0);
+        Vector3 hipFwd = (j.pos[JHipR] - j.pos[JHipL]).CrossProduct(up);
+        Vector3 feet = (j.pos[JToL] - j.pos[JAnL]) + (j.pos[JToR] - j.pos[JAnR]);
+        hipFwd[1] = 0, feet[1] = 0;
+        if (hipFwd.SquareSize() > 1e-6f && feet.SquareSize() > 1e-4f &&
+            hipFwd.Normalized().DotProduct(feet.Normalized()) < -0.3f)
+        {
+            const int jp[][2] = {{JHipL, JHipR}, {JShL, JShR}, {JElL, JElR}, {JWrL, JWrR},
+                                 {JHaL, JHaR},   {JKnL, JKnR}, {JAnL, JAnR}, {JToL, JToR}};
+            for (const auto& pr : jp)
+            {
+                std::swap(j.pos[pr[0]], j.pos[pr[1]]);
+                std::swap(j.moves[pr[0]], j.moves[pr[1]]);
+            }
+            const int bp[][2] = {{BLBiceps, BPBiceps}, {BLLoket, BPLoket},       {BLRuka, BPRuka},  {BLStehno, BPStehno},
+                                 {BLHolen, BPHolen},   {BLChodidlo, BPChodidlo}, {BLPrsty, BPPrsty}};
+            for (const auto& pr : bp)
+            {
+                std::swap(j.bone[pr[0]], j.bone[pr[1]]);
+            }
+            j.unmapped += " (sides swapped: his feet point against the hips' front)";
         }
     }
     j.ok = j.pos[JHeadTop].Y() > j.pos[JHipL].Y() + 0.5f && j.pos[JHipL].Distance(j.pos[JHipR]) > 0.08f;
