@@ -19717,9 +19717,11 @@ const AttachmentFamily AttachmentFamilies[] = {
         {"e", "Flashlight (red)", {"flashlight"}, "\t\tflashlight=2;\n"},
         {"j", "Flashlight (IR)", {"flashlight"}, "\t\tflashlight=3;\n"}}},
       {"Furniture",
-       {{"", "AK-74", {"furniture_74wood", "furniture_74wood_mag"}},
-        {"x", "AKS-74", {"furniture_s74wood", "furniture_s74wood_mag"}},
-        {"m", "AK-74M", {"furniture_74mpolymer", "furniture_74mpolymer_mag"}}}}},
+       // (each with its own magazine, Yev 12-11: bakelite with the wood,
+       // polymer with the AK-74M's)
+       {{"", "AK-74", {"furniture_74wood", "magazine_74bakelite"}},
+        {"x", "AKS-74", {"furniture_s74wood", "magazine_s74bakelite"}},
+        {"m", "AK-74M", {"furniture_74mpolymer", "magazine_74mpolymer"}}}}},
      {{"GR_AK74GL", "ig"}}, // (Ghost Recon's AK-74 / GP-25)
      {},
      true,
@@ -19848,6 +19850,11 @@ const AttachmentFamily AttachmentFamilies[] = {
         {"p", "1P78", {"sight_1p78"}, NoSightRange},
         {"n", "1PN58", {"sight_1pn58"}, NoSightRange}}},
       {"Stock", {{"", "VSS (wood)", {"stock_wood"}}, {"x", "AS Val (metal)", {"stock_val"}}}},
+      // the magazine carried and loaded: the 20-round or the VSS's own 10
+      // (Yev 12-11); the one loaded shows (MagazineParts)
+      {"Magazine",
+       {{"", "20-round", {}},
+        {"t", "10-round", {}, "\t\tmagazines[]={\"GR_VSS10\",\"GR_VSS\"};\n"}}},
       {"Underbarrel",
        {{"", "None", {}, "\t\tbipod=0;\n"},
         {"b", "Bipod", {"bipod", "bipodopen"}, "\t\tbipod=1;\n\t\thandheldSwayCoef=1.15;\n\t\thandheldRecoilCoef=1.1;\n"},
