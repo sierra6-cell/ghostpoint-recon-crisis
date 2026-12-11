@@ -5435,6 +5435,11 @@ const WeaponPlan WeaponPlans[] = {
     // auto (the AK-47's data, no burst), 20 rounds of 7.62 mm NATO at 850 m/s,
     // the M24's points for the hands
     {"ak47.gun", "GR_M14", "AK47", "M14", true, GR::SightKind::M16, "iw_srifle_m24.qob", nullptr, nullptr, 20, 850},
+    // the stock hunting rifle (Yev's remington.blend, 12-11: the stock model's
+    // first-person mesh, <mod>\models\huntingrifle.blend at its real length,
+    // the M24's points for the hands): the stock HuntingRifle's own rounds,
+    // magazines, firing and scope (not its own magazine: o_wp's HuntingRifleMag)
+    {"m24.GUN", "GR_HuntingRifle", "HuntingRifle", "Remington 700", false, std::nullopt},
 };
 
 // First-person camera shift for Ghost Recon soldiers (metres: right, up,
@@ -6174,6 +6179,8 @@ const char* const WeaponBases[][2] = {
     {"SniperRiffle", "Riffle"},
     {"M21", "SniperRiffle"},
     {"SVDDragunov", "SniperRiffle"},
+    {"HuntingRifleBase", "SniperRiffle"}, // (the weapon pack's, o_wp.pbo)
+    {"HuntingRifle", "HuntingRifleBase"},
     {"MachineGun7_6", "MGun"},
     {"MachineGun12_7", "MachineGun7_6"},
     {"Browning", "MachineGun12_7"}, // (the static M2's)
@@ -25390,9 +25397,10 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
                     addMuzzle("masterkey", *mk);
                 }
                 std::vector<MLODW::WriterLod> blendLods = GR::ToWeaponLods(mine, own);
-                // a pistol of one mesh (Yev's stock-model ones): lower LODs cut
-                // down from it (the engine casts the shadow from the LOD drawn)
-                if (std::string(plan.base) == PistolBase)
+                // a pistol of one mesh (Yev's stock-model ones), or the stock
+                // hunting rifle: lower LODs cut down from it (the engine casts
+                // the shadow from the LOD drawn)
+                if (std::string(plan.base) == PistolBase || std::string(plan.className) == "GR_HuntingRifle")
                 {
                     const fs::path work = staging.parent_path() / "blend";
                     size_t at = 1; // (after the full one, before the memory LOD)
@@ -30547,7 +30555,7 @@ void SetupMod(CLI::App& gr)
                              "\t\tgrVoices[]={\"tf1\"};\n"
                           << GRCameraOffset
                           // (the stock scoped hunting rifle, Yev 12-10, not the Kozlice)
-                          << "\t\tweapons[]={\"HuntingRifle\",\"GR_CZ75\",\"Throw\",\"Put\"};\n"
+                          << "\t\tweapons[]={\"GR_HuntingRifle\",\"GR_CZ75\",\"Throw\",\"Put\"};\n"
                              "\t\tmagazines[]={\"HuntingRifleMag\",\"HuntingRifleMag\",\"HuntingRifleMag\",\"HuntingRifleMag\","
                              "\"HuntingRifleMag\",\"HuntingRifleMag\",\"HuntingRifleMag\",\"HuntingRifleMag\","
                              "\"GR_CZ75\",\"GR_CZ75\"};\n\t\tcost=40000;\n\t};\n";
