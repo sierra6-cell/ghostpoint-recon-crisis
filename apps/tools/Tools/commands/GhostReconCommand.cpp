@@ -26082,8 +26082,10 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
                 for (const std::string& part : parts->second)
                 {
                     const bool attachment = part.rfind("att_", 0) == 0;
-                    if ((attachment && !(nightSight && part == "att_optic_anpvs4")) ||
-                        (part.find("suppressor") != std::string::npos && !suppressed))
+                    // (Yev's SD pistols' suppressor is an attachment part, att_muzzle_sd)
+                    const bool suppressor = part.find("suppressor") != std::string::npos || part == "att_muzzle_sd";
+                    if ((attachment && !(nightSight && part == "att_optic_anpvs4") && !(suppressed && suppressor)) ||
+                        (suppressor && !suppressed))
                     {
                         hidden.push_back(part);
                     }
