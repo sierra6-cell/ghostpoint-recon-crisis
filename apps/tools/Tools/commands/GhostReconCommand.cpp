@@ -5325,6 +5325,30 @@ void LowerInHand(GR::Model& model, bool points)
     }
 }
 
+// Where the right hand holds a rifle in a weapon .blend (Ghost Recon's frame:
+// x right, y to the muzzle, z up): the Grip empty Yev set on his M82A1, which
+// sits in the hand; across, the AKs' bore line.
+constexpr GR::Vec3 RifleHandSpot{-0.0098f, 0.0989f, -0.0094f};
+
+// A weapon .blend's model moved by `d`: its meshes, and its empties when `points`.
+void MoveModel(GR::Model& model, const GR::Vec3& d, bool points)
+{
+    for (auto& object : model.objects)
+    {
+        for (auto& p : object.positions)
+        {
+            p.x += d.x, p.y += d.y, p.z += d.z;
+        }
+    }
+    if (points)
+    {
+        for (auto& p : model.points)
+        {
+            p.position.x += d.x, p.position.y += d.y, p.position.z += d.z;
+        }
+    }
+}
+
 // The M60's rate of fire (rounds a minute; the M240's data is faster).
 constexpr float M60Rate = 550;
 
@@ -19877,6 +19901,8 @@ const ClassFamily ClassFamilies[] = {
     {"Muzzle", {{"", "None"}, {"s", "Suppressor"}}, {{"", "GR_MP5"}, {"s", "GR_MP5SD"}}},
     {"Muzzle", {{"", "None"}, {"s", "Suppressor"}}, {{"", "GR_M9"}, {"s", "GR_M9SD"}}},
     {"Muzzle", {{"", "None"}, {"s", "Suppressor"}}, {{"", "GR_M92FS"}, {"s", "GR_M92FSSD"}}},
+    // (Yev 12-11: one Glock with a suppressor to fit, not two)
+    {"Muzzle", {{"", "None"}, {"s", "Suppressor"}}, {{"", "GR_Glock17"}, {"s", "GR_Glock17SD"}}},
     {"Muzzle", {{"", "None"}, {"s", "Suppressor"}}, {{"", "GR_Uzi"}, {"s", "GR_UziSD"}}},
 };
 
@@ -25206,6 +25232,29 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
                 {
                     LowerInHand(mine, true);
                 }
+                // a rifle with a Grip empty (Yev's, 12-11: the 9A-91, VSS and SVD,
+                // left where the stock models had them, half a metre back): set
+                // in the hand by it
+                // (only these: the PKM's Grip marks its own frame's origin)
+                static const std::set<std::string> gripAligned = {"GR_9A91", "GR_VSS", "GR_SVD"};
+                GR::Vec3 toHand{0, 0, 0};
+                if (gripAligned.count(plan.className))
+                {
+                    for (const auto& e : mine.points)
+                    {
+                        if (Lower(e.name) == "grip")
+                        {
+                            toHand = {RifleHandSpot.x - e.position.x, RifleHandSpot.y - e.position.y,
+                                      RifleHandSpot.z - e.position.z};
+                        }
+                    }
+                    if (toHand.x != 0 || toHand.y != 0 || toHand.z != 0)
+                    {
+                        MoveModel(mine, toHand, true);
+                        std::cout << "  " << blend.filename().string() << ": set in the hand by its Grip, moved ("
+                                  << toHand.x << ", " << toHand.y << ", " << toHand.z << ")" << std::endl;
+                    }
+                }
                 // the textures: those of the Ghost Recon weapons the parts came
                 // from, as `gr obj` named them (<weapon>_<texture>.png), are the
                 // mod's (upscaled where the user has); any other image is converted
@@ -25448,6 +25497,7 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
                         {
                             LowerInHand(lowModel, false);
                         }
+                        MoveModel(lowModel, toHand, false);
                         lowModel.points = mine.points;
                         std::vector<MLODW::WriterLod> lowLods = GR::ToWeaponLods(lowModel, own);
                         lowLods[0].resolution = resolution;
