@@ -3477,6 +3477,14 @@ const SpecialState SpecialStates[] = {
     {"HandGunCrouchToCrouchDraw", "2901_tce_rfl_draw", true, false, false, 1},
     {"HandGunLyingToLying", "560_tpe_pst_hls", false, false, false, 1},
     {"HandGunLyingToLyingDraw", "530_tpe_rfl_drw", true, false, false, 1},
+    // the pistol's own stance changes (Yev 12-11: it snapped between them):
+    // Ghost Recon's pistol ones to and from prone; standing <-> kneeling has
+    // none, so the rifle one's legs with the pistol held ready (the stance it
+    // ends in)
+    {"HandGunStandToHandGunCrouch", "995_tts_u_c", false, false, true, 1, "415_tce_pst_rdy_c"},
+    {"HandGunCrouchToHandGunStand", "993_tts_c_u", false, false, true, 1, "162_tue_pst_rdy_c"},
+    {"HandGunCrouchToHandGunLying", "987_tts_c_p_pst", false, false, true, 1},
+    {"HandGunLyingToHandGunCrouch", "985_tts_p_c_pst", false, false, true, 1},
     // combat <-> safe: the rifle goes onto the back and comes off it
     {"CombatToStand", "169_tue_rfl_hls", true, false, false, 1},
     {"StandToCombat", "167_tue_rfl_draw", true, false, false, 1},
@@ -4602,11 +4610,9 @@ void AddHandGunMoves(std::vector<std::string>& lines)
             extra.push_back("\t\t\"" + b + "\",");
             extra.push_back("\t\t1,");
         };
-        // (rifle <-> pistol goes through the draw states added below)
-        pair("HandGunStand", "HandGunCrouch");
-        pair("HandGunCrouch", "HandGunStand");
-        pair("HandGunCrouch", "HandGunLying");
-        pair("HandGunLying", "HandGunCrouch");
+        // (rifle <-> pistol goes through the draw states added below, and the
+        // pistol's stances through their own changes: none listed now)
+        (void)pair;
         lines.insert(lines.begin() + at + 1, extra.begin(), extra.end());
     }
     // Interpolations: each stance's pistol states blend into each other.
@@ -4731,6 +4737,41 @@ void AddHandGunMoves(std::vector<std::string>& lines)
             draw(s.rifle, s.name, actions, true);
             draw(s.name, s.rifle, s.actions, false);
         }
+        // The pistol's stance changes (up and down between them), played through
+        // as the rifle's are (SpecialStates)
+        auto change = [&](const std::string& from, const std::string& to, bool lyingDown, bool gettingUp)
+        {
+            extra.push_back("\t\tclass " + from + "To" + to + ": Default");
+            extra.push_back("\t\t{");
+            extra.push_back("\t\t\tpreload=1;");
+            extra.push_back("\t\t\tactions=\"" + to + "Actions\";");
+            extra.push_back("\t\t\tfile=\"\";");
+            extra.push_back("\t\t\tspeed=-1;");
+            extra.push_back("\t\t\tlooped=0;");
+            extra.push_back("\t\t\tenableOptics=0;");
+            extra.push_back("\t\t\tshowHandGun=1;");
+            extra.push_back("\t\t\tconnectFrom[]={\"" + from + "\",0.5};");
+            extra.push_back("\t\t\tconnectTo[]={\"" + to + "\",0.5};");
+            extra.push_back(std::string("\t\t\tinterpolateTo[]={\"") + (lyingDown ? "LyingDying" : "CrouchDying") +
+                            "\",0.1};");
+            if (lyingDown || gettingUp)
+            {
+                extra.push_back("\t\t\tsoundEnabled=1;");
+                extra.push_back(std::string("\t\t\tsoundOverride=\"") + (lyingDown ? "laydown" : "standup") + "\";");
+                extra.push_back("\t\t\tsoundEdge1=0.1;");
+                extra.push_back("\t\t\tsoundEdge2=0.1;");
+                extra.push_back(lyingDown ? "\t\t\tonLandEnd=1;" : "\t\t\tonLandBeg=1;");
+            }
+            else
+            {
+                extra.push_back("\t\t\tsoundEnabled=0;");
+            }
+            extra.push_back("\t\t};");
+        };
+        change("HandGunStand", "HandGunCrouch", false, false);
+        change("HandGunCrouch", "HandGunStand", false, false);
+        change("HandGunCrouch", "HandGunLying", true, false);
+        change("HandGunLying", "HandGunCrouch", false, true);
         lines.insert(lines.begin() + close, extra.begin(), extra.end());
     }
     // Action maps, one per stance, on top of the rifle ones.
