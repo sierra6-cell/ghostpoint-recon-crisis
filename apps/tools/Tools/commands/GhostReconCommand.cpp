@@ -14518,7 +14518,10 @@ bool BuildEditedVehicle(const fs::path& cwaDir, const fs::path& data3d, const fs
                       << " % of its objects' points on the stock first LOD's at " << matched.x << " " << matched.y << " "
                       << matched.z << " (its box's middle " << firstCentre.x << " " << firstCentre.y << " "
                       << firstCentre.z << ")" << std::endl;
-            if (share >= 0.2f)
+            // (a static object keeps the stock one's middle, its place on the
+            // ground as it was: Yev's reworked sandbags (12-11) reach lower,
+            // rearranged, and matched elsewhere would have moved it a metre)
+            if (share >= 0.2f && !staticObject)
             {
                 firstCentre = matched;
             }
