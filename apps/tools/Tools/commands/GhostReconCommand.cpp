@@ -25707,7 +25707,11 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
                         for (const auto& o : mine.objects)
                         {
                             const std::string n = Lower(o.name);
-                            if (n.rfind("att_", 0) == 0)
+                            // (an SD pistol's suppressor shows, as on the model: 1445dad)
+                            const std::string cls = plan.className;
+                            const bool sd = n == "att_muzzle_sd" && cls.size() > 2 &&
+                                            cls.compare(cls.size() - 2, 2, "SD") == 0;
+                            if (n.rfind("att_", 0) == 0 && !sd)
                             {
                                 hidden.insert(n);
                             }
