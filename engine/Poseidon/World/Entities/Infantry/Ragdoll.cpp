@@ -663,7 +663,10 @@ std::shared_ptr<Ragdoll> Ragdoll::Create(const Skeleton* skeleton, LODShape* sha
                 if (d.SquareSize() > 1e-8f)
                 {
                     const float b0 = d.Normalized().DotProduct(f);
-                    r->_hipBackMin[leg] = std::max(-0.7f, std::min(-0.17f, b0 - 0.12f));
+                    // (only logged now: widened, Ibrahim's (his hips stand forward
+                    // of his spine) went to -0.61 and he folded; the civilian's
+                    // stayed -0.17 and his kick was something else)
+                    (void)b0;
                 }
             }
             if (std::getenv("GPDBG_RAGDOLL"))
