@@ -1201,6 +1201,20 @@ void Ragdoll::SelfCollide()
         _selfR[i] = std::min(r, std::max(_selfR[i], l));
         return _selfR[i];
     };
+    static const bool dbg = std::getenv("GPDBG_RAGDOLL") != nullptr;
+    auto note = [&](float depth)
+    {
+        if (!dbg || _age > 2.0f)
+        {
+            return;
+        }
+        const int i = pairIdx - 1;
+        if (int(_selfDepth.size()) <= i)
+        {
+            _selfDepth.resize(i + 1, 0.0f);
+        }
+        _selfDepth[i] = std::max(_selfDepth[i], depth);
+    };
     // the arms: elbows, forearms, wrists, hands against the torso and the head
     static const LimbPt arms[] = {{JElL, -1, 0.05f}, {JElL, JWrL, 0.045f}, {JWrL, -1, 0.04f}, {JHaL, -1, 0.04f},
                                   {JElR, -1, 0.05f}, {JElR, JWrR, 0.045f}, {JWrR, -1, 0.04f}, {JHaR, -1, 0.04f}};
@@ -1230,6 +1244,7 @@ void Ragdoll::SelfCollide()
         }
         const Vector3 n = d * (1.0f / l);
         const float depth = r - l;
+        note(depth);
         // (the limb most of the way, the body a little (bodyShare): an arm doesn't shove a man over)
         pushLimb(p, n * (depth * (1 - bodyShare)));
         const Vector3 back = n * (-depth * bodyShare);
@@ -1255,6 +1270,7 @@ void Ragdoll::SelfCollide()
         const float l = d.Size(), r = reach(0.1f + p.r, l);
         if (l < r && l > 1e-5f)
         {
+            note(r - l);
             pushLimb(p, d * ((r - l) / l * 0.8f));
             move(JHead, d * (-(r - l) / l * 0.2f));
         }
@@ -1275,12 +1291,41 @@ void Ragdoll::SelfCollide()
         const float dist = d.Size(), minD = reach(l.r + r.r, d.Size());
         if (dist < minD && dist > 1e-5f)
         {
+            note(minD - dist);
             const Vector3 v = d * ((minD - dist) / dist * 0.5f);
             pushLimb(r, v);
             pushLimb(l, -v);
         }
     }
     _selfInit = true;
+    if (dbg && !_selfLogged && _age > 2.0f)
+    {
+        // (pairs in order: each arm point (8) against the lower torso, the
+        // upper torso, the head; each leg point (8) against the lower and the
+        // upper torso; then the 4 leg-to-leg pairs)
+        _selfLogged = true;
+        std::string out;
+        for (int k = 0; k < 3; k++)
+        {
+            int best = -1;
+            for (int i = 0; i < int(_selfDepth.size()); i++)
+            {
+                if (_selfDepth[i] > 0.005f && (best < 0 || _selfDepth[i] > _selfDepth[best]))
+                {
+                    best = i;
+                }
+            }
+            if (best < 0)
+            {
+                break;
+            }
+            char buf[64];
+            snprintf(buf, sizeof(buf), " #%d %.3f m", best, _selfDepth[best]);
+            out += buf;
+            _selfDepth[best] = 0;
+        }
+        LOG_INFO(Physics, "Ragdoll: deepest self-collision pushes in the first 2 s:{}", out.empty() ? " none" : out);
+    }
 }
 
 bool Ragdoll::RifleDown() const
@@ -1698,6 +1743,36 @@ void Ragdoll::Step(float deltaT, const Matrix4& toWorld, const Matrix4Array* tar
                             _x[i] -= across * (1 - maxAcross / across.Size());
                         }
                     }
+                }
+            }
+        }
+        // (once he is down and let go, his knees and hips ease open: a body
+        // left kneeling folded over its knees, the knees held at the death
+        // pose's right angle, stayed so, rump up; Yev 12-10. Each ankle is
+        // eased away from its hip, the hip a little towards it, while the
+        // leg is folded, gently enough for the ground to stop it)
+        if (drive <= 0 && _age > 1.8f)
+        {
+            static const float ease = std::getenv("GHOSTPOINT_RAGDOLL_UNFOLD")
+                                          ? float(atof(std::getenv("GHOSTPOINT_RAGDOLL_UNFOLD")))
+                                          : 1.5f;
+            const bool lying = _x[JWaist].Y() < _ground[JWaist] + 0.45f;
+            if (ease > 0 && lying)
+            {
+                const int legs[2][3] = {{JHipL, JKnL, JAnL}, {JHipR, JKnR, JAnR}};
+                for (const auto& lg : legs)
+                {
+                    const float full = _bindJoint[lg[0]].Distance(_bindJoint[lg[1]]) +
+                                       _bindJoint[lg[1]].Distance(_bindJoint[lg[2]]);
+                    const Vector3 d = _x[lg[2]] - _x[lg[0]];
+                    const float l = d.Size();
+                    if (l < 1e-4f || l > full * 0.85f)
+                    {
+                        continue;
+                    }
+                    const Vector3 v = d * ((full * 0.85f - l) / l * std::min(1.0f, ease * h));
+                    _x[lg[2]] += v * 0.7f;
+                    _x[lg[0]] -= v * 0.3f;
                 }
             }
         }
