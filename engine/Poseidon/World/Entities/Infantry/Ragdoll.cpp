@@ -1681,6 +1681,23 @@ void Ragdoll::Step(float deltaT, const Matrix4& toWorld, const Matrix4Array* tar
                 const Vector3 rel = (_x[i] - _xp[i]) - hipV;
                 _x[i] -= rel * limbDamp;
             }
+            // (and no leg flung upwards faster than 1.5 m/s past his hips: a
+            // man falling on his back threw both legs straight up, Troska,
+            // Yev 12-10. GHOSTPOINT_RAGDOLL_KICK=<m/s>, 0 off)
+            static const float kick = std::getenv("GHOSTPOINT_RAGDOLL_KICK")
+                                          ? float(atof(std::getenv("GHOSTPOINT_RAGDOLL_KICK")))
+                                          : 1.5f;
+            if (kick > 0)
+            {
+                for (int i : {JKnL, JAnL, JToL, JKnR, JAnR, JToR})
+                {
+                    const float up = (_x[i] - _xp[i]).Y() - hipV.Y();
+                    if (up > kick * h)
+                    {
+                        _x[i][1] -= up - kick * h;
+                    }
+                }
+            }
             for (int i : {JElL, JWrL, JHaL, JElR, JWrR, JHaR, JHead, JHeadTop})
             {
                 const Vector3 rel = (_x[i] - _xp[i]) - chestV;
@@ -1756,7 +1773,10 @@ void Ragdoll::Step(float deltaT, const Matrix4& toWorld, const Matrix4Array* tar
             static const float ease = std::getenv("GHOSTPOINT_RAGDOLL_UNFOLD")
                                           ? float(atof(std::getenv("GHOSTPOINT_RAGDOLL_UNFOLD")))
                                           : 1.5f;
-            const bool lying = _x[JWaist].Y() < _ground[JWaist] + 0.45f;
+            // (lying, or knelt folded over his knees: the hips can be half a
+            // metre up with the chest and head on the ground)
+            const bool lying = _x[JWaist].Y() < _ground[JWaist] + 0.45f ||
+                               (_x[JChest].Y() < _ground[JChest] + 0.4f && _x[JWaist].Y() < _ground[JWaist] + 0.8f);
             if (ease > 0 && lying)
             {
                 const int legs[2][3] = {{JHipL, JKnL, JAnL}, {JHipR, JKnR, JAnR}};
