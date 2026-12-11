@@ -2371,10 +2371,17 @@ void Draw()
             {
                 rightW = g.side == Side::Right ? std::max(rightW, g.w + 40) : rightW;
             }
-            const float picW = areaW - rightW;
+            float picW = areaW - rightW;
             const Icon& icon = IconOf(weapon);
             const float aspect = icon.width > 0 ? float(icon.height) / icon.width : 0.35f;
-            const float picH = picW * aspect;
+            float picH = picW * aspect;
+            // (a pistol's picture is nearly square: at the window's width it
+            // was taller than the screen, Yev 12-11; no taller than 40% of it)
+            if (const float maxPicH = io.DisplaySize.y * 0.4f; picH > maxPicH)
+            {
+                picH = maxPicH;
+                picW = picH / aspect;
+            }
             // lanes above and below: each group over (under) its part, moved
             // out a lane where it would cover another
             int lanes[2] = {0, 0};

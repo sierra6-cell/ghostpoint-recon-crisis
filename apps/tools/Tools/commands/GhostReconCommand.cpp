@@ -3477,6 +3477,14 @@ const SpecialState SpecialStates[] = {
     {"HandGunCrouchToCrouchDraw", "2901_tce_rfl_draw", true, false, false, 1},
     {"HandGunLyingToLying", "560_tpe_pst_hls", false, false, false, 1},
     {"HandGunLyingToLyingDraw", "530_tpe_rfl_drw", true, false, false, 1},
+    // the pistol's own stance changes (Yev 12-11: it snapped between them):
+    // Ghost Recon's pistol ones to and from prone; standing <-> kneeling has
+    // none, so the rifle one's legs with the pistol held ready (the stance it
+    // ends in)
+    {"HandGunStandToHandGunCrouch", "995_tts_u_c", false, false, true, 1, "415_tce_pst_rdy_c"},
+    {"HandGunCrouchToHandGunStand", "993_tts_c_u", false, false, true, 1, "162_tue_pst_rdy_c"},
+    {"HandGunCrouchToHandGunLying", "987_tts_c_p_pst", false, false, true, 1},
+    {"HandGunLyingToHandGunCrouch", "985_tts_p_c_pst", false, false, true, 1},
     // combat <-> safe: the rifle goes onto the back and comes off it
     {"CombatToStand", "169_tue_rfl_hls", true, false, false, 1},
     {"StandToCombat", "167_tue_rfl_draw", true, false, false, 1},
@@ -4602,11 +4610,9 @@ void AddHandGunMoves(std::vector<std::string>& lines)
             extra.push_back("\t\t\"" + b + "\",");
             extra.push_back("\t\t1,");
         };
-        // (rifle <-> pistol goes through the draw states added below)
-        pair("HandGunStand", "HandGunCrouch");
-        pair("HandGunCrouch", "HandGunStand");
-        pair("HandGunCrouch", "HandGunLying");
-        pair("HandGunLying", "HandGunCrouch");
+        // (rifle <-> pistol goes through the draw states added below, and the
+        // pistol's stances through their own changes: none listed now)
+        (void)pair;
         lines.insert(lines.begin() + at + 1, extra.begin(), extra.end());
     }
     // Interpolations: each stance's pistol states blend into each other.
@@ -4731,6 +4737,41 @@ void AddHandGunMoves(std::vector<std::string>& lines)
             draw(s.rifle, s.name, actions, true);
             draw(s.name, s.rifle, s.actions, false);
         }
+        // The pistol's stance changes (up and down between them), played through
+        // as the rifle's are (SpecialStates)
+        auto change = [&](const std::string& from, const std::string& to, bool lyingDown, bool gettingUp)
+        {
+            extra.push_back("\t\tclass " + from + "To" + to + ": Default");
+            extra.push_back("\t\t{");
+            extra.push_back("\t\t\tpreload=1;");
+            extra.push_back("\t\t\tactions=\"" + to + "Actions\";");
+            extra.push_back("\t\t\tfile=\"\";");
+            extra.push_back("\t\t\tspeed=-1;");
+            extra.push_back("\t\t\tlooped=0;");
+            extra.push_back("\t\t\tenableOptics=0;");
+            extra.push_back("\t\t\tshowHandGun=1;");
+            extra.push_back("\t\t\tconnectFrom[]={\"" + from + "\",0.5};");
+            extra.push_back("\t\t\tconnectTo[]={\"" + to + "\",0.5};");
+            extra.push_back(std::string("\t\t\tinterpolateTo[]={\"") + (lyingDown ? "LyingDying" : "CrouchDying") +
+                            "\",0.1};");
+            if (lyingDown || gettingUp)
+            {
+                extra.push_back("\t\t\tsoundEnabled=1;");
+                extra.push_back(std::string("\t\t\tsoundOverride=\"") + (lyingDown ? "laydown" : "standup") + "\";");
+                extra.push_back("\t\t\tsoundEdge1=0.1;");
+                extra.push_back("\t\t\tsoundEdge2=0.1;");
+                extra.push_back(lyingDown ? "\t\t\tonLandEnd=1;" : "\t\t\tonLandBeg=1;");
+            }
+            else
+            {
+                extra.push_back("\t\t\tsoundEnabled=0;");
+            }
+            extra.push_back("\t\t};");
+        };
+        change("HandGunStand", "HandGunCrouch", false, false);
+        change("HandGunCrouch", "HandGunStand", false, false);
+        change("HandGunCrouch", "HandGunLying", true, false);
+        change("HandGunLying", "HandGunCrouch", false, true);
         lines.insert(lines.begin() + close, extra.begin(), extra.end());
     }
     // Action maps, one per stance, on top of the rifle ones.
@@ -5321,6 +5362,30 @@ void LowerInHand(GR::Model& model, bool points)
         for (auto& p : model.points)
         {
             p.position.z -= PistolGripDrop;
+        }
+    }
+}
+
+// Where the right hand holds a rifle in a weapon .blend (Ghost Recon's frame:
+// x right, y to the muzzle, z up): the Grip empty Yev set on his M82A1, which
+// sits in the hand; across, the AKs' bore line.
+constexpr GR::Vec3 RifleHandSpot{-0.0098f, 0.0989f, -0.0094f};
+
+// A weapon .blend's model moved by `d`: its meshes, and its empties when `points`.
+void MoveModel(GR::Model& model, const GR::Vec3& d, bool points)
+{
+    for (auto& object : model.objects)
+    {
+        for (auto& p : object.positions)
+        {
+            p.x += d.x, p.y += d.y, p.z += d.z;
+        }
+    }
+    if (points)
+    {
+        for (auto& p : model.points)
+        {
+            p.position.x += d.x, p.position.y += d.y, p.position.z += d.z;
         }
     }
 }
@@ -19880,6 +19945,8 @@ const ClassFamily ClassFamilies[] = {
     {"Muzzle", {{"", "None"}, {"s", "Suppressor"}}, {{"", "GR_MP5"}, {"s", "GR_MP5SD"}}},
     {"Muzzle", {{"", "None"}, {"s", "Suppressor"}}, {{"", "GR_M9"}, {"s", "GR_M9SD"}}},
     {"Muzzle", {{"", "None"}, {"s", "Suppressor"}}, {{"", "GR_M92FS"}, {"s", "GR_M92FSSD"}}},
+    // (Yev 12-11: one Glock with a suppressor to fit, not two)
+    {"Muzzle", {{"", "None"}, {"s", "Suppressor"}}, {{"", "GR_Glock17"}, {"s", "GR_Glock17SD"}}},
     {"Muzzle", {{"", "None"}, {"s", "Suppressor"}}, {{"", "GR_Uzi"}, {"s", "GR_UziSD"}}},
 };
 
@@ -25216,6 +25283,29 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
                 {
                     LowerInHand(mine, true);
                 }
+                // a rifle with a Grip empty (Yev's, 12-11: the 9A-91, VSS and SVD,
+                // left where the stock models had them, half a metre back): set
+                // in the hand by it
+                // (only these: the PKM's Grip marks its own frame's origin)
+                static const std::set<std::string> gripAligned = {"GR_9A91", "GR_VSS", "GR_SVD"};
+                GR::Vec3 toHand{0, 0, 0};
+                if (gripAligned.count(plan.className))
+                {
+                    for (const auto& e : mine.points)
+                    {
+                        if (Lower(e.name) == "grip")
+                        {
+                            toHand = {RifleHandSpot.x - e.position.x, RifleHandSpot.y - e.position.y,
+                                      RifleHandSpot.z - e.position.z};
+                        }
+                    }
+                    if (toHand.x != 0 || toHand.y != 0 || toHand.z != 0)
+                    {
+                        MoveModel(mine, toHand, true);
+                        std::cout << "  " << blend.filename().string() << ": set in the hand by its Grip, moved ("
+                                  << toHand.x << ", " << toHand.y << ", " << toHand.z << ")" << std::endl;
+                    }
+                }
                 // the textures: those of the Ghost Recon weapons the parts came
                 // from, as `gr obj` named them (<weapon>_<texture>.png), are the
                 // mod's (upscaled where the user has); any other image is converted
@@ -25458,6 +25548,7 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
                         {
                             LowerInHand(lowModel, false);
                         }
+                        MoveModel(lowModel, toHand, false);
                         lowModel.points = mine.points;
                         std::vector<MLODW::WriterLod> lowLods = GR::ToWeaponLods(lowModel, own);
                         lowLods[0].resolution = resolution;
