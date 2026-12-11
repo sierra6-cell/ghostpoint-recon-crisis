@@ -1627,7 +1627,15 @@ void Ragdoll::Step(float deltaT, const Matrix4& toWorld, const Matrix4Array* tar
             // back; the arms between)
             const bool down = _x[JWaist].Y() < _ground[JWaist] + _radius[JWaist] + 0.12f ||
                               Mid(-1).Y() < std::min(_ground[JHipL], _ground[JHipR]) + _radius[JHipL] + 0.12f;
-            const float legs = down ? 0.0f : 0.3f;
+            // (nor while his body tips past about 45 degrees: held to the
+            // pelvis, the legs swung up with it as he went over backwards, and
+            // a man falling on his back threw both legs straight up, Troska,
+            // Yev 12-10)
+            Vector3 pelvisUp = _x[JWaist] - Mid(-1);
+            const float pl = pelvisUp.Size();
+            const float upright = pl > 1e-4f ? pelvisUp.Y() / pl : 1.0f;
+            const float tilt = std::clamp((upright - 0.55f) / 0.25f, 0.0f, 1.0f);
+            const float legs = down ? 0.0f : 0.3f * tilt;
             for (int i : lowerBody)
             {
                 const float w = i == JChest ? 1.0f : legs;
