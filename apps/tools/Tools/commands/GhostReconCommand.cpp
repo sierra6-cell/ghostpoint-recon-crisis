@@ -5300,6 +5300,31 @@ for ob in list(bpy.data.objects):
 bpy.ops.wm.save_as_mainfile(filepath=out, relative_remap=False, copy=True)
 )PY";
 
+// How much lower Yev's stock-model pistols sit in the hand than their Grip
+// points put them (metres; the grip check of 12-11, an AI soldier holding
+// each two-handed: about 1-2 cm too high).
+constexpr float PistolGripDrop = 0.015f;
+
+// A pistol's .blend model moved down by PistolGripDrop: its meshes, and its
+// empties (muzzle, ejection) with them when `points`.
+void LowerInHand(GR::Model& model, bool points)
+{
+    for (auto& object : model.objects)
+    {
+        for (auto& p : object.positions)
+        {
+            p.z -= PistolGripDrop;
+        }
+    }
+    if (points)
+    {
+        for (auto& p : model.points)
+        {
+            p.position.z -= PistolGripDrop;
+        }
+    }
+}
+
 // The M60's rate of fire (rounds a minute; the M240's data is faster).
 constexpr float M60Rate = 550;
 
@@ -25183,6 +25208,14 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
             {
                 std::vector<std::pair<std::string, std::string>> images;
                 GR::Model mine = ReadBlend(blend, staging.parent_path() / "blend", images);
+                // Yev's stock-model pistols sit lower in the hand than their
+                // Grip points put them (the grip check, 12-11: the slide rode
+                // on the fists, the trigger guard at the knuckles)
+                const bool lowerInHand = std::string(plan.base) == PistolBase;
+                if (lowerInHand)
+                {
+                    LowerInHand(mine, true);
+                }
                 // the textures: those of the Ghost Recon weapons the parts came
                 // from, as `gr obj` named them (<weapon>_<texture>.png), are the
                 // mod's (upscaled where the user has); any other image is converted
@@ -25421,6 +25454,10 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
                         RunBlender(blend, DecimateScript, "decimate.py", {low.string(), std::to_string(ratio)}, work);
                         std::vector<std::pair<std::string, std::string>> lowImages;
                         GR::Model lowModel = ReadBlend(low, work, lowImages);
+                        if (lowerInHand)
+                        {
+                            LowerInHand(lowModel, false);
+                        }
                         lowModel.points = mine.points;
                         std::vector<MLODW::WriterLod> lowLods = GR::ToWeaponLods(lowModel, own);
                         lowLods[0].resolution = resolution;
