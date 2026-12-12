@@ -378,6 +378,21 @@ constexpr float Reach = 0.22f, Down = 0.42f, Swap = 0.58f, In = 0.76f;
 constexpr float Drop = 0.12f; // metres down, clear of the well
 } // namespace MagFlip
 
+// The magazine in his left hand in the rifles' reload (Yev 12-12): when, of the
+// animation, he has hold of the old one, has put it away, has the new one out
+// and has it in the well. Read off the animations, standing, kneeling, prone.
+namespace MagReload
+{
+struct Times
+{
+    float grab, away, out, in;
+};
+constexpr Times Of[3] = {{0.24f, 0.40f, 0.45f, 0.61f}, {0.24f, 0.37f, 0.42f, 0.60f}, {0.105f, 0.25f, 0.29f, 0.485f}};
+// the hand led onto the magazine over `Lead` and let go over `Let`; the
+// magazine straight out of the well (and in) over `Straight`, `Drop` metres
+constexpr float Lead = 0.07f, Let = 0.08f, Straight = 0.04f, Drop = 0.09f;
+} // namespace MagReload
+
 // The left arm's bones and joints (the model as made), and how the hand is
 // turned as it puts a magazine in, on the gun's bone: for the double magazine's
 // flip.
@@ -759,6 +774,8 @@ class Man : public Person
     int _gestureStance;
     float _gestureTime; // 0..1
     float _gestureElapsed = 0; // seconds since it (or the one it follows) began
+    // the magazine as his left hand has it, on the gun's bone (LeftArmReload)
+    mutable Matrix4 _magazineHeld = MIdentity;
     // the move to go to as the gesture ends (binoculars: he walks until they are up)
     MoveId _switchPending = MoveIdNone;
     Ref<ActionContextBase> _gestureContext;
@@ -1129,6 +1146,19 @@ class Man : public Person
     bool FlipDoubleMagazine(int slot, int magazine);
     Vector3 MagazineFlipOffset(const WeaponType* weapon) const;
     void LeftArmFlip(Matrix4Array& matrix) const;
+    // The magazine changed by hand: the weapon whose magazine his left hand takes
+    // out and puts in, in the reload under way (null: none), his hand led onto it
+    // (matrix: the bones, the reload's in them), and how far the hand has it out
+    // of its place, in the weapon model's frame.
+    const WeaponType* MagazineHandled() const;
+    void LeftArmReload(Matrix4Array& matrix) const;
+    Matrix4 MagazineInHand(const WeaponType* weapon) const;
+    // the weapon model's frame to the gun's bone's
+    Matrix4 WeaponOnGun(const WeaponType* weapon) const;
+    // the left hand on the gun's bone, holding the magazine, `moved` out of its place
+    Matrix4 MagazineGrip(const LeftArmRig& arm, const WeaponType* weapon, const Vector3& moved) const;
+    // the hand brought `weight` of the way to `hold`, the arm bent to it
+    void ReachLeftArm(const LeftArmRig& arm, Matrix4Array& matrix, const Matrix4& hold, float weight) const;
     void SimulateGesture(float deltaT);
     const GestureInfo* ActiveGesture() const;
     // Bone matrices of the current move (primary/secondary blend) with the

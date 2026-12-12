@@ -69,6 +69,15 @@ WeaponType::PartState Man::PartStateOf(const WeaponType* weapon) const
         if (_gestureContext && _gestureContext->function == MFReload && ownMuzzle)
         {
             state.reloadPhase = std::clamp(_gestureTime, 0.0f, 1.0f);
+            // (the magazine in his hand but while it is at the pouch; the new
+            // one of a double magazine the first way round)
+            if (MagazineHandled() == weapon)
+            {
+                const MagReload::Times& at = MagReload::Of[std::clamp(_gestureStance, 0, 2)];
+                state.magazineByHand = true;
+                state.magazineAway = _gestureTime >= at.away && _gestureTime < at.out;
+                state.magazineFlipped = state.magazineFlipped && _gestureTime < at.away;
+            }
         }
         // another weapon's magazine in it (the weapon's own is its muzzle's first)
         state.foreignMagazine = slot._magazine && slot._muzzle->_magazines.Size() > 0 &&
@@ -601,11 +610,8 @@ void Man::DrawProxies(int level, ClipFlags clipFlags, const Matrix4& transform, 
         {
             const float sinceShot = weapon == _lastBulletWeapon ? Glob.uiTime - _lastBulletTime : -1.0f;
             weapon->KickBarrel(pshape, pLevel, sinceShot);
-            // (a double magazine in his hand, being turned over)
-            if (weapon->_doubleMagazine)
-            {
-                weapon->ShiftMagazine(pshape, pLevel, MagazineFlipOffset(weapon));
-            }
+            // (its magazine in his hand: being changed, or a double one turned over)
+            weapon->ShiftMagazine(pshape, pLevel, MagazineInHand(weapon));
             // (and a belt pulled into it)
             weapon->ShiftBelt(pshape, pLevel, sinceShot);
         }
@@ -2114,6 +2120,10 @@ void Man::PrepareMoveMatrices(Matrix4Array& matrix) const
         const float f = info.factor * weight;
         const Matrix4 layered = rebase * layer[bone];
         matrix[bone] = f >= 0.999f ? layered : matrix[bone] * (1 - f) + layered * f;
+    }
+    if (_gestureAction == ManActReloadMagazine)
+    {
+        LeftArmReload(matrix);
     }
 }
 

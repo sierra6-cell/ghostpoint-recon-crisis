@@ -90,11 +90,22 @@ item. An AED and oxygen belong in the ambulance, not the bag.
 Each step can be played on its own. Steps 1 and 2 are the biggest; 3 is the
 riskiest, since AI leaving its position to help can lose a fight.
 
-## For Yev to decide before step 1
+## Decided (Yev, 12 Dec 2026)
 
-- Does the same go for enemy soldiers? (Simplest first version: only his side.)
-- Can the player himself be incapacitated and saved by his squad?
-- How long should a typical casualty last: the times above, or shorter?
+- Enemies: not incapacitated for now; they die as today.
+- The player: when he goes down he switches to another man, as he does now, and
+  can treat his old body as a casualty.
+- The radio says a man is injured, not down, while he is only incapacitated:
+  "Damn, 2, injured". Every stock voice already has the word recorded
+  (`injured.wss`, the word `Injured`), next to `isdown.wss`, and a sentence
+  "2, injured" (`SentHealthCritical`). So: a new sentence `SentUnitInjured` with
+  the three versions of `SentUnitKilled` (plain, "Damn", "Oh no"), `IsDown`
+  replaced by `Injured`, sent by `RadioMessageUnitKilled` when the man is alive.
+  "Is injured" needs the "is" cut from `isdown.wss`; to be tried by ear.
+  Ghost Recon's own `wounded_team` lines (three a voice) are there as well.
+  If he dies later, the usual "is down" follows.
+
+Still open: how long a typical casualty lasts (the times above, or shorter).
 
 ## Reference
 

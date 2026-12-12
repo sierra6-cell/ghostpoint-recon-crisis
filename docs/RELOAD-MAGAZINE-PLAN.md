@@ -1,50 +1,34 @@
-# The magazine in the left hand during a reload: plan (12 Dec 2026)
+# The magazine in the left hand during a reload (12 Dec 2026)
 
 Yev's idea: the magazine stays on the gun until the left hand reaches it, then
 it moves with the hand; a new one comes back in the hand, and goes onto the gun.
+Built 12 Dec 2026, checked in rendered pictures, not yet seen in the game. It
+needs the exe only.
 
-## What there is to build on
+## How it works
 
-Batch A's double-magazine flip already does the hard part: the weapon's magazine
-part is moved on its own (`WeaponType::ShiftMagazine`), and the left hand is
-placed on it from the magazine's real position in each weapon's model
-(`MagazineFoot`). No model work is needed for weapons whose magazine is already
-a part of its own.
+Three reload animations serve every rifle: standing, kneeling, prone. Their times
+(`MagReload::Of` in `SoldierOld.hpp`, share of the animation):
 
-There are only three rifle reload animations in use, one each for standing,
-kneeling and prone, whatever the weapon. So the timings are set per stance, not
-per weapon. Read off the animation files (the left hand's place relative to the
-gun, share of the animation):
+| | Has hold of the old one | Old one away | New one out | In the well |
+| --- | --- | --- | --- | --- |
+| Standing | 0.24 | 0.40 | 0.45 | 0.61 |
+| Kneeling | 0.24 | 0.37 | 0.42 | 0.60 |
+| Prone | 0.105 | 0.25 | 0.29 | 0.485 |
 
-| | Hand on the old magazine | At the pouch | New one in the well |
-| --- | --- | --- | --- |
-| Standing (5 s) | 0.25 | 0.35 to 0.50 | 0.61 |
-| Kneeling | about 0.25 | 0.36 to 0.47 | about 0.60 |
-| Prone | about 0.11 | 0.25 to 0.30 | about 0.46 |
+In the animations the hand only comes near the magazine. So
+(`Man::LeftArmReload`, `SoldierOldGesture.cpp`) the left arm is bent to bring the
+hand onto the magazine where this weapon has it, taking it straight down out of
+the well, and again putting the new one in. In between, the hand goes as animated
+and the magazine goes with it, fixed to the hand. No weapon has numbers of its own.
 
-The standing row is close; kneeling and prone want a look at the pictures.
-The pistol's three reloads need the same reading, in the same way.
+Every weapon whose model has its own magazine part does this, for the player and
+the AI. A double magazine does it on the reload that changes the pair: the old
+pair comes out the way it was, the new one goes in the first way round.
 
-## How it would work
+## Not covered
 
-1. Until the hand is on the old magazine: it stays on the gun.
-2. From there to the pouch: the gun's magazine is off, and the same part is drawn
-   in the left hand, fixed to the hand as it was when the hand took it.
-3. At the pouch: nothing in the hand.
-4. From the pouch to the well: the new magazine is drawn in the hand, placed so
-   that it arrives exactly in the well.
-5. From then on: on the gun again.
-
-Because the magazine's place in the hand is taken from the animation at the
-moment of contact, it cannot jump when it leaves the gun or goes in.
-
-## Work
-
-- Engine: draw the magazine part alone at the hand, the five stages, the timings
-  in the config: about a day.
-- Timings for six animations, checked in rendered pictures: half a day.
-- Hand-tuning per weapon: a small offset for those whose magazine is far from the
-  M4's place (9A-91, Uzi, AS Val / VSS, M14): a couple of hours.
-- Left as they are: belts (M249, M240, M60, PKM), the M24, shotgun and grenade
-  launchers. Each needs its own idea.
-- It needs the exe, and one gr mod rebuild for the timings.
+- The pistols and the Uzi: their models have no separate magazine. With a part
+  named `magazine` in the .blend, the Uzi works as the rifles do; the pistols
+  then need their own three animations timed the same way.
+- Belts, the M24, the shotgun, the launchers: as before.

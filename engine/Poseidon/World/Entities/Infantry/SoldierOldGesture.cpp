@@ -232,26 +232,35 @@ void Man::LeftArmFlip(Matrix4Array& matrix) const
     }
     // the magazines' way, from the weapon model's frame to the gun's bone's
     const WeaponType* weapon = GetMagazineSlot(_currentWeapon)._weapon;
-    Vector3 moved = MagazineFlipOffset(weapon);
-    if (weapon && t >= MagFlip::Swap)
-    {
-        moved += weapon->DoubleMagazineStep(); // (the hand goes on with the pair it moved over)
-    }
     if (!weapon || !weapon->_model)
     {
         return;
     }
-    constexpr float PalmAlong = 0.08f, PalmThick = 0.045f, GripAboveFoot = 0.035f;
+    Vector3 moved = MagazineFlipOffset(weapon);
+    if (t >= MagFlip::Swap)
+    {
+        moved += weapon->DoubleMagazineStep(); // (the hand goes on with the pair it moved over)
+    }
+    ReachLeftArm(arm, matrix, matrix[arm.gun] * MagazineGrip(arm, weapon, moved), weight);
+}
+
+Matrix4 Man::WeaponOnGun(const WeaponType* weapon) const
+{
     const ProxyObject& proxy = _shape->MemoryLevel()->Proxy(Type()->_priWeaponIndex);
-    Vector3 magazine = weapon->MagazineFoot() + Vector3(0, GripAboveFoot, 0) + moved;
-    magazine = HandForward(weapon->_model).FastTransform(magazine);
+    Matrix4 on = proxy.obj->Transform();
+    on.SetPosition(on.FastTransform(proxy.obj->GetShape()->BoundingCenter()));
     if (weapon->_model->Remarks() & REM_REVERSED)
     {
-        magazine = Vector3(-magazine.X(), magazine.Y(), -magazine.Z());
+        on = on * Matrix4(MScale, -1, +1, -1);
     }
-    Matrix4 inHand = proxy.obj->Transform();
-    inHand.SetPosition(inHand.FastTransform(proxy.obj->GetShape()->BoundingCenter()));
-    magazine = inHand.FastTransform(magazine);
+    return on * HandForward(weapon->_model);
+}
+
+Matrix4 Man::MagazineGrip(const LeftArmRig& arm, const WeaponType* weapon, const Vector3& moved) const
+{
+    constexpr float PalmAlong = 0.08f, PalmThick = 0.045f, GripAboveFoot = 0.035f;
+    const Vector3 magazine =
+        WeaponOnGun(weapon).FastTransform(weapon->MagazineFoot() + Vector3(0, GripAboveFoot, 0) + moved);
     // the hand turned as in the reload, its palm (under the hand with the arm
     // out to the side, as the model is made) against the magazines' side, just
     // above their foot
@@ -259,9 +268,73 @@ void Man::LeftArmFlip(Matrix4Array& matrix) const
     Matrix4 onGun = arm.hold;
     onGun.SetPosition(VZero);
     onGun.SetPosition(magazine - fingers * PalmAlong - palm * PalmThick - onGun.Rotate(arm.wrist));
+    return onGun;
+}
 
+const WeaponType* Man::MagazineHandled() const
+{
+    if (_gestureAction != ManActReloadMagazine || !_gestureContext || _gestureContext->function != MFReload ||
+        _currentWeapon < 0 || _currentWeapon >= NMagazineSlots() || Type()->_priWeaponIndex < 0)
+    {
+        return nullptr;
+    }
+    // (the weapon's own magazine, one that is a part of its model)
+    const MagazineSlot& slot = GetMagazineSlot(_currentWeapon);
+    const WeaponType* weapon = slot._weapon;
+    return weapon && weapon->_model && weapon->_muzzles.Size() > 0 && slot._muzzle == weapon->_muzzles[0] &&
+                   !weapon->LoadSequence() && weapon->HasMagazinePart()
+               ? weapon
+               : nullptr;
+}
+
+// Over the reload's own animation, whose hand only comes near: the hand brought
+// onto the magazine this weapon has, where it has it, as he takes the old one
+// out and as he puts the new one in. Between the two it goes as animated, and
+// the magazine with it.
+void Man::LeftArmReload(Matrix4Array& matrix) const
+{
+    _magazineHeld = MIdentity;
+    const WeaponType* weapon = MagazineHandled();
+    const LeftArmRig& arm = Type()->_moveType->GetLeftArm();
+    if (!weapon || !arm.valid || matrix.Size() <= std::max({arm.bicep, arm.forearm, arm.hand, arm.gun}))
+    {
+        return;
+    }
+    using namespace MagReload;
+    const Times& at = Of[std::clamp(_gestureStance, 0, 2)];
+    const float t = _gestureTime;
+    const bool old = t < (at.away + at.out) / 2;
+    const float weight =
+        old ? SmoothStep(at.grab - Lead, at.grab, t) * (1 - SmoothStep(at.grab + Straight, at.grab + Straight + Let, t))
+            : SmoothStep(at.in - Straight - Lead, at.in - Straight, t) * (1 - SmoothStep(at.in, at.in + Let, t));
+    const float out = old ? SmoothStep(at.grab, at.grab + Straight, t) : 1 - SmoothStep(at.in - Straight, at.in, t);
+    // (a double magazine's second one in: from where that is)
+    const Vector3 place = old && _doubleMagFlipped ? weapon->DoubleMagazineStep() : VZero;
+    if (weight > 0.001f)
+    {
+        ReachLeftArm(arm, matrix, matrix[arm.gun] * MagazineGrip(arm, weapon, place + Vector3(0, -Drop * out, 0)),
+                     weight);
+    }
+    if (t >= at.grab && t < at.in)
+    {
+        _magazineHeld = matrix[arm.gun].InverseGeneral() * matrix[arm.hand] *
+                        MagazineGrip(arm, weapon, place).InverseGeneral();
+    }
+}
+
+Matrix4 Man::MagazineInHand(const WeaponType* weapon) const
+{
+    if (weapon && weapon == MagazineHandled())
+    {
+        const Matrix4 on = WeaponOnGun(weapon);
+        return on.InverseGeneral() * _magazineHeld * on;
+    }
+    return Matrix4(MTranslation, MagazineFlipOffset(weapon));
+}
+
+void Man::ReachLeftArm(const LeftArmRig& arm, Matrix4Array& matrix, const Matrix4& hold, float weight) const
+{
     const Matrix4 held = matrix[arm.hand];
-    const Matrix4 hold = matrix[arm.gun] * onGun;
     Matrix4 hand = held;
     hand.SetUpAndDirection((held.DirectionUp() * (1 - weight) + hold.DirectionUp() * weight).Normalized(),
                            (held.Direction() * (1 - weight) + hold.Direction() * weight).Normalized());
