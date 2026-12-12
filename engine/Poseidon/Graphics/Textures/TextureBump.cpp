@@ -166,7 +166,7 @@ float MetalForTexture(std::string_view textureName, bool hasAlpha)
         return 0;
     }
     // (rifle and scope covers are cloth, not metal, Yev 12-12)
-    if (HasAny(name, {"cover", "ghillie", "cloth", "fabric", "latka", "wrap"}) && !HasAny(name, {"dustcover", "dust_cover"}))
+    if (HasAny(name, {"cover", "ghillie", "cloth", "fabric", "latka", "wrap", "_camo"}) && !HasAny(name, {"dustcover", "dust_cover"}))
     {
         return 0;
     }
