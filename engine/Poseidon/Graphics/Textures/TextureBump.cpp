@@ -161,7 +161,7 @@ float MetalForTexture(std::string_view textureName, bool hasAlpha)
             return 0;
         }
     }
-    if (HasAny(name, {"sight", "optic", "zamer", "reticle", "scop", "icon", "ikon", "znak", "decal"}))
+    if (HasAny(name, {"sight", "optic", "zamer", "reticle", "scop", "icon", "ikon", "znak", "decal", "zasleh", "_pic"}))
     {
         return 0;
     }
