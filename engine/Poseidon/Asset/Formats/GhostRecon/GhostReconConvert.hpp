@@ -105,6 +105,17 @@ WeaponPoints EstimateWeaponPoints(const Model& weapon, float scale = 1);
 // behind the receiver), plus Ghost Recon's own attachment points.
 std::vector<MLOD::WriterLod> ToWeaponLods(const Model& weapon, ConvertOptions options);
 
+// How much of these objects' surface is shaded as if it faced elsewhere: the
+// share (0..1, by area) whose corner normals lie more than 60 degrees off their
+// face. A low-poly model smooth-shaded all over (a box's sides rounded into each
+// other) has a lot of it and looks dull and blotched; a well-shaded one a few %.
+float MisshadedShare(const std::vector<const GeometryObject*>& objects);
+
+// Shades an object again, its edges sharper than `degrees` kept sharp: each
+// corner's normal is the mean (by area and angle) of the faces around its point
+// reached without crossing such an edge. Positions, faces and UVs stay as they are.
+void SplitNormalsAtEdges(GeometryObject& object, float degrees);
+
 // 3x4 affine transform: columns aside (x), up (y), dir (z), then position.
 struct Affine
 {

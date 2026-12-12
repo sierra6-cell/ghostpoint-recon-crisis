@@ -1785,6 +1785,45 @@ for line in open(src, encoding="utf-8").read().splitlines():
 bpy.ops.wm.save_mainfile()
 )PY";
 
+// A weapon whose flat sides are smooth-shaded into each other looks dull and
+// blotched in the game (Yev 12-12: the 9A-91 and SR-25, 51 and 24 % of their
+// bodies shaded as if facing elsewhere; the good ones 0 to 6 %, the M16 14): its
+// edges made sharp, on the mesh read in only, never in the user's .blend. The
+// body alone: the attachments are the same ones the other weapons have.
+constexpr float DullWeaponShare = 0.15f;
+constexpr float SharpEdgeDegrees = 37;
+
+void SharpenDullWeapon(GR::Model& model, const std::string& label)
+{
+    std::vector<GR::GeometryObject*> body;
+    for (auto& object : model.objects)
+    {
+        const std::string name = Lower(object.name);
+        bool attachment = false;
+        for (const char* prefix : {"att_", "sight_", "suppressor", "pso-1", "bipod", "flashlight", "ltsu", "riflecover",
+                                   "scopecover"})
+        {
+            attachment = attachment || name.rfind(prefix, 0) == 0;
+        }
+        if (!attachment)
+        {
+            body.push_back(&object);
+        }
+    }
+    const float share = GR::MisshadedShare({body.begin(), body.end()});
+    std::cout << "  " << label << ": " << std::lround(share * 1000) / 10.0 << " % of its body shaded off its faces";
+    if (share > DullWeaponShare)
+    {
+        for (GR::GeometryObject* object : body)
+        {
+            GR::SplitNormalsAtEdges(*object, SharpEdgeDegrees);
+        }
+        std::cout << ": edges over " << SharpEdgeDegrees << " degrees made sharp, now "
+                  << std::lround(GR::MisshadedShare({body.begin(), body.end()}) * 1000) / 10.0 << " %";
+    }
+    std::cout << std::endl;
+}
+
 // A .blend as a Ghost Recon model (one object per Blender object, one mesh per
 // texture; Blender's space is Ghost Recon's, as `gr obj` exports it) and its
 // empties as attachment points. `textures` gets each texture's file name stem
@@ -1933,6 +1972,10 @@ GR::Model ReadBlend(const fs::path& blend, const fs::path& work,
     if (model.objects.empty())
     {
         throw std::runtime_error("no meshes in " + blend.string());
+    }
+    if (weapon)
+    {
+        SharpenDullWeapon(model, blend.filename().string());
     }
     return model;
 }
@@ -2872,7 +2915,7 @@ std::map<std::string, GR::RtmAnimation> ReadAnimationBlends(
 
 void SetupObj(CLI::App& gr)
 {
-    auto* cmd = gr.add_subcommand("obj", "Export a QOB, POB or CHR model as Wavefront OBJ (+ .mtl, PNG textures) for viewing");
+    auto* cmd = gr.add_subcommand("obj", "Export a QOB, POB, CHR or weapon .blend model as Wavefront OBJ (+ .mtl, PNG textures) for viewing");
     static std::string input, output, pose;
     static float armsForward = 0;
     cmd->add_option("input", input, "QOB model, or CHR character (standing, relaxed)")->required()->check(CLI::ExistingFile);
@@ -2887,6 +2930,14 @@ void SetupObj(CLI::App& gr)
                 if (Lower(fs::path(input).extension().string()) == ".chr")
                 {
                     WriteCharacterObj(input, output, pose, armsForward);
+                    return;
+                }
+                // (a weapon's .blend too, as the mod build reads it: its shading checked)
+                if (Lower(fs::path(input).extension().string()) == ".blend")
+                {
+                    std::vector<std::pair<std::string, std::string>> images;
+                    const GR::Model weapon = ReadBlend(input, fs::path(output).parent_path() / "blend", images, true);
+                    WriteQobObj(weapon, input, output, false);
                     return;
                 }
                 // (a POB too: a vehicle or an emplaced weapon)
