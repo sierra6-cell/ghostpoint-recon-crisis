@@ -2480,6 +2480,21 @@ void Soldier::AIPilot(float deltaT, SimulationImportance prec)
             // ordered down, he never got up again).
             const bool downStays = map && map->GetAction(ManActDown) == map->GetAction(ManActStop);
             const ManAction handGunRise = downStays ? ManActUp : ManActDown;
+            // (straight there where up or down leads to it: from standing to
+            // prone and back as with the rifle, Yev 12-12; else a step towards it)
+            auto handGunTo = [&](int degree, ManAction step)
+            {
+                for (const ManAction act : {ManActUp, ManActDown})
+                {
+                    const MoveId id = map ? map->GetAction(act) : MoveId(MoveIdNone);
+                    const ActionMap* there = id != MoveIdNone ? Type()->GetActionMap(id) : nullptr;
+                    if (there && there->GetUpDegree() == degree)
+                    {
+                        return act;
+                    }
+                }
+                return step;
+            };
             if (_posWanted == ManPosLying)
             {
                 if (upDegree != ManPosHandGunLying)
@@ -2488,7 +2503,7 @@ void Soldier::AIPilot(float deltaT, SimulationImportance prec)
                     {
                         if (upDegree == ManPosHandGunCrouch || upDegree == ManPosHandGunStand)
                         {
-                            selAction = ManActDown;
+                            selAction = handGunTo(ManPosHandGunLying, ManActDown);
                         }
                         else
                         {
@@ -2515,11 +2530,11 @@ void Soldier::AIPilot(float deltaT, SimulationImportance prec)
                     {
                         if (upDegree == ManPosHandGunLying)
                         {
-                            selAction = handGunRise;
+                            selAction = handGunTo(ManPosHandGunCrouch, handGunRise);
                         }
                         else if (upDegree == ManPosHandGunStand)
                         {
-                            selAction = ManActDown;
+                            selAction = handGunTo(ManPosHandGunCrouch, ManActDown);
                         }
                         else
                         {
@@ -2541,11 +2556,11 @@ void Soldier::AIPilot(float deltaT, SimulationImportance prec)
                     {
                         if (upDegree == ManPosHandGunLying)
                         {
-                            selAction = handGunRise;
+                            selAction = handGunTo(ManPosHandGunStand, handGunRise);
                         }
                         else if (upDegree == ManPosHandGunCrouch || upDegree == ManPosHandGunStand)
                         {
-                            selAction = ManActUp;
+                            selAction = handGunTo(ManPosHandGunStand, ManActUp);
                         }
                         else
                         {

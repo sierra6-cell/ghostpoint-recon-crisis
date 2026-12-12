@@ -376,6 +376,14 @@ namespace MagFlip
 {
 constexpr float Reach = 0.22f, Down = 0.42f, Swap = 0.58f, In = 0.76f;
 constexpr float Drop = 0.12f; // metres down, clear of the well
+// A pair taped one up, one down (the AK's) turned right over instead, held by
+// its middle: further down for it, turning from `TurnFrom`, over at `TurnSwap`
+// (the hand rolls `Roll` radians with it and back, taking it again)
+constexpr float TurnFrom = 0.35f, TurnSwap = 0.64f, TurnIn = 0.80f, TurnDrop = 0.13f, Roll = 1.2f;
+inline float SwapAt(bool turns)
+{
+    return turns ? TurnSwap : Swap;
+}
 } // namespace MagFlip
 
 // The magazine in his left hand in the rifles' reload (Yev 12-12): when, of the
@@ -1144,7 +1152,9 @@ class Man : public Person
     // (and the sights) kept on target. How far it has the pair of magazines out
     // of its place, in the weapon model's frame.
     bool FlipDoubleMagazine(int slot, int magazine);
-    Vector3 MagazineFlipOffset(const WeaponType* weapon) const;
+    Matrix4 MagazineFlipOffset(const WeaponType* weapon) const;
+    // (which way round a pair that turns over goes: its top towards his left hand)
+    float MagazineFlipSign(const WeaponType* weapon) const;
     void LeftArmFlip(Matrix4Array& matrix) const;
     // The magazine changed by hand: the weapon whose magazine his left hand takes
     // out and puts in, in the reload under way (null: none), his hand led onto it
@@ -1156,7 +1166,8 @@ class Man : public Person
     // the weapon model's frame to the gun's bone's
     Matrix4 WeaponOnGun(const WeaponType* weapon) const;
     // the left hand on the gun's bone, holding the magazine, `moved` out of its place
-    Matrix4 MagazineGrip(const LeftArmRig& arm, const WeaponType* weapon, const Vector3& moved) const;
+    Matrix4 MagazineGrip(const LeftArmRig& arm, const WeaponType* weapon, const WeaponType::MagazineHold& hold,
+                         const Vector3& moved) const;
     // the hand brought `weight` of the way to `hold`, the arm bent to it
     void ReachLeftArm(const LeftArmRig& arm, Matrix4Array& matrix, const Matrix4& hold, float weight) const;
     void SimulateGesture(float deltaT);

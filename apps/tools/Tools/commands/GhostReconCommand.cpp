@@ -1785,6 +1785,45 @@ for line in open(src, encoding="utf-8").read().splitlines():
 bpy.ops.wm.save_mainfile()
 )PY";
 
+// A weapon whose flat sides are smooth-shaded into each other looks dull and
+// blotched in the game (Yev 12-12: the 9A-91 and SR-25, 43 and 24 % of their
+// bodies shaded as if facing elsewhere; the rest 0 to 8 %, the M4 9, the M16 and
+// M240 11): its edges made sharp, on the mesh read in only, never in the user's
+// .blend. The body alone: the attachments are the ones the other weapons have.
+constexpr float DullWeaponShare = 0.15f;
+constexpr float SharpEdgeDegrees = 37;
+
+void SharpenDullWeapon(GR::Model& model, const std::string& label)
+{
+    std::vector<GR::GeometryObject*> body;
+    for (auto& object : model.objects)
+    {
+        const std::string name = Lower(object.name);
+        bool attachment = false;
+        for (const char* prefix : {"att_", "sight_", "suppressor", "pso-1", "bipod", "flashlight", "ltsu", "riflecover",
+                                   "scopecover"})
+        {
+            attachment = attachment || name.rfind(prefix, 0) == 0;
+        }
+        if (!attachment)
+        {
+            body.push_back(&object);
+        }
+    }
+    const float share = GR::MisshadedShare({body.begin(), body.end()});
+    std::cout << "  " << label << ": " << std::lround(share * 1000) / 10.0 << " % of its body shaded off its faces";
+    if (share > DullWeaponShare)
+    {
+        for (GR::GeometryObject* object : body)
+        {
+            GR::SplitNormalsAtEdges(*object, SharpEdgeDegrees);
+        }
+        std::cout << ": edges over " << SharpEdgeDegrees << " degrees made sharp, now "
+                  << std::lround(GR::MisshadedShare({body.begin(), body.end()}) * 1000) / 10.0 << " %";
+    }
+    std::cout << std::endl;
+}
+
 // A .blend as a Ghost Recon model (one object per Blender object, one mesh per
 // texture; Blender's space is Ghost Recon's, as `gr obj` exports it) and its
 // empties as attachment points. `textures` gets each texture's file name stem
@@ -1933,6 +1972,10 @@ GR::Model ReadBlend(const fs::path& blend, const fs::path& work,
     if (model.objects.empty())
     {
         throw std::runtime_error("no meshes in " + blend.string());
+    }
+    if (weapon)
+    {
+        SharpenDullWeapon(model, blend.filename().string());
     }
     return model;
 }
@@ -2872,7 +2915,7 @@ std::map<std::string, GR::RtmAnimation> ReadAnimationBlends(
 
 void SetupObj(CLI::App& gr)
 {
-    auto* cmd = gr.add_subcommand("obj", "Export a QOB, POB or CHR model as Wavefront OBJ (+ .mtl, PNG textures) for viewing");
+    auto* cmd = gr.add_subcommand("obj", "Export a QOB, POB, CHR or weapon .blend model as Wavefront OBJ (+ .mtl, PNG textures) for viewing");
     static std::string input, output, pose;
     static float armsForward = 0;
     cmd->add_option("input", input, "QOB model, or CHR character (standing, relaxed)")->required()->check(CLI::ExistingFile);
@@ -2887,6 +2930,15 @@ void SetupObj(CLI::App& gr)
                 if (Lower(fs::path(input).extension().string()) == ".chr")
                 {
                     WriteCharacterObj(input, output, pose, armsForward);
+                    return;
+                }
+                // (a weapon's .blend too, as the mod build reads it: its shading checked)
+                if (Lower(fs::path(input).extension().string()) == ".blend")
+                {
+                    std::vector<std::pair<std::string, std::string>> images;
+                    GR::Model weapon = ReadBlend(input, fs::path(output).parent_path() / "blend", images, true);
+                    weapon.textures.clear(); // (its shape alone)
+                    WriteQobObj(weapon, input, output, false);
                     return;
                 }
                 // (a POB too: a vehicle or an emplaced weapon)
@@ -3493,6 +3545,8 @@ const SpecialState SpecialStates[] = {
     {"HandGunCrouchToHandGunStand", "993_tts_c_u", false, false, true, 1, "162_tue_pst_rdy_c"},
     {"HandGunCrouchToHandGunLying", "987_tts_c_p_pst", false, false, true, 1},
     {"HandGunLyingToHandGunCrouch", "985_tts_p_c_pst", false, false, true, 1},
+    {"HandGunStandToHandGunLying", "988_tts_u_p_pst", false, false, true, 1},
+    {"HandGunLyingToHandGunStand", "986_tts_p_u_pst", false, false, true, 1},
     // combat <-> safe: the rifle goes onto the back and comes off it
     {"CombatToStand", "169_tue_rfl_hls", true, false, false, 1},
     {"StandToCombat", "167_tue_rfl_draw", true, false, false, 1},
@@ -4543,10 +4597,12 @@ void AddHandGunMoves(std::vector<std::string>& lines)
     };
     // upDegree values are the engine's ManPos numbers (ManPosHandGunLying = 5,
     // ManPosHandGunCrouch = 7, ManPosHandGunStand = 9).
+    // Up and down as the rifle's (Yev 12-12): up (C) kneels and stands, down (Z)
+    // goes prone, and from prone stands up.
     static const Stance stances[] = {
-        {"HandGunStand", "Combat", "Combat", "CombatActions", "Walk", "Run", 9, "HandGunStand", "HandGunCrouch"},
+        {"HandGunStand", "Combat", "Combat", "CombatActions", "Walk", "Run", 9, "HandGunCrouch", "HandGunLying"},
         {"HandGunCrouch", "Crouch", "Crouch", "CrouchActions", "Walk", "Run", 7, "HandGunStand", "HandGunLying"},
-        {"HandGunLying", "Lying", "Lying", "LyingActions", "Crawl", "Crawl", 5, "HandGunCrouch", "HandGunLying"},
+        {"HandGunLying", "Lying", "Lying", "LyingActions", "Crawl", "Crawl", 5, "HandGunCrouch", "HandGunStand"},
     };
     static const char* dirs[] = {"F", "LF", "RF", "L", "R", "LB", "RB", "B"};
 
@@ -4780,6 +4836,8 @@ void AddHandGunMoves(std::vector<std::string>& lines)
         change("HandGunCrouch", "HandGunStand", false, false);
         change("HandGunCrouch", "HandGunLying", true, false);
         change("HandGunLying", "HandGunCrouch", false, true);
+        change("HandGunStand", "HandGunLying", true, false);
+        change("HandGunLying", "HandGunStand", false, true);
         lines.insert(lines.begin() + close, extra.begin(), extra.end());
     }
     // Action maps, one per stance, on top of the rifle ones.
@@ -5351,9 +5409,10 @@ bpy.ops.wm.save_as_mainfile(filepath=out, relative_remap=False, copy=True)
 
 // How much lower Yev's stock-model pistols sit in the hand than their Grip
 // points put them, and how much further forward (metres; the grip check of
-// 12-11, then Yev's eye in game: 1 cm down, half a centimetre forward).
+// 12-11, then Yev's eye in game: 1 cm down, half a centimetre forward, then
+// another centimetre, 12-12).
 constexpr float PistolGripDrop = 0.010f;
-constexpr float PistolGripForward = 0.005f;
+constexpr float PistolGripForward = 0.015f;
 
 // A pistol's .blend model moved down by PistolGripDrop and forward (y, to the
 // muzzle) by PistolGripForward: its meshes, and its
@@ -19674,7 +19733,7 @@ const AttachmentSlot VssUnderbarrel = {
      {"w", "Flashlight", {"flashlight"}, "\t\tbipod=0;\n\t\tflashlight=1;\n"},
      {"e", "Flashlight (red)", {"flashlight"}, "\t\tbipod=0;\n\t\tflashlight=2;\n"},
      {"j", "Flashlight (IR)", {"flashlight"}, "\t\tbipod=0;\n\t\tflashlight=3;\n"}}};
-const AttachmentFamily AttachmentFamilies[] = {
+AttachmentFamily AttachmentFamilies[] = { // (OfferDoubleMagazine adds to them)
     {"GR_M4", "r", "m4_rifle_body", RifleSlots, {{"GR_M4CCO", "c"}}},     // (Island Thunder's Aimpoint M4)
     {"GR_M16", "r", "m16_rifle_body", RifleSlots, {{"GR_M16GL", "ig"}}}, // (Ghost Recon's M16A2 / M203)
     // (the user's new M24, 12-11: its receiver and stock, a bipod)
@@ -20006,6 +20065,68 @@ const AttachmentFamily* FamilyOf(const std::string& weapon)
     return nullptr;
 }
 
+// The double magazine a model has for its single one `magazine` (the AK-74's
+// "magazine_74bakelite": "magazine_74bakelite_doublemag_position1" and 2): the
+// name of its parts up to "_position"; the folding-stock AKS-74's the AK-74's,
+// the same magazine. Empty: none.
+std::string DoubleMagazineOf(const std::string& magazine, const std::vector<std::string>& parts)
+{
+    std::string fixedStock = magazine;
+    if (const size_t s = fixedStock.find("_s74"); s != std::string::npos)
+    {
+        fixedStock.erase(s + 1, 1);
+    }
+    for (const std::string& name : {magazine, fixedStock})
+    {
+        for (const std::string& p : parts)
+        {
+            if (p.rfind(name + "_doublemag_position", 0) == 0)
+            {
+                return name + "_doublemag_position";
+            }
+        }
+    }
+    return "";
+}
+
+// A weapon whose model has double magazines (Yev's AK-74, 12-12) offered them:
+// "d", in its magazine's slot if it has one, else a slot of its own, last.
+void OfferDoubleMagazine(const std::string& weapon, const std::vector<std::string>& parts)
+{
+    if (std::none_of(parts.begin(), parts.end(),
+                     [](const std::string& p) { return p.find("_doublemag_position1") != std::string::npos; }))
+    {
+        return;
+    }
+    for (auto& family : AttachmentFamilies)
+    {
+        if (weapon != family.weapon)
+        {
+            continue;
+        }
+        const AttachmentOption twice{"d", "Double", {}};
+        for (auto& slot : family.slots)
+        {
+            for (const auto& o : slot.options)
+            {
+                if (std::string(o.code) == "d")
+                {
+                    return; // (the M4's and M16's)
+                }
+            }
+        }
+        for (auto& slot : family.slots)
+        {
+            if (std::string(slot.name) == "Magazine")
+            {
+                slot.options.push_back(twice);
+                return;
+            }
+        }
+        family.slots.push_back({"Magazine", {{"", "Single", {}}, twice}});
+    }
+}
+
 // The parts a combination hides (of the model's `parts`).
 std::vector<std::string> HiddenParts(const AttachmentFamily& family, const std::vector<const AttachmentOption*>& pick,
                                      const std::vector<std::string>& parts)
@@ -20033,6 +20154,31 @@ std::vector<std::string> HiddenParts(const AttachmentFamily& family, const std::
         if (!shown.count(need))
         {
             shown.erase(part);
+        }
+    }
+    // a double magazine in place of the single one it would show (by its name);
+    // a model's double ones are hidden else
+    const bool twice = std::any_of(pick.begin(), pick.end(),
+                                   [](const AttachmentOption* o) { return std::string(o->code) == "d"; });
+    for (const auto& p : parts)
+    {
+        if (p.find("_doublemag_position") != std::string::npos)
+        {
+            optional.insert(p);
+        }
+    }
+    for (const auto& p : parts)
+    {
+        const std::string pair = twice && p.rfind("magazine", 0) == 0 && p.find("_doublemag") == std::string::npos &&
+                                         (shown.count(p) || !optional.count(p))
+                                     ? DoubleMagazineOf(p, parts)
+                                     : "";
+        if (!pair.empty())
+        {
+            optional.insert(p);
+            shown.erase(p);
+            shown.insert(pair + "1");
+            shown.insert(pair + "2");
         }
     }
     std::vector<std::string> hidden;
@@ -25372,6 +25518,14 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
                 // (only these: the PKM's Grip marks its own frame's origin)
                 static const std::set<std::string> gripAligned = {"GR_9A91", "GR_VSS", "GR_ASVal", "GR_SVD"};
                 GR::Vec3 toHand{0, 0, 0};
+                // (the SR-25's pistol grip and trigger stand that much further
+                // back in its model than the M4's and M16's: both his hands
+                // were too far forward on it, Yev 12-12)
+                if (std::string(plan.className) == "GR_SR25")
+                {
+                    toHand = {0, 0.012f, 0};
+                    MoveModel(mine, toHand, true);
+                }
                 if (gripAligned.count(plan.className))
                 {
                     for (const auto& e : mine.points)
@@ -25647,6 +25801,7 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
                 {
                     parts.push_back(Lower(obj.name));
                 }
+                OfferDoubleMagazine(plan.className, parts);
                 // its icon (and gear picture) from the user's model, as the weapon's
                 // own version shows: not Ghost Recon's model it is built on (the
                 // M60 on the M240's), its attachments off, its bipod folded, only

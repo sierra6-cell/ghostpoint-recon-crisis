@@ -2430,4 +2430,172 @@ std::vector<MLOD::WriterLod> ToFoliageLods(const Model& level, const GeometryObj
     }
     return lods;
 }
+
+namespace
+{
+Vec3 Minus(const Vec3& a, const Vec3& b)
+{
+    return {a.x - b.x, a.y - b.y, a.z - b.z};
+}
+
+float DotOf(const Vec3& a, const Vec3& b)
+{
+    return a.x * b.x + a.y * b.y + a.z * b.z;
+}
+
+// A face's unit normal and its area (twice it); area 0 for a degenerate one.
+Vec3 FaceNormal(const GeometryObject& object, const Mesh::Face& face, float& area)
+{
+    const Vec3& p = object.positions[face.position[0]];
+    const Vec3 a = Minus(object.positions[face.position[1]], p), b = Minus(object.positions[face.position[2]], p);
+    const Vec3 n{a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x};
+    area = std::sqrt(DotOf(n, n));
+    if (area < 1e-12f)
+    {
+        area = 0;
+        return {0, 0, 0};
+    }
+    return {n.x / area, n.y / area, n.z / area};
+}
+} // namespace
+
+float MisshadedShare(const std::vector<const GeometryObject*>& objects)
+{
+    double total = 0, off = 0;
+    for (const GeometryObject* object : objects)
+    {
+        for (const Mesh& mesh : object->meshes)
+        {
+            for (const Mesh::Face& face : mesh.faces)
+            {
+                float area = 0;
+                const Vec3 n = FaceNormal(*object, face, area);
+                total += area;
+                for (const uint16_t corner : face.corner)
+                {
+                    off += DotOf(mesh.normals[corner], n) < 0.5f ? area / 3 : 0;
+                }
+            }
+        }
+    }
+    return total > 0 ? static_cast<float>(off / total) : 0.0f;
+}
+
+void SplitNormalsAtEdges(GeometryObject& object, float degrees)
+{
+    const float limit = std::cos(degrees * 3.14159265f / 180);
+    // (points split for their UVs are one here: by place, to 0.01 mm)
+    std::map<std::array<long, 3>, int> places;
+    std::vector<int> placeOf;
+    for (const Vec3& p : object.positions)
+    {
+        const std::array<long, 3> key = {std::lround(p.x * 1e5f), std::lround(p.y * 1e5f), std::lround(p.z * 1e5f)};
+        placeOf.push_back(places.emplace(key, static_cast<int>(places.size())).first->second);
+    }
+    struct Triangle
+    {
+        int place[3];
+        Vec3 normal;
+        float area = 0;
+        float angle[3] = {0, 0, 0};
+        Vec3 shaded[3];
+    };
+    std::vector<Triangle> triangles; // (every mesh's, in order)
+    std::vector<std::vector<std::pair<int, int>>> around(places.size()); // a place's corners: triangle, corner
+    for (const Mesh& mesh : object.meshes)
+    {
+        for (const Mesh::Face& face : mesh.faces)
+        {
+            Triangle t;
+            t.normal = FaceNormal(object, face, t.area);
+            for (int k = 0; k < 3; k++)
+            {
+                t.place[k] = placeOf[face.position[k]];
+                t.shaded[k] = mesh.normals[face.corner[k]];
+                const Vec3& p = object.positions[face.position[k]];
+                const Vec3 a = Minus(object.positions[face.position[(k + 1) % 3]], p);
+                const Vec3 b = Minus(object.positions[face.position[(k + 2) % 3]], p);
+                const float length = std::sqrt(DotOf(a, a) * DotOf(b, b));
+                t.angle[k] = length > 0 ? std::acos(std::clamp(DotOf(a, b) / length, -1.0f, 1.0f)) : 0;
+                if (t.area > 0)
+                {
+                    around[t.place[k]].push_back({static_cast<int>(triangles.size()), k});
+                }
+            }
+            triangles.push_back(t);
+        }
+    }
+    for (size_t place = 0; place < around.size(); place++)
+    {
+        auto joined = [&](const Triangle& a, const Triangle& b)
+        {
+            for (const int p : a.place)
+            {
+                if (p != static_cast<int>(place) && std::find(b.place, b.place + 3, p) != b.place + 3)
+                {
+                    return DotOf(a.normal, b.normal) > limit;
+                }
+            }
+            return false;
+        };
+        auto& left = around[place];
+        while (!left.empty())
+        {
+            std::vector<std::pair<int, int>> fan = {left.back()};
+            left.pop_back();
+            for (size_t i = 0; i < fan.size(); i++)
+            {
+                for (size_t j = 0; j < left.size();)
+                {
+                    if (joined(triangles[fan[i].first], triangles[left[j].first]))
+                    {
+                        fan.push_back(left[j]);
+                        left.erase(left.begin() + static_cast<std::ptrdiff_t>(j));
+                    }
+                    else
+                    {
+                        j++;
+                    }
+                }
+            }
+            Vec3 sum;
+            for (const auto& [t, k] : fan)
+            {
+                const float w = triangles[t].area * triangles[t].angle[k];
+                sum.x += triangles[t].normal.x * w, sum.y += triangles[t].normal.y * w,
+                    sum.z += triangles[t].normal.z * w;
+            }
+            const float length = std::sqrt(DotOf(sum, sum));
+            for (const auto& [t, k] : fan)
+            {
+                triangles[t].shaded[k] =
+                    length > 0 ? Vec3{sum.x / length, sum.y / length, sum.z / length} : triangles[t].normal;
+            }
+        }
+    }
+    // (each corner its own normal and UV from here: a shared one may now differ)
+    size_t at = 0;
+    for (Mesh& mesh : object.meshes)
+    {
+        if (mesh.faces.size() * 3 > 65535)
+        {
+            throw std::runtime_error("too many faces to shade again in " + object.name);
+        }
+        std::vector<Vec3> normals;
+        std::vector<Vec2> uvs;
+        for (Mesh::Face& face : mesh.faces)
+        {
+            const Triangle& t = triangles[at++];
+            for (int k = 0; k < 3; k++)
+            {
+                const uint16_t old = face.corner[k];
+                face.corner[k] = static_cast<uint16_t>(normals.size());
+                normals.push_back(t.shaded[k]);
+                uvs.push_back(old < mesh.uvs.size() ? mesh.uvs[old] : Vec2{});
+            }
+        }
+        mesh.normals = std::move(normals);
+        mesh.uvs = std::move(uvs);
+    }
+}
 } // namespace Poseidon::Asset::Formats::GhostRecon

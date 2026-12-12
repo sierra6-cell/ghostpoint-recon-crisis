@@ -64,7 +64,7 @@ WeaponType::PartState Man::PartStateOf(const WeaponType* weapon) const
         // the other way round from its moving over on
         const bool flipping = ownMuzzle && _gestureAction == GestureMagFlip;
         state.reloading = state.reloading && !flipping;
-        state.magazineFlipped = _doubleMagFlipped && !(flipping && _gestureTime < MagFlip::Swap);
+        state.magazineFlipped = _doubleMagFlipped && !(flipping && _gestureTime < MagFlip::SwapAt(weapon->DoubleMagazineMove().turns));
         // (how far his reload animation is, with the weapon in his hands)
         if (_gestureContext && _gestureContext->function == MFReload && ownMuzzle)
         {

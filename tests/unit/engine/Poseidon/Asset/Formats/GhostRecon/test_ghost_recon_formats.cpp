@@ -717,3 +717,81 @@ TEST_CASE("Camouflage patterns are deterministic and distinct", "[ghostrecon][ca
     }
     CHECK(differ > 32);
 }
+
+TEST_CASE("Splitting normals at sharp edges flattens a smooth-shaded box and keeps a tube round", "[ghostrecon][weapon]")
+{
+    const auto build = [](int sides, float smooth)
+    {
+        // a prism along z, its side faces smooth-shaded around, the ends blended in
+        GeometryObject o;
+        o.name = "Prism";
+        o.meshes.resize(1);
+        Mesh& m = o.meshes[0];
+        for (int z = 0; z < 2; z++)
+        {
+            for (int i = 0; i < sides; i++)
+            {
+                const float a = 6.2831853f * i / sides;
+                const float c = std::cos(a), s = std::sin(a), n = std::sqrt(1 + smooth * smooth);
+                o.positions.push_back({c, s, 4.0f * z});
+                m.normals.push_back({c / n, s / n, (z ? smooth : -smooth) / n});
+                m.uvs.push_back({a, static_cast<float>(z)});
+            }
+        }
+        const auto face = [&](int a, int b, int c)
+        {
+            Mesh::Face f;
+            int k = 0;
+            for (int p : {a, b, c})
+            {
+                f.position[k] = f.corner[k] = static_cast<uint16_t>(p);
+                k++;
+            }
+            m.faces.push_back(f);
+        };
+        for (int i = 0; i < sides; i++)
+        {
+            const int j = (i + 1) % sides;
+            face(i, j, sides + j);
+            face(i, sides + j, sides + i);
+        }
+        for (int i = 1; i + 1 < sides; i++)
+        {
+            face(0, i + 1, i);
+            face(sides, sides + i, sides + i + 1);
+        }
+        return o;
+    };
+    GeometryObject box = build(4, 2.0f);
+    CHECK(MisshadedShare({&box}) > 0.15f);
+    SplitNormalsAtEdges(box, 37);
+    CHECK(MisshadedShare({&box}) == 0.0f);
+    const Mesh& flat = box.meshes[0];
+    REQUIRE(flat.normals.size() == flat.faces.size() * 3);
+    for (const Mesh::Face& f : flat.faces)
+    {
+        for (int k = 1; k < 3; k++) // every side flat: its corners' normals the same
+        {
+            CHECK(flat.normals[f.corner[k]].x == Approx(flat.normals[f.corner[0]].x).margin(1e-4));
+            CHECK(flat.normals[f.corner[k]].y == Approx(flat.normals[f.corner[0]].y).margin(1e-4));
+        }
+        for (int k = 0; k < 3; k++) // its UVs still its own
+        {
+            CHECK(flat.uvs[f.corner[k]].y == Approx(box.positions[f.position[k]].z / 4));
+        }
+    }
+    GeometryObject tube = build(16, 2.0f); // (22.5 degrees from side to side)
+    SplitNormalsAtEdges(tube, 37);
+    const Mesh& round = tube.meshes[0];
+    for (size_t i = 0; i < 32; i++) // the sides: straight out from the axis
+    {
+        const Mesh::Face& f = round.faces[i];
+        for (int k = 0; k < 3; k++)
+        {
+            const Vec3& n = round.normals[f.corner[k]];
+            const Vec3& p = tube.positions[f.position[k]];
+            CHECK(n.x * p.x + n.y * p.y > 0.99f);
+        }
+    }
+    CHECK(round.normals[round.faces[33].corner[0]].z == Approx(1)); // an end: flat
+}

@@ -4,6 +4,7 @@
 #include <Poseidon/World/Entities/Weapons/Weapons.hpp>
 
 #include <algorithm>
+#include <vector>
 #include <Poseidon/Core/Global.hpp>
 #include <Poseidon/AI/VehicleAI.hpp>
 #include <Poseidon/AI/AI.hpp>
@@ -1258,45 +1259,21 @@ void WeaponType::ShiftMagazine(LODShape* shape, int level, const Matrix4& moved)
     }
 }
 
-Vector3 WeaponType::MagazineFoot() const
+void WeaponType::FindMagazines() const
 {
-    for (int i = 0; _model && i < _parts.Size(); i++)
+    if (_magazinesFound || !_model)
     {
-        if (_partHidden[i] || (_partKind[i] != PartMagazine && _partKind[i] != PartMagazineFirst) ||
-            _parts[i].GetSelection(0) < 0)
-        {
-            continue;
-        }
-        Shape* shape = _model->Level(0);
-        shape->SaveOriginalPos();
-        const NamedSelection& sel = shape->NamedSel(_parts[i].GetSelection(0));
-        if (sel.Size() == 0)
-        {
-            continue;
-        }
-        Vector3 low = shape->OrigPos(sel[0]), high = low;
-        for (int k = 1; k < sel.Size(); k++)
-        {
-            const Vector3 p = shape->OrigPos(sel[k]);
-            for (int a = 0; a < 3; a++)
-            {
-                low[a] = std::min(low[a], p[a]);
-                high[a] = std::max(high[a], p[a]);
-            }
-        }
-        return Vector3((low.X() + high.X()) / 2, low.Y(), (low.Z() + high.Z()) / 2);
+        return;
     }
-    return VZero;
-}
-
-Vector3 WeaponType::DoubleMagazineStep() const
-{
-    Vector3 centre[2] = {VZero, VZero};
-    bool found[2] = {false, false};
-    for (int i = 0; _model && i < _parts.Size(); i++)
+    _magazinesFound = true;
+    std::vector<Vector3> points[2]; // (the magazine it has, a double one's first; a double one's second)
+    for (int i = 0; i < _parts.Size(); i++)
     {
-        const int which = _partKind[i] == PartMagazineFirst ? 0 : _partKind[i] == PartMagazineSecond ? 1 : -1;
-        if (which < 0 || _parts[i].GetSelection(0) < 0)
+        const int which = _partHidden[i]                        ? -1
+                          : _partKind[i] == PartMagazineSecond ? 1
+                          : _partKind[i] == PartMagazineFirst || _partKind[i] == PartMagazine ? 0
+                                                                                               : -1;
+        if (which < 0 || !points[which].empty() || _parts[i].GetSelection(0) < 0)
         {
             continue;
         }
@@ -1305,11 +1282,57 @@ Vector3 WeaponType::DoubleMagazineStep() const
         const NamedSelection& sel = shape->NamedSel(_parts[i].GetSelection(0));
         for (int k = 0; k < sel.Size(); k++)
         {
-            centre[which] += shape->OrigPos(sel[k]) * (1.0f / sel.Size());
+            points[which].push_back(shape->OrigPos(sel[k]));
         }
-        found[which] = sel.Size() > 0;
     }
-    return found[0] && found[1] ? centre[1] - centre[0] : VZero;
+    for (int which = 0; which < 2; which++)
+    {
+        const std::vector<Vector3>& all = points[which];
+        if (all.empty())
+        {
+            continue;
+        }
+        float foot = all[0].Y();
+        for (const Vector3& p : all)
+        {
+            foot = std::min(foot, p.Y());
+        }
+        // cut across at the height it is held (a curved one's foot and head
+        // stand well forward and back of there)
+        const float height = foot + MagazineGripHeight;
+        Vector3 low(1e6f, height, 1e6f), high(-1e6f, height, -1e6f);
+        for (const Vector3& under : all)
+        {
+            for (const Vector3& over : all)
+            {
+                if (under.Y() > height || over.Y() <= height)
+                {
+                    continue;
+                }
+                const Vector3 cut = under + (over - under) * ((height - under.Y()) / (over.Y() - under.Y()));
+                low[0] = std::min(low[0], cut[0]), high[0] = std::max(high[0], cut[0]);
+                low[2] = std::min(low[2], cut[2]), high[2] = std::max(high[2], cut[2]);
+            }
+        }
+        if (high[0] >= low[0])
+        {
+            _magazineHold[which].spot = (low + high) * 0.5f;
+            _magazineHold[which].half = (high[2] - low[2]) / 2;
+        }
+    }
+    _doubleMagazineMove = DoubleMagazine::Find(points[0], points[1]);
+}
+
+const DoubleMagazine::Move& WeaponType::DoubleMagazineMove() const
+{
+    FindMagazines();
+    return _doubleMagazineMove;
+}
+
+const WeaponType::MagazineHold& WeaponType::HoldOfMagazine(bool second) const
+{
+    FindMagazines();
+    return _magazineHold[second ? 1 : 0];
 }
 
 void WeaponType::KickBarrel(LODShape* shape, int level, float sinceShot) const
