@@ -7544,7 +7544,7 @@ bool Load(const std::string& text, CampaignState& out)
                 {
                     ok = ok && bool(ls >> c);
                 }
-                r.weapons.push_back(weapon == "-" ? "" : weapon);
+                r.weapons.push_back(weapon == "-" ? "" : CurrentWeaponClass(weapon));
                 r.counts.push_back(counts);
             }
             if (ok)
@@ -7642,7 +7642,7 @@ const std::vector<ArmoryItem>& Armory()
     // {id, name, description, cost, sites held, needs (another item first),
     //  weapons, attachment options (label or part of one), kit classes}
     static const std::vector<ArmoryItem> items = {
-        {"doublemags", "Double magazines", "Two magazines taped together: the second one in at once.", 100, 0, "",
+        {"doublemags", "Double magazines", "Two magazines taped together: every other reload is faster. Heavier, with more sway standing.", 100, 0, "",
          {}, {"Double"}, {}},
         {"aimpoint", "Aimpoint", "The Aimpoint sight for the rifles, and the M4 with its CCO.", 150, 1, "",
          {"GR_M4CCO"}, {"Aimpoint"}, {}},
@@ -7656,9 +7656,9 @@ const std::vector<ArmoryItem>& Armory()
         {"acog_sniper", "ACOG (snipers)", "The 4x ACOG on the snipers' rifles.", 250, 2, "sniper", {}, {"ACOG"}, {},
          "Sniper"},
         {"suppressors", "Suppressors", "Suppressed MP5s and pistols, and the suppressor attachments.", 300, 1, "",
-         {"GR_MP5SD", "GR_M9SD", "GR_M92FSSD", "GR_Glock17SD", "GR_UziSD"}, {"Suppress"}, {}},
-        {"m240", "M240 for the gunners", "The M240G (and the MG3) in the gunner's kit: 7.62 mm belts, 100 a box.",
-         150, 1, "", {"GR_M240", "GR_MG3"}, {}, {}},
+         {"GR_MP5SD", "GR_M92FSSD", "GR_Glock17SD", "GR_UziSD"}, {"Suppress"}, {}},
+        {"m240", "M240 for the gunners", "The M240G in the gunner's kit: 7.62 mm belts, 100 a box.",
+         150, 1, "", {"GR_M240"}, {}, {}},
         {"sniper", "Snipers", "The sniper class on the gear screen: the M24 and the M21.", 300, 1, "",
          {}, {}, {"Sniper"}},
         {"sr25", "SR-25", "The semi-automatic SR-25 for the snipers.", 250, 1, "sniper", {"GR_SR25"}, {}, {}},
@@ -7758,6 +7758,40 @@ bool Unlock(CampaignState& state, const std::string& id)
     state.log.push_back(ClockText(state, state.minutes) + ": requisitioned " + item->name + " (-" +
                         std::to_string(item->cost) + ").");
     return true;
+}
+
+std::string CurrentWeaponClass(const std::string& weaponClass)
+{
+    // (the gr mod's RemovedWeapons: what took each one's place)
+    static const std::pair<const char*, const char*> replaced[] = {
+        {"GR_M9", "GR_M92FS"},      {"GR_M9SD", "GR_M92FSSD"},  {"GR_M1911", "GR_M92FS"},  {"GR_HK4", "GR_Makarov"},
+        {"GR_OICW", "GR_M4"},       {"GR_OICWGL", "GR_M16GL"},  {"GR_AN94", "GR_AK74"},    {"GR_AN94GL", "GR_AK74GL"},
+        {"GR_Groza", "GR_9A91"},    {"GR_Bizon", "GR_AKS74U"},  {"GR_FAL", "GR_M14"},      {"GR_SA25", "GR_Uzi"},
+        {"GR_Z84", "GR_Uzi"},       {"GR_VZ58", "GR_AK47"},     {"GR_DP", "GR_PKM"},       {"GR_RP46", "GR_PKM"},
+        {"GR_MG3", "GR_M240"},      {"GR_PSG1", "GR_SR25"},     {"GR_L96", "GR_M24"},      {"GR_M98", "GR_M24"},
+        {"GR_MM1", "GR_M4"},        {"GR_SVDS", "GR_SVD"}};
+    const size_t bar = weaponClass.find('_', 3);
+    const std::string base = weaponClass.substr(0, bar);
+    for (const auto& [old, now] : replaced)
+    {
+        if (SameText(base, old))
+        {
+            return now;
+        }
+    }
+    // the one VSS with options for both: with the OKP-7 it is the AS Val now,
+    // and its 10-round magazine is no option any more (the VSS's own)
+    if (SameText(base, "GR_VSS") && bar != std::string::npos)
+    {
+        std::string codes = weaponClass.substr(bar + 1);
+        if (codes.find('r') != std::string::npos)
+        {
+            return "GR_ASVal_r";
+        }
+        codes.erase(std::remove(codes.begin(), codes.end(), 't'), codes.end());
+        return codes.empty() ? "GR_VSS" : "GR_VSS_" + codes;
+    }
+    return weaponClass;
 }
 
 bool WeaponAllowed(const CampaignState& state, const std::string& weaponClass)

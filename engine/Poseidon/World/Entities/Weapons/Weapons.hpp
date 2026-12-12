@@ -341,7 +341,8 @@ public:
 	// Attachments (a weapon class per combination; see partSelections):
 	// suppressed=1: a quiet shot (AI hear it only close by) and no muzzle flash;
 	// recoilAutoCoef: recoil on full auto times this (a foregrip); doubleMagazine=1:
-	// two magazines clamped together, every second reload a quick flip;
+	// two magazines clamped together, every second reload a quick flip
+	// (and heavier: WeaponHandling::DoubleMagazineSway, DoubleMagazineAccel);
 	// laser=1: an IR laser (PEQ-2), seen only through night vision.
 	bool _suppressed;
 	float _recoilAutoCoef;
@@ -391,9 +392,13 @@ public:
 	// PartChargingForward and PartChargingRear a charging handle forward and
 	// pulled back on reloading, "charginghandleforward", "charginghandlerear":
 	// with one, the magazine is out only after the handle is back, and in again
-	// before it goes forward)
-	enum {PartPlain, PartBipodFolded, PartBipodOpen, PartPouch, PartAmmoBox, PartSpareMagazine, PartModeSwitch, PartMagazine, PartVenturiClosed, PartVenturiOpen, PartCasing, PartChargingForward, PartChargingRear, PartRound};
+	// before it goes forward). A double magazine in two positions, the first or
+	// the second of the pair in the well ("..._position1", "..._position2"):
+	// PartMagazineFirst and PartMagazineSecond, a PartMagazine each, the one shown
+	// as the pair was last turned (magazineFlipped)
+	enum {PartPlain, PartBipodFolded, PartBipodOpen, PartPouch, PartAmmoBox, PartSpareMagazine, PartModeSwitch, PartMagazine, PartVenturiClosed, PartVenturiOpen, PartCasing, PartChargingForward, PartChargingRear, PartMagazineFirst, PartMagazineSecond, PartRound};
 	mutable AutoArray<int> _partKind;
+	mutable bool _magazineShifted = false; // (ShiftMagazine has it out of its place)
 	mutable AutoArray<RString> _partMode;
 	// the magazine classes a part is (partMagazines[]: part, class, part, class...;
 	// here ";class;class;", lower case, "" for a part that is none): shown only
@@ -463,11 +468,19 @@ public:
 		RString magazine;             // the magazine's class in it, lower case ("": not known)
 		float loadProgress = -1;      // a loaded weapon's reload, 0 to 1 (-1: none): loadSequence
 		float reloadPhase = -1;       // how far his reload animation is, 0 to 1 (-1: none, or not known)
+		bool magazineFlipped = false; // its double magazine the other way round (the second one in)
 	};
 	// Shows this weapon's parts in its model and hides the others (every LOD).
 	void ShowParts(const PartState &state) const;
 	// The barrel moved as it is `sinceShot` seconds after a shot (in `level`).
 	void KickBarrel(LODShape *shape, int level, float sinceShot) const;
+	// its magazine moved by `offset` (model space) out of its place, in `level`
+	void ShiftMagazine(LODShape *shape, int level, const Vector3 &offset) const;
+	// from a double magazine's first position to its second (model space; zero:
+	// the model has not the two)
+	Vector3 DoubleMagazineStep() const;
+	// the foot of the magazine it has in (a double one's first position)
+	Vector3 MagazineFoot() const;
 	// its belt's rounds pulled one round towards the feed by a shot (sinceShot
 	// seconds ago; less than 0: none), over BeltPullTime (Poseidon::ShiftBelt)
 	void ShiftBelt(LODShape *shape, int level, float sinceShot) const;

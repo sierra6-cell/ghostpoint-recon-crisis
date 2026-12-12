@@ -52,13 +52,21 @@ WeaponType::PartState Man::PartStateOf(const WeaponType* weapon) const
             continue;
         }
         state.ammo = slot._magazine ? static_cast<int>(slot._magazine->_ammo) : 0;
+        // (the reload is this muzzle's: with its launcher loaded, the rifle's
+        // own magazine stays in; Yev 12-12)
+        const bool ownMuzzle = _currentWeapon >= 0 && _currentWeapon < NMagazineSlots() &&
+                               GetMagazineSlot(_currentWeapon)._weapon == weapon &&
+                               GetMagazineSlot(_currentWeapon)._muzzle == slot._muzzle;
         // (putting the new belt in: from the reload's start to the magazine's being ready)
         state.reloading = (slot._magazine && slot._magazine->_reloadMagazine > 0) ||
-                          (_currentWeapon >= 0 && _currentWeapon < NMagazineSlots() &&
-                           GetMagazineSlot(_currentWeapon)._weapon == weapon && IsActionInProgress(MFReload));
+                          (ownMuzzle && IsActionInProgress(MFReload));
+        // a double magazine turned over stays in sight, in his hand; the pair
+        // the other way round from its moving over on
+        const bool flipping = ownMuzzle && _gestureAction == GestureMagFlip;
+        state.reloading = state.reloading && !flipping;
+        state.magazineFlipped = _doubleMagFlipped && !(flipping && _gestureTime < MagFlip::Swap);
         // (how far his reload animation is, with the weapon in his hands)
-        if (_gestureContext && _gestureContext->function == MFReload && _currentWeapon >= 0 &&
-            _currentWeapon < NMagazineSlots() && GetMagazineSlot(_currentWeapon)._weapon == weapon)
+        if (_gestureContext && _gestureContext->function == MFReload && ownMuzzle)
         {
             state.reloadPhase = std::clamp(_gestureTime, 0.0f, 1.0f);
         }
@@ -92,7 +100,7 @@ WeaponType::PartState Man::PartStateOf(const WeaponType* weapon) const
                                  GetMagazineSlot(_currentWeapon)._weapon == weapon;
             if (inHands && gesture && gesture->speed > 0 && _gestureContext && _gestureContext->function == MFReload)
             {
-                const float animation = 1 / gesture->speed;
+                const float animation = 1 / gesture->Speed(_gestureStance);
                 const float hold = std::max(CrewServed::AloneHold(this, weapon) * GetInvAbility(), 0.01f);
                 _loadFrom = animation / (animation + hold);
                 _loadMagazine = nullptr;
@@ -593,6 +601,11 @@ void Man::DrawProxies(int level, ClipFlags clipFlags, const Matrix4& transform, 
         {
             const float sinceShot = weapon == _lastBulletWeapon ? Glob.uiTime - _lastBulletTime : -1.0f;
             weapon->KickBarrel(pshape, pLevel, sinceShot);
+            // (a double magazine in his hand, being turned over)
+            if (weapon->_doubleMagazine)
+            {
+                weapon->ShiftMagazine(pshape, pLevel, MagazineFlipOffset(weapon));
+            }
             // (and a belt pulled into it)
             weapon->ShiftBelt(pshape, pLevel, sinceShot);
         }
@@ -943,7 +956,7 @@ void Man::UpdateLauncherExtended()
         return;
     }
     if (!_launcherExtended && _currentWeapon >= 0 && GetMagazineSlot(_currentWeapon)._weapon == launcher &&
-        _queueMove.Size() == 0 && _primaryFactor >= 0.99f && GetActUpDegree() == ManPosWeapon)
+        _queueMove.Size() == 0 && _primaryFactor >= 0.99f && GetActUpDegree() == ManPosWeapon && !SwitchingWeapon())
     {
         _launcherExtended = true;
     }
@@ -1867,8 +1880,8 @@ MovesType::MovesType(const MovesTypeName& name)
     // Upper-body gestures, keyed by action name:
     //   class Gestures { class ReloadMagazine { file=...; fileCrouch=...; fileProne=...;
     //     speed=-2.5; mask="upperBody"; attach="SpineLow"; blendIn=0.15; blendOut=0.2; }; };
-    _gestures.Realloc(ManActN);
-    _gestures.Resize(ManActN);
+    _gestures.Realloc(GestureCount);
+    _gestures.Resize(GestureCount);
     const ParamEntry* gestures = moves.FindEntry("Gestures");
     if (gestures)
     {
@@ -1922,18 +1935,21 @@ MovesType::MovesType(const MovesTypeName& name)
                      (const char*)entry->GetName());
             }
         }
+        LoadMoveGestures();
     }
 }
 
-float GestureInfo::Weight(float t) const
+float GestureInfo::Weight(float t, float elapsed, int stance) const
 {
-    const float duration = speed > 0 ? 1 / speed : 1;
-    float in = blendIn > 0 ? t * duration / blendIn : 1;
-    float out = blendOut > 0 ? (1 - t) * duration / blendOut : 1;
+    const float perSecond = Speed(stance);
+    const float duration = perSecond > 0 ? 1 / perSecond : 1;
+    const float in = blendIn > 0 ? elapsed / blendIn : 1;
+    // (one that goes on into the next stays at full)
+    const float out = blendOut > 0 && next < 0 ? (1 - t) * duration / blendOut : 1;
     return std::clamp(std::min(in, out), 0.0f, 1.0f);
 }
 
-const GestureInfo* MovesType::GetGesture(ManAction action) const
+const GestureInfo* MovesType::GetGesture(int action) const
 {
     if (action < 0 || action >= _gestures.Size() || !_gestures[action].IsValid())
     {
@@ -1948,12 +1964,23 @@ const GestureInfo* Man::ActiveGesture() const
     {
         return nullptr;
     }
-    return Type()->_moveType->GetGesture(ManAction(_gestureAction));
+    return Type()->_moveType->GetGesture(_gestureAction);
 }
 
 bool Man::PlayGesture(ManAction action, ActionContextBase* context)
 {
-    if (_gestureAction >= 0 || _isDead)
+    if (action == ManActReloadMagazine && IsHandGunSelected())
+    {
+        // the pistol's own reload, the pistol in hand (not the rifle's; Yev 12-12)
+        return IsHandGunInMove() && StartGesture(GestureHandGunReload, static_cast<int>(GetHandlingStance()), context);
+    }
+    return StartGesture(action, static_cast<int>(GetHandlingStance()), context);
+}
+
+bool Man::StartGesture(int action, int stance, ActionContextBase* context)
+{
+    // (turning a double magazine over gives way to anything else)
+    if ((_gestureAction >= 0 && _gestureAction != GestureMagFlip) || _isDead)
     {
         return false;
     }
@@ -1962,7 +1989,6 @@ bool Man::PlayGesture(ManAction action, ActionContextBase* context)
     {
         return false;
     }
-    int stance = static_cast<int>(GetHandlingStance());
     if (!gesture->anim[stance])
     {
         stance = 0;
@@ -1970,42 +1996,57 @@ bool Man::PlayGesture(ManAction action, ActionContextBase* context)
     _gestureAction = action;
     _gestureStance = stance;
     _gestureTime = 0;
+    _gestureElapsed = 0;
     _gestureContext = context;
-    LOG_DEBUG(Physics, "{}: gesture {} (stance {}) over {}", (const char*)GetDebugName(),
-              (const char*)Foundation::FindEnumName(action), stance, (const char*)Type()->GetMoveName(_primaryMove.id));
+    LOG_DEBUG(Physics, "{}: gesture {} (stance {}) over {}", (const char*)GetDebugName(), action, stance,
+              (const char*)Type()->GetMoveName(_primaryMove.id));
     return true;
 }
 
 void Man::SimulateGesture(float deltaT)
 {
     const GestureInfo* gesture = ActiveGesture();
-    if (!gesture)
+    if (!gesture || _isDead)
     {
         _gestureAction = -1;
         _gestureContext = nullptr;
-        return;
-    }
-    if (_isDead)
-    {
-        _gestureAction = -1;
-        _gestureContext = nullptr;
+        _switchPending = MoveIdNone;
         return;
     }
     // (a reload with a crew-served weapon's assistant beside him: faster)
     const bool reload = _gestureContext && _gestureContext->function == MFReload;
-    _gestureTime += deltaT * gesture->speed * (reload ? CrewServed::ReloadSpeed(this) : 1.0f);
-    if (_gestureTime >= 1)
+    const float speed = gesture->Speed(_gestureStance);
+    _gestureTime += deltaT * speed * (reload ? CrewServed::ReloadSpeed(this) : 1.0f);
+    _gestureElapsed += deltaT;
+    // the binoculars nearly up: into their own moves, under the end of it
+    if (_switchPending != MoveIdNone && (1 - _gestureTime) / speed <= gesture->blendOut + 0.1f)
     {
-        // finished: do what the action does at its end (reload, throw...)
-        LOG_DEBUG(Physics, "{}: gesture {} done", (const char*)GetDebugName(),
-                  (const char*)Foundation::FindEnumName(ManAction(_gestureAction)));
-        Ref<ActionContextBase> context = _gestureContext;
-        _gestureAction = -1;
-        _gestureContext = nullptr;
-        if (context)
+        const MoveId wanted = _switchPending;
+        _switchPending = MoveIdNone;
+        if (BinocularSelected())
         {
-            ProcessMoveFunction(context);
+            ChangeWeaponMoves(wanted);
         }
+    }
+    if (_gestureTime < 1)
+    {
+        return;
+    }
+    // one weapon away, the other taken out
+    if (const GestureInfo* next = Type()->_moveType->GetGesture(gesture->next); next && next->anim[_gestureStance])
+    {
+        _gestureTime = std::min((_gestureTime - 1) / speed * next->Speed(_gestureStance), 0.9f);
+        _gestureAction = gesture->next;
+        return;
+    }
+    // finished: do what the action does at its end (reload, throw...)
+    LOG_DEBUG(Physics, "{}: gesture {} done", (const char*)GetDebugName(), _gestureAction);
+    Ref<ActionContextBase> context = _gestureContext;
+    _gestureAction = -1;
+    _gestureContext = nullptr;
+    if (context)
+    {
+        ProcessMoveFunction(context);
     }
 }
 
@@ -2040,7 +2081,12 @@ void Man::PrepareMoveMatrices(Matrix4Array& matrix) const
     {
         return;
     }
-    const float weight = gesture->Weight(_gestureTime);
+    if (_gestureAction == GestureMagFlip)
+    {
+        LeftArmFlip(matrix);
+        return;
+    }
+    const float weight = gesture->Weight(_gestureTime, _gestureElapsed, _gestureStance);
     AnimationRT* anim = gesture->anim[_gestureStance];
     if (weight <= 0.001f || !anim)
     {

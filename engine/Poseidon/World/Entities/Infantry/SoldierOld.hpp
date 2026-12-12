@@ -337,10 +337,56 @@ struct GestureInfo
     float blendOut = 0.2f;    // seconds
     Ref<BlendAnimType> mask;  // bones the gesture drives, with weights
     int attach = -1;          // bone the gesture is re-based on
+    // (made of moves: ExtraGesture) each stance's own speed (0: `speed`) and move,
+    // whether it takes a weapon out or puts one away, and the one played after it
+    float stanceSpeed[3] = {0, 0, 0};
+    MoveId move[3] = {MoveIdNone, MoveIdNone, MoveIdNone};
+    bool switching = false;
+    int next = -1;
 
+    float Speed(int stance) const { return stanceSpeed[stance] > 0 ? stanceSpeed[stance] : speed; }
     bool IsValid() const { return anim[0] != nullptr && mask != nullptr && attach >= 0; }
     // Layer weight at normalised time t: fades in and out.
-    float Weight(float t) const;
+    // (`elapsed`: seconds since it, or the gesture before it, began)
+    float Weight(float t, float elapsed, int stance) const;
+};
+
+// Gestures that are no ManAction's, after those in MovesType's list: made at
+// load from the moves' own full-body animations (their upper body, over legs
+// that go on walking), for moves that have a ReloadMagazine gesture.
+enum ExtraGesture
+{
+    GestureHandGunReload = ManActN, // the pistol's reload
+    GestureMagFlip,                 // a double magazine turned over: the left arm alone (LeftArmFlip)
+    GestureRifleAway,               // rifle put away, then the pistol drawn
+    GestureHandGunDraw,
+    GestureHandGunAway, // the pistol put away, then the rifle drawn
+    GestureRifleDraw,
+    GestureLauncherDraw,
+    GestureLauncherAway,
+    GestureBinocDraw,
+    GestureBinocAway,
+    GestureCount
+};
+
+// A double magazine's turning over, as parts of its gesture: the left hand on
+// the magazines; they are down, out of the well; moved over, the other one
+// under it; up in place; and the hand back on the rifle at the end.
+namespace MagFlip
+{
+constexpr float Reach = 0.22f, Down = 0.42f, Swap = 0.58f, In = 0.76f;
+constexpr float Drop = 0.12f; // metres down, clear of the well
+} // namespace MagFlip
+
+// The left arm's bones and joints (the model as made), and how the hand is
+// turned as it puts a magazine in, on the gun's bone: for the double magazine's
+// flip.
+struct LeftArmRig
+{
+    bool solved = false, valid = false;
+    int bicep = -1, forearm = -1, hand = -1, gun = -1;
+    Vector3 shoulder, elbow, wrist;
+    Matrix4 hold;
 };
 
 class MovesType : public RefCountWithLinks
@@ -348,7 +394,8 @@ class MovesType : public RefCountWithLinks
     MovesTypeName _name;
 
     AutoArray<MoveInfo> _moves;
-    AutoArray<GestureInfo> _gestures; // indexed by ManAction
+    AutoArray<GestureInfo> _gestures; // indexed by ManAction, then ExtraGesture
+    mutable LeftArmRig _leftArm;
     Ref<WeightInfo> _weights;
 
   public:
@@ -364,7 +411,10 @@ class MovesType : public RefCountWithLinks
     ActionMap* GetActionMap(MoveId move) const;
     const MoveInfo* GetMoveInfo(MoveId move) const;
     // Upper-body gesture for an action, or nullptr when the action plays a full-body move.
-    const GestureInfo* GetGesture(ManAction action) const;
+    // (or an ExtraGesture)
+    const GestureInfo* GetGesture(int action) const;
+    const LeftArmRig& GetLeftArm() const;
+    void LoadMoveGestures();
 
     const ActionVehMap& GetActionVehMap() const { return _name.motionType->GetActionVehMap(); }
 
@@ -708,6 +758,9 @@ class Man : public Person
     int _gestureAction;
     int _gestureStance;
     float _gestureTime; // 0..1
+    float _gestureElapsed = 0; // seconds since it (or the one it follows) began
+    // the move to go to as the gesture ends (binoculars: he walks until they are up)
+    MoveId _switchPending = MoveIdNone;
     Ref<ActionContextBase> _gestureContext;
 
     RStringB _soundStepOverride;
@@ -1060,6 +1113,22 @@ class Man : public Person
     void SimulateBreathing(float deltaT);
     // Upper-body gesture (GestureInfo) playing over the current move.
     bool PlayGesture(ManAction action, ActionContextBase* context);
+    bool StartGesture(int gesture, int stance, ActionContextBase* context);
+    // A weapon taken out or put away as a gesture, his legs going on: `wanted`
+    // is the move the switch leads to. True: under way (or just begun), so his
+    // current move is to be kept this time.
+    bool SwitchWeaponWalking(MoveId wanted);
+    // straight to another weapon's moves, at the gait he is in
+    void ChangeWeaponMoves(MoveId wanted);
+    bool SwitchingWeapon() const;
+    bool BinocularsComing() const { return _switchPending != MoveIdNone; }
+    const MoveInfo* SwitchMoveInfo() const;
+    // A double magazine's other half turned in: his left hand alone, the rifle
+    // (and the sights) kept on target. How far it has the pair of magazines out
+    // of its place, in the weapon model's frame.
+    bool FlipDoubleMagazine(int slot, int magazine);
+    Vector3 MagazineFlipOffset(const WeaponType* weapon) const;
+    void LeftArmFlip(Matrix4Array& matrix) const;
     void SimulateGesture(float deltaT);
     const GestureInfo* ActiveGesture() const;
     // Bone matrices of the current move (primary/secondary blend) with the
@@ -1155,15 +1224,28 @@ class Man : public Person
         return ValueTest(&MoveInfo::name, def); \
     }
 
-    MOVE_INFO_TEST(ShowItemInHand)
-    MOVE_INFO_TEST(ShowItemInRightHand)
-    MOVE_INFO_TEST(ShowHandGun)
+    // (while a weapon is switched, the switch's own animation says)
+    bool ShowItemInHand() const
+    {
+        const MoveInfo* own = SwitchMoveInfo();
+        return own ? own->ShowItemInHand() : EnableTest(&MoveInfo::ShowItemInHand);
+    }
+    bool ShowItemInRightHand() const
+    {
+        const MoveInfo* own = SwitchMoveInfo();
+        return own ? own->ShowItemInRightHand() : EnableTest(&MoveInfo::ShowItemInRightHand);
+    }
+    bool ShowHandGun() const
+    {
+        const MoveInfo* own = SwitchMoveInfo();
+        return own ? own->ShowHandGun() : EnableTest(&MoveInfo::ShowHandGun);
+    }
     MOVE_INFO_TEST(EnableFistStroke)
     MOVE_INFO_TEST(EnableGunStroke)
-    MOVE_INFO_TEST(EnableBinocular)
-    MOVE_INFO_TEST(WeaponsDisabled)
-    MOVE_INFO_TEST(EnableOptics)
-    MOVE_INFO_TEST(DisableWeaponsLong)
+    bool EnableBinocular() const { return !SwitchingWeapon() && EnableTest(&MoveInfo::EnableBinocular); }
+    bool WeaponsDisabled() const { return SwitchingWeapon() || EnableTest(&MoveInfo::WeaponsDisabled); }
+    bool EnableOptics() const { return !SwitchingWeapon() && EnableTest(&MoveInfo::EnableOptics); }
+    bool DisableWeaponsLong() const { return SwitchingWeapon() || EnableTest(&MoveInfo::DisableWeaponsLong); }
     MOVE_INFO_TEST(ShowWeaponAim)
 
     MOVE_INFO_VALUE(GetAimPrecision)
@@ -1220,6 +1302,8 @@ class Man : public Person
     float OutsideCameraDistance(CameraType camType) const override { return 10; }
 
     float RifleInaccuracy() const;
+    // a double magazine's weight on the sway, standing (WeaponHandling::DoubleMagazineSway)
+    float DoubleMagazineSwayFactor(const WeaponType* weapon) const;
 
     bool IsVirtual(CameraType camType) const override;
     bool IsVirtualX(CameraType camType) const override;

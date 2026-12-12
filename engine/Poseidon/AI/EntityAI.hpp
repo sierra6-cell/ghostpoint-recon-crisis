@@ -256,7 +256,7 @@ class EntityAI: public Entity
 
 	float _shootAudible; //!< How much is our weapon firing audible (0 default)
 	// A double magazine (two clamped together): the second has been flipped in,
-	// so the next reload changes the pair (a full one)
+	// so the next reload changes the pair (a full one). His weapon's, saved with him
 	bool _doubleMagFlipped = false;
 	float _shootVisible; //!< How much is our weapon firing visible (0 default)
 	float _shootTimeRest; //!< How long will current fire visibility last (before returning to 1.0)
@@ -1055,6 +1055,7 @@ public:
 	// Whether reloading slot `s` now is a double magazine's quick flip (no reload
 	// animation: ReloadMagazineTimed times it)
 	bool DoubleMagFlipNext(int s) const;
+	static constexpr float DoubleMagazineFlipTime = 1.35f; // seconds
 
 	//! find magazine - candidate for automatic reload
 	int FindMagazineByType(const MuzzleType *muzzle, const MagazineType *oldMagazineType = nullptr);

@@ -190,6 +190,10 @@ float SwayFactor(HandlingClass handling, Stance stance, bool bipod, bool cover =
 // others' was lowered: the factor to put on SwayFactor for them standing.
 constexpr float HeavyStandingSway = 1.0f;
 float HeavyStandingFactor();
+// A double magazine's weight on the weapon (WeaponType::_doubleMagazine): more
+// sway standing, and the gun a little slower to start and stop turning.
+constexpr float DoubleMagazineSway = 1.2f;
+constexpr float DoubleMagazineAccel = 0.9f;
 
 // Breathing sway, in radians, for a breathing cycle at `phase` (0..1).
 // `winded` is 0 when rested and 1 after a full sprint. Zero when the weapon

@@ -102,6 +102,10 @@ bool Man::SimulateAnimations(float& turn, float& moveX, float& moveZ, float delt
             _turnAimSpeed += ((_turnToDo - _turnToDoLeft) / deltaT - _turnAimSpeed) * blend;
         }
         WeaponHandling::FollowLimits limits = WeaponHandling::Follow(weapon->HandlingParams());
+        if (weapon->_doubleMagazine)
+        {
+            limits.accel *= WeaponHandling::DoubleMagazineAccel;
+        }
         float turned = 0;
         WeaponHandling::StepFollow(turned, _bodyTurnSpeed, _turnToDo, _turnAimSpeed, limits, deltaT);
         turn = -turned;
