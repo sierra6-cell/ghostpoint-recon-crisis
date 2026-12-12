@@ -811,7 +811,6 @@ TEST_CASE("Campaign: requisition buys from the armory, as the sites held allow",
     CHECK(WeaponAllowed(s, "GR_M240"));
     CHECK_FALSE(WeaponAllowed(s, "GR_M240NV")); // the night scope is its own item
     CHECK(CannotUnlock(s, "m240") == "unlocked");
-    CHECK(WeaponAllowed(s, "GR_MG3"));
     CHECK(CannotUnlock(s, "suppressors") == "needs 300 requisition");
     CHECK_FALSE(Unlock(s, "suppressors"));
     CHECK(s.requisition == 10);
@@ -993,10 +992,29 @@ TEST_CASE("Campaign: the weather comes in fronts on the clock, not at random", "
     CHECK(WeatherText({0.9f, 0.3f, 0.8f}) == "rain, mist");
 }
 
+TEST_CASE("Campaign: a saved loadout's removed weapons become what replaced them", "[campaign]")
+{
+    CHECK(CurrentWeaponClass("GR_M9") == "GR_M92FS");
+    CHECK(CurrentWeaponClass("GR_M92FS") == "GR_M92FS");
+    CHECK(CurrentWeaponClass("GR_AN94_i") == "GR_AK74");
+    CHECK(CurrentWeaponClass("GR_M16_rg") == "GR_M16_rg");
+    CHECK(CurrentWeaponClass("GR_VSS") == "GR_VSS");
+    CHECK(CurrentWeaponClass("GR_VSS_rx") == "GR_ASVal_r");
+    CHECK(CurrentWeaponClass("GR_VSS_qt") == "GR_VSS_q");
+    CHECK(CurrentWeaponClass("M16") == "M16");
+    CampaignState s = Front(), back;
+    s.roster.push_back({1, "Rifleman", {"GR_OICW", "GR_M1911", ""}, {{5}, {3}, {}}, "A. Shaw", 2, 1, true});
+    REQUIRE(Load(Save(s), back));
+    REQUIRE(back.roster.size() == 1);
+    CHECK(back.roster[0].weapons[0] == "GR_M4");
+    CHECK(back.roster[0].weapons[1] == "GR_M92FS");
+    CHECK(back.roster[0].counts[0] == std::vector<int>{5});
+}
+
 TEST_CASE("Campaign: the roster's classes and loadouts are saved", "[campaign]")
 {
     CampaignState s = Front();
-    s.roster.push_back({1, "Sniper", {"GR_M24_v", "GR_M9", ""}, {{5}, {3}, {}}, "A. Shaw", 2, 1, true});
+    s.roster.push_back({1, "Sniper", {"GR_M24_v", "GR_M92FS", ""}, {{5}, {3}, {}}, "A. Shaw", 2, 1, true});
     s.roster.push_back({3, "", {"GR_M249", "", "GR_AT4"}, {{4}, {}, {2}}, "B. Tate", 0, 0, false});
     CampaignState back;
     REQUIRE(Load(Save(s), back));

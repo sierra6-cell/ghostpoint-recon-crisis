@@ -541,8 +541,9 @@ bool EntityAI::IsMagazineUsed(const Magazine* magazine) const
 \param m index of reloading magazine
 \param afterAnimation true if reload immediatelly (no delay)
 */
-// Seconds to flip a double magazine over to its other half.
-static constexpr float DoubleMagFlipTime = 1.2f;
+// Seconds to turn a double magazine over to its other half (the soldier's
+// gesture, GestureMagFlip, takes as long).
+static constexpr float DoubleMagFlipTime = EntityAI::DoubleMagazineFlipTime;
 
 bool EntityAI::DoubleMagFlipNext(int s) const
 {
@@ -550,8 +551,11 @@ bool EntityAI::DoubleMagFlipNext(int s) const
     {
         return false;
     }
-    const WeaponType* weapon = GetMagazineSlot(s)._weapon;
-    return weapon && weapon->_doubleMagazine && !_doubleMagFlipped;
+    // (the weapon's own magazines: never its underbarrel launcher's; Yev 12-12)
+    const MagazineSlot& slot = GetMagazineSlot(s);
+    const WeaponType* weapon = slot._weapon;
+    return weapon && weapon->_doubleMagazine && !_doubleMagFlipped && weapon->_muzzles.Size() > 0 &&
+           slot._muzzle == weapon->_muzzles[0];
 }
 
 bool EntityAI::ReloadMagazineTimed(int s, int m, bool afterAnimation)
@@ -616,11 +620,11 @@ bool EntityAI::ReloadMagazineTimed(int s, int m, bool afterAnimation)
                                                      GRandGen.PlusMinus(1, 0.2) * CrewServed::ReloadTimeFactor(this);
     // a double magazine: the other of the pair is flipped in, quickly; the
     // reload after it changes the pair
-    if (slot._weapon && slot._weapon->_doubleMagazine)
+    if (slot._weapon && slot._weapon->_doubleMagazine && muzzle == slot._weapon->_muzzles[0])
     {
         if (!afterAnimation && DoubleMagFlipNext(s))
         {
-            magazine->_reloadMagazine = DoubleMagFlipTime * GRandGen.PlusMinus(1, 0.1);
+            magazine->_reloadMagazine = DoubleMagFlipTime;
             _doubleMagFlipped = true;
         }
         else

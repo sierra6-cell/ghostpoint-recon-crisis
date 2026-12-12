@@ -1,0 +1,463 @@
+// Gestures made of the moves' own animations: the pistol's reload, weapons taken
+// out and put away while walking on, and a double magazine turned over by the
+// left hand alone (ExtraGesture). The gestures of the config, and playing them:
+// SoldierOldSimProxy.cpp.
+
+#include <Poseidon/World/Entities/Infantry/SoldierOldCommon.hpp>
+#include <Poseidon/Foundation/Containers/StaticArray.hpp>
+#include <Poseidon/Foundation/Framework/Log.hpp>
+#include <Poseidon/Foundation/Math/Math3D.hpp>
+#include <algorithm>
+#include <cmath>
+#include <utility>
+#include <vector>
+
+namespace Poseidon
+{
+using namespace Foundation;
+
+void MovesType::LoadMoveGestures()
+{
+    // (the bones a gesture moves: as the reload's)
+    const GestureInfo reload = _gestures[ManActReloadMagazine];
+    if (!reload.IsValid())
+    {
+        return;
+    }
+    auto make = [&](int gesture, const char* standing, const char* kneeling, const char* prone, int next)
+    {
+        GestureInfo& g = _gestures[gesture];
+        g.mask = reload.mask;
+        g.attach = reload.attach;
+        g.next = next;
+        const char* names[3] = {standing, kneeling, prone};
+        for (int s = 0; s < 3; s++)
+        {
+            const MoveId id = names[s] ? _name.motionType->GetMoveId(names[s]) : MoveId(MoveIdNone);
+            const MoveInfo* info = id != MoveIdNone ? GetMoveInfo(id) : nullptr;
+            g.anim[s] = info ? GetAnimation(id) : nullptr;
+            if (g.anim[s])
+            {
+                g.move[s] = id;
+                g.stanceSpeed[s] = info->GetSpeed();
+            }
+        }
+        g.switching = gesture >= GestureRifleAway;
+    };
+    make(GestureHandGunReload, "HandGunStandReloadMagazine", "HandGunCrouchReloadMagazine",
+         "HandGunLyingReloadMagazine", -1);
+    make(GestureRifleAway, "CombatToHandGunStand", "CrouchToHandGunCrouch", "LyingToHandGunLying", GestureHandGunDraw);
+    make(GestureHandGunDraw, "CombatToHandGunStandDraw", "CrouchToHandGunCrouchDraw", "LyingToHandGunLyingDraw", -1);
+    make(GestureHandGunAway, "HandGunStandToCombat", "HandGunCrouchToCrouch", "HandGunLyingToLying", GestureRifleDraw);
+    make(GestureRifleDraw, "HandGunStandToCombatDraw", "HandGunCrouchToCrouchDraw", "HandGunLyingToLyingDraw", -1);
+    make(GestureLauncherDraw, "CombatToWeaponStand", "CombatToWeapon", nullptr, -1);
+    make(GestureLauncherAway, "WeaponStandToCombat", "WeaponToCombat", nullptr, -1);
+    make(GestureBinocDraw, "CombatToBinoc", "CrouchToBinocCrouch", "LyingToBinocLying", -1);
+    make(GestureBinocAway, "BinocToCombat", "BinocCrouchToCrouch", "BinocLyingToLying", -1);
+
+    GestureInfo& flip = _gestures[GestureMagFlip];
+    flip = reload;
+    flip.speed = 1 / EntityAI::DoubleMagazineFlipTime;
+}
+
+namespace
+{
+// The point two bones share (the joint between them), from how they lie in many
+// poses: both take it to the same place. Least squares of (A - B) p = b - a.
+bool JointOf(const std::vector<std::pair<Matrix4, Matrix4>>& poses, Vector3& joint)
+{
+    double m[3][3] = {}, r[3] = {};
+    for (const auto& [a, b] : poses)
+    {
+        for (int row = 0; row < 3; row++)
+        {
+            double d[3];
+            for (int c = 0; c < 3; c++)
+            {
+                d[c] = double(a(row, c)) - double(b(row, c));
+            }
+            const double rhs = double(b.Position()[row]) - double(a.Position()[row]);
+            for (int i = 0; i < 3; i++)
+            {
+                for (int k = 0; k < 3; k++)
+                {
+                    m[i][k] += d[i] * d[k];
+                }
+                r[i] += d[i] * rhs;
+            }
+        }
+    }
+    auto det = [](const double n[3][3])
+    {
+        return n[0][0] * (n[1][1] * n[2][2] - n[1][2] * n[2][1]) - n[0][1] * (n[1][0] * n[2][2] - n[1][2] * n[2][0]) +
+               n[0][2] * (n[1][0] * n[2][1] - n[1][1] * n[2][0]);
+    };
+    const double whole = det(m);
+    if (std::fabs(whole) < 1e-9)
+    {
+        return false;
+    }
+    for (int c = 0; c < 3; c++)
+    {
+        double n[3][3];
+        for (int i = 0; i < 3; i++)
+        {
+            for (int k = 0; k < 3; k++)
+            {
+                n[i][k] = k == c ? r[i] : m[i][k];
+            }
+        }
+        joint[c] = static_cast<float>(det(n) / whole);
+    }
+    // (really shared: within a centimetre in every pose)
+    for (const auto& [a, b] : poses)
+    {
+        if (a.FastTransform(joint).Distance2(b.FastTransform(joint)) > 0.01f * 0.01f)
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+// `bone` moved and turned so that the point at `from` is at `to`, and what lay
+// along `was` from there lies along `is` (unit vectors).
+Matrix4 Swing(const Matrix4& bone, const Vector3& from, const Vector3& to, const Vector3& was, const Vector3& is)
+{
+    const Vector3 axis = was.CrossProduct(is);
+    const float c = was.DotProduct(is);
+    auto turn = [&](const Vector3& v)
+    {
+        return c < -0.999f ? v : v * c + axis.CrossProduct(v) + axis * (axis.DotProduct(v) / (1 + c));
+    };
+    Matrix4 out = bone;
+    out.SetDirectionAside(turn(bone.DirectionAside()));
+    out.SetDirectionUp(turn(bone.DirectionUp()));
+    out.SetDirection(turn(bone.Direction()));
+    out.SetPosition(turn(bone.Position() - from) + to);
+    return out;
+}
+
+float SmoothStep(float from, float to, float t)
+{
+    const float x = std::clamp((t - from) / (to - from), 0.0f, 1.0f);
+    return x * x * (3 - 2 * x);
+}
+} // namespace
+
+const LeftArmRig& MovesType::GetLeftArm() const
+{
+    LeftArmRig& arm = _leftArm;
+    if (arm.solved)
+    {
+        return arm;
+    }
+    arm.solved = true;
+    const GestureInfo& reload = _gestures[GestureMagFlip];
+    Skeleton* skeleton = GetSkeleton();
+    if (!reload.IsValid() || !skeleton)
+    {
+        return arm;
+    }
+    const int chest = skeleton->FindBone("SpineTop");
+    arm.bicep = skeleton->FindBone("LBicep");
+    arm.forearm = skeleton->FindBone("LForearm");
+    arm.hand = skeleton->FindBone("lruka");
+    arm.gun = skeleton->FindBone("zbran");
+    if (chest < 0 || arm.bicep < 0 || arm.forearm < 0 || arm.hand < 0 || arm.gun < 0)
+    {
+        return arm;
+    }
+    std::vector<std::pair<Matrix4, Matrix4>> joints[3];
+    for (int i = 0; i < 20; i++)
+    {
+        MATRIX_4_ARRAY(pose, 128);
+        reload.anim[0]->PrepareMatrices(pose, i / 20.0f, 1);
+        if (pose.Size() <= std::max({chest, arm.bicep, arm.forearm, arm.hand, arm.gun}))
+        {
+            return arm;
+        }
+        joints[0].push_back({pose[chest], pose[arm.bicep]});
+        joints[1].push_back({pose[arm.bicep], pose[arm.forearm]});
+        joints[2].push_back({pose[arm.forearm], pose[arm.hand]});
+        // (the new magazine going into the well: 0.6 of the standing reload)
+        if (i == 12)
+        {
+            arm.hold = pose[arm.gun].InverseGeneral() * pose[arm.hand];
+        }
+    }
+    arm.valid = JointOf(joints[0], arm.shoulder) && JointOf(joints[1], arm.elbow) && JointOf(joints[2], arm.wrist);
+    LOG_DEBUG(Physics, "Left arm {}: shoulder {:.3f} {:.3f} {:.3f}, elbow {:.3f} {:.3f} {:.3f}, wrist {:.3f} {:.3f} {:.3f}",
+              arm.valid ? "found" : "not found", arm.shoulder.X(), arm.shoulder.Y(), arm.shoulder.Z(), arm.elbow.X(),
+              arm.elbow.Y(), arm.elbow.Z(), arm.wrist.X(), arm.wrist.Y(), arm.wrist.Z());
+    return arm;
+}
+
+// Where the pair of magazines is as it is turned over (model space): down out of
+// the well, over until the other one is under it, and up. (From the moment they
+// change over the model shows the second position, so the step is in it.)
+Vector3 Man::MagazineFlipOffset(const WeaponType* weapon) const
+{
+    if (_gestureAction != GestureMagFlip || !weapon || _currentWeapon < 0 || _currentWeapon >= NMagazineSlots() ||
+        GetMagazineSlot(_currentWeapon)._weapon != weapon)
+    {
+        return VZero;
+    }
+    const float t = _gestureTime;
+    const float down = SmoothStep(MagFlip::Reach, MagFlip::Down, t) * (1 - SmoothStep(MagFlip::Swap, MagFlip::In, t));
+    Vector3 offset(0, -MagFlip::Drop * down, 0);
+    if (t < MagFlip::Swap)
+    {
+        offset += weapon->DoubleMagazineStep() * SmoothStep(MagFlip::Down, MagFlip::Swap, t);
+    }
+    return offset;
+}
+
+// The left arm reached to the magazines and back over whatever pose he is in:
+// the hand set where it belongs on the gun, the arm bent to it. Nothing else
+// moves.
+void Man::LeftArmFlip(Matrix4Array& matrix) const
+{
+    const LeftArmRig& arm = Type()->_moveType->GetLeftArm();
+    if (!arm.valid || matrix.Size() <= std::max({arm.bicep, arm.forearm, arm.hand, arm.gun}) ||
+        Type()->_priWeaponIndex < 0 || _currentWeapon < 0 || _currentWeapon >= NMagazineSlots())
+    {
+        return;
+    }
+    const float t = _gestureTime;
+    const float weight = SmoothStep(0, MagFlip::Reach, t) * (1 - SmoothStep(MagFlip::In, 1, t));
+    if (weight <= 0.001f)
+    {
+        return;
+    }
+    // the magazines' way, from the weapon model's frame to the gun's bone's
+    const WeaponType* weapon = GetMagazineSlot(_currentWeapon)._weapon;
+    Vector3 moved = MagazineFlipOffset(weapon);
+    if (weapon && t >= MagFlip::Swap)
+    {
+        moved += weapon->DoubleMagazineStep(); // (the hand goes on with the pair it moved over)
+    }
+    if (!weapon || !weapon->_model)
+    {
+        return;
+    }
+    constexpr float PalmAlong = 0.08f, PalmThick = 0.045f, GripAboveFoot = 0.035f;
+    const ProxyObject& proxy = _shape->MemoryLevel()->Proxy(Type()->_priWeaponIndex);
+    Vector3 magazine = weapon->MagazineFoot() + Vector3(0, GripAboveFoot, 0) + moved;
+    magazine = HandForward(weapon->_model).FastTransform(magazine);
+    if (weapon->_model->Remarks() & REM_REVERSED)
+    {
+        magazine = Vector3(-magazine.X(), magazine.Y(), -magazine.Z());
+    }
+    Matrix4 inHand = proxy.obj->Transform();
+    inHand.SetPosition(inHand.FastTransform(proxy.obj->GetShape()->BoundingCenter()));
+    magazine = inHand.FastTransform(magazine);
+    // the hand turned as in the reload, its palm (under the hand with the arm
+    // out to the side, as the model is made) against the magazines' side, just
+    // above their foot
+    const Vector3 fingers = arm.hold.DirectionAside(), palm = -arm.hold.DirectionUp();
+    Matrix4 onGun = arm.hold;
+    onGun.SetPosition(VZero);
+    onGun.SetPosition(magazine - fingers * PalmAlong - palm * PalmThick - onGun.Rotate(arm.wrist));
+
+    const Matrix4 held = matrix[arm.hand];
+    const Matrix4 hold = matrix[arm.gun] * onGun;
+    Matrix4 hand = held;
+    hand.SetUpAndDirection((held.DirectionUp() * (1 - weight) + hold.DirectionUp() * weight).Normalized(),
+                           (held.Direction() * (1 - weight) + hold.Direction() * weight).Normalized());
+    const Vector3 shoulder = matrix[arm.bicep].FastTransform(arm.shoulder);
+    const Vector3 elbowWas = matrix[arm.bicep].FastTransform(arm.elbow);
+    const Vector3 wristWas = matrix[arm.forearm].FastTransform(arm.wrist);
+    Vector3 wrist = held.FastTransform(arm.wrist) * (1 - weight) + hold.FastTransform(arm.wrist) * weight;
+
+    // the elbow: between the two, as far out to the side it is now
+    const float upper = arm.shoulder.Distance(arm.elbow), lower = arm.elbow.Distance(arm.wrist);
+    Vector3 reach = wrist - shoulder;
+    const float far = std::clamp(reach.Size(), std::fabs(upper - lower) + 0.01f, (upper + lower) * 0.999f);
+    reach.Normalize();
+    wrist = shoulder + reach * far;
+    const float along = (upper * upper - lower * lower + far * far) / (2 * far);
+    Vector3 side = elbowWas - shoulder;
+    side = side - reach * side.DotProduct(reach);
+    if (side.SquareSize() < 1e-6f)
+    {
+        side = Vector3(0, -1, 0) + reach * reach.Y(); // (the arm was straight: elbow down)
+    }
+    side.Normalize();
+    const float out = std::sqrt(std::max(upper * upper - along * along, 0.0f));
+    const Vector3 elbow = shoulder + reach * along + side * out;
+
+    matrix[arm.bicep] = Swing(matrix[arm.bicep], shoulder, shoulder, (elbowWas - shoulder).Normalized(),
+                              (elbow - shoulder).Normalized());
+    matrix[arm.forearm] = Swing(matrix[arm.forearm], elbowWas, elbow, (wristWas - elbowWas).Normalized(),
+                                (wrist - elbow).Normalized());
+    hand.SetPosition(wrist - hand.Rotate(arm.wrist));
+    matrix[arm.hand] = hand;
+}
+
+bool Man::FlipDoubleMagazine(int slot, int magazine)
+{
+    const MuzzleType* muzzle = GetMagazineSlot(slot)._muzzle;
+    if (!ReloadMagazineTimed(slot, magazine, false))
+    {
+        return false;
+    }
+    PlayReloadMagazineSound(slot, muzzle);
+    if (slot == _currentWeapon && IsPrimaryWeaponInMove() && _gestureAction < 0)
+    {
+        StartGesture(GestureMagFlip, 0, nullptr);
+    }
+    return true;
+}
+
+bool Man::SwitchingWeapon() const
+{
+    return SwitchMoveInfo() != nullptr;
+}
+
+const MoveInfo* Man::SwitchMoveInfo() const
+{
+    if (_gestureAction < GestureRifleAway)
+    {
+        return nullptr;
+    }
+    const GestureInfo* gesture = ActiveGesture();
+    return gesture && gesture->switching ? Type()->GetMoveInfo(gesture->move[_gestureStance]) : nullptr;
+}
+
+namespace
+{
+enum class Held
+{
+    Other,
+    Rifle,
+    HandGun,
+    Launcher,
+    Binoculars
+};
+
+Held HeldIn(const ActionMap* map)
+{
+    switch (map ? map->GetUpDegree() : -1)
+    {
+        case ManPosLying:
+        case ManPosCrouch:
+        case ManPosCombat:
+            return Held::Rifle;
+        case ManPosHandGunLying:
+        case ManPosHandGunCrouch:
+        case ManPosHandGunStand:
+            return Held::HandGun;
+        case ManPosWeapon:
+            return Held::Launcher;
+        case ManPosBinoc:
+        case ManPosBinocLying:
+            return Held::Binoculars;
+        default:
+            return Held::Other;
+    }
+}
+} // namespace
+
+bool Man::SwitchWeaponWalking(MoveId wanted)
+{
+    const ManType* type = Type();
+    const ActionMap* from = type->GetActionMap(_primaryMove.id);
+    const ActionMap* to = wanted != MoveIdNone ? type->GetActionMap(wanted) : nullptr;
+    const Held had = HeldIn(from), has = HeldIn(to);
+    if (had == has || had == Held::Other || has == Held::Other || _isDead)
+    {
+        return false;
+    }
+    if (SwitchingWeapon())
+    {
+        return true; // (this one first)
+    }
+    if ((_gestureAction >= 0 && _gestureAction != GestureMagFlip) || _primaryMove.context ||
+        _externalMove.id != MoveIdNone || _externalQueue.Size() > 0 || _queueMove.Size() > 1)
+    {
+        return false;
+    }
+    const int gesture = had == Held::Rifle && has == Held::HandGun      ? GestureRifleAway
+                        : had == Held::HandGun && has == Held::Rifle    ? GestureHandGunAway
+                        : had == Held::Rifle && has == Held::Launcher   ? GestureLauncherDraw
+                        : had == Held::Launcher && has == Held::Rifle   ? GestureLauncherAway
+                        : had == Held::Rifle && has == Held::Binoculars ? GestureBinocDraw
+                        : had == Held::Binoculars && has == Held::Rifle ? GestureBinocAway
+                                                                        : -1;
+    const GestureInfo* info = type->_moveType->GetGesture(gesture);
+    if (!info)
+    {
+        return false;
+    }
+    // standing, kneeling or prone, as the action map goes (a kneeling one's
+    // upDegree is the standing one's); the launcher's and the binoculars' as the
+    // rifle's they are put away to
+    auto stanceOf = [&](const ActionMap* map, Held held)
+    {
+        if (held == Held::Launcher || held == Held::Binoculars)
+        {
+            const MoveId back = map->GetAction(held == Held::Launcher ? ManActWeaponOff : ManActBinocOff);
+            map = back != MoveIdNone ? type->GetActionMap(back) : nullptr;
+        }
+        const int degree = map ? map->GetUpDegree() : ManPosCombat;
+        if (degree == ManPosLying || degree == ManPosHandGunLying)
+        {
+            return 2;
+        }
+        const bool crouched = degree == ManPosCrouch || degree == ManPosHandGunCrouch ||
+                              (map && degree == ManPosCombat && map->GetAction(ManActCrouch) != MoveIdNone &&
+                               map->GetAction(ManActCrouch) == map->GetAction(ManActStop));
+        return crouched ? 1 : 0;
+    };
+    // (with a change of stance: the whole body's move, as before)
+    const int stance = stanceOf(from, had);
+    if (stance != stanceOf(to, has) || !info->anim[stance] || !StartGesture(gesture, stance, nullptr))
+    {
+        return false;
+    }
+    if (gesture == GestureBinocDraw)
+    {
+        _switchPending = wanted; // (nobody walks with them up: once they are)
+    }
+    else
+    {
+        ChangeWeaponMoves(wanted);
+    }
+    return true;
+}
+
+void Man::ChangeWeaponMoves(MoveId wanted)
+{
+    const ManType* type = Type();
+    const ActionMap* from = type->GetActionMap(_primaryMove.id);
+    const ActionMap* to = type->GetActionMap(wanted);
+    MoveId move = wanted;
+    bool walking = false;
+    static const ManAction gaits[] = {ManActWalkF,  ManActWalkLF, ManActWalkRF, ManActWalkL,  ManActWalkR,  ManActWalkLB,
+                                      ManActWalkRB, ManActWalkB,  ManActSlowF,  ManActSlowLF, ManActSlowRF, ManActSlowL,
+                                      ManActSlowR,  ManActSlowLB, ManActSlowRB, ManActSlowB,  ManActFastF,  ManActFastLF,
+                                      ManActFastRF, ManActFastL,  ManActFastR,  ManActFastLB, ManActFastRB, ManActFastB};
+    for (ManAction gait : gaits)
+    {
+        if (from && to && from->GetAction(gait) == _primaryMove.id && to->GetAction(gait) != MoveIdNone)
+        {
+            move = to->GetAction(gait);
+            walking = true;
+            break;
+        }
+    }
+    _secondaryMove = _primaryMove;
+    _secondaryTime = _primaryTime;
+    SetPrimaryMove(MotionPathItem(move));
+    if (!walking)
+    {
+        _primaryTime = 0;
+    }
+    _primaryFactor = 0;
+    _queueMove.Clear();
+    _stillMoveQueueEnd = MoveIdNone;
+    OnEvent(EEAnimChanged, GetCurrentMove());
+}
+
+} // namespace Poseidon

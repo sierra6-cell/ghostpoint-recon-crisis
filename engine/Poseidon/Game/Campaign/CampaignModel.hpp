@@ -1270,6 +1270,9 @@ bool Unlock(CampaignState& state, const std::string& id);
 // Whether the gear screen may offer a weapon class / an attachment option /
 // a soldier class (kit).
 bool WeaponAllowed(const CampaignState& state, const std::string& weaponClass);
+// A saved loadout's weapon as the mod has it now: itself, or what replaced a
+// weapon taken out of it (Yev 12-12).
+std::string CurrentWeaponClass(const std::string& weaponClass);
 // (for a soldier of class `kit`; "": every class's items needed)
 bool OptionAllowed(const CampaignState& state, const std::string& label, const std::string& kit = "");
 bool KitAllowed(const CampaignState& state, const std::string& kit);

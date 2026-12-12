@@ -1312,6 +1312,7 @@ LSError EntityAI::Serialize(ParamArchive& ar)
     if (!IS_UNIT_STATUS_BRANCH(ar.GetArVersion()))
     {
         PARAM_CHECK(ar.Serialize("limitSpeed", _limitSpeed, 1, 0))
+        PARAM_CHECK(ar.Serialize("doubleMagFlipped", _doubleMagFlipped, 1, false))
         PARAM_CHECK(ar.Serialize("fireMode", _fire._fireMode, 1, -1))
         PARAM_CHECK(ar.Serialize("firePrepareOnly", _fire._firePrepareOnly, 1, true))
         PARAM_CHECK(ar.SerializeRef("fireTarget", _fire._fireTarget, 1))

@@ -400,9 +400,9 @@ void Soldier::KeyboardPilot(float deltaT, SimulationImportance prec)
                 context->param3 = muzzleID;
                 if (DoubleMagFlipNext(_currentWeapon))
                 {
-                    // the double magazine's other half: flipped in, no full reload
-                    PlayReloadMagazineSound(_currentWeapon, slot._muzzle);
-                    ReloadMagazineTimed(_currentWeapon, best, false);
+                    // the double magazine's other half: turned over and in by his
+                    // left hand, no full reload
+                    FlipDoubleMagazine(_currentWeapon, best);
                 }
                 else if (CrewServed::Assisted(this))
                 {
@@ -580,7 +580,7 @@ void Soldier::KeyboardPilot(float deltaT, SimulationImportance prec)
             }
         }
     }
-    else if (BinocularSelected())
+    else if (BinocularSelected() && !BinocularsComing())
     {
         // (from the launcher's stances, put away first: they have no binoculars)
         selAction = actPos == ManPosWeapon ? ManActWeaponOff : ManActBinocOn;
@@ -806,6 +806,13 @@ void Soldier::KeyboardPilot(float deltaT, SimulationImportance prec)
                 }
             }
         }
+    }
+
+    // (another weapon taken out or put away as he walks on; Yev 12-12)
+    if (_forceMove.id == MoveIdNone && SwitchWeaponWalking(moveWanted))
+    {
+        moveWanted = _primaryMove.id;
+        forceAction = false;
     }
 
     if (_forceMove.id != MoveIdNone)
@@ -2325,7 +2332,7 @@ void Man::MoveWeapons(float deltaT, bool forceRecalcMatrix)
         WeaponHandling::SwayOffset sway =
             WeaponHandling::BreathingSway(handling, GetHandlingStance(), bipod, _nearCover, BreathingHard(), _breathPhase);
         // (a crew-served weapon's assistant steadying it)
-        const float steady = CrewServed::Steady(this);
+        const float steady = CrewServed::Steady(this) * DoubleMagazineSwayFactor(info);
         gunXRotWanted += sway.elevation * steady;
         gunYRotWanted += sway.turn * steady;
 
@@ -2354,6 +2361,10 @@ void Man::MoveWeapons(float deltaT, bool forceRecalcMatrix)
               floatMax(Type()->_maxGunTurnAI, +TorsoTwistLimit) * f);
 
         WeaponHandling::FollowLimits limits = WeaponHandling::Follow(handling);
+        if (info && info->_doubleMagazine)
+        {
+            limits.accel *= WeaponHandling::DoubleMagazineAccel;
+        }
         limits.maxSpeed *= ability;
 
         // How fast the aim is moving, smoothed over a few frames of mouse input.
@@ -2768,6 +2779,12 @@ float Man::FireAngleInRange(int weapon, Vector3Par rel) const
     return floatMin(1, 2 - ret * 2);
 }
 
+float Man::DoubleMagazineSwayFactor(const WeaponType* weapon) const
+{
+    const bool standing = GetHandlingStance() == WeaponHandling::Stance::Standing && !_nearCover;
+    return weapon && weapon->_doubleMagazine && standing ? WeaponHandling::DoubleMagazineSway : 1.0f;
+}
+
 float Man::RifleInaccuracy() const
 {
     float woundFactor = GetHitCont(Type()->_handsHit) * 10 + 1;
@@ -2794,6 +2811,7 @@ float Man::RifleInaccuracy() const
         {
             ret *= WeaponHandling::HeavyStandingFactor(); // (standing, as heavy as it was)
         }
+        ret *= DoubleMagazineSwayFactor(weapon);
         if (!(weapon->_bipod && (GetHandlingStance() == WeaponHandling::Stance::Prone || _nearCover)))
         {
             ret *= weapon->_handheldSwayCoef; // (not resting on its bipod)

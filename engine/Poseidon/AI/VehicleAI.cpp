@@ -1867,6 +1867,10 @@ int EntityAI::AddWeapon(WeaponType* weapon, bool force, bool reload, bool checkS
     }
     weapon->ShapeAddRef();
     int index = _weapons.Add(weapon);
+    if (weapon->_doubleMagazine)
+    {
+        _doubleMagFlipped = false; // (a new one: its pair the first way round)
+    }
 
     // add magazine slots
     for (int j = 0; j < weapon->_muzzles.Size(); j++)

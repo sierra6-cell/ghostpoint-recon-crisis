@@ -2400,7 +2400,7 @@ void Soldier::AIPilot(float deltaT, SimulationImportance prec)
         selAction = ManActWeaponOn;
         // LOG_DEBUG(Physics, "{}: action weapon",(const char *)GetDebugName());
     }
-    else if (BinocularSelected() && _lookTargetTimeLeft > 0)
+    else if (BinocularSelected() && _lookTargetTimeLeft > 0 && !BinocularsComing())
     {
         selAction = ManActBinocOn;
     }
@@ -2669,6 +2669,10 @@ void Soldier::AIPilot(float deltaT, SimulationImportance prec)
 
     MoveId moveWanted = map ? map->GetAction(selAction) : GetDefaultMove();
 
+    if (_forceMove.id == MoveIdNone && SwitchWeaponWalking(moveWanted))
+    {
+        moveWanted = _primaryMove.id;
+    }
     if (_forceMove.id != MoveIdNone)
     {
         SetMoveQueue(_forceMove, prec <= SimulateVisibleFar);

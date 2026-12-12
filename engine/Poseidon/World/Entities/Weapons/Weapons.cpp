@@ -887,6 +887,14 @@ void WeaponType::InitShape() const
                         _partKind[i] = PartCasing;
                         _casingPart = i;
                     }
+                    else if (strncmp(s, "magazine", 8) == 0 && strstr(s, "_position1"))
+                    {
+                        _partKind[i] = PartMagazineFirst;
+                    }
+                    else if (strncmp(s, "magazine", 8) == 0 && strstr(s, "_position2"))
+                    {
+                        _partKind[i] = PartMagazineSecond;
+                    }
                     else if (strncmp(s, "magazine", 8) == 0 || _partMagazines[i].GetLength() > 0 ||
                              (strlen(s) > 4 && strcmp(s + strlen(s) - 4, "_mag") == 0))
                     {
@@ -1152,7 +1160,10 @@ void WeaponType::ShowParts(const PartState& state) const
                              (kind == PartBipodOpen && !state.bipodOpen) || (kind == PartPouch && state.reloading) ||
                              (kind == PartAmmoBox && (state.foreignMagazine || state.reloading)) ||
                              (kind == PartSpareMagazine && (!state.foreignMagazine || state.reloading)) ||
-                             (kind == PartMagazine && magazineOut) ||
+                             ((kind == PartMagazine || kind == PartMagazineFirst || kind == PartMagazineSecond) &&
+                              magazineOut) ||
+                             (kind == PartMagazineFirst && state.magazineFlipped) ||
+                             (kind == PartMagazineSecond && !state.magazineFlipped) ||
                              (kind == PartChargingForward && state.reloading) ||
                              (kind == PartChargingRear && !state.reloading) ||
                              (kind == PartModeSwitch && state.mode.GetLength() > 0 && stricmp(state.mode, _partMode[i]) != 0) ||
@@ -1212,6 +1223,79 @@ void WeaponType::ShowParts(const PartState& state) const
     {
         AnimateLoad(_model, level, state.loadProgress);
     }
+}
+
+void WeaponType::ShiftMagazine(LODShape* shape, int level, const Vector3& offset) const
+{
+    const bool shift = offset.SquareSize() > 0;
+    if (!shift && !_magazineShifted)
+    {
+        return;
+    }
+    _magazineShifted = true; // (another level may still be out of place: from now on always set)
+    for (int i = 0; i < _parts.Size(); i++)
+    {
+        const int kind = _partKind[i];
+        if ((kind == PartMagazine || kind == PartMagazineFirst || kind == PartMagazineSecond) &&
+            _parts[i].GetSelection(level) >= 0)
+        {
+            _parts[i].Transform(shape, Matrix4(MTranslation, offset), level);
+        }
+    }
+}
+
+Vector3 WeaponType::MagazineFoot() const
+{
+    for (int i = 0; _model && i < _parts.Size(); i++)
+    {
+        if (_partHidden[i] || (_partKind[i] != PartMagazine && _partKind[i] != PartMagazineFirst) ||
+            _parts[i].GetSelection(0) < 0)
+        {
+            continue;
+        }
+        Shape* shape = _model->Level(0);
+        shape->SaveOriginalPos();
+        const NamedSelection& sel = shape->NamedSel(_parts[i].GetSelection(0));
+        if (sel.Size() == 0)
+        {
+            continue;
+        }
+        Vector3 low = shape->OrigPos(sel[0]), high = low;
+        for (int k = 1; k < sel.Size(); k++)
+        {
+            const Vector3 p = shape->OrigPos(sel[k]);
+            for (int a = 0; a < 3; a++)
+            {
+                low[a] = std::min(low[a], p[a]);
+                high[a] = std::max(high[a], p[a]);
+            }
+        }
+        return Vector3((low.X() + high.X()) / 2, low.Y(), (low.Z() + high.Z()) / 2);
+    }
+    return VZero;
+}
+
+Vector3 WeaponType::DoubleMagazineStep() const
+{
+    Vector3 centre[2] = {VZero, VZero};
+    bool found[2] = {false, false};
+    for (int i = 0; _model && i < _parts.Size(); i++)
+    {
+        const int which = _partKind[i] == PartMagazineFirst ? 0 : _partKind[i] == PartMagazineSecond ? 1 : -1;
+        if (which < 0 || _parts[i].GetSelection(0) < 0)
+        {
+            continue;
+        }
+        Shape* shape = _model->Level(0);
+        shape->SaveOriginalPos();
+        const NamedSelection& sel = shape->NamedSel(_parts[i].GetSelection(0));
+        for (int k = 0; k < sel.Size(); k++)
+        {
+            centre[which] += shape->OrigPos(sel[k]) * (1.0f / sel.Size());
+        }
+        found[which] = sel.Size() > 0;
+    }
+    return found[0] && found[1] ? centre[1] - centre[0] : VZero;
 }
 
 void WeaponType::KickBarrel(LODShape* shape, int level, float sinceShot) const

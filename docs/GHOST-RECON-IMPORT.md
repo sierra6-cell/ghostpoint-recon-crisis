@@ -125,8 +125,8 @@ weapon's ammunition, recoil and AI behaviour, and takes from Ghost Recon:
 | `GR_AK47`, `GR_AK74`, `GR_AKS74U` | AK-47, AK-74, AKS-74U | `AK47`, `AK74`, `AK74SU` |
 | `GR_MP5`, `GR_MP5SD` | MP5A3, MP5SD | `HK` |
 | `GR_M24`, `GR_SVD` | M24, SVD | `M21`, `SVDDragunov` |
-| `GR_M249`, `GR_MG3`, `GR_RPK74` | M249, MG3, RPK-74 | `M60`, `M60`, `PK` |
-| `GR_M9`, `GR_M9SD`, `GR_M1911` | M9, M9 SD, M1911 | `GR_PistolBase` |
+| `GR_M249`, `GR_RPK74` | M249, RPK-74 | `M60`, `PK` |
+| `GR_M92FS`, `GR_M92FSSD`, `GR_Makarov` | Beretta 92FS, 92FS SD, Makarov | `GR_PistolBase` |
 | `GR_AT4`, `GR_RPG29` | AT4, RPG-29 | `AT4Launcher`, `RPGLauncher` |
 
 Rifles, machine guns and pistols are their own magazines (Cold War Assault

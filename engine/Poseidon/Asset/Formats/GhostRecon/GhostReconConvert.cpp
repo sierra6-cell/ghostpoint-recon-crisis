@@ -1,6 +1,7 @@
 ﻿#include <Poseidon/Asset/Formats/GhostRecon/GhostReconConvert.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <cmath>
 #include <cstdio>
@@ -1907,6 +1908,167 @@ void AppendLod(MLOD::WriterLod& target, const MLOD::WriterLod& extra)
         }
     }
 }
+
+namespace
+{
+// A soldier's visual LOD without his head, for his own eyes: the faces mostly
+// his head's left out (not every one that touches his neck: that took his collar
+// and the tops of his shoulders too, and he looked down through himself at the
+// ground; Yev 12-12), and what they leave open closed with a lid.
+MLOD::WriterLod WithoutHead(const MLOD::WriterLod& whole)
+{
+    const MLOD::WriterSelection* head = nullptr;
+    for (const auto& sel : whole.selections)
+    {
+        head = sel.name == "hlava" ? &sel : head;
+    }
+    if (!head)
+    {
+        return whole;
+    }
+    std::vector<size_t> kept, gone;
+    for (size_t f = 0; f < whole.faces.size(); f++)
+    {
+        float weight = 0;
+        for (const auto& v : whole.faces[f].vertices)
+        {
+            weight += head->pointWeights[v.point];
+        }
+        (weight >= 0.5f * whole.faces[f].vertices.size() ? gone : kept).push_back(f);
+    }
+
+    // the edges the two share (by place: a point may be there twice)
+    using Place = std::array<long, 3>;
+    auto place = [&](int point)
+    {
+        const auto& p = whole.points[point];
+        return Place{std::lround(p.x * 10000), std::lround(p.y * 10000), std::lround(p.z * 10000)};
+    };
+    std::set<std::pair<Place, Place>> open;
+    for (size_t f : gone)
+    {
+        const auto& v = whole.faces[f].vertices;
+        for (size_t i = 0; i < v.size(); i++)
+        {
+            open.insert({place(v[i].point), place(v[(i + 1) % v.size()].point)});
+        }
+    }
+    struct Edge
+    {
+        MLOD::WriterVertex a, b; // as the face that stays has them
+        size_t face;
+    };
+    std::vector<Edge> edges;
+    for (size_t f : kept)
+    {
+        const auto& v = whole.faces[f].vertices;
+        for (size_t i = 0; i < v.size(); i++)
+        {
+            const auto &a = v[i], &b = v[(i + 1) % v.size()];
+            if (place(a.point) != place(b.point) && open.count({place(b.point), place(a.point)}))
+            {
+                edges.push_back({a, b, f});
+            }
+        }
+    }
+
+    MLOD::WriterLod out = whole;
+    out.faces.clear();
+    std::vector<size_t> like; // each face's selections are this one's
+    for (size_t f : kept)
+    {
+        out.faces.push_back(whole.faces[f]);
+        like.push_back(f);
+    }
+    // the rims (edges joined end to end), each closed to its middle
+    std::vector<int> rim(edges.size(), -1);
+    int rims = 0;
+    for (size_t first = 0; first < edges.size(); first++)
+    {
+        if (rim[first] >= 0)
+        {
+            continue;
+        }
+        rim[first] = rims;
+        for (bool more = true; more;)
+        {
+            more = false;
+            for (size_t i = 0; i < edges.size(); i++)
+            {
+                for (size_t k = 0; rim[i] < 0 && k < edges.size(); k++)
+                {
+                    if (rim[k] == rims && (place(edges[k].b.point) == place(edges[i].a.point) ||
+                                           place(edges[k].a.point) == place(edges[i].b.point)))
+                    {
+                        rim[i] = rims;
+                        more = true;
+                    }
+                }
+            }
+        }
+        std::vector<size_t> own;
+        for (size_t i = 0; i < edges.size(); i++)
+        {
+            if (rim[i] == rims)
+            {
+                own.push_back(i);
+            }
+        }
+        rims++;
+        if (own.size() < 3)
+        {
+            continue;
+        }
+        const int middle = static_cast<int>(out.points.size());
+        const float share = 1.0f / own.size();
+        MLOD::WriterLod::Point at;
+        MLOD::WriterLod::Normal normal{0, 0, 0};
+        for (size_t i : own)
+        {
+            const auto& p = whole.points[edges[i].a.point];
+            const auto& n = whole.normals[edges[i].a.normal];
+            at.x += p.x * share, at.y += p.y * share, at.z += p.z * share;
+            normal.x += n.x * share, normal.y += n.y * share, normal.z += n.z * share;
+        }
+        out.points.push_back(at);
+        for (auto& sel : out.selections)
+        {
+            float weight = 0;
+            for (size_t i : own)
+            {
+                weight += sel.pointWeights[edges[i].a.point] * share;
+            }
+            sel.pointWeights.push_back(weight);
+        }
+        // (shaded as the rim is; straight up if that comes to nothing. The
+        // model's normals point in)
+        const float length = std::sqrt(normal.x * normal.x + normal.y * normal.y + normal.z * normal.z);
+        normal = length > 0.2f ? MLOD::WriterLod::Normal{normal.x / length, normal.y / length, normal.z / length}
+                               : MLOD::WriterLod::Normal{0, -1, 0};
+        const int middleNormal = static_cast<int>(out.normals.size());
+        out.normals.push_back(normal);
+        for (size_t i : own)
+        {
+            const Edge& e = edges[i];
+            MLOD::WriterFace lid = whole.faces[e.face];
+            lid.vertices = {e.b, e.a, {middle, middleNormal, (e.a.u + e.b.u) / 2, (e.a.v + e.b.v) / 2}};
+            out.faces.push_back(std::move(lid));
+            like.push_back(e.face);
+        }
+    }
+    for (size_t s = 0; s < out.selections.size(); s++)
+    {
+        std::vector<bool> faces;
+        for (size_t f : like)
+        {
+            faces.push_back(whole.selections[s].faces[f]);
+        }
+        out.selections[s].faces = std::move(faces);
+    }
+    return out;
+}
+} // namespace
+
 } // namespace
 
 std::vector<MLOD::WriterLod> ToSoldierLods(const std::vector<const Model*>& visualLods, const ConvertOptions& options)
@@ -2032,58 +2194,13 @@ std::vector<MLOD::WriterLod> ToSoldierLods(const std::vector<const Model*>& visu
     }
 
     // First-person view: the detailed model without the head (the camera sits in
-    // it). The soldier class's cameraOffset[] moves the camera clear of the rifle
-    // Ghost Recon's weapon-ready poses hold shouldered under the eye.
+    // it), closed over where it was. The soldier class's cameraOffset[] moves the
+    // camera clear of the rifle Ghost Recon's weapon-ready poses hold shouldered
+    // under the eye.
     {
-        MLOD::WriterLod pilot = lods.front();
+        MLOD::WriterLod pilot = WithoutHead(lods.front());
         pilot.resolution = MLOD::LodViewPilot;
-        std::vector<const MLOD::WriterSelection*> hidden;
-        for (const auto& sel : pilot.selections)
-        {
-            for (const char* name : {"hlava", "krk", "Neck2"})
-            {
-                if (sel.name == name)
-                {
-                    hidden.push_back(&sel);
-                }
-            }
-        }
-        std::vector<bool> keep(pilot.faces.size(), true);
-        for (size_t f = 0; f < pilot.faces.size(); f++)
-        {
-            for (const auto& v : pilot.faces[f].vertices)
-            {
-                for (const auto* sel : hidden)
-                {
-                    if (sel->pointWeights[v.point] >= 0.5f)
-                    {
-                        keep[f] = false;
-                    }
-                }
-            }
-        }
-        MLOD::WriterLod filtered = pilot;
-        filtered.faces.clear();
-        for (size_t f = 0; f < pilot.faces.size(); f++)
-        {
-            if (keep[f])
-            {
-                filtered.faces.push_back(pilot.faces[f]);
-            }
-        }
-        for (auto& sel : filtered.selections)
-        {
-            std::vector<bool> faces;
-            for (size_t f = 0; f < pilot.faces.size(); f++)
-            {
-                if (keep[f])
-                {
-                    faces.push_back(sel.faces[f]);
-                }
-            }
-            sel.faces = std::move(faces);
-        }
-        lods.push_back(std::move(filtered));
+        lods.push_back(std::move(pilot));
     }
 
     // Collision and fire geometry: boxes around the bones (bind pose, Ghost

@@ -631,6 +631,10 @@ bool Man::ReloadMagazine(int slotIndex, int iMagazine)
     }
 
     bool ret = false;
+    if (!IsActionInProgress(MFReload) && DoubleMagFlipNext(slotIndex) && !muzzle->_autoReload)
+    {
+        return FlipDoubleMagazine(slotIndex, iMagazine);
+    }
     if (!IsActionInProgress(MFReload))
     {
         bool reloadOk = false;
@@ -741,6 +745,7 @@ void Man::ResetMovement(float speed, int action)
     _winded = 0;
     _gestureAction = -1;
     _gestureContext = nullptr;
+    _switchPending = MoveIdNone;
     _secondaryMove = _primaryMove;
     _primaryTime = _secondaryTime = 0;
     _primaryFactor = 1;

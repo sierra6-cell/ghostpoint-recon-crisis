@@ -1283,14 +1283,14 @@ const CrateMapping CrateMappings[] = {
     {"m60", {"GR_M249", "GR_M240", "GR_M60"}}, // a US machine gun
     {"m21", {"GR_M24", "GR_M14", "GR_SR25"}},  // a US sniper rifle (the M21: the M14)
     {"hk", {"GR_MP5"}},                        // the MP5SD
-    {"mm1", {"GR_MM1"}},
+    {"mm1", {"GR_M16"}},
     {"ak74su", {"GR_AKS74U"}},
     {"ak74grenadelauncher", {"GR_AK74"}}, // (its GP-25 an attachment)
-    {"ak74", {"GR_AK74", "GR_AN94"}},
+    {"ak74", {"GR_AK74"}},
     {"ak47", {"GR_AK47"}},
-    {"svddragunov", {"GR_SVD", "GR_SVDS"}},
+    {"svddragunov", {"GR_SVD"}},
     {"pk", {"GR_PKM", "GR_RPK74"}}, // a Russian machine gun
-    {"bizon", {"GR_Bizon"}},
+    {"bizon", {"GR_AKS74U"}},
     {"lawlauncher", {"LAWLauncher", "GR_AT4"}},
     {"carlgustavlauncher", {"CarlGustavLauncher"}},
     {"aalauncher", {"AALauncher"}},
@@ -1363,7 +1363,7 @@ bool SuppressedClass(const std::string& name)
 {
     for (const std::string& cls : ClassChain(name))
     {
-        if (cls == "hk" || cls == "gr_vss" || cls.find("silenc") != std::string::npos ||
+        if (cls == "hk" || cls == "gr_vss" || cls == "gr_asval" || cls.find("silenc") != std::string::npos ||
             (cls.rfind("gr_", 0) == 0 && cls.size() > 2 && cls.compare(cls.size() - 2, 2, "sd") == 0))
         {
             return true;

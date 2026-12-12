@@ -1753,8 +1753,9 @@ static void ApplySpetsnazWeapon(Person* man)
     }
     const int n = list->GetSize();
     const RStringB weapon = (*list)[std::min(n - 1, static_cast<int>(GRandGen.RandomValue() * n))];
-    // (the VSS / AS Val its own 9x39 magazines)
-    const RStringB magazine = !strnicmp(weapon, "GR_VSS", 6)   ? "GR_VSS"
+    // (the AS Val and the VSS their own 9x39 magazines)
+    const RStringB magazine = !strnicmp(weapon, "GR_ASVal", 8) ? "GR_ASVal"
+                              : !strnicmp(weapon, "GR_VSS", 6)  ? "GR_VSS"
                               : !strnicmp(weapon, "GR_AK47", 7) ? "GR_AK47"
                                                                  : "GR_AKS74U";
     int count = 0;
@@ -1770,7 +1771,7 @@ static void ApplySpetsnazWeapon(Person* man)
     {
         Magazine* magazineHeld = man->GetMagazine(m);
         const char* name = magazineHeld && magazineHeld->_type ? (const char*)magazineHeld->_type->GetName() : "";
-        if (!strnicmp(name, "GR_VSS", 6) || !strnicmp(name, "GR_AK", 5) || !stricmp(name, "AK74") || !stricmp(name, "AK47") || !strnicmp(name, "GR_Bizon", 8) ||
+        if (!strnicmp(name, "GR_VSS", 6) || !strnicmp(name, "GR_ASVal", 8) || !strnicmp(name, "GR_AK", 5) || !stricmp(name, "AK74") || !stricmp(name, "AK47") || !strnicmp(name, "GR_Bizon", 8) ||
             !strnicmp(name, "Bizon", 5))
         {
             man->RemoveMagazine(magazineHeld);
