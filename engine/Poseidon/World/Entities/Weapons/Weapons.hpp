@@ -1,5 +1,6 @@
 #pragma once
 
+#include <Poseidon/World/Entities/Weapons/DoubleMagazine.hpp>
 #include <Poseidon/IO/ParamFileExt.hpp>
 #include <Poseidon/IO/ParamFile/LocalizedString.hpp>
 #include <Poseidon/World/Entities/Vehicles/Vehicle.hpp>
@@ -398,6 +399,11 @@ public:
 	// as the pair was last turned (magazineFlipped)
 	enum {PartPlain, PartBipodFolded, PartBipodOpen, PartPouch, PartAmmoBox, PartSpareMagazine, PartModeSwitch, PartMagazine, PartVenturiClosed, PartVenturiOpen, PartCasing, PartChargingForward, PartChargingRear, PartMagazineFirst, PartMagazineSecond, PartRound};
 	mutable AutoArray<int> _partKind;
+	// where a magazine is held (model space) and half its thickness there
+	struct MagazineHold {Vector3 spot = VZero; float half = 0.01f;};
+	mutable bool _magazinesFound = false; // FindMagazines
+	mutable DoubleMagazine::Move _doubleMagazineMove;
+	mutable MagazineHold _magazineHold[2];
 	mutable bool _magazineShifted = false; // (ShiftMagazine has it out of its place)
 	mutable AutoArray<RString> _partMode;
 	// the magazine classes a part is (partMagazines[]: part, class, part, class...;
@@ -480,11 +486,14 @@ public:
 	// its magazine moved out of its place (model space), in `level`
 	void ShiftMagazine(LODShape *shape, int level, const Matrix4 &moved) const;
 	bool HasMagazinePart() const; // a magazine of its own, fitted
-	// from a double magazine's first position to its second (model space; zero:
-	// the model has not the two)
-	Vector3 DoubleMagazineStep() const;
-	// the foot of the magazine it has in (a double one's first position)
-	Vector3 MagazineFoot() const;
+	// How its double magazine goes from its first position to its second (model
+	// space; not found: the model has not the two).
+	const DoubleMagazine::Move &DoubleMagazineMove() const;
+	// Where the magazine it has in is held: its middle MagazineGripHeight above
+	// its foot, there `half` as thick (a double one's second position: `second`)
+	const MagazineHold &HoldOfMagazine(bool second) const;
+	static constexpr float MagazineGripHeight = 0.035f;
+	void FindMagazines() const; // (both, from the model, once)
 	// its belt's rounds pulled one round towards the feed by a shot (sinceShot
 	// seconds ago; less than 0: none), over BeltPullTime (Poseidon::ShiftBelt)
 	void ShiftBelt(LODShape *shape, int level, float sinceShot) const;
