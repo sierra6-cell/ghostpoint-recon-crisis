@@ -20068,7 +20068,8 @@ const AttachmentFamily* FamilyOf(const std::string& weapon)
 // The double magazine a model has for its single one `magazine` (the AK-74's
 // "magazine_74bakelite": "magazine_74bakelite_doublemag_position1" and 2): the
 // name of its parts up to "_position"; the folding-stock AKS-74's the AK-74's,
-// the same magazine. Empty: none.
+// the same magazine; and a model's only double one whatever its name (the
+// AKS-74U's and RPK-74's, the AK-74's put in them). Empty: none.
 std::string DoubleMagazineOf(const std::string& magazine, const std::vector<std::string>& parts)
 {
     std::string fixedStock = magazine;
@@ -20085,6 +20086,18 @@ std::string DoubleMagazineOf(const std::string& magazine, const std::vector<std:
                 return name + "_doublemag_position";
             }
         }
+    }
+    std::set<std::string> pairs;
+    for (const std::string& p : parts)
+    {
+        if (const size_t at = p.find("_doublemag_position"); at != std::string::npos)
+        {
+            pairs.insert(p.substr(0, at));
+        }
+    }
+    if (pairs.size() == 1)
+    {
+        return *pairs.begin() + "_doublemag_position";
     }
     return "";
 }
@@ -20104,7 +20117,11 @@ void OfferDoubleMagazine(const std::string& weapon, const std::vector<std::strin
         {
             continue;
         }
-        const AttachmentOption twice{"d", "Double", {}};
+        // (the RPK-74's are two of the AK-74's 30-round ones: it takes those then;
+        // the campaign unlocks it by its label)
+        const bool rpk = weapon == "GR_RPK74";
+        const AttachmentOption twice{"d", "Double", {},
+                                     rpk ? "\t\tmagazines[]={\"GR_AK74\",\"GR_AKS74U\",\"AK74\"};\n" : nullptr};
         for (auto& slot : family.slots)
         {
             for (const auto& o : slot.options)

@@ -295,15 +295,25 @@ Matrix4 Man::WeaponOnGun(const WeaponType* weapon) const
 Matrix4 Man::MagazineGrip(const LeftArmRig& arm, const WeaponType* weapon, const WeaponType::MagazineHold& hold,
                           const Vector3& moved) const
 {
-    // (from the wrist along to where the fingers close, not the palm: at 8 cm
-    // the magazine sat on his wrist, Yev 12-12; and the hand's own thickness)
-    constexpr float FingersAlong = 0.115f, PalmThick = 0.035f;
-    const Vector3 magazine = WeaponOnGun(weapon).FastTransform(hold.spot + moved);
-    // the hand turned as in the reload, its palm (under the hand with the arm
-    // out to the side, as the model is made) against the magazines' side, just
-    // above their foot
-    const Vector3 fingers = arm.hold.DirectionAside(), palm = -arm.hold.DirectionUp();
+    // The hand turned as in the reload, its palm (under the hand with the arm
+    // out to the side, as the model is made) to the magazines' side, just above
+    // their foot. But in the reload it comes in from the side, its fingers 30
+    // degrees across the gun: it only reached round the front, 3 cm ahead of the
+    // magazine and the palm well off it (Yev 12-12). So turned back about the
+    // gun's upright, to lie along the magazine, the fingers closing at its front
+    // edge. (From the wrist: along to the magazine's middle, and the hand's own
+    // thickness; first-person renders of the M4 and the AK-74.)
+    constexpr float Turned = -25 * H_PI / 180, FingersAlong = 0.135f, PalmThick = 0.042f;
+    const Matrix4 on = WeaponOnGun(weapon);
+    const Vector3 magazine = on.FastTransform(hold.spot + moved);
+    DoubleMagazine::Move turn;
+    turn.turns = true;
+    turn.axis = on.Rotate(VUp).Normalized();
+    turn.angle = Turned;
     Matrix4 onGun = arm.hold;
+    onGun.SetPosition(VZero);
+    onGun = turn.At(1) * onGun;
+    const Vector3 fingers = onGun.DirectionAside(), palm = -onGun.DirectionUp();
     onGun.SetPosition(VZero);
     onGun.SetPosition(magazine - fingers * FingersAlong - palm * (PalmThick + hold.half) - onGun.Rotate(arm.wrist));
     return onGun;
