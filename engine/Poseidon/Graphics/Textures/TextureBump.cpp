@@ -176,13 +176,15 @@ float MetalForTexture(std::string_view textureName, bool hasAlpha)
     // guns without a tell-tale prefix or folder (GR M4/M16, M60 MG, SR-25, Barrett,
     // 9A-91, PSG-1, DP; stock Carl Gustaf, Dragunov, Strela, Stinger, Shmel)
     gun = gun || HasAny(name, {"m4a1_m16a3_", "m60_m60_mg", "other_accessories", "barrett_", "9a91", "9a-91", "w_psg",
-                               "sr25", "sr-25", "sr_25",
+                               "sr25", "sr-25", "sr_25", "_m4_m16_",
                                "degtyarev", "cg84mm_", "dragunov_", "sam_", "stinger_", "shmel_", "_nozka"});
     // (not "m60": the stock M60 tank's textures start with it too)
     for (const char* prefix : {"ak4", "ak7", "akm", "aks", "ak_", "m16", "m4_", "m4a", "m21", "m24", "m240", "m249",
                                "m9", "svd", "pkm", "pk_", "rpk", "rpg", "law_", "m72", "carl", "bizon", "mp5", "g36",
                                "sa80", "glock", "beretta", "tokarev", "uzi", "nsv", "m2_", "dshk", "kord", "m203", "gp25",
-                               "xm177", "fal", "psg", "m98", "groza", "an94", "vss", "val_", "pso"})
+                               "xm177", "fal", "psg", "m98", "groza", "an94", "vss", "val_", "pso",
+                               // (newer weapons' textures start with the model's name, Yev 12-12)
+                               "m14_", "m82_", "cz75", "tt33", "makarov", "huntingrifle", "remington"})
     {
         gun = gun || name.rfind(prefix, 0) == 0;
     }
