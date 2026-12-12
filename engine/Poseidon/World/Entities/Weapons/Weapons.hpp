@@ -468,14 +468,18 @@ public:
 		RString magazine;             // the magazine's class in it, lower case ("": not known)
 		float loadProgress = -1;      // a loaded weapon's reload, 0 to 1 (-1: none): loadSequence
 		float reloadPhase = -1;       // how far his reload animation is, 0 to 1 (-1: none, or not known)
+		// its magazine taken out and put in by his hand (ShiftMagazine): shown all
+		// through the reload but while it is away
+		bool magazineByHand = false, magazineAway = false;
 		bool magazineFlipped = false; // its double magazine the other way round (the second one in)
 	};
 	// Shows this weapon's parts in its model and hides the others (every LOD).
 	void ShowParts(const PartState &state) const;
 	// The barrel moved as it is `sinceShot` seconds after a shot (in `level`).
 	void KickBarrel(LODShape *shape, int level, float sinceShot) const;
-	// its magazine moved by `offset` (model space) out of its place, in `level`
-	void ShiftMagazine(LODShape *shape, int level, const Vector3 &offset) const;
+	// its magazine moved out of its place (model space), in `level`
+	void ShiftMagazine(LODShape *shape, int level, const Matrix4 &moved) const;
+	bool HasMagazinePart() const; // a magazine of its own, fitted
 	// from a double magazine's first position to its second (model space; zero:
 	// the model has not the two)
 	Vector3 DoubleMagazineStep() const;

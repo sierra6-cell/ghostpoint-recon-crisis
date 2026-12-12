@@ -1147,6 +1147,7 @@ void WeaponType::ShowParts(const PartState& state) const
         charging = charging || _partKind[i] == PartChargingForward;
     }
     const bool magazineOut =
+        state.magazineByHand ? state.magazineAway :
         state.reloading && (!charging || state.reloadPhase < 0 ||
                             (state.reloadPhase >= ChargingMagazineOut && state.reloadPhase < ChargingMagazineIn));
     for (int i = 0; i < _parts.Size(); i++)
@@ -1225,9 +1226,22 @@ void WeaponType::ShowParts(const PartState& state) const
     }
 }
 
-void WeaponType::ShiftMagazine(LODShape* shape, int level, const Vector3& offset) const
+bool WeaponType::HasMagazinePart() const
 {
-    const bool shift = offset.SquareSize() > 0;
+    for (int i = 0; i < _parts.Size(); i++)
+    {
+        if (!_partHidden[i] && (_partKind[i] == PartMagazine || _partKind[i] == PartMagazineFirst))
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+void WeaponType::ShiftMagazine(LODShape* shape, int level, const Matrix4& moved) const
+{
+    const bool shift = moved.Position().SquareSize() > 0 || moved.DirectionUp().Distance2(VUp) > 1e-8f ||
+                       moved.Direction().Distance2(VForward) > 1e-8f;
     if (!shift && !_magazineShifted)
     {
         return;
@@ -1239,7 +1253,7 @@ void WeaponType::ShiftMagazine(LODShape* shape, int level, const Vector3& offset
         if ((kind == PartMagazine || kind == PartMagazineFirst || kind == PartMagazineSecond) &&
             _parts[i].GetSelection(level) >= 0)
         {
-            _parts[i].Transform(shape, Matrix4(MTranslation, offset), level);
+            _parts[i].Transform(shape, moved, level);
         }
     }
 }
