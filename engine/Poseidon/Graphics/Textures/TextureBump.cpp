@@ -165,12 +165,18 @@ float MetalForTexture(std::string_view textureName, bool hasAlpha)
     {
         return 0;
     }
+    // (rifle and scope covers are cloth, not metal, Yev 12-12)
+    if (HasAny(name, {"cover", "ghillie", "cloth", "fabric", "latka", "wrap"}) && !HasAny(name, {"dustcover", "dust_cover"}))
+    {
+        return 0;
+    }
     // GR weapon skins, weapon folders, then the guns by name
     bool gun = name.rfind("iw_", 0) == 0 || name.rfind("it_", 0) == 0 ||
                HasAny(path, {"\\guns\\", "/guns/", "\\weapons\\", "/weapons/", "\\w\\", "/w/", "zbran", "weapon"});
     // guns without a tell-tale prefix or folder (GR M4/M16, M60 MG, SR-25, Barrett,
     // 9A-91, PSG-1, DP; stock Carl Gustaf, Dragunov, Strela, Stinger, Shmel)
-    gun = gun || HasAny(name, {"m4a1_m16a3_", "m60_m60_mg", "other_accessories", "barrett_", "w_9a91", "w_psg",
+    gun = gun || HasAny(name, {"m4a1_m16a3_", "m60_m60_mg", "other_accessories", "barrett_", "9a91", "9a-91", "w_psg",
+                               "sr25", "sr-25", "sr_25",
                                "degtyarev", "cg84mm_", "dragunov_", "sam_", "stinger_", "shmel_", "_nozka"});
     // (not "m60": the stock M60 tank's textures start with it too)
     for (const char* prefix : {"ak4", "ak7", "akm", "aks", "ak_", "m16", "m4_", "m4a", "m21", "m24", "m240", "m249",
@@ -189,7 +195,13 @@ float MetalForTexture(std::string_view textureName, bool hasAlpha)
     {
         return kMetalM60;
     }
-    if (HasAny(name, {"m4a1_m16a3_", "m249", "m240", "srifle_m24", "m24_", "m82", "barrett_", "sr25", "mp5",
+    // (the SR-25 and 9A-91 as bright as the AKs: they looked dull beside the
+    // others, Yev 12-12)
+    if (HasAny(name, {"sr25", "sr-25", "sr_25", "9a91", "9a-91"}))
+    {
+        return 1.0f;
+    }
+    if (HasAny(name, {"m4a1_m16a3_", "m249", "m240", "srifle_m24", "m24_", "m82", "barrett_", "mp5",
                       "rocket_at4", "carlgustaf", "cg84mm_", "law_", "m16", "m4_", "xm177", "m21_", "stinger_", "oicw",
                       "sa80", "mg3", "l96a", "w_mm1", "starz84", "psg", "m9_", "m203", "beretta", "g36", "fal", "m72"}))
     {

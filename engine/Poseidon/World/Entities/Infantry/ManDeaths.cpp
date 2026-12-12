@@ -140,6 +140,23 @@ void Man::SimulateRagdoll(float deltaT, SimulationImportance prec)
                 }
             }
             const Vector3 dir = DirectionModelToWorld(m.Rotate(barrel));
+            // (the rifle slung on his back, a pistol or nothing in his hand:
+            // it stays on his back; let fall from his hand it floated where his
+            // back had been, Yev 12-12)
+            {
+                Vector3 g, mz;
+                bool held = false;
+                const Vector3 drawn = PositionModelToWorld(m.Position());
+                if (_ragdoll->Rifle(g, mz, held) && drawn.Distance(g) > 0.45f)
+                {
+                    _ragdoll->RifleOnBack();
+                    if (log)
+                    {
+                        LOG_INFO(Physics, "Ragdoll: rifle on his back ({:.2f} m from his hand), kept with his chest",
+                                 drawn.Distance(g));
+                    }
+                }
+            }
             Vector3 upM = VUp - barrel * barrel.DotProduct(VUp);
             if (upM.SquareSize() < 1e-4f)
             {

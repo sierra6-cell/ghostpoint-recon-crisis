@@ -2095,7 +2095,9 @@ void Ragdoll::Pose(Matrix4Array& matrix, const Matrix4& toModel) const
         {
             if (done[b] < 0)
             {
-                done[b] = _handFrame;
+                // (slung on his back: with his chest, not his hand; taken by the
+                // hand it hung in the air where his back had been, Yev 12-12)
+                done[b] = _rifleOnBack && _chestFrame >= 0 ? _chestFrame : _handFrame;
             }
         }
     }

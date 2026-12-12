@@ -45,6 +45,13 @@ class Ragdoll
         grip = _rifleG, muzzle = _rifleM, held = _rifleHeld;
         return _rifle;
     }
+    // his rifle is slung on his back, not in his hand: it stays on his back
+    // with his chest, no rifle of its own falls
+    void RifleOnBack()
+    {
+        _rifle = false;
+        _rifleOnBack = true;
+    }
     // no particle faster than this (m/s)
     void LimitSpeed(float maxSpeed);
     // why the last Create gave none (for the log)
@@ -90,6 +97,7 @@ class Ragdoll
     Matrix4 _toWorld0;
     int _nBones = 0;
     int _chestFrame = -1;
+    bool _rifleOnBack = false;
     int _handFrame = -1;          // the right hand's (the rifle goes with it)
     std::vector<int> _gunBones;   // the weapon's bone(s), skeleton index
     std::vector<int> _follow;     // a bone without a frame: the mapped bone it goes with (-1 the chest)
