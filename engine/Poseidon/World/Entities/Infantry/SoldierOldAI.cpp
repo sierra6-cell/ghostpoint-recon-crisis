@@ -2474,6 +2474,12 @@ void Soldier::AIPilot(float deltaT, SimulationImportance prec)
         }
         else
         {
+            // Getting up from prone with the pistol: "down" where the action map
+            // goes round from prone (the original's), "up" where prone is its
+            // lowest stance and "down" stays there (Ghost Recon's pistol moves:
+            // ordered down, he never got up again).
+            const bool downStays = map && map->GetAction(ManActDown) == map->GetAction(ManActStop);
+            const ManAction handGunRise = downStays ? ManActUp : ManActDown;
             if (_posWanted == ManPosLying)
             {
                 if (upDegree != ManPosHandGunLying)
@@ -2507,7 +2513,11 @@ void Soldier::AIPilot(float deltaT, SimulationImportance prec)
                 {
                     if (IsHandGunSelected())
                     {
-                        if (upDegree == ManPosHandGunLying || upDegree == ManPosHandGunStand)
+                        if (upDegree == ManPosHandGunLying)
+                        {
+                            selAction = handGunRise;
+                        }
+                        else if (upDegree == ManPosHandGunStand)
                         {
                             selAction = ManActDown;
                         }
@@ -2531,7 +2541,7 @@ void Soldier::AIPilot(float deltaT, SimulationImportance prec)
                     {
                         if (upDegree == ManPosHandGunLying)
                         {
-                            selAction = ManActDown;
+                            selAction = handGunRise;
                         }
                         else if (upDegree == ManPosHandGunCrouch || upDegree == ManPosHandGunStand)
                         {
