@@ -4,6 +4,7 @@
 // SoldierOldSimProxy.cpp.
 
 #include <Poseidon/World/Entities/Infantry/SoldierOldCommon.hpp>
+#include <Poseidon/World/Entities/Weapons/MagazineGrip.hpp>
 #include <Poseidon/Foundation/Containers/StaticArray.hpp>
 #include <Poseidon/Foundation/Framework/Log.hpp>
 #include <Poseidon/Foundation/Math/Math3D.hpp>
@@ -295,28 +296,8 @@ Matrix4 Man::WeaponOnGun(const WeaponType* weapon) const
 Matrix4 Man::MagazineGrip(const LeftArmRig& arm, const WeaponType* weapon, const WeaponType::MagazineHold& hold,
                           const Vector3& moved) const
 {
-    // The hand turned as in the reload, its palm (under the hand with the arm
-    // out to the side, as the model is made) to the magazines' side, just above
-    // their foot. But in the reload it comes in from the side, its fingers 30
-    // degrees across the gun: it only reached round the front, 3 cm ahead of the
-    // magazine and the palm well off it (Yev 12-12). So turned back about the
-    // gun's upright, to lie along the magazine, the fingers closing at its front
-    // edge. (From the wrist: along to the magazine's middle, and the hand's own
-    // thickness; first-person renders of the M4 and the AK-74.)
-    constexpr float Turned = -25 * H_PI / 180, FingersAlong = 0.135f, PalmThick = 0.042f;
     const Matrix4 on = WeaponOnGun(weapon);
-    const Vector3 magazine = on.FastTransform(hold.spot + moved);
-    DoubleMagazine::Move turn;
-    turn.turns = true;
-    turn.axis = on.Rotate(VUp).Normalized();
-    turn.angle = Turned;
-    Matrix4 onGun = arm.hold;
-    onGun.SetPosition(VZero);
-    onGun = turn.At(1) * onGun;
-    const Vector3 fingers = onGun.DirectionAside(), palm = -onGun.DirectionUp();
-    onGun.SetPosition(VZero);
-    onGun.SetPosition(magazine - fingers * FingersAlong - palm * (PalmThick + hold.half) - onGun.Rotate(arm.wrist));
-    return onGun;
+    return MagazineGripping::Grip(arm.hold, arm.wrist, on.Rotate(VUp), on.FastTransform(hold.spot + moved), hold.half);
 }
 
 const WeaponType* Man::MagazineHandled() const
