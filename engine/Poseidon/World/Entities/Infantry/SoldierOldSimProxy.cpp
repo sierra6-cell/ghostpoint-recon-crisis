@@ -2164,12 +2164,19 @@ void Man::PrepareMoveMatrices(Matrix4Array& matrix) const
         RightArmBolt(matrix);
         return;
     }
-    if (!gesture || matrix.Size() == 0)
+    if (matrix.Size() == 0)
     {
+        return;
+    }
+    if (!gesture)
+    {
+        LeftArmShortFront(matrix);
         return;
     }
     if (_gestureAction == GestureMagFlip)
     {
+        LeftArmShortFront(matrix);
+        CantWeapon(matrix);
         LeftArmFlip(matrix);
         RightArmRack(matrix);
         return;
@@ -2178,6 +2185,7 @@ void Man::PrepareMoveMatrices(Matrix4Array& matrix) const
     AnimationRT* anim = gesture->anim[_gestureStance];
     if (weight <= 0.001f || !anim)
     {
+        LeftArmShortFront(matrix);
         LeftArmCock(matrix);
         return;
     }
@@ -2204,8 +2212,10 @@ void Man::PrepareMoveMatrices(Matrix4Array& matrix) const
         const Matrix4 layered = rebase * layer[bone];
         matrix[bone] = f >= 0.999f ? layered : matrix[bone] * (1 - f) + layered * f;
     }
+    LeftArmShortFront(matrix);
     if (_gestureAction == ManActReloadMagazine)
     {
+        CantWeapon(matrix);
         LeftArmReload(matrix);
         RightArmRack(matrix);
         LeftArmCock(matrix);

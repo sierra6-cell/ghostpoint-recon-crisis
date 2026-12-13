@@ -5486,7 +5486,17 @@ const BoltHandlePlace BoltHandles[] = {{"ak47", {-0.004f, 0.308f, 0.086f}, {0.02
                                        {"m14", {0.0115f, 0.2505f, 0.0915f}, {0.026f, 0.2555f, 0.1025f}},
                                        {"m82", {0.008f, 0.324f, 0.080f}, {0.043f, 0.329f, 0.092f}},
                                        // (where the SVD's is painted on, without its part)
-                                       {"svd", {0.009f, -0.195f, -0.001f}, {0.022f, -0.185f, 0.009f}}};
+                                       {"svd", {0.009f, -0.195f, -0.001f}, {0.022f, -0.185f, 0.009f}},
+                                       // (Yev's own parts, 12-13)
+                                       {"m240", {0.0122f, 0.2502f, 0.0576f}, {0.0432f, 0.2652f, 0.0749f}},
+                                       {"9a91", {0.0053f, -0.2935f, -0.0007f}, {0.0122f, -0.262f, 0.0308f}},
+                                       {"uzi", {-0.0208f, 0.1682f, 0.1027f}, {-0.0009f, 0.1878f, 0.1189f}},
+                                       {"uzisd", {-0.0208f, 0.1682f, 0.1027f}, {-0.0009f, 0.1878f, 0.1189f}}};
+// those of them pulled by the left hand over the top of the weapon (Yev 12-13)
+const std::set<std::string> OverTopHandles = {"9a91", "uzi", "uzisd"};
+// how far back the left hand holds a weapon short in front, from where the
+// rifles' animations have it (metres; the Uzi's muzzle was behind it, Yev 12-13)
+constexpr float UziLeftHandBack = 0.14f;
 
 // The faces of `model` inside the box taken out of their objects, into one named
 // `name`; the number of them.
@@ -5702,7 +5712,19 @@ void AddBoltPoints(GR::Model& model, const std::string& source)
             const size_t faces = modelled ? 0 : SplitPart(model, h.lo, h.hi, "Bolt_Handle");
             const GR::GeometryObject* handle = modelled ? &*own : faces > 0 ? &model.objects.back() : nullptr;
             GR::Vec3 tip{h.hi.x, (h.lo.y + h.hi.y) / 2, (h.lo.z + h.hi.z) / 2};
-            if (handle && !handle->positions.empty())
+            const bool over = OverTopHandles.count(source) > 0;
+            if (over && handle && !handle->positions.empty())
+            {
+                // (its middle)
+                GR::Vec3 lo{1e9f, 1e9f, 1e9f}, hi{-1e9f, -1e9f, -1e9f};
+                for (const auto& p : handle->positions)
+                {
+                    lo = {std::min(lo.x, p.x), std::min(lo.y, p.y), std::min(lo.z, p.z)};
+                    hi = {std::max(hi.x, p.x), std::max(hi.y, p.y), std::max(hi.z, p.z)};
+                }
+                tip = {(lo.x + hi.x) / 2, (lo.y + hi.y) / 2, (lo.z + hi.z) / 2};
+            }
+            else if (handle && !handle->positions.empty())
             {
                 // the middle of its right end (the M14's is the whole operating rod)
                 float right = -1e9f;
@@ -5725,6 +5747,10 @@ void AddBoltPoints(GR::Model& model, const std::string& source)
                       << (modelled ? "its own part" : handle ? "taken out of the rifle" : "not modelled") << ", its tip at ("
                       << tip.x << ", " << tip.y << ", " << tip.z << ")" << std::endl;
             add("Bolt_Handle_Tip", tip);
+            if (over)
+            {
+                add("Bolt_Handle_Over", tip);
+            }
         }
     }
 }
@@ -27014,6 +27040,10 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
             {
                 cfg << "\t\tboltCatchSound[]={\"\\gr\\s\\bolt_catch.wav\",0.001,1};\n";
             }
+        }
+        if (boltOf == "uzi" || boltOf == "uzisd")
+        {
+            cfg << "\t\tleftHandBack=" << UziLeftHandBack << ";\n";
         }
         if (GCockingHandles.count(boltOf))
         {

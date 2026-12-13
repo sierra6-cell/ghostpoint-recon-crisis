@@ -424,6 +424,7 @@ list(APPEND POSEIDON_TEST_SOURCES
     World/Entities/Weapons/test_bolt_action.cpp
     World/Entities/Weapons/test_weapon_handling.cpp
     Game/Campaign/test_campaign_model.cpp
+    Game/Campaign/test_positions.cpp
     AI/test_crew_served_model.cpp
     AI/test_under_fire_model.cpp
 

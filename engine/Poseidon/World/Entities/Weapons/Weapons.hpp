@@ -372,6 +372,9 @@ public:
 	// or its bolt handle, racked with the right hand: the tip of it (memory point
 	// "bolt_handle_tip") and the way back along the bore; the part "bolt_handle"
 	// goes with it (ShiftBoltHandle)
+	// (_boltHandleOver: pulled by the left hand over the top, OverTop)
+	mutable bool _boltHandleOver = false;
+	float _leftHandBack = 0; // the left hand further back along it (ShortFront)
 	mutable bool _hasBoltHandle = false;
 	mutable Vector3 _boltHandleTip = VZero, _boltHandleBack = VZero;
 	mutable bool _boltHandleShifted = false;

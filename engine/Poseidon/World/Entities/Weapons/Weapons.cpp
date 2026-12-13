@@ -751,6 +751,9 @@ void WeaponType::InitShape() const
     const_cast<WeaponType*>(this)->_handForward =
         !stricmp(GetName(), "Tokarev") ? 0.10f : 0.0f; // (the Makarov now Yev's model, set in the hand by his Grip point)
 
+    const ParamEntry* handBack = _parClass->FindEntry("leftHandBack");
+    const_cast<WeaponType*>(this)->_leftHandBack = handBack ? static_cast<float>(*handBack) : 0.0f;
+
     if (wModelName.GetLength() > 0)
     {
         bool shadow = true;
@@ -787,6 +790,7 @@ void WeaponType::InitShape() const
                 {
                     _boltHandleBack = back.Normalized();
                     _hasBoltHandle = mem->PointIndex("bolt_handle_tip") >= 0;
+                    _boltHandleOver = _hasBoltHandle && mem->PointIndex("bolt_handle_over") >= 0;
                     if (_hasBoltHandle)
                     {
                         _boltHandleTip = mem->NamedPosition("bolt_handle_tip");
@@ -1390,7 +1394,9 @@ void WeaponType::FindMagazines() const
         }
         // cut across at the height it is held (a curved one's foot and head
         // stand well forward and back of there)
-        const float height = foot + MagazineGripHeight;
+        // (one in the pistol grip, the right hand round it: by its foot)
+        const bool inGrip = _leftHandBack > 0;
+        const float height = foot + (inGrip ? 0.004f : MagazineGripHeight);
         Vector3 low(1e6f, height, 1e6f), high(-1e6f, height, -1e6f);
         for (const Vector3& under : all)
         {
@@ -1409,6 +1415,10 @@ void WeaponType::FindMagazines() const
         {
             _magazineHold[which].spot = (low + high) * 0.5f;
             _magazineHold[which].half = (high[2] - low[2]) / 2;
+            if (inGrip)
+            {
+                _magazineHold[which].spot -= Vector3(0, 0.02f, 0);
+            }
         }
     }
     _doubleMagazineMove = DoubleMagazine::Find(points[0], points[1]);
