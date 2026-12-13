@@ -1,0 +1,68 @@
+#include <catch2/catch_approx.hpp>
+#include <catch2/catch_test_macros.hpp>
+#include <Poseidon/World/Entities/Weapons/MagazineGrip.hpp>
+
+using namespace Poseidon;
+using Catch::Approx;
+using Foundation::Matrix4;
+using Foundation::Vector3;
+
+namespace
+{
+// The left hand in Ghost Recon's reload on the gun, and the M4's magazine there,
+// as the files have them: the gun's muzzle to -x, its upright -z. `x` and `z`
+// -1: as the engine turns them half round when it loads them.
+struct Reload
+{
+    Matrix4 hold;
+    Vector3 wrist, up, magazine;
+    Vector3 back; // the way from the muzzle to the stock
+    Vector3 left; // the soldier's
+};
+
+Reload Loaded(float turned)
+{
+    auto v = [&](float x, float y, float z) { return Vector3(x * turned, y, z * turned); };
+    Reload r;
+    r.hold = Matrix4(MIdentity);
+    r.hold.SetDirectionAside(v(-0.8604f, 0.5032f, 0.0810f) * turned);
+    r.hold.SetDirectionUp(v(-0.5070f, -0.8612f, -0.0353f));
+    r.hold.SetDirection(v(0.0519f, -0.0715f, 0.9961f) * turned);
+    r.wrist = v(0.6382f, 1.4202f, -0.0711f);
+    r.up = v(0, 0, -1);
+    r.magazine = v(-0.876f, 1.410f, 0.05f);
+    r.back = v(1, 0, 0);
+    r.left = v(0, -1, 0);
+    return r;
+}
+} // namespace
+
+TEST_CASE("the hand's wrist is behind the magazine it holds, to its left", "[magazinegrip][weapon]")
+{
+    for (const float turned : {1.0f, -1.0f})
+    {
+        const Reload r = Loaded(turned);
+        const Matrix4 hand = MagazineGripping::Grip(r.hold, r.wrist, r.up, r.magazine, 0.009f);
+        const Vector3 wrist = hand.FastTransform(r.wrist) - r.magazine;
+        INFO("turned " << turned << ": back " << wrist.DotProduct(r.back) << ", left " << wrist.DotProduct(r.left));
+        CHECK(wrist.DotProduct(r.back) > 0.08f);
+        CHECK(wrist.DotProduct(r.back) < 0.16f);
+        CHECK(std::fabs(wrist.DotProduct(r.left)) > 0.03f);
+        // a point of the hand where the fingers close, 13.5 cm out from the wrist
+        // and under it: on the magazine
+        const Vector3 closed = r.wrist + Vector3(0.135f * turned, -0.051f, 0);
+        CHECK(hand.FastTransform(closed).Distance(r.magazine) < 0.001f);
+    }
+}
+
+TEST_CASE("the hand holds the same with the animation turned half round", "[magazinegrip][weapon]")
+{
+    const Reload file = Loaded(1), engine = Loaded(-1);
+    const Matrix4 a = MagazineGripping::Grip(file.hold, file.wrist, file.up, file.magazine, 0.009f);
+    const Matrix4 b = MagazineGripping::Grip(engine.hold, engine.wrist, engine.up, engine.magazine, 0.009f);
+    const Vector3 p(0.75f, 1.38f, -0.09f), q(-0.75f, 1.38f, 0.09f);
+    const Vector3 at = a.FastTransform(p), turned = b.FastTransform(q);
+    CHECK(turned.X() == Approx(-at.X()).margin(1e-4));
+    CHECK(turned.Y() == Approx(at.Y()).margin(1e-4));
+    CHECK(turned.Z() == Approx(-at.Z()).margin(1e-4));
+}
