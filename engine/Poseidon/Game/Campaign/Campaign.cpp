@@ -1,6 +1,7 @@
 #include <Poseidon/Game/Campaign/Campaign.hpp>
 
 #include <Poseidon/Game/Campaign/CampaignModel.hpp>
+#include <Poseidon/Game/Campaign/PositionEffects.hpp>
 #include <Poseidon/Game/Campaign/PositionPlan.hpp>
 
 #include <Poseidon/AI/AI.hpp>
@@ -4041,8 +4042,9 @@ void SpawnPositions(int& budget, bool night)
 
 // How the mission left them: those attacked move or are gone by the next turn,
 // those of his that we saw are known.
-void PositionsAfterMission()
+std::vector<std::string> PositionsAfterMission()
 {
+    std::vector<std::string> lines;
     for (const MannedPosition& m : s_positions)
     {
         for (const Spawned& s : s_spawned)
@@ -4055,9 +4057,30 @@ void PositionsAfterMission()
                 }
             }
         }
-        PositionFought(s_state, m.id, int(m.men.size()) - CountAlive(m.men), m.side == Side::West ? Side::East : Side::West);
+        // (lost or hit: what that does)
+        const FieldPosition* p = FindFieldPosition(s_state, m.id);
+        if (!p)
+        {
+            continue;
+        }
+        const std::string what = (m.side == Side::West ? "Our " : "His ") + std::string(PositionName(p->kind)) + " at grid " +
+                                 GridText(p->pos);
+        const int lost = int(m.men.size()) - CountAlive(m.men);
+        const std::vector<std::string> more =
+            PositionFought(s_state, m.id, lost, m.side == Side::West ? Side::East : Side::West);
+        const FieldPosition* now = FindFieldPosition(s_state, m.id);
+        if (!now || now->side != m.side)
+        {
+            lines.push_back(what + (now ? " was taken." : " was destroyed: a new one takes turns to set up."));
+        }
+        else if (lost > 0)
+        {
+            lines.push_back(what + " was attacked and held.");
+        }
+        lines.insert(lines.end(), more.begin(), more.end());
     }
     s_positions.clear();
+    return lines;
 }
 
 // --- the enemy commander's answers (AdaptationOf) --------------------------------
@@ -7955,7 +7978,15 @@ void Finish(bool won)
     r.assetLost = s_mission.type == MissionType::Saboteurs && s_sabAssetLost;
     PlayMusic(!won ? MusicDefeat : s_mission.type == MissionType::Recon ? MusicReconDone : MusicVictory, 2);
     s_debrief = Apply(s_state, s_mission, r);
-    PositionsAfterMission();
+    {
+        const std::vector<std::string> fought = PositionsAfterMission();
+        s_debrief.insert(s_debrief.end(), fought.begin(), fought.end());
+        const std::string stamp = ClockText(s_state, s_state.minutes);
+        for (const std::string& line : fought)
+        {
+            s_state.log.push_back(stamp + ": " + line);
+        }
+    }
     // the enemy's turn: what it did that we could see
     {
         const std::vector<std::string> moves = EnemyTurn(s_state);
@@ -11916,7 +11947,11 @@ void DrawMap(const MapView& v, const MissionOffer* offer)
             d->PathStroke(col, 0, 2.f);
             if (v.Metres(1000) >= 40)
             {
-                MapText(d, ImVec2(p.x + 8, p.y - 6), col, PositionName(f.kind));
+                // (ours not set up fully yet: how far)
+                const std::string label =
+                    std::string(PositionName(f.kind)) +
+                    (ours && f.ready < 1 ? " " + std::to_string(int(f.ready * 100 + 0.5f)) + "%" : std::string());
+                MapText(d, ImVec2(p.x + 8, p.y - 6), col, label.c_str());
             }
         }
         // our assets at each site: how many, and how many of them he knows of
@@ -12666,6 +12701,57 @@ void DrawStrategic()
         if (!shown)
         {
             ImGui::TextColored(ImColor(Dim), "    none located: recon his HQ and his bases");
+        }
+    }
+    // the field positions: ours, what they do and how far they are set up; his we
+    // know of, and the battery on them
+    for (const Side side : {Side::West, Side::East})
+    {
+        int shown = 0;
+        const bool ours = side == Side::West;
+        int fire = -1;
+        for (const FieldPosition& p : s_state.positions)
+        {
+            if (p.side != side || (!ours && !p.known))
+            {
+                continue;
+            }
+            if (!shown++)
+            {
+                ImGui::TextColored(ImColor(Accent), "%s", ours ? "Our field positions" : "Enemy field positions located");
+            }
+            std::string name = PositionName(p.kind);
+            name[0] = char(std::toupper(name[0]));
+            ImGui::TextColored(ImColor(ours ? Text : Hostile), "    %s", name.c_str());
+            ImGui::SameLine(260);
+            ImGui::TextColored(ImColor(Dim), "grid %s", GridText(p.pos).c_str());
+            ImGui::SameLine(400);
+            if (ours)
+            {
+                const std::string ready = ReadyText(p);
+                ImGui::TextColored(ImColor(Dim), "%s%s%s%s", ready.c_str(), ready.empty() ? "" : "; ", PositionDoes(p.kind),
+                                   p.known ? " (the enemy knows of it)" : "");
+                continue;
+            }
+            std::string why;
+            ImGui::PushID(200000 + p.id);
+            if (PositionFireAvailable(s_state, p, &why))
+            {
+                if (ImGui::SmallButton(("Fire mission (" + std::to_string(PositionFireCost) + " requisition)").c_str()))
+                {
+                    fire = p.id;
+                }
+            }
+            else
+            {
+                ImGui::TextColored(ImColor(Dim), "fire mission: %s", why.c_str());
+            }
+            ImGui::PopID();
+        }
+        if (fire >= 0) // (it changes the list)
+        {
+            PositionFireMission(s_state, fire);
+            WriteSave();
         }
     }
     // his radar BRM-1Ks: those our recons reported, and the battery on them

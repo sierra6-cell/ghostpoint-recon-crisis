@@ -23,6 +23,9 @@ struct Pos
 };
 
 float Distance(Pos a, Pos b);
+// The war's own dice, 0 to 1 (its saved generator).
+struct CampaignState;
+float WarRoll(CampaignState& state);
 
 enum class Side
 {
@@ -584,6 +587,8 @@ struct FieldPosition
     bool leaving = false; // it held, and goes elsewhere before the next turn
     bool known = false;   // the other side knows where it is
     bool watch = false;   // an overlook watching a town of the other side's
+    float ready = 1;      // how far it is set up (0 to 1): all it does is scaled by it
+    float gain = 0.25f;   // ... and by how much more each turn
 };
 // One destroyed or taken: none of its kind for that site before `until`.
 struct PositionGap
@@ -622,6 +627,7 @@ struct CampaignState
     bool hqField = false;
     Pos hqPos;
     int hqMoves = 0;
+    float hqReady = 1; // our HQ camp: 0.5 for the turn it moved
     bool scudAimSet = false;
     Pos scudAimPos;
     // his radar BRM-1Ks out in the woods (Radar), the last one's id, and no new

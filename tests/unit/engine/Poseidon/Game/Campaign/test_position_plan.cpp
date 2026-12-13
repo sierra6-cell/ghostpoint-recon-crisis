@@ -1,4 +1,5 @@
 #include <catch2/catch_test_macros.hpp>
+#include <Poseidon/Game/Campaign/PositionEffects.hpp>
 #include <Poseidon/Game/Campaign/PositionPlan.hpp>
 
 #include <algorithm>
@@ -322,4 +323,186 @@ TEST_CASE("Position plan: an overlook goes when its town falls", "[campaign][pos
                            { return p.side == Side::East && p.siteId == 2 && p.sinceTurn < s.turn &&
                                     (p.kind == PositionKind::OverlookForest || p.kind == PositionKind::OverlookHill); }));
     }
+}
+
+namespace
+{
+FieldPosition& Put(CampaignState& s, Side side, PositionKind kind, Pos at)
+{
+    FieldPosition p;
+    p.id = s.nextId++;
+    p.side = side;
+    p.kind = kind;
+    p.pos = at;
+    p.siteId = 0;
+    p.strength = PositionMen(kind);
+    s.positions.push_back(p);
+    return s.positions.back();
+}
+} // namespace
+
+TEST_CASE("Position effects: a replacement takes turns to set up, a move one", "[campaign][positions]")
+{
+    Island island;
+    int id = -1;
+    CampaignState s = WarWith(island, PositionKind::CommandPost, Side::East, id);
+    CHECK(FindFieldPosition(s, id)->ready == 1);
+    CHECK(SingleReady(s, Side::East, PositionKind::CommandPost) == 1);
+    // destroyed: nothing of it left till a new one is up, and that one slowly
+    PositionLost(s, id, Side::None);
+    CHECK(SingleReady(s, Side::East, PositionKind::CommandPost) == 0);
+    std::vector<float> ready;
+    for (int i = 0; i < 30 && (ready.empty() || ready.back() < 1); i++)
+    {
+        s.turn++;
+        PositionTurn(s, island);
+        const float r = SingleReady(s, Side::East, PositionKind::CommandPost);
+        if (r > 0)
+        {
+            ready.push_back(r);
+        }
+        else if (i > PositionGapTurns + 4)
+        {
+            break; // (none set up in its place in time: no penalty left after)
+        }
+    }
+    if (!ready.empty())
+    {
+        CHECK(ready.front() == ReplacedReady);
+        CHECK(ready.back() == 1);
+        CHECK(int(ready.size()) == ReplacedTurnsBig + 1);
+        CHECK(std::is_sorted(ready.begin(), ready.end()));
+    }
+    // moved after it held: one turn at half
+    s = WarWith(island, PositionKind::CommandPost, Side::East, id);
+    PositionHeld(s, id, 10);
+    s.turn++;
+    PositionTurn(s, island);
+    if (FindFieldPosition(s, id))
+    {
+        CHECK(FindFieldPosition(s, id)->ready == MovedReady);
+        s.turn++;
+        PositionTurn(s, island);
+        CHECK(FindFieldPosition(s, id)->ready == 1);
+    }
+}
+
+TEST_CASE("Position effects: watching, holding and guns, as far as it is set up", "[campaign][positions]")
+{
+    CampaignState s = War(3);
+    const Pos at = s.sites[2].pos;
+    CHECK_FALSE(PositionWatches(s, Side::East, at));
+    CHECK(PositionHolders(s, Side::East, s.sites[2]) == 0);
+    CHECK(GunsWeigh(s, Side::East, at) == 1);
+    Put(s, Side::East, PositionKind::HillOutpost, {at.x + 1800, at.z});
+    CHECK(PositionWatches(s, Side::East, at));
+    CHECK_FALSE(PositionWatches(s, Side::West, at));
+    CHECK(PositionHolders(s, Side::East, s.sites[2]) == 3);
+    s.positions.back().ready = 0.25f;
+    CHECK_FALSE(PositionWatches(s, Side::East, at));
+    CHECK(PositionHolders(s, Side::East, s.sites[2]) == 1);
+    Put(s, Side::East, PositionKind::OverlookHill, {at.x + 400, at.z});
+    CHECK(OverlookWarns(s, Side::East, at));
+    CHECK(DefenceAlert(s, at, s.minutes));
+    s.positions.back().ready = 0.25f;
+    CHECK_FALSE(OverlookWarns(s, Side::East, at));
+    Put(s, Side::East, PositionKind::Artillery, {at.x + 4000, at.z});
+    CHECK(GunsWeigh(s, Side::East, at) == 1 + GunWeight);
+    s.positions.back().ready = 0.5f;
+    CHECK(GunsWeigh(s, Side::East, at) == 1 + GunWeight / 2);
+}
+
+TEST_CASE("Position effects: our battery is the artillery position, and gone with it", "[campaign][positions]")
+{
+    CampaignState s = War(3);
+    s.baseSiteId = 0;
+    s.rank = ArtilleryRank;
+    s.lastHqFireTurn = -100;
+    REQUIRE(BatteryAt(s)); // (never had one: the base's, as before)
+    CHECK(BatteryAt(s)->x == s.sites[0].pos.x);
+    const int guns = Put(s, Side::West, PositionKind::Artillery, {1500, 6000}).id;
+    CHECK(BatteryAt(s)->x == 1500);
+    const int his = Put(s, Side::East, PositionKind::HillOutpost, {7000, 6000}).id;
+    CHECK_FALSE(PositionFireAvailable(s, *FindFieldPosition(s, his), nullptr)); // (not located)
+    FindFieldPosition(s, his)->known = true;
+    CHECK(PositionFireAvailable(s, *FindFieldPosition(s, his), nullptr));
+    const int had = s.requisition;
+    CHECK_FALSE(PositionFireMission(s, his).empty());
+    CHECK(s.requisition == had - PositionFireCost);
+    s.turn += 5;
+    PositionLost(s, guns, Side::None);
+    CHECK_FALSE(BatteryAt(s));
+}
+
+TEST_CASE("Position effects: losing the command post breaks up the attack, the main camp delays it", "[campaign][positions]")
+{
+    for (const Side side : {Side::West, Side::East})
+    {
+        CampaignState s = War(3);
+        CampaignState::ProngPlan& plan = side == Side::West ? s.westProng : s.eastProng;
+        plan.staging = side == Side::West ? 1 : 2;
+        plan.targets = {2, 7};
+        plan.readyTurn = 7;
+        const int camp = Put(s, side, PositionKind::MainCamp, {3000, 6000}).id;
+        const int post = Put(s, side, PositionKind::CommandPost, {4000, 6000}).id;
+        PositionLost(s, camp, Side::None);
+        CHECK(plan.readyTurn == 8);
+        CHECK(plan.staging >= 0);
+        PositionLost(s, post, Side::None);
+        CHECK(plan.staging < 0);
+    }
+}
+
+TEST_CASE("Position effects: saved and read back", "[campaign][positions]")
+{
+    CampaignState s = War(3), t;
+    s.hqReady = 0.5f;
+    s.positionsTurn = 5;
+    Put(s, Side::East, PositionKind::PatrolCamp, {7000, 6000}).ready = 0.25f;
+    s.positions.back().gain = 0.15f;
+    REQUIRE(Load(Save(s), t));
+    REQUIRE(t.positions.size() == 1);
+    CHECK(t.positions[0].ready == 0.25f);
+    CHECK(t.positions[0].gain == 0.15f);
+    CHECK(t.hqReady == 0.5f);
+}
+
+TEST_CASE("Position plan: hill outposts stand by the front, and follow it", "[campaign][positions]")
+{
+    Island island;
+    auto behind = [](const CampaignState& s, const FieldPosition& p)
+    { return (FromSite(s, p.pos, p.side == Side::West ? Side::East : Side::West) - FromSite(s, p.pos, p.side)) / 2; };
+    auto hill = [](const FieldPosition& p) { return p.kind == PositionKind::HillOutpost || p.kind == PositionKind::WoodedHill; };
+    int moved = 0;
+    for (uint32_t seed = 1; seed <= 20; seed++)
+    {
+        CampaignState s = War(seed);
+        PositionTurn(s, island);
+        std::vector<FieldPosition> before;
+        for (const FieldPosition& p : s.positions)
+        {
+            if (hill(p))
+            {
+                CHECK(behind(s, p) <= 2500);
+                before.push_back(p);
+            }
+        }
+        // the front two sites further on: ours are in the rear now
+        for (const int id : {2, 7, 3, 8})
+        {
+            s.sites[id].owner = Side::West;
+        }
+        s.turn++;
+        PositionTurn(s, island);
+        for (const FieldPosition& p : s.positions)
+        {
+            if (hill(p))
+            {
+                CHECK(behind(s, p) <= 2500);
+                moved += std::any_of(before.begin(), before.end(), [&](const FieldPosition& b)
+                                     { return b.id == p.id && b.side == Side::West && Distance(b.pos, p.pos) > 600; });
+            }
+        }
+    }
+    CHECK(moved > 0);
 }

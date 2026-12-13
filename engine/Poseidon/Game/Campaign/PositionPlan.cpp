@@ -1,3 +1,4 @@
+#include <Poseidon/Game/Campaign/PositionEffects.hpp>
 #include <Poseidon/Game/Campaign/PositionPlan.hpp>
 
 #include <algorithm>
@@ -90,13 +91,16 @@ PositionKind Family(PositionKind k)
                                            : k;
 }
 
+constexpr float HillFront = 1200, HillRear = 2200; // metres behind the front
+
 // What a hill is worth to `side` as things stand: the sites it looks over, those
 // of the two sides together most (where they meet); none where the other
 // side is nearer, or nobody's ground is in reach of it.
 std::optional<float> HillWorth(const CampaignState& state, Side side, Pos p)
 {
     const float ours = NearestSite(state, p, side), his = NearestSite(state, p, Foe(side));
-    if (ours > 2500 || his < ours)
+    const float behind = (his - ours) / 2; // (how far behind the line halfway between the two)
+    if (ours > 2500 || his < ours || (his < Far && behind > HillRear))
     {
         return std::nullopt;
     }
@@ -105,7 +109,11 @@ std::optional<float> HillWorth(const CampaignState& state, Side side, Pos p)
     {
         near += Distance(s.pos, p) <= HighGroundView;
     }
-    return 0.1f * float(std::min(near, 6)) + (his < HighGroundView ? 0.5f : 0.0f);
+    // (the best 600 m to HillFront behind it, less right on it or further back)
+    const float close = his >= Far ? 0.0f
+                                   : std::min(std::clamp(1 - (behind - HillFront) / (HillRear - HillFront), 0.0f, 1.0f),
+                                              std::clamp(0.5f + behind / 1200, 0.5f, 1.0f));
+    return 0.05f * float(std::min(near, 6)) + close;
 }
 
 // How far it may be from the other side's nearest site: (behind the front)
@@ -184,7 +192,8 @@ bool StillWanted(const CampaignState& state, const FieldPosition& p)
             return site && (p.watch ? ours < 3000 : site->owner == p.side);
         case PositionKind::HillOutpost:
         case PositionKind::WoodedHill:
-            return ours <= 3000 && his >= ours * 0.7f;
+            // (in the rear now, or in front of it: on to another)
+            return ours <= 3000 && his >= ours * 0.7f && (his >= Far || (his - ours) / 2 <= HillRear + 300);
         case PositionKind::CommandPost:
             return his > CommandBand.from * 0.6f && (his >= Far || his < CommandBand.to * 1.5f) && ours < his * 1.5f;
         case PositionKind::PatrolCamp:
@@ -269,7 +278,7 @@ std::vector<Wanted> WhatTheWarWants(const CampaignState& state, Side side)
             add(PositionKind::OverlookForest, s, 800, likely * ((facing ? 0.65f : 0.15f) + (s.features ? 0.15f : 0)), nullptr);
             wanted.back().most = facing && threat >= 0.5f ? 2 : 1;
         }
-        add(PositionKind::HillOutpost, s, 2000, likely * (facing ? 0.5f : 0.15f),
+        add(PositionKind::HillOutpost, s, 2500, likely * (facing ? 0.55f : 0.1f),
             [&state, side](Pos p) { return HillWorth(state, side, p); });
     }
     std::stable_sort(front.begin(), front.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
@@ -333,6 +342,37 @@ std::optional<Position> Find(const CampaignState& state, const Ground& ground, P
     return found;
 }
 
+// (the big ones: one a side, and longer to replace)
+bool Single(PositionKind k)
+{
+    return k == PositionKind::CommandPost || k == PositionKind::MainCamp || k == PositionKind::Artillery;
+}
+
+// Men for a new one of the East's, from the garrisons nearest it that can
+// spare them; (below 0) back to the nearest.
+void EastMen(CampaignState& state, Pos at, int men)
+{
+    std::vector<Unit*> near;
+    for (Unit& u : state.units)
+    {
+        if (u.side == Side::East && u.kind == UnitKind::Infantry && u.siteId >= 0 && u.strength > 0)
+        {
+            near.push_back(&u);
+        }
+    }
+    std::sort(near.begin(), near.end(), [&](const Unit* a, const Unit* b) { return Distance(a->pos, at) < Distance(b->pos, at); });
+    for (Unit* u : near)
+    {
+        const int n = men < 0 ? men : std::min(men, std::max(0, u->strength - std::max(4, u->startStrength / 2)));
+        u->strength -= n;
+        men -= n;
+        if (!men)
+        {
+            break;
+        }
+    }
+}
+
 void Set(FieldPosition& p, const Position& at, int turn)
 {
     p.kind = at.kind;
@@ -360,6 +400,16 @@ int PositionMen(PositionKind kind)
         case PositionKind::MainCamp: return 24;
     }
     return 6;
+}
+
+int PositionCost(PositionKind kind)
+{
+    return (PositionMen(kind) + 3) / 4;
+}
+
+int PositionRequisition(PositionKind kind)
+{
+    return Single(kind) ? 25 : 10;
 }
 
 int PositionMen(const CampaignState& state, Side side, PositionKind kind)
@@ -482,43 +532,46 @@ void PositionHeld(CampaignState& state, int id, int men)
     }
 }
 
-void PositionLost(CampaignState& state, int id, Side taker)
+std::vector<std::string> PositionLost(CampaignState& state, int id, Side taker)
 {
     FieldPosition* p = FindFieldPosition(state, id);
     if (!p)
     {
-        return;
+        return {};
     }
-    state.positionGaps.push_back({p->side, Family(p->kind), p->siteId, state.turn + PositionGapTurns});
-    if (OnHill(p->kind) && taker == Foe(p->side))
+    const Side side = p->side;
+    const PositionKind kind = p->kind;
+    state.positionGaps.push_back({side, Family(kind), p->siteId, state.turn + PositionGapTurns});
+    if (OnHill(kind) && taker == Foe(side))
     {
         p->side = taker;
-        p->strength = PositionMen(p->kind) / 2;
+        p->strength = PositionMen(kind) / 2;
         p->hitTurn = state.turn;
         p->sinceTurn = state.turn;
         p->leaving = false;
         p->known = true; // (he knows where his own was)
-        return;
+        p->ready = MovedReady;
+        p->gain = 1 - MovedReady;
+        return {};
     }
     state.positions.erase(state.positions.begin() + (p - state.positions.data()));
+    return PositionDisrupts(state, side, kind, true);
 }
 
-void PositionFought(CampaignState& state, int id, int lost, Side by)
+std::vector<std::string> PositionFought(CampaignState& state, int id, int lost, Side by)
 {
     const FieldPosition* p = FindFieldPosition(state, id);
     if (!p || lost <= 0)
     {
-        return;
+        return {};
     }
     const int left = p->strength - lost;
     if (left <= p->strength / 4)
     {
-        PositionLost(state, id, by);
+        return PositionLost(state, id, by);
     }
-    else
-    {
-        PositionHeld(state, id, left);
-    }
+    PositionHeld(state, id, left);
+    return {};
 }
 
 std::vector<std::string> PositionTurn(CampaignState& state, const Ground& ground)
@@ -530,7 +583,7 @@ std::vector<std::string> PositionTurn(CampaignState& state, const Ground& ground
     }
     const bool first = state.positionsTurn < 0;
     state.positionsTurn = state.turn;
-    EraseIf(state.positionGaps, [&](const PositionGap& g) { return g.until <= state.turn; });
+    EraseIf(state.positionGaps, [&](const PositionGap& g) { return g.until + PositionGapKept <= state.turn; });
     auto tell = [&](const FieldPosition& p, const std::string& what)
     {
         if (p.side == Side::West)
@@ -538,6 +591,68 @@ std::vector<std::string> PositionTurn(CampaignState& state, const Ground& ground
             lines.push_back("Papa Bear: our " + std::string(PositionName(p.kind)) + " " + what);
         }
     };
+    // a turn more on setting up
+    for (FieldPosition& p : state.positions)
+    {
+        if (p.ready < 1)
+        {
+            p.ready = p.ready + p.gain > 0.99f ? 1 : p.ready + p.gain;
+            if (p.ready >= 1)
+            {
+                tell(p, "at " + At(state, p) + " is fully set up.");
+            }
+        }
+    }
+    // the outposts follow the front: one it has left behind, or with a hill that
+    // matters a good deal more near it, goes there
+    for (FieldPosition& p : state.positions)
+    {
+        const bool stale = !StillWanted(state, p);
+        // (a better one: not every turn, and only of one that is set up)
+        if (!OnHill(p.kind) || p.leaving || (!stale && (p.ready < 1 || state.turn - p.sinceTurn < 2)))
+        {
+            continue;
+        }
+        const float now = HillWorth(state, p.side, p.pos).value_or(0.0f);
+        const Pos from = p.pos;
+        const Site* near = nullptr;
+        for (const Site& s : state.sites) // (our site nearest the enemy, of those it could go to)
+        {
+            if (s.owner == p.side && Distance(s.pos, from) < OutpostFollows &&
+                (!near || NearestSite(state, s.pos, Foe(p.side)) < NearestSite(state, near->pos, Foe(p.side))))
+            {
+                near = &s;
+            }
+        }
+        if (!near)
+        {
+            continue;
+        }
+        PositionRequest r;
+        r.kind = p.kind;
+        r.near = stale ? near->pos : from;
+        r.reach = OutpostMoveReach;
+        for (const Site& s : state.sites)
+        {
+            if (IsTown(s))
+            {
+                r.towns.push_back(s.pos);
+            }
+        }
+        r.worth = [&state, side = p.side, from, now, stale](Pos q) -> std::optional<float>
+        {
+            const auto worth = HillWorth(state, side, q);
+            return Distance(q, from) > 600 && worth && *worth >= (stale ? 0.5f : now + 0.4f) ? worth : std::nullopt;
+        };
+        if (auto to = Find(state, ground, r, state.turn, p.id))
+        {
+            Set(p, *to, state.turn);
+            p.siteId = near->id;
+            p.ready = std::min(p.ready, MovedReady);
+            p.gain = std::min(p.gain > 0 ? p.gain : 1.0f, 1 - MovedReady);
+            tell(p, "has moved with the front: it is now at " + At(state, p) + " (" + ReadyText(p) + ").");
+        }
+    }
     // given up: the war has moved on
     EraseIf(state.positions,
                   [&](const FieldPosition& p)
@@ -546,6 +661,10 @@ std::vector<std::string> PositionTurn(CampaignState& state, const Ground& ground
                       if (gone)
                       {
                           tell(p, "at " + At(state, p) + " is given up: the front has moved.");
+                          if (p.side == Side::East)
+                          {
+                              EastMen(state, p.pos, -PositionCost(p.kind));
+                          }
                       }
                       return gone;
                   });
@@ -607,7 +726,15 @@ std::vector<std::string> PositionTurn(CampaignState& state, const Ground& ground
         {
             const bool hit = p.hitTurn >= p.sinceTurn;
             Set(p, *to, state.turn);
-            tell(p, std::string(hit ? "held, and has moved: it is now at " : "has moved on to ") + At(state, p) + ".");
+            // (a turn at half; one not set up yet goes a turn back)
+            p.gain = p.ready < 1 ? p.gain : 1 - MovedReady;
+            p.ready = p.ready < 1 ? std::max(0.1f, p.ready - p.gain) : MovedReady;
+            tell(p, std::string(hit ? "held, and has moved: it is now at " : "has moved on to ") + At(state, p) + " (" +
+                        ReadyText(p) + ").");
+            for (const std::string& line : PositionDisrupts(state, p.side, p.kind, false))
+            {
+                lines.push_back(line);
+            }
         }
         else if (OnHill(p.kind)) // (it holds its hill)
         {
@@ -640,9 +767,12 @@ std::vector<std::string> PositionTurn(CampaignState& state, const Ground& ground
         const int there = int(std::count_if(state.positions.begin(), state.positions.end(), [&](const FieldPosition& p)
                                             { return p.side == w.side && p.siteId == w.siteId && Family(p.kind) == kind; }));
         const bool lately = std::any_of(state.positionGaps.begin(), state.positionGaps.end(), [&](const PositionGap& g)
-                                        { return g.side == w.side && g.siteId == w.siteId && g.kind == kind; });
+                                        {
+                                            return g.side == w.side && g.kind == kind && g.until > state.turn &&
+                                                   (g.siteId == w.siteId || Single(kind));
+                                        });
         // (one command post, one main camp, one battery a side)
-        const bool single = kind == PositionKind::CommandPost || kind == PositionKind::MainCamp || kind == PositionKind::Artillery;
+        const bool single = Single(kind);
         const bool another = single && std::any_of(state.positions.begin(), state.positions.end(), [&](const FieldPosition& p)
                                                    { return p.side == w.side && p.kind == kind; });
         const float roll = Roll(state, state.turn, w.side, int(kind), w.siteId);
@@ -664,6 +794,13 @@ std::vector<std::string> PositionTurn(CampaignState& state, const Ground& ground
             continue;
         }
         PositionRequest r = t.w->request;
+        const bool west = t.w->side == Side::West;
+        const int men = PositionCost(r.kind), requisition = PositionRequisition(r.kind);
+        // (those there from the start cost nothing; not the last of our men)
+        if (!first && west && (state.manpower < men + 20 || state.requisition < requisition))
+        {
+            continue;
+        }
         if (Roll(state, state.turn, t.w->side, 50 + int(r.kind), t.w->siteId) < 0.4f)
         {
             r.kind = Other(r.kind);
@@ -678,8 +815,37 @@ std::vector<std::string> PositionTurn(CampaignState& state, const Ground& ground
             p.watch = site && site->owner != p.side;
             Set(p, *at, state.turn);
             p.strength = PositionMen(state, p.side, p.kind);
+            // in the place of one destroyed: from a quarter up over some turns
+            auto gap = std::find_if(state.positionGaps.begin(), state.positionGaps.end(), [&](const PositionGap& g)
+                                    {
+                                        return g.side == p.side && g.kind == Family(p.kind) &&
+                                               (g.siteId == p.siteId || Single(p.kind));
+                                    });
+            if (gap != state.positionGaps.end())
+            {
+                p.ready = ReplacedReady;
+                p.gain = (1 - ReplacedReady) / float(Single(p.kind) ? ReplacedTurnsBig : ReplacedTurns);
+                state.positionGaps.erase(gap);
+            }
+            else if (!first)
+            {
+                p.ready = MovedReady;
+                p.gain = 1 - MovedReady;
+            }
+            std::string cost;
+            if (!first && west)
+            {
+                state.manpower -= men;
+                state.requisition -= requisition;
+                cost = " (" + ReadyText(p) + "; -" + std::to_string(men) + " manpower, -" + std::to_string(requisition) +
+                       " requisition)";
+            }
+            else if (!first)
+            {
+                EastMen(state, p.pos, men);
+            }
             state.positions.push_back(p);
-            tell(p, "is set up at " + At(state, p) + ".");
+            tell(p, "is set up at " + At(state, p) + cost + ".");
         }
     }
     return lines;

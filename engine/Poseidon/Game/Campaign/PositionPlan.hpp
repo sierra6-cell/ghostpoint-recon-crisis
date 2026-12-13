@@ -11,7 +11,8 @@
 // - an overlook by a town near the front (its holder's; now and then the
 //   other side's, watching it);
 // - an outpost on a hill that commands the ground where the two sides meet:
-//   which hills those are goes by who holds the sites round them;
+//   which hills those are goes by who holds the sites round them, the best of
+//   them 1 to 2 km from the front; it follows the front (Yev 12-13);
 // - a forward command post behind the front, out of the towns;
 // - patrol camps on the line between the two sides, even a little forward of
 //   it, in the gaps between the sites and away from the main roads and the
@@ -27,7 +28,12 @@ namespace Poseidon::Campaign
 {
 
 constexpr int PositionGapTurns = 3;
+constexpr float OutpostFollows = 5000;   // how far one goes to keep up with the front
 constexpr float OutpostMoveReach = 2500; // another hill "near"
+constexpr int PositionGapKept = 6;       // turns more a replacement counts as one
+constexpr float MovedReady = 0.5f;       // how far set up one is the turn it moved (or is new)
+constexpr float ReplacedReady = 0.25f;   // ... one in the place of one destroyed
+constexpr int ReplacedTurns = 3, ReplacedTurnsBig = 5; // ... and the turns to full (a command post, a battery, a main camp)
 constexpr int PatrolCampTurns = 4;       // a patrol camp moves on after these, attacked or not
 
 // How threatened the East feels, 0 to 1 (Yev 2026-12-13): its posture
@@ -41,6 +47,10 @@ float EastThreat(const CampaignState& state);
 // East's threat).
 int PositionLimit(const CampaignState& state, Side side);
 int PositionMen(PositionKind kind); // at full strength
+// What setting a new one up takes: manpower (a quarter of its men; the rest are
+// there anyway) and, ours, requisition.
+int PositionCost(PositionKind kind);
+int PositionRequisition(PositionKind kind);
 int PositionMen(const CampaignState& state, Side side, PositionKind kind); // ... as things stand
 
 // Whether it is near the front (its guns and sandbags hidden among bushes).
@@ -71,10 +81,10 @@ std::vector<std::string> PositionTurn(CampaignState& state, const Ground& ground
 FieldPosition* FindFieldPosition(CampaignState& state, int id);
 // Attacked, shelled or struck, with `men` left: it held.
 void PositionHeld(CampaignState& state, int id, int men);
-// Overrun by `taker`, or (None) destroyed.
-void PositionLost(CampaignState& state, int id, Side taker);
+// Overrun by `taker`, or (None) destroyed; the lines: what it breaks up.
+std::vector<std::string> PositionLost(CampaignState& state, int id, Side taker);
 // How a mission left it: `lost` of its men down, `seen` the enemy (held or
 // lost by what is left of it; nothing down, it was not attacked).
-void PositionFought(CampaignState& state, int id, int lost, Side by);
+std::vector<std::string> PositionFought(CampaignState& state, int id, int lost, Side by);
 
 } // namespace Poseidon::Campaign
