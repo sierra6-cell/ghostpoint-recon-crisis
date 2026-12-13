@@ -333,6 +333,13 @@ std::vector<Wanted> WhatTheWarWants(const CampaignState& state, Side side)
             {
                 return NearestSite(state, p, side) < NearestSite(state, p, Foe(side)) ? std::optional<float>(0.0f) : std::nullopt;
             });
+        // (where his armour is kept and repaired: ours is with our HQ camp)
+        add(PositionKind::VehiclePool, *rear, 3000, 0.7f,
+            [&state, side](Pos p) -> std::optional<float>
+            {
+                return NearestSite(state, p, side) < NearestSite(state, p, Foe(side)) && NearestSite(state, p, Foe(side)) > 2500
+                           ? std::optional<float>(0.0f) : std::nullopt;
+            });
     }
     return wanted;
 }
@@ -372,7 +379,8 @@ std::optional<Position> Find(const CampaignState& state, const Ground& ground, P
 // (the big ones: one a side, and longer to replace)
 bool Single(PositionKind k)
 {
-    return k == PositionKind::CommandPost || k == PositionKind::MainCamp || k == PositionKind::Artillery;
+    return k == PositionKind::CommandPost || k == PositionKind::MainCamp || k == PositionKind::Artillery ||
+           k == PositionKind::VehiclePool;
 }
 
 // Men for a new one of the East's, from the garrisons nearest it that can

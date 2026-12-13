@@ -104,6 +104,7 @@ before, with neither the gain nor the loss.
 | Patrol camp | Theirs: one more patrol out, from further, starting at the camp. Both: patrols through gaps 40% narrower*. Ours: recon targets 30% further* | Fewer, shorter patrols |
 | Forward command post | Attacks on two fronts more often, and from 25% further*. Ours: fire missions within 5 km* hit more often and come a turn sooner | An attack being massed for breaks up, and no new one until it is replaced |
 | Artillery | Our fire missions come from it. Weighs 25%* in the fights within 8 km* that the player is not in. Theirs shells our positions he knows of | No fire missions until it is replaced. A campaign that never had one keeps firing from the base |
+| Vehicle pool (ours: part of the HQ camp) | Theirs: damaged armour is repaired there and new armour comes in | What was being repaired is lost; no repairs and no new armour until it is replaced, then less until it is fully set up |
 | Main camp (ours: the HQ camp) | Reserves: their counterattacks up to 4 men* bigger | Their reinforcements halved, no new attack on two fronts. Lost or moved, an attack being massed for waits a turn |
 
 **Setting up.** Everything above is scaled by how far the position is set up:
@@ -112,7 +113,8 @@ before, with neither the gain nor the loss.
 | --- | --- | --- |
 | There at the start of the campaign | 100% | |
 | New, or moved | 50% | 1 turn |
-| Replacing one destroyed | 25% | 3 turns*; command post, artillery and main camp 5* (after the 3 turns with none) |
+| Replacing one destroyed | 25% | 3 turns*; command post, artillery, main camp and vehicle pool 5* (after the 3 turns with none) |
+| Our HQ camp with its vehicle pool, hit by a Scud | 25% | 5 turns*, with fewer replacements (from 62% up) and no attack on two fronts until then |
 
 **Cost.** A new one takes a quarter of its men* from the side's manpower (theirs: from
 the nearest garrisons), and ours 10 requisition*, or 25* for a command post or artillery.

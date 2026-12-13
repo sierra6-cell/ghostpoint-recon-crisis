@@ -638,7 +638,11 @@ struct CampaignState
     bool hqField = false;
     Pos hqPos;
     int hqMoves = 0;
-    float hqReady = 1; // our HQ camp: 0.5 for the turn it moved
+    // our HQ camp and the vehicle pool with it: how far set up, and what it
+    // gains a turn: 0.5 the turn it moved, from HqStruckReady up over
+    // HqStruckTurns after a Scud hit it (Yev 2026-12-13); till then no attack
+    // on two fronts of ours, and after a hit fewer replacements
+    float hqReady = 1, hqGain = 0.5f;
     bool scudAimSet = false;
     Pos scudAimPos;
     // his radar BRM-1Ks out in the woods (Radar), the last one's id, and no new
@@ -1083,6 +1087,9 @@ bool HqKnown(const CampaignState& state);
 // The HQ camp moved to a new spot (as above) he does not know of, once he
 // knows where it is (or a Scud hit it): the lines for the log.
 std::vector<std::string> MoveHq(CampaignState& state, bool afterStrike);
+constexpr float HqStruckReady = 0.25f;
+constexpr int HqStruckTurns = 5;
+float HqReplacements(const CampaignState& state); // the part of the replacements that comes in, 0.6 to 1
 // Ground a camp can stand on: level, dry, open (the game's; none: any).
 void SetCampGroundProbe(std::function<bool(Pos)> ground);
 bool ScudInPlay(const CampaignState& state);

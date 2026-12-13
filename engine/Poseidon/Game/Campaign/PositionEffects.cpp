@@ -222,6 +222,20 @@ std::vector<std::string> PositionShelling(CampaignState& state)
 std::vector<std::string> PositionDisrupts(CampaignState& state, Side side, PositionKind kind, bool lost)
 {
     const bool west = side == Side::West;
+    if (kind == PositionKind::VehiclePool && !west && lost)
+    {
+        // (what was being repaired there is gone with it)
+        CampaignState::ArmourPool& pool = state.armour;
+        const size_t gone = pool.repairs.size();
+        for (const auto& repair : pool.repairs)
+        {
+            pool.lost[repair.first]++;
+        }
+        pool.repairs.clear();
+        return {"His vehicle pool is gone" + (gone ? ", and " + std::to_string(gone) + " damaged vehicle" + (gone == 1 ? "" : "s") +
+                                                         " in it" : std::string()) +
+                ": no new armour for him until he has another."};
+    }
     CampaignState::ProngPlan& plan = west ? state.westProng : state.eastProng;
     const Site* staging = plan.staging >= 0 ? state.FindSite(plan.staging) : nullptr;
     const bool camp = kind == PositionKind::MainCamp;
@@ -273,7 +287,7 @@ const char* PositionDoes(PositionKind kind)
     switch (kind)
     {
         case PositionKind::MainCamp: return "reserves, and staging for attacks";
-        case PositionKind::VehiclePool: return "the vehicles";
+        case PositionKind::VehiclePool: return "armour repaired and replaced";
         case PositionKind::Artillery: return "fire missions; weighs in on fights within 8 km";
         case PositionKind::CommandPost: return "attacks on two fronts; quicker, surer fire missions near it";
         case PositionKind::OverlookForest:

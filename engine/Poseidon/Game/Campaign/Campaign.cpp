@@ -13233,6 +13233,12 @@ void DrawStrategic()
     };
     effect(WestRadioDown(s_state), s_state.westRadioDownUntil, "Our command post lost: no radio reports from our outposts", true);
     effect(WestReinforceSlow(s_state), s_state.westReinforceSlowUntil, "Our command track lost: replacements halved", true);
+    if (s_state.hqReady < 1)
+    {
+        ImGui::TextColored(ImColor(Hostile), "Our HQ camp %s: %d%% set up%s", HqReplacements(s_state) < 1 ? "hit by a Scud" : "has moved",
+                           int(s_state.hqReady * 100 + 0.5f),
+                           HqReplacements(s_state) < 1 ? ", fewer replacements, no attack on two fronts" : ", no attack on two fronts yet");
+    }
     effect(EastRadioDown(s_state), s_state.eastRadioDownUntil, "His command post lost: his radio net down", false);
     effect(EastReinforceSlow(s_state), s_state.eastReinforceSlowUntil, "His command track lost: his reinforcements slowed",
            false);

@@ -59,6 +59,7 @@ int Worth(PositionKind k)
     {
         case PositionKind::CommandPost: return 4;
         case PositionKind::Artillery:
+        case PositionKind::VehiclePool:
         case PositionKind::MainCamp: return 3;
         case PositionKind::HillOutpost:
         case PositionKind::WoodedHill:
