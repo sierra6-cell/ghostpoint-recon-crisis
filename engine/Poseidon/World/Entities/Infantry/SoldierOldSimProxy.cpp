@@ -65,6 +65,8 @@ WeaponType::PartState Man::PartStateOf(const WeaponType* weapon) const
         const bool flipping = ownMuzzle && _gestureAction == GestureMagFlip;
         state.reloading = state.reloading && !flipping;
         state.magazineFlipped = _doubleMagFlipped && !(flipping && _gestureTime < MagFlip::SwapAt(weapon->DoubleMagazineMove().turns));
+        // (an MP5's handle stays forward but in an empty reload, below; Yev 12-13)
+        state.cockingBack = weapon->_hasCocking ? 0 : -1;
         // (how far his reload animation is, with the weapon in his hands)
         if (_gestureContext && _gestureContext->function == MFReload && ownMuzzle)
         {

@@ -500,8 +500,8 @@ public:
 		// its magazine taken out and put in by his hand (ShiftMagazine): shown all
 		// through the reload but while it is away
 		bool magazineByHand = false, magazineAway = false;
-		// an empty reload's cocking handle, worked by hand: 1 in its notch, 0 not
-		// (-1: as any reload's)
+		// a cocking handle worked by hand, in an empty reload: 1 in its notch, 0
+		// not (-1: one without its points, back all through any reload)
 		int cockingBack = -1;
 		bool magazineFlipped = false; // its double magazine the other way round (the second one in)
 	};
