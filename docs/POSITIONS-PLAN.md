@@ -149,7 +149,8 @@ The road block, ambush, mortar pit, supply point and air defence site are coded 
 
 **Patrol camp tent:** the tent, net, map table, radio and chair of the deployed
 M577, as an object of its own without the vehicle. It is cut out of the M577's model, so
-it needs the gr mod.
+it needs the gr mod. Coded (13 Dec) as `GR_CommandTent`; until the gr mod has it, our
+patrol camps keep the net.
 
 ## Russian versions
 

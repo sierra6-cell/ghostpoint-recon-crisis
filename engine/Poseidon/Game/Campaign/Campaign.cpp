@@ -4410,9 +4410,21 @@ void SpawnPositions(int& budget, bool night)
                      p->pos.z);
             continue;
         }
+        // (our patrol camps: the M577's tent, its table, radio and chairs in it, in
+        // place of the net and what is under it; Yev 2026-12-13)
+        const bool tent = west && p->kind == PositionKind::PatrolCamp && (Pars >> "CfgVehicles").FindEntry("GR_CommandTent");
         for (const PlacedPiece& piece : position->pieces)
         {
-            if (!CrewServed(piece.piece)) // (those come with their gunners)
+            if (tent && piece.piece == Piece::Net)
+            {
+                SpawnProp("GR_CommandTent", piece.at, position->facing); // (open at both ends)
+            }
+            else if (tent && (piece.piece == Piece::MapTable || piece.piece == Piece::Screens ||
+                              piece.piece == Piece::Radio || piece.piece == Piece::Ammo))
+            {
+                continue;
+            }
+            else if (!CrewServed(piece.piece)) // (those come with their gunners)
             {
                 SpawnProp(PieceClass(piece.piece, p->side), piece.at, piece.facing);
             }

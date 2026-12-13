@@ -16935,13 +16935,13 @@ const EditedExtras M1A2Extras{{{"gun", {"otocvez", "otocvelitele", "otochlavenve
 // on the left bench, the stock M113's bench seats (cargo) as they sit against
 // its interior in the blend
 const EditedExtras M577Extras{{{"antenna_deployed", {"m577_deployed"}},
-                               {"tent_deployed", {"m577_deployed"}},
+                               {"tent_deployed", {"m577_deployed", "gp_tent"}}, // (gp_tent: BuildCommandTent)
                                {"tent_stowed", {"m577_stowed"}},
                                {"antenna_stowed", {"m577_stowed"}},
-                               {"netdeployed", {"m577_deployed"}},
-                               {"mutt_vysilacka", {"m577_deployed"}},
-                               {"stulsuplikmapa", {"m577_deployed"}},
-                               {"zidla", {"m577_deployed"}}},
+                               {"netdeployed", {"m577_deployed", "gp_tent"}},
+                               {"mutt_vysilacka", {"m577_deployed", "gp_tent"}},
+                               {"stulsuplikmapa", {"m577_deployed", "gp_tent"}},
+                               {"zidla", {"m577_deployed", "gp_tent"}}},
                               {},
                               "",
                               {},
@@ -16959,6 +16959,141 @@ const EditedExtras M577Extras{{{"antenna_deployed", {"m577_deployed"}},
                               {},
                               {{"stulsuplikmapa", false}, {"zidla", false}, {"netdeployed", true}, {"tent_deployed", false, true}},
                               "m577_deployed"};
+
+// The M577's tent on its own, without the vehicle (Yev 2026-12-13, our patrol
+// camps'): what is in its selection gp_tent cut out of the model just built
+// (GLastEditedLods: the tent with its net, the map table, the radio, the
+// chairs), its collision boxes those the M577 has for them; the middle of it
+// over the origin, open at both ends.
+bool GCommandTentBuilt = false;
+
+bool BuildCommandTent(const fs::path& data3d)
+{
+    namespace MLOD = Poseidon::Asset::Formats::MLOD;
+    auto cut = [](const MLOD::WriterLod& from, const std::string& name)
+    {
+        MLOD::WriterLod to;
+        to.resolution = from.resolution;
+        const auto sel = std::find_if(from.selections.begin(), from.selections.end(),
+                                      [&](const MLOD::WriterSelection& s) { return Lower(s.name) == name; });
+        if (sel == from.selections.end())
+        {
+            return to;
+        }
+        std::vector<int> pointOf(from.points.size(), -1), normalOf(from.normals.size(), -1), points, faces;
+        for (size_t f = 0; f < from.faces.size(); f++)
+        {
+            const MLOD::WriterFace& face = from.faces[f];
+            if (!std::all_of(face.vertices.begin(), face.vertices.end(), [&](const MLOD::WriterVertex& v)
+                             { return v.point < int(sel->pointWeights.size()) && sel->pointWeights[v.point] > 0; }))
+            {
+                continue;
+            }
+            faces.push_back(static_cast<int>(f));
+            MLOD::WriterFace kept = face;
+            for (MLOD::WriterVertex& v : kept.vertices)
+            {
+                if (pointOf[v.point] < 0)
+                {
+                    pointOf[v.point] = static_cast<int>(to.points.size());
+                    points.push_back(v.point);
+                    to.points.push_back(from.points[v.point]);
+                }
+                if (normalOf[v.normal] < 0)
+                {
+                    normalOf[v.normal] = static_cast<int>(to.normals.size());
+                    to.normals.push_back(from.normals[v.normal]);
+                }
+                v.point = pointOf[v.point];
+                v.normal = normalOf[v.normal];
+            }
+            to.faces.push_back(kept);
+        }
+        // (a collision box's component, its number from 1 on)
+        int component = 1;
+        for (const MLOD::WriterSelection& s : from.selections)
+        {
+            if (Lower(s.name).rfind("component", 0) != 0)
+            {
+                continue;
+            }
+            MLOD::WriterSelection kept;
+            bool any = false;
+            for (int p : points)
+            {
+                kept.pointWeights.push_back(p < int(s.pointWeights.size()) ? s.pointWeights[p] : 0.0f);
+                any = any || kept.pointWeights.back() > 0;
+            }
+            for (int f : faces)
+            {
+                kept.faces.push_back(f < int(s.faces.size()) && s.faces[f]);
+            }
+            if (any)
+            {
+                char number[16];
+                std::snprintf(number, sizeof(number), "Component%02d", component++);
+                kept.name = number;
+                to.selections.push_back(kept);
+            }
+        }
+        return to;
+    };
+    std::vector<MLOD::WriterLod> lods;
+    MLOD::WriterLod geometry;
+    for (const MLOD::WriterLod& lod : GLastEditedLods)
+    {
+        if (lod.resolution < 900)
+        {
+            if (MLOD::WriterLod tent = cut(lod, "gp_tent"); !tent.faces.empty())
+            {
+                lods.push_back(std::move(tent));
+            }
+        }
+        else if (std::fabs(lod.resolution - MLOD::LodGeometry) < 1e9f)
+        {
+            geometry = cut(lod, "m577_deployed");
+        }
+    }
+    if (lods.empty() || geometry.faces.empty())
+    {
+        std::cerr << "  warning: no tent in the M577, the command tent is left out" << std::endl;
+        return false;
+    }
+    float lo[3] = {FLT_MAX, FLT_MAX, FLT_MAX}, hi[3] = {-FLT_MAX, -FLT_MAX, -FLT_MAX};
+    for (const auto& p : lods.front().points)
+    {
+        const float at[3] = {p.x, p.y, p.z};
+        for (int k = 0; k < 3; k++)
+        {
+            lo[k] = std::min(lo[k], at[k]);
+            hi[k] = std::max(hi[k], at[k]);
+        }
+    }
+    // (500 kg of it)
+    geometry.mass.assign(geometry.points.size(), 500.0f / geometry.points.size());
+    lods.push_back(geometry);
+    geometry.mass.clear();
+    for (const float resolution : {MLOD::LodFireGeometry, MLOD::LodViewGeometry})
+    {
+        geometry.resolution = resolution;
+        lods.push_back(geometry);
+    }
+    for (MLOD::WriterLod& lod : lods)
+    {
+        for (auto& p : lod.points)
+        {
+            p.x -= (lo[0] + hi[0]) / 2;
+            p.y -= lo[1];
+            p.z -= (lo[2] + hi[2]) / 2;
+        }
+    }
+    const auto bytes = MLOD::WriteMlod(lods);
+    std::ofstream(data3d / "gr_cmd_tent.p3d", std::ios::binary | std::ios::trunc)
+        .write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+    std::cout << "Command tent: gr_cmd_tent.p3d (" << lods.front().faces.size() << " faces, " << lods.size() << " LODs, "
+              << hi[0] - lo[0] << " x " << hi[2] - lo[2] << " m, " << hi[1] - lo[1] << " m high), cut from the M577" << std::endl;
+    return true;
+}
 
 // The BRM-1K's radar (stowed and up) and the antenna on its turret turning
 // with the turret
@@ -17488,6 +17623,7 @@ void BuildFoliage(const fs::path& grDir, const fs::path& cwaDir, const fs::path&
                                     {}, false, &M1A2Extras);
     GM577Built = BuildEditedVehicle(cwaDir, data3d, staging, "m577_Command.blend", "", "m113_ambulance", "gr_m577",
                                     "M577", {}, false, &M577Extras);
+    GCommandTentBuilt = GM577Built && BuildCommandTent(data3d);
     GM6Built = BuildEditedVehicle(cwaDir, data3d, staging, "m6_linebacker.blend", "M2A2.pbo", "m2a2", "gr_m6",
                                   "M6 Linebacker", {}, false, &M6Extras);
     GHmmwvM2Built = BuildEditedVehicle(cwaDir, data3d, staging, "hmmwv_M2.blend", "Humr.pbo", "hmmwv", "gr_hmmwv_m2",
@@ -30318,6 +30454,7 @@ void SetupMod(CLI::App& gr)
                                        {}, false, &M1A2Extras);
                     BuildEditedVehicle(cwaDir, out, staging, "m577_Command.blend", "", "m113_ambulance", "gr_m577",
                                        "M577", {}, false, &M577Extras);
+                    BuildCommandTent(out);
                     BuildEditedVehicle(cwaDir, out, staging, "m6_linebacker.blend", "M2A2.pbo", "m2a2", "gr_m6",
                                        "M6 Linebacker", {}, false, &M6Extras);
                     // (the Longbow first: its hit boxes the D's too)
@@ -32311,7 +32448,7 @@ void SetupMod(CLI::App& gr)
                         }
                         // the sandbag wall and the camouflaged MG position: objects (a low
                         // mount MG placed in the position, a gun of its own)
-                        if (GSandbagsBuilt || GCamoMgBuilt)
+                        if (GSandbagsBuilt || GCamoMgBuilt || GCommandTentBuilt)
                         {
                             final << "\tclass Static: All\n\t{\n\t};\n\tclass Building: Static\n\t{\n\t};\n"
                                      "\tclass Strategic: Building\n\t{\n\t};\n\tclass Shed: Strategic\n\t{\n\t};\n";
@@ -32321,6 +32458,12 @@ void SetupMod(CLI::App& gr)
                             final << "\tclass GR_Sandbags: Shed\n\t{\n\t\tscope=2;\n\t\tvehicleClass=\"Objects\";\n"
                                      "\t\tmodel=\"gr_sandbags\";\n\t\tdisplayName=\"Sandbags\";\n\t\tmapSize=5;\n"
                                      "\t\tarmor=1000;\n\t};\n";
+                        }
+                        if (GCommandTentBuilt)
+                        {
+                            final << "\tclass GR_CommandTent: Shed\n\t{\n\t\tscope=2;\n\t\tvehicleClass=\"Objects\";\n"
+                                     "\t\tmodel=\"gr_cmd_tent\";\n\t\tdisplayName=\"Command tent\";\n\t\tmapSize=7;\n"
+                                     "\t\tarmor=150;\n\t};\n";
                         }
                         if (GCamoMgBuilt)
                         {
