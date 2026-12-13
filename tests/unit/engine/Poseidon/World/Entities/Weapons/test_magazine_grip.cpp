@@ -164,3 +164,47 @@ TEST_CASE("a handle over the top is pulled back and let go, the weapon canted le
     CHECK(ShortFront::Weight(rest, back) == 1);
     CHECK(ShortFront::Weight(rest + Vector3(0.1f, -0.3f, 0), back) == 0);
 }
+
+TEST_CASE("with an optic the hand goes round it to the handle", "[magazinegrip]")
+{
+    using namespace Poseidon::MagazineGripping;
+    Vector3 first[2];
+    for (const float turned : {1.0f, -1.0f})
+    {
+        const Reload r = Loaded(turned);
+        const Vector3 right = r.back.CrossProduct(r.up);
+        // the 9A-91's: above the magazine and a little ahead, on the right
+        const Vector3 handle = r.magazine - r.back * 0.024f + r.up * 0.154f + right * 0.016f;
+        const Matrix4 grip = Grip(r.hold, r.wrist, r.up, r.magazine, 0.01f);
+        auto hand = [&](float since)
+        { return OverTop::HandRound(r.hold, r.wrist, r.up, grip, handle, r.back, since); };
+        // from the magazine on
+        CHECK(hand(0).FastTransform(r.wrist).Distance(grip.FastTransform(r.wrist)) < 0.001f);
+        // clear of the optic: no nearer than 13 cm while it passes over the top
+        float nearest = 1;
+        for (float t = 0; t < OverTop::Round::Grab; t += 0.01f)
+        {
+            const Vector3 w = hand(t).FastTransform(r.wrist) - handle;
+            if (std::fabs(w.DotProduct(right)) < 0.06f && w.DotProduct(r.up) > 0)
+            {
+                nearest = std::min(nearest, w.DotProduct(r.up));
+            }
+        }
+        CHECK(nearest > 0.17f);
+        CHECK(nearest < 1);
+        // at the handle: above it and out to the right of it
+        const Vector3 at = hand(OverTop::Round::Grab).FastTransform(r.wrist) - handle;
+        CHECK(at.DotProduct(right) > 0.06f);
+        CHECK(at.DotProduct(r.up) > 0.06f);
+        // back with it
+        const Vector3 back = hand(OverTop::Round::Back).FastTransform(r.wrist) - handle;
+        CHECK((back - at).DotProduct(r.back) == Approx(OverTop::Travel).margin(0.002f));
+        // and round the optic again, to the left
+        CHECK((hand(OverTop::Round::Time).FastTransform(r.wrist) - handle).DotProduct(right) < -0.05f);
+        first[turned > 0 ? 0 : 1] = Vector3(at.DotProduct(r.back), at.DotProduct(r.up), at.DotProduct(right));
+    }
+    CHECK(first[0].Distance(first[1]) < 0.002f);
+    CHECK(OverTop::Pulled(OverTop::Round::Back, true) == Approx(OverTop::Travel));
+    CHECK(OverTop::Pulled(OverTop::Round::Time, true) < 1e-4f);
+    CHECK(OverTop::TimesOf(false).time == OverTop::Time);
+}

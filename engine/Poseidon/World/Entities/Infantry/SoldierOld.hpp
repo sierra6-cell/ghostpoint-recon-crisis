@@ -1186,6 +1186,7 @@ class Man : public Person
     // the weapon model's frame to the gun's bone's
     Matrix4 WeaponOnGun(const WeaponType* weapon) const;
     // the left hand on the gun's bone, holding the magazine, `moved` out of its place
+    RString LoadedMagazineName(const WeaponType* weapon) const; // (in his hands; lower case, "" none)
     Matrix4 MagazineGrip(const LeftArmRig& arm, const WeaponType* weapon, const WeaponType::MagazineHold& hold,
                          const Vector3& moved) const;
     // the hand brought `weight` of the way to `hold`, the arm bent to it

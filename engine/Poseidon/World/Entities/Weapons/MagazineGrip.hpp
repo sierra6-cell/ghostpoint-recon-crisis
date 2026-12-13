@@ -192,6 +192,33 @@ constexpr float Over = 0.07f, Out = 0.30f;      // metres above it on the way; h
 // radians), by Canted, and back as the hand goes home
 constexpr float Cant = 0.30f, Canted = 0.30f;
 
+// With an optic over the handle (Yev 12-13, the 9A-91's): the weapon canted 75
+// degrees, the hand goes up round the optic and takes the handle from the right
+// side, now the top one (HandRound); it takes longer, and is back round the
+// optic before it goes to the weapon.
+namespace Round
+{
+constexpr float Grab = 0.55f, Pull = 0.60f, Back = 0.74f, Release = 0.78f, Time = 1.05f;
+constexpr float Sound = 0.62f;
+constexpr float Cant = 1.309f, Canted = 0.36f;
+constexpr float Along = 0.120f, Thick = 0.045f;
+// metres further out as it passes over; held over the handle before it comes down
+constexpr float Bulge = 0.12f, Lift = 0.10f;
+// of its way there: round by Passed; the fingers turned to the handle from TurnFrom
+// to Turned; down on it from Down; after the pull that much of it back
+constexpr float Passed = 0.70f, TurnFrom = 0.50f, Turned = 0.85f, Down = 0.75f, Home = 0.70f;
+} // namespace Round
+
+struct Times
+{
+    float grab, pull, back, release, time, sound, cant, canted;
+};
+inline Times TimesOf(bool optic)
+{
+    return optic ? Times{Round::Grab, Round::Pull, Round::Back, Round::Release, Round::Time, Round::Sound, Round::Cant, Round::Canted}
+                 : Times{Grab, Pull, Back, Release, Time, Sound, Cant, Canted};
+}
+
 // A turn of `angle` about the line along `back` through `pivot`, the top (`up`)
 // to the left.
 inline Matrix4 Roll(const Vector3& back, const Vector3& up, const Vector3& pivot, float angle)
@@ -211,10 +238,11 @@ inline Matrix4 Roll(const Vector3& back, const Vector3& up, const Vector3& pivot
     return roll;
 }
 
-inline float Pulled(float since)
+inline float Pulled(float since, bool optic = false)
 {
-    return since < Release ? Travel * BoltCatch::Smooth(Pull, Back, since)
-                           : Travel * std::clamp(1 - (since - Release) / BoltHandle::Home, 0.0f, 1.0f);
+    const Times at = TimesOf(optic);
+    return since < at.release ? Travel * BoltCatch::Smooth(at.pull, at.back, since)
+                              : Travel * std::clamp(1 - (since - at.release) / BoltHandle::Home, 0.0f, 1.0f);
 }
 
 // (`handle`: its middle; `back`: the way back along the bore; as Grip's frame)
@@ -244,6 +272,56 @@ inline Matrix4 Hand(const Matrix4& hold, const Vector3& wrist, const Vector3& up
     const Vector3 there = at - fingers * Along - palm * Thick;
     const Vector3 from = grip.FastTransform(wrist);
     const Vector3 to = from * (1 - over) + there * over - right * (Out * over * (1 - over));
+    hand.SetPosition(to - hand.Rotate(wrist));
+    return hand;
+}
+
+// As Hand, with an optic over the handle (Round). The fingers stay along the
+// weapon until it is past the optic, the hand rolling round with its way.
+inline Matrix4 HandRound(const Matrix4& hold, const Vector3& wrist, const Vector3& up, const Matrix4& grip,
+                         const Vector3& handle, const Vector3& back, float since)
+{
+    using BoltCatch::Smooth;
+    const Vector3 right = back.CrossProduct(up);
+    const float p = since < Round::Release
+                        ? std::min(since / Round::Grab, 1.0f)
+                        : 1 - Round::Home * std::min((since - Round::Release) / (Round::Time - Round::Release), 1.0f);
+    const float go = Smooth(0, Round::Passed, p), turn = Smooth(Round::TurnFrom, Round::Turned, p);
+    const float lift = Round::Lift * Smooth(0.3f, 0.6f, p) * (1 - Smooth(Round::Down, 1, p));
+    const Vector3 fingers = (up * -0.80f - right * 0.42f - back * 0.35f).Normalized();
+    Vector3 palm = -right;
+    palm = (palm - fingers * palm.DotProduct(fingers)).Normalized();
+    // its wrist at the magazine and at the handle: round the line along the bore
+    // through the handle, from under the weapon's left, over its top, to its right
+    const float pulled = Travel * Smooth(Round::Pull, Round::Back, since) * (1 - Smooth(Round::Release, Round::Time, since));
+    const Vector3 from = grip.FastTransform(wrist) - handle;
+    const Vector3 there = back * pulled - fingers * Round::Along - palm * Round::Thick;
+    constexpr float Circle = 2 * 3.14159265f;
+    float a0 = std::atan2(from.DotProduct(right), from.DotProduct(up));
+    const float a1 = std::atan2(there.DotProduct(right), there.DotProduct(up));
+    a0 -= a0 > 0 ? Circle : 0;
+    const float angle = a0 * (1 - go) + a1 * go;
+    const float out = std::hypot(from.DotProduct(right), from.DotProduct(up)) * (1 - go) +
+                      std::hypot(there.DotProduct(right), there.DotProduct(up)) * go + Round::Bulge * 4 * go * (1 - go);
+    const Vector3 to = handle + back * (from.DotProduct(back) * (1 - go) + there.DotProduct(back) * go) +
+                       up * (out * std::cos(angle)) + right * (out * std::sin(angle) + lift);
+    const float c = std::cos(angle - a0), s = std::sin(angle - a0);
+    const auto rolled = [&](const Vector3& v)
+    {
+        const float u = v.DotProduct(up), r = v.DotProduct(right);
+        return back * v.DotProduct(back) + up * (u * c - r * s) + right * (r * c + u * s);
+    };
+    const Vector3 aside = fingers * (wrist.X() < 0 ? -1.0f : 1.0f);
+    const float way =
+        hold.DirectionAside().DotProduct(hold.DirectionUp().CrossProduct(hold.Direction())) < 0 ? -1.0f : 1.0f;
+    const Vector3 up1 = (rolled(grip.DirectionUp()) * (1 - turn) - palm * turn).Normalized();
+    Vector3 aside1 = rolled(grip.DirectionAside()) * (1 - turn) + aside * turn;
+    aside1 = (aside1 - up1 * aside1.DotProduct(up1)).Normalized();
+    Matrix4 hand = hold;
+    hand.SetDirectionAside(aside1);
+    hand.SetDirectionUp(up1);
+    hand.SetDirection(aside1.CrossProduct(up1) * way);
+    hand.SetPosition(Vector3(0, 0, 0));
     hand.SetPosition(to - hand.Rotate(wrist));
     return hand;
 }
