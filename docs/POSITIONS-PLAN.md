@@ -1,7 +1,7 @@
 # Campaign positions: plan (13 Dec 2026)
 
 From Yev's "Positions Examples" mission (Everon) and the notes of 13 Dec 2026.
-Steps 1 to 4 are coded (see "Order of work"). Distances and numbers marked * are proposals to tune.
+Steps 1 to 5 are coded (see "Order of work"). Distances and numbers marked * are proposals to tune.
 
 ## What Yev's examples hold
 
@@ -176,8 +176,13 @@ West's for ours.)
 | Mortar (M252 / Podnos) | Command posts, hilltop outposts and main camps within range of the front |
 | Both cost resources | The side pays for them from what it has (ours: requisition; theirs: strength and supply). A poor side gets the MG positions only |
 
-They replace a sandbag wall's spot or stand 10 to 20 m* behind the front, so the
-templates keep their shape.
+A launcher stands beside a machine gun, the one looking the position's way first; the
+mortar 10 to 24 m* behind the middle. The templates keep their shape. Ours cost 30
+requisition* each, and only above 150*. The enemy has at most one for every 30 men*, and one more.
+
+The mortar fires at what its side sees 150 m to 2.5 km* from it: first rounds after 40 s*,
+5 rounds a time*, each lot closer, 4 times* at most, never within 120 m* of its own men.
+It stops when its gunner is down.
 
 ## Garrisons
 

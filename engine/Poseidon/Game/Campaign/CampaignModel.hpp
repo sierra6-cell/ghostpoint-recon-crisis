@@ -589,6 +589,8 @@ struct FieldPosition
     bool watch = false;   // an overlook watching a town of the other side's
     float ready = 1;      // how far it is set up (0 to 1): all it does is scaled by it
     float gain = 0.25f;   // ... and by how much more each turn
+    int launchers = 0;    // its static anti-tank missile launchers
+    int mortars = 0;
 };
 // One destroyed or taken: none of its kind for that site before `until`.
 struct PositionGap

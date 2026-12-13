@@ -53,6 +53,16 @@ int PositionCost(PositionKind kind);
 int PositionRequisition(PositionKind kind);
 int PositionMen(const CampaignState& state, Side side, PositionKind kind); // ... as things stand
 
+// Heavy weapons (Yev 2026-12-13): the launchers a position wants where the other
+// side's armour is expected, a mortar where it feels pressed and the front is
+// in reach. A position gets them once set up, as its side can pay: ours
+// HeavyCost requisition each, never the last of it; the East as many as its men
+// allow.
+constexpr int HeavyCost = 30, HeavyKeeps = 150;
+constexpr float MortarReach = 4000;
+int LaunchersWanted(const CampaignState& state, const FieldPosition& position);
+int MortarsWanted(const CampaignState& state, const FieldPosition& position);
+
 // Whether it is near the front (its guns and sandbags hidden among bushes).
 bool PositionAtFront(const CampaignState& state, const FieldPosition& position);
 

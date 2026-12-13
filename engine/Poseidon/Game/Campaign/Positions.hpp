@@ -45,6 +45,8 @@ enum class Piece
     AirDefenceGun,
     AirDefenceMissiles,
     Howitzer,
+    Launcher, // an anti-tank missile launcher on its tripod, manned
+    Mortar,   // ... a mortar
     Bush, // (no class: a model of the game's, BushModel)
 };
 const char* PieceClass(Piece piece, Side side);
@@ -97,6 +99,10 @@ std::optional<Position> PlacePosition(const Ground& ground, PositionKind kind, P
 // they look, out to BushView), nor on another piece.
 constexpr float BushArc = 35, BushView = 25;
 std::vector<PlacedPiece> Concealment(const Ground& ground, const Position& position);
+// Where its heavy weapons stand (Yev 2026-12-13): a launcher beside a machine
+// gun, that looking the way the position does first; a mortar some way behind
+// the middle. Those with no room are left out.
+std::vector<PlacedPiece> HeavyWeapons(const Ground& ground, const Position& position, int launchers, int mortars);
 // Which way the men behind a wall look: out from the position.
 float WallFacing(const Position& position, const PlacedPiece& wall);
 

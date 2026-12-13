@@ -460,10 +460,14 @@ TEST_CASE("Position effects: saved and read back", "[campaign][positions]")
     s.positionsTurn = 5;
     Put(s, Side::East, PositionKind::PatrolCamp, {7000, 6000}).ready = 0.25f;
     s.positions.back().gain = 0.15f;
+    s.positions.back().launchers = 2;
+    s.positions.back().mortars = 1;
     REQUIRE(Load(Save(s), t));
     REQUIRE(t.positions.size() == 1);
     CHECK(t.positions[0].ready == 0.25f);
     CHECK(t.positions[0].gain == 0.15f);
+    CHECK(t.positions[0].launchers == 2);
+    CHECK(t.positions[0].mortars == 1);
     CHECK(t.hqReady == 0.5f);
 }
 
@@ -549,5 +553,62 @@ TEST_CASE("Position plan: who rests, where", "[campaign][positions]")
         CHECK(count(list, Duty::Rest) <= off);
         CHECK(count(list, Duty::Round) % 2 == count(before, Duty::Round) % 2);
         CHECK((count(before, Duty::Round) < 2 || count(list, Duty::Round) >= 2));
+    }
+}
+
+TEST_CASE("Position plan: heavy weapons by threat, and by what the side has", "[campaign][positions]")
+{
+    Island island;
+    int id = -1;
+    CampaignState s = WarWith(island, PositionKind::CommandPost, Side::West, id);
+    const FieldPosition post = *FindFieldPosition(s, id);
+    CampaignState early = s; // (two sites taken at most: no armour expected yet)
+    for (size_t i = 1; i < early.sites.size(); i++)
+    {
+        early.sites[i].owner = Side::East;
+    }
+    CHECK(LaunchersWanted(early, post) == 0);
+    s.mostTaken = 4;
+    CHECK(LaunchersWanted(s, post) == 2);
+    s.requisition = HeavyKeeps; // (poor: machine guns only)
+    for (int i = 0; i < 4; i++)
+    {
+        s.turn++;
+        PositionTurn(s, island);
+    }
+    for (const FieldPosition& p : s.positions)
+    {
+        CHECK((p.side == Side::East || p.launchers + p.mortars == 0));
+    }
+    s.requisition = 2000;
+    for (int i = 0; i < 12; i++)
+    {
+        s.turn++;
+        PositionTurn(s, island);
+    }
+    int ours = 0, his = 0, men = 0;
+    for (const FieldPosition& p : s.positions)
+    {
+        (p.side == Side::West ? ours : his) += p.launchers + p.mortars;
+        CHECK((p.kind != PositionKind::PatrolCamp || p.launchers + p.mortars == 0));
+    }
+    for (const Unit& u : s.units)
+    {
+        men += u.side == Side::East ? u.strength : 0;
+    }
+    CHECK(ours > 0);
+    CHECK(his <= 2 + men / 30);
+
+    auto placed = PlacePosition(island, post.kind, post.pos, post.turn);
+    REQUIRE(placed);
+    const std::vector<PlacedPiece> heavy = HeavyWeapons(island, *placed, 2, 1);
+    CHECK(heavy.size() == 3);
+    for (const PlacedPiece& h : heavy)
+    {
+        CHECK(Distance(h.at, placed->at) < 60);
+        for (const PlacedPiece& other : placed->pieces)
+        {
+            CHECK(Distance(h.at, other.at) >= 3.5f);
+        }
     }
 }

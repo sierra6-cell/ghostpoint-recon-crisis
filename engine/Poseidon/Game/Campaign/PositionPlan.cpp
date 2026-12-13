@@ -469,6 +469,31 @@ int PositionLimit(const CampaignState& state, Side side)
                               : std::clamp(int((2 + sites / 2 + men / 40) * (0.5f + 0.9f * EastThreat(state))), 1, 16);
 }
 
+int LaunchersWanted(const CampaignState& state, const FieldPosition& p)
+{
+    const bool armour = p.side == Side::West ? state.armour.counterattacks > 0 || EnemyPosture(state) >= 1
+                                             : state.lessons.armourSeen > 0 || EastThreat(state) >= 0.5f;
+    if (!armour)
+    {
+        return 0;
+    }
+    switch (p.kind)
+    {
+        case PositionKind::MainCamp:
+        case PositionKind::CommandPost: return 2;
+        case PositionKind::PatrolCamp:
+        case PositionKind::VehiclePool: return 0;
+        default: return 1;
+    }
+}
+
+int MortarsWanted(const CampaignState& state, const FieldPosition& p)
+{
+    const bool pressed = p.side == Side::West ? EnemyPosture(state) >= 1 : EastThreat(state) >= 0.35f;
+    const bool has = OnHill(p.kind) || p.kind == PositionKind::CommandPost || p.kind == PositionKind::MainCamp;
+    return pressed && has && NearestSite(state, p.pos, Foe(p.side)) <= MortarReach ? 1 : 0;
+}
+
 bool PositionAtFront(const CampaignState& state, const FieldPosition& p)
 {
     return p.kind == PositionKind::PatrolCamp || NearestSite(state, p.pos, Foe(p.side)) < 3000;
@@ -899,6 +924,37 @@ std::vector<std::string> PositionTurn(CampaignState& state, const Ground& ground
             }
             state.positions.push_back(p);
             tell(p, "is set up at " + At(state, p) + cost + ".");
+        }
+    }
+    // heavy weapons, one a position a turn
+    int hisMen = 0, hisHeavy = 0;
+    for (const Unit& u : state.units)
+    {
+        hisMen += u.side == Side::East ? u.strength : 0;
+    }
+    for (const FieldPosition& p : state.positions)
+    {
+        hisHeavy += p.side == Side::East ? p.launchers + p.mortars : 0;
+    }
+    for (FieldPosition& p : state.positions)
+    {
+        const bool west = p.side == Side::West;
+        const bool launcher = p.launchers < LaunchersWanted(state, p), mortar = p.mortars < MortarsWanted(state, p);
+        if (first || p.ready < 1 || (!launcher && !mortar) || Roll(state, state.turn, p.side, 200, p.id) >= 0.6f ||
+            (west ? state.requisition < HeavyKeeps + HeavyCost : hisHeavy >= 1 + hisMen / 30))
+        {
+            continue;
+        }
+        (launcher ? p.launchers : p.mortars)++;
+        if (west)
+        {
+            state.requisition -= HeavyCost;
+            tell(p, "at " + At(state, p) + " has been given " + (launcher ? "a TOW" : "a mortar") + " (-" +
+                        std::to_string(HeavyCost) + " requisition).");
+        }
+        else
+        {
+            hisHeavy++;
         }
     }
     return lines;

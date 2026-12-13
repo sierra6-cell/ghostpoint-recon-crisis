@@ -515,6 +515,24 @@ struct SafeEntrance
     Pos at;
 };
 std::vector<SafeEntrance> s_entrances;
+// A position's mortar with its gunner on it: it fires on what its side sees
+// within its reach, a few rounds at a time, closer each time.
+struct MortarPit
+{
+    Pos at;
+    bool west = false;
+    OLink<EntityAI> gunner;
+    Pos target;
+    int rounds = 0;    // of this fire mission, still to come
+    int missions = 0;  // fired
+    float next = 0;    // the next round, or the next look for a target
+};
+std::vector<MortarPit> s_mortarPits;
+constexpr float PitNear = 150, PitFar = 2500; // m, its reach
+constexpr int PitRounds = 5, PitMissions = 4;
+constexpr float PitLaying = 40, PitInterval = 7; // s from the sighting to the first round, between rounds
+constexpr float PitSpread = 70;    // m, the first time; a third less each time
+constexpr float PitSafety = 120;   // m, none of its own this near the target
 constexpr float StrobeGivesAway = 0.1f; // ... and by chance seen by one of his who has them
 constexpr int PositionMenId = 4000000; // (an enemy one's men: Spawned::unitId, + its id)
 // an outpost's chairs by its TV table, for men off duty
@@ -4008,7 +4026,7 @@ void UpdateCamps()
     }
 }
 
-void ManPosition(const FieldPosition& field, const Position& position, int& budget, bool night)
+void ManPosition(const FieldPosition& field, const Position& position, const std::vector<PlacedPiece>& heavy, int& budget, bool night)
 {
     const bool west = field.side == Side::West;
     std::vector<PlacedPiece> guns, walls;
@@ -4034,6 +4052,11 @@ void ManPosition(const FieldPosition& field, const Position& position, int& budg
         {
             inside = {p.at.x + 5, p.at.z};
         }
+    }
+    // (after the first machine gun the launchers and the mortar, then the others)
+    for (const PlacedPiece& h : heavy)
+    {
+        guns.insert(guns.begin() + std::min<size_t>(guns.size(), 1), h);
     }
     const int men = west ? field.strength : std::min(field.strength, budget);
     if (men <= 0)
@@ -4096,7 +4119,7 @@ void ManPosition(const FieldPosition& field, const Position& position, int& budg
     };
     auto setGun = [&](const PlacedPiece& g, const char* then)
     {
-        Exec(std::string("gpcampmg = \"") + PieceClass(Piece::MachineGun, field.side) + "\" createVehicle " + ScriptPos(g.at) +
+        Exec(std::string("gpcampmg = \"") + PieceClass(g.piece, field.side) + "\" createVehicle " + ScriptPos(g.at) +
              "; gpcampmg setPos " + ScriptPos(g.at) + "; gpcampmg setDir " + Num(g.facing) + then);
     };
     // at their posts: the gunners on the guns, the others behind the walls
@@ -4120,7 +4143,20 @@ void ManPosition(const FieldPosition& field, const Position& position, int& budg
             GWorld->GetGameState()->VarSet("gpcampman", GameValueExt(static_cast<Object*>(posts.soldiers[i].GetLink())));
             if (duties[i] == Duty::Gun && gun < guns.size())
             {
-                setGun(guns[gun++], "; gpcampman moveInGunner gpcampmg");
+                const bool mortar = guns[gun].piece == Piece::Mortar;
+                // (a mortar's rounds are the director's, UpdateMortarPits: its
+                // gunner has none to fire flat)
+                setGun(guns[gun], mortar ? "; removeAllWeapons gpcampmg; gpcampman moveInGunner gpcampmg"
+                                         : "; gpcampman moveInGunner gpcampmg");
+                if (mortar)
+                {
+                    MortarPit pit;
+                    pit.at = guns[gun].at;
+                    pit.west = west;
+                    pit.gunner = posts.soldiers[i];
+                    s_mortarPits.push_back(pit);
+                }
+                gun++;
             }
             else if (wall < walls.size())
             {
@@ -4276,6 +4312,11 @@ void SpawnPositions(int& budget, bool night)
             continue;
         }
         auto position = PlacePosition(ground, p->kind, p->pos, p->turn);
+        std::vector<PlacedPiece> heavy;
+        if (position)
+        {
+            heavy = HeavyWeapons(ground, *position, p->launchers, p->mortars);
+        }
         if (!position)
         {
             LOG_WARN(Mission, "Campaign: position {} ({}) has no room at {:.0f}, {:.0f}", p->id, PositionName(p->kind), p->pos.x,
@@ -4297,10 +4338,10 @@ void SpawnPositions(int& budget, bool night)
                 SpawnBush(b.at, b.facing, bushes++);
             }
         }
-        ManPosition(*p, *position, budget, night);
+        ManPosition(*p, *position, heavy, budget, night);
         count++;
-        LOG_INFO(Mission, "Campaign: {} {} in the area at {:.0f}, {:.0f} ({} men, {} bushes)", west ? "our" : "the enemy's",
-                 PositionName(p->kind), p->pos.x, p->pos.z, p->strength, bushes);
+        LOG_INFO(Mission, "Campaign: {} {} in the area at {:.0f}, {:.0f} ({} men, {} heavy weapons, {} bushes)",
+                 west ? "our" : "the enemy's", PositionName(p->kind), p->pos.x, p->pos.z, p->strength, heavy.size(), bushes);
     }
 }
 
@@ -5438,6 +5479,7 @@ void BuildMission()
     s_walkers.clear();
     s_camps.clear();
     s_entrances.clear();
+    s_mortarPits.clear();
     s_alerted = false;
     s_playerEngaged = false;
     s_flareSpotted = -1;
@@ -8584,6 +8626,73 @@ void UpdateFire()
     }
 }
 
+// The positions' mortars.
+void UpdateMortarPits()
+{
+    for (MortarPit& pit : s_mortarPits)
+    {
+        if (s_clock < pit.next || pit.missions >= PitMissions || !Alive(pit.gunner))
+        {
+            continue;
+        }
+        if (pit.rounds > 0)
+        {
+            const float spread = PitSpread * std::pow(0.67f, float(pit.missions));
+            const float a = 6.2831853f * GRandGen.RandomValue(), r = spread * std::sqrt(GRandGen.RandomValue());
+            FireRound({pit.target.x + r * std::cos(a), pit.target.z + r * std::sin(a)}, Round::HE, true);
+            pit.next = s_clock + PitInterval;
+            if (--pit.rounds == 0)
+            {
+                pit.missions++;
+                pit.next = s_clock + 60;
+            }
+            continue;
+        }
+        pit.next = s_clock + 3;
+        // its side's groups about here, and who they see just now
+        std::vector<EntityAI*> ours, theirs;
+        std::vector<AIGroup*> eyes;
+        auto side = [&](const std::vector<OLink<EntityAI>>& men, AIGroup* group, bool west)
+        {
+            bool near = false;
+            for (const auto& man : men)
+            {
+                if (Alive(man))
+                {
+                    (west == pit.west ? ours : theirs).push_back(man.GetLink());
+                    near = near || Distance(ToPos(man->Position()), pit.at) < PitFar;
+                }
+            }
+            if (west == pit.west && near && group)
+            {
+                eyes.push_back(group);
+            }
+        };
+        side(s_team, s_playerGroup, true);
+        for (const Spawned& s : s_spawned)
+        {
+            side(s.soldiers, s.group, s.unitId < 0);
+        }
+        for (EntityAI* man : theirs)
+        {
+            const Pos at = ToPos(man->Position());
+            const float d = Distance(at, pit.at);
+            if (d < PitNear || d > PitFar ||
+                std::none_of(eyes.begin(), eyes.end(), [&](AIGroup* g) { return SeenBy(g, man); }) ||
+                std::any_of(ours.begin(), ours.end(), [&](EntityAI* o) { return Distance(ToPos(o->Position()), at) < PitSafety; }))
+            {
+                continue;
+            }
+            pit.target = at;
+            pit.rounds = PitRounds;
+            pit.next = s_clock + PitLaying;
+            LOG_INFO(Mission, "Campaign: {} mortar fires on [{:.0f}, {:.0f}], {:.0f} m off", pit.west ? "our" : "the enemy's", at.x,
+                     at.z, d);
+            break;
+        }
+    }
+}
+
 // --- close air support -----------------------------------------------------------
 
 Pos Towards(Pos from, Pos to, float metres);
@@ -11426,6 +11535,7 @@ void UpdateRunning()
     UpdateDeltaTow();
     UpdateWalkers();
     UpdateCamps();
+    UpdateMortarPits();
     UpdateAlarm();
     UpdateCollapse();
     UpdateRadio();
@@ -14509,6 +14619,7 @@ void Reset()
     s_spawned.clear();
     s_camps.clear();
     s_entrances.clear();
+    s_mortarPits.clear();
     s_team.clear();
     s_soldierUnit.clear();
     s_lifts.clear();

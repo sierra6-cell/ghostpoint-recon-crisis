@@ -531,6 +531,8 @@ const char* PieceClass(Piece piece, Side side)
         case Piece::AirDefenceGun: return west ? "Vulcan" : "ZSU";
         case Piece::AirDefenceMissiles: return west ? "GR_M6" : "GR_BRDM_Strela";
         case Piece::Howitzer: return west ? "GR_M198" : "GR_D30";
+        case Piece::Launcher: return west ? "GR_TOW" : "GR_Fagot";
+        case Piece::Mortar: return west ? "GR_M252" : "GR_Podnos";
         case Piece::Bush: return "";
     }
     return "";
@@ -549,6 +551,66 @@ float WallFacing(const Position& position, const PlacedPiece& wall)
                        position.kind == PositionKind::PatrolCamp;
     const float out = aimed ? position.facing : Azimuth(position.at, wall.at);
     return Between(wall.facing, out) <= 90 ? Wrap(wall.facing) : Wrap(wall.facing + 180);
+}
+
+std::vector<PlacedPiece> HeavyWeapons(const Ground& ground, const Position& position, int launchers, int mortars)
+{
+    std::vector<PlacedPiece> placed;
+    auto set = [&](Piece piece, Pos p, float facing, float slope, float room)
+    {
+        if (!ground.Dry(p) || SlopeAt(ground, p, 3) > slope || !ground.Clear(p, room))
+        {
+            return false;
+        }
+        for (const std::vector<PlacedPiece>* list : {&position.pieces, &static_cast<const std::vector<PlacedPiece>&>(placed)})
+        {
+            for (const PlacedPiece& other : *list)
+            {
+                if (Distance(other.at, p) < (other.piece == Piece::MachineGun || other.piece == Piece::Sandbags ? 3.5f : 5.0f))
+                {
+                    return false;
+                }
+            }
+        }
+        placed.push_back({piece, p, Wrap(facing)});
+        return true;
+    };
+    std::vector<PlacedPiece> guns;
+    for (const PlacedPiece& p : position.pieces)
+    {
+        if (p.piece == Piece::MachineGun)
+        {
+            guns.push_back(p);
+        }
+    }
+    std::stable_sort(guns.begin(), guns.end(), [&](const PlacedPiece& a, const PlacedPiece& b)
+                     { return Between(a.facing, position.facing) < Between(b.facing, position.facing); });
+    for (const PlacedPiece& gun : guns)
+    {
+        for (const float side : {90.0f, -90.0f, 115.0f, -115.0f})
+        {
+            if (launchers <= 0)
+            {
+                break;
+            }
+            if (set(Piece::Launcher, Along(gun.at, gun.facing + side, 7), gun.facing, 0.25f, 1.5f))
+            {
+                launchers--;
+                break; // (the next one by another gun)
+            }
+        }
+    }
+    for (const float out : {14.0f, 10.0f, 19.0f, 24.0f})
+    {
+        for (const float turn : {180.0f, 150.0f, 210.0f, 120.0f, 240.0f})
+        {
+            if (mortars > 0 && set(Piece::Mortar, Along(position.at, position.facing + turn, out), position.facing, 0.15f, 2.5f))
+            {
+                mortars--;
+            }
+        }
+    }
+    return placed;
 }
 
 std::vector<PlacedPiece> Concealment(const Ground& ground, const Position& position)
