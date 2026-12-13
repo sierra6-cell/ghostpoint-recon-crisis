@@ -269,7 +269,8 @@ Four states, from the distance to the front and the turns since the last attack 
    enemy's threat level and density. Overlooks, outposts, patrol camps and the forward
    command post of both sides, with mixed garrisons, AT teams, patrols, and
    bushes near the front.
-   Still open: the main camp, pool and artillery in place of today's simple HQ camp.
+   Our HQ in the field is the main camp with the vehicle pool by it (the simple camp only
+   where that has no room); our artillery is a position of its own.
 3. **What each position does for its side**, setting up over turns, fire missions on
    them, and hill outposts that follow the front.
 4. **What the men do.** The four states, sitting and talking, fires,

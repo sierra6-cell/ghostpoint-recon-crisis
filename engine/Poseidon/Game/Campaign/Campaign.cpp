@@ -2091,7 +2091,8 @@ std::vector<Post> BuildOutpost(Pos at, Pos threat)
 // Our HQ camp in the field (Yev 12-08): tents round the command post, the
 // aid tent, sandbags at the ends, barrels; the M577, officer and crates are
 // the assets themselves. A piece whose spot is not clear is left out.
-void BuildHqCamp(Pos at)
+// (the simple one, where the main camp has no room)
+void BuildSimpleHqCamp(Pos at)
 {
     struct Piece
     {
@@ -4283,6 +4284,79 @@ void ManPosition(const FieldPosition& field, const Position& position, const std
     s_positions.push_back(std::move(manned));
 }
 
+// Our HQ camp in the field (Yev 2026-12-13): the main camp and the vehicle pool
+// by it, each with its men. `slots`: where our assets stand in it, left for the
+// caller to put there (a saboteurs' mission); none: all of it is put there.
+using HqSlots = std::map<AssetKind, PlacedPiece>;
+constexpr int HqCampId = -2, HqPoolId = -3; // (no field position's)
+constexpr int HqCampMen = 16, HqPoolMen = 5, HqCampMenFew = 6; // (few: for the saboteurs to have a chance)
+constexpr float HqRoom = 260; // m round it, no field position
+void BuildHqCamp(Pos at, bool night, HqSlots* slots)
+{
+    const IslandGround ground;
+    const std::optional<HqLayout> hq = PlaceHq(ground, at);
+    if (!hq)
+    {
+        LOG_INFO(Mission, "Campaign: no room for the main camp at {:.0f}, {:.0f}: the simple one", at.x, at.z);
+        BuildSimpleHqCamp(at);
+        return;
+    }
+    auto raise = [&](const Position& position, int id, int men)
+    {
+        for (const PlacedPiece& piece : position.pieces)
+        {
+            if (piece.piece == Piece::MachineGun) // (those come with their gunners)
+            {
+                continue;
+            }
+            if (slots)
+            {
+                const AssetKind kind = piece.piece == Piece::CommandTruck   ? AssetKind::CommandPost
+                                       : piece.piece == Piece::CommandTrack ? AssetKind::CommandTrack
+                                       : piece.piece == Piece::Ammo         ? AssetKind::AmmoCrates
+                                                                            : AssetKind::Officer;
+                if (kind != AssetKind::Officer)
+                {
+                    (*slots)[kind] = piece;
+                    continue;
+                }
+                if (piece.piece == Piece::MapTable)
+                {
+                    PlacedPiece officer = piece;
+                    officer.at = Nearest({piece.at.x + 2, piece.at.z - 2}, 10, StandingGround);
+                    (*slots)[AssetKind::Officer] = officer;
+                }
+                else if (piece.piece == Piece::Helipad)
+                {
+                    (*slots)[AssetKind::Helicopter] = piece;
+                }
+            }
+            else if (piece.piece == Piece::Helipad && s_state.westAir > (s_mission.airSupport ? 1 : 0))
+            {
+                SpawnProp(AssetClass(AssetKind::Helicopter), piece.at, piece.facing);
+            }
+            SpawnProp(PieceClass(piece.piece, Side::West), piece.at, piece.facing);
+        }
+        FieldPosition field;
+        field.id = id;
+        field.side = Side::West;
+        field.kind = position.kind;
+        field.pos = position.at;
+        field.turn = position.turn;
+        field.facing = position.facing;
+        field.strength = men;
+        int none = 0; // (ours take nothing from the enemy's budget)
+        ManPosition(field, position, {}, none, night);
+    };
+    raise(hq->camp, HqCampId, slots ? HqCampMenFew : HqCampMen);
+    if (hq->pool)
+    {
+        raise(*hq->pool, HqPoolId, slots ? 2 : HqPoolMen);
+    }
+    LOG_INFO(Mission, "Campaign: our HQ camp at {:.0f}, {:.0f}, {}", hq->camp.at.x, hq->camp.at.z,
+             hq->pool ? "its vehicle pool by it" : "no room for a vehicle pool");
+}
+
 // The positions in the mission area, the nearest to its middle first: every
 // piece, the bushes near the front, and the men.
 void SpawnPositions(int& budget, bool night)
@@ -4296,7 +4370,7 @@ void SpawnPositions(int& budget, bool night)
         // (not where the team comes in, nor on top of a defence line or the HQ camp;
         // the one the mission is about always)
         if (p.id != s_mission.positionId && (Distance(p.pos, s_mission.centre) > s_mission.boundary + (west ? 150 : 300) || line ||
-            Distance(p.pos, s_mission.insertion) < (west ? 120 : 500) || Distance(p.pos, HqPos(s_state)) < 150))
+            Distance(p.pos, s_mission.insertion) < (west ? 120 : 500) || Distance(p.pos, HqPos(s_state)) < (s_state.hqField ? HqRoom : 150)))
         {
             continue;
         }
@@ -4348,6 +4422,14 @@ void SpawnPositions(int& budget, bool night)
         count++;
         LOG_INFO(Mission, "Campaign: {} {} in the area at {:.0f}, {:.0f} ({} men, {} heavy weapons, {} bushes)",
                  west ? "our" : "the enemy's", PositionName(p->kind), p->pos.x, p->pos.z, p->strength, heavy.size(), bushes);
+    }
+    // our HQ, out in the field and in the area (the saboteurs' mission puts it
+    // there itself, with what they are after)
+    if (const Pos hq = HqPos(s_state); s_state.hqField && s_mission.type != MissionType::Saboteurs &&
+                                       Distance(hq, s_mission.centre) <= s_mission.boundary + 150 &&
+                                       Distance(hq, s_mission.insertion) >= 150)
+    {
+        BuildHqCamp(hq, night, nullptr);
     }
 }
 
@@ -10471,6 +10553,7 @@ void BuildSaboteurs()
     s_assets.clear();
     s_supply = SupplyConvoy();
     const Unit* team = s_state.FindUnit(s_mission.targetUnitId);
+    HqSlots slots;
     for (const Asset& a : OurAssets(s_state))
     {
         if (Distance(a.pos, s_mission.centre) > s_mission.boundary)
@@ -10479,9 +10562,14 @@ void BuildSaboteurs()
         }
         if (a.field && a.kind == AssetKind::CommandPost)
         {
-            BuildHqCamp(a.pos);
+            BuildHqCamp(a.pos, s_night, &slots);
         }
-        const Pos p = Nearest(a.pos, 40, StandingGround);
+        // (in its place in the camp; the helicopter with no pad, clear of it)
+        const auto slot = a.field ? slots.find(a.kind) : slots.end();
+        const Pos p = slot != slots.end() ? slot->second.at
+                      : a.field && a.kind == AssetKind::Helicopter
+                          ? Nearest(a.pos, 120, [](Pos q) { return StandingGround(q) && ClearOfObjects(q, 9); })
+                          : Nearest(a.pos, 40, StandingGround);
         AssetObject o;
         o.id = a.id;
         o.kind = a.kind;
@@ -10526,7 +10614,7 @@ void BuildSaboteurs()
         }
         else
         {
-            o.object = SpawnAsset(AssetClass(a.kind), p, 37.f * int(a.kind));
+            o.object = SpawnAsset(AssetClass(a.kind), p, slot != slots.end() ? slot->second.facing : 37.f * int(a.kind));
         }
         if (o.object)
         {
@@ -14654,6 +14742,7 @@ void Start()
             }
             return true;
         });
+    SetCampFitsProbe([](Pos p) { return PlaceHq(IslandGround(), p).has_value(); });
     // the roads between the sites (a campaign begun before them: read now)
     if (s_state.roads.empty())
     {

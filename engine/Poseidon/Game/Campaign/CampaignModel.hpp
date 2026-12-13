@@ -1068,6 +1068,9 @@ std::vector<std::string> ScudStrikes(CampaignState& state);
 constexpr float HqClearOfSites = 700;  // metres from any site
 constexpr float HqFromFront = 1500;    // at least this far from his nearest site
 constexpr float HqWithinOurs = 3000;   // at most this far from the site of ours nearest it
+constexpr float HqFullCamp = 4000;     // a place the whole camp fits is worth so many metres further back
+// Whether it fits at a place (the game's; none set: anywhere).
+void SetCampFitsProbe(std::function<bool(Pos)> fits);
 Pos HqPos(const CampaignState& state);
 // "grid 1234 5678, 1.2 km NE of Figari"
 std::string HqWhere(const CampaignState& state);

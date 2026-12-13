@@ -6203,6 +6203,12 @@ std::vector<std::string> ScudStrikes(CampaignState& state)
 namespace
 {
 std::function<bool(Pos)> s_campGround;
+std::function<bool(Pos)> s_campFits;
+}
+
+void SetCampFitsProbe(std::function<bool(Pos)> fits)
+{
+    s_campFits = std::move(fits);
 }
 
 void SetCampGroundProbe(std::function<bool(Pos)> ground)
@@ -6311,7 +6317,8 @@ std::vector<std::string> MoveHq(CampaignState& state, bool afterStrike)
                         continue;
                     }
                 }
-                const float score = std::min(his, 6000.f) + 500 * Rand01(state);
+                float score = std::min(his, 6000.f) + 500 * Rand01(state);
+                score += score + HqFullCamp > bestScore && (!s_campFits || s_campFits(p)) ? HqFullCamp : 0;
                 if (score > bestScore)
                 {
                     bestScore = score;

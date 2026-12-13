@@ -553,6 +553,58 @@ float WallFacing(const Position& position, const PlacedPiece& wall)
     return Between(wall.facing, out) <= 90 ? Wrap(wall.facing) : Wrap(wall.facing + 180);
 }
 
+namespace
+{
+std::optional<Position> AnyTurn(const Ground& ground, PositionKind kind, Pos at)
+{
+    for (int k = 0; k < 8; k++)
+    {
+        if (auto p = PlacePosition(ground, kind, at, k * 45.0f))
+        {
+            return p;
+        }
+    }
+    return std::nullopt;
+}
+} // namespace
+
+std::optional<HqLayout> PlaceHq(const Ground& ground, Pos at)
+{
+    std::optional<Position> camp = AnyTurn(ground, PositionKind::MainCamp, at);
+    for (float out = 20; out <= HqShift && !camp; out += 20)
+    {
+        for (int k = 0; k < 8 && !camp; k++)
+        {
+            camp = AnyTurn(ground, PositionKind::MainCamp, Along(at, k * 45.0f, out));
+        }
+    }
+    if (!camp)
+    {
+        return std::nullopt;
+    }
+    HqLayout hq{*camp, std::nullopt};
+    for (float out = 110; out <= 190 && !hq.pool; out += 20)
+    {
+        for (int k = 0; k < 12 && !hq.pool; k++)
+        {
+            const Pos p = Along(camp->at, k * 30.0f, out);
+            if (ground.Woods(p))
+            {
+                continue;
+            }
+            auto pool = AnyTurn(ground, PositionKind::VehiclePool, p);
+            const bool apart = pool && std::none_of(pool->pieces.begin(), pool->pieces.end(), [&](const PlacedPiece& a)
+                                                    { return std::any_of(camp->pieces.begin(), camp->pieces.end(), [&](const PlacedPiece& b)
+                                                                         { return Distance(a.at, b.at) < 12; }); });
+            if (apart)
+            {
+                hq.pool = pool;
+            }
+        }
+    }
+    return hq;
+}
+
 std::vector<PlacedPiece> HeavyWeapons(const Ground& ground, const Position& position, int launchers, int mortars)
 {
     std::vector<PlacedPiece> placed;

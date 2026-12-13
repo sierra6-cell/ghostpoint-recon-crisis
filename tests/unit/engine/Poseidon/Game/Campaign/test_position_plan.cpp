@@ -751,3 +751,37 @@ TEST_CASE("Position missions: found, raided, defended", "[campaign][positions]")
         CHECK(came < 40);
     }
 }
+
+TEST_CASE("Position plan: our HQ camp and its vehicle pool stand clear of each other", "[campaign][positions]")
+{
+    Island island;
+    int full = 0, pools = 0;
+    for (int i = 0; i < 40; i++)
+    {
+        const Pos at{2500.0f + 170 * i, 6100.0f + 90 * (i % 7)};
+        const auto hq = PlaceHq(island, at);
+        if (!hq)
+        {
+            continue;
+        }
+        full++;
+        CHECK(Distance(hq->camp.at, at) <= HqShift + 1);
+        for (const Piece needed : {Piece::CommandTruck, Piece::CommandTrack, Piece::Ammo, Piece::MapTable})
+        {
+            CHECK(std::any_of(hq->camp.pieces.begin(), hq->camp.pieces.end(), [&](const PlacedPiece& p) { return p.piece == needed; }));
+        }
+        if (hq->pool)
+        {
+            pools++;
+            for (const PlacedPiece& a : hq->pool->pieces)
+            {
+                for (const PlacedPiece& b : hq->camp.pieces)
+                {
+                    CHECK(Distance(a.at, b.at) >= 12);
+                }
+            }
+        }
+    }
+    CHECK(full > 0);
+    CHECK(pools > 0);
+}

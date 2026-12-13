@@ -106,6 +106,16 @@ std::vector<PlacedPiece> HeavyWeapons(const Ground& ground, const Position& posi
 // Which way the men behind a wall look: out from the position.
 float WallFacing(const Position& position, const PlacedPiece& wall);
 
+// Our HQ in the field: the main camp within HqShift of `at`, whichever way it
+// fits, and the vehicle pool beside it where there is room for one.
+constexpr float HqShift = 60;
+struct HqLayout
+{
+    Position camp;
+    std::optional<Position> pool;
+};
+std::optional<HqLayout> PlaceHq(const Ground& ground, Pos at);
+
 struct PositionRequest
 {
     PositionKind kind = PositionKind::MainCamp;
