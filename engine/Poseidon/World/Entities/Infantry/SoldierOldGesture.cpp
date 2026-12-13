@@ -256,7 +256,7 @@ void Man::LeftArmFlip(Matrix4Array& matrix) const
     }
     const bool second = t >= MagFlip::SwapAt(move.turns);
     const Matrix4 pair = MagazineFlipOffset(weapon);
-    WeaponType::MagazineHold hold = weapon->HoldOfMagazine(second);
+    WeaponType::MagazineHold hold = weapon->HoldOfMagazine(second, LoadedMagazineName(weapon));
     if (!move.turns)
     {
         ReachLeftArm(arm, matrix,
@@ -294,6 +294,22 @@ Matrix4 Man::WeaponOnGun(const WeaponType* weapon) const
     return on * HandForward(weapon->_model);
 }
 
+RString Man::LoadedMagazineName(const WeaponType* weapon) const
+{
+    if (_currentWeapon < 0 || _currentWeapon >= NMagazineSlots())
+    {
+        return RString();
+    }
+    const MagazineSlot& slot = GetMagazineSlot(_currentWeapon);
+    if (slot._weapon != weapon || !slot._magazine)
+    {
+        return RString();
+    }
+    RString name = RString(slot._magazine->_type->GetName());
+    name.Lower();
+    return name;
+}
+
 Matrix4 Man::MagazineGrip(const LeftArmRig& arm, const WeaponType* weapon, const WeaponType::MagazineHold& hold,
                           const Vector3& moved) const
 {
@@ -329,7 +345,7 @@ float Man::StrikeBoltCatch(float deltaT, float speed)
     }
     const bool over = weapon->_boltHandleOver; // (by the left hand, as it has put the magazine in)
     const bool rack = weapon->_hasBoltHandle && !over;
-    const float time = over ? OverTop::Time : rack ? BoltHandle::Time : BoltCatch::Time;
+    const float time = over ? OverTop::TimesOf(weapon->_opticFitted).time : rack ? BoltHandle::Time : BoltCatch::Time;
     if (_boltCatchTime >= time)
     {
         return deltaT;
@@ -346,7 +362,7 @@ float Man::StrikeBoltCatch(float deltaT, float speed)
         return deltaT;
     }
     const float was = _boltCatchTime;
-    const float sound = over ? OverTop::Sound : rack ? BoltHandle::Sound : BoltCatch::Slap;
+    const float sound = over ? OverTop::TimesOf(weapon->_opticFitted).sound : rack ? BoltHandle::Sound : BoltCatch::Slap;
     _boltCatchTime = was + deltaT - std::max(until, 0.0f);
     if (was < sound && _boltCatchTime >= sound && weapon->_boltCatchSound.name.GetLength() > 0)
     {
@@ -372,9 +388,9 @@ Matrix4 Man::HandOnBoltCatch(const LeftArmRig& arm, const WeaponType* weapon, co
     const Matrix4 on = WeaponOnGun(weapon);
     if (weapon->_boltHandleOver)
     {
-        return MagazineGripping::OverTop::Hand(arm.hold, arm.wrist, on.Rotate(VUp), grip,
-                                               on.FastTransform(weapon->_boltHandleTip),
-                                               on.Rotate(weapon->_boltHandleBack), _boltCatchTime);
+        const auto hand = weapon->_opticFitted ? MagazineGripping::OverTop::HandRound : MagazineGripping::OverTop::Hand;
+        return hand(arm.hold, arm.wrist, on.Rotate(VUp), grip, on.FastTransform(weapon->_boltHandleTip),
+                    on.Rotate(weapon->_boltHandleBack), _boltCatchTime);
     }
     if (weapon->_hasCocking)
     {
@@ -565,7 +581,7 @@ float Man::BoltHandlePulled(const WeaponType* weapon) const
     {
         return 0;
     }
-    return weapon->_boltHandleOver ? MagazineGripping::OverTop::Pulled(_boltCatchTime)
+    return weapon->_boltHandleOver ? MagazineGripping::OverTop::Pulled(_boltCatchTime, weapon->_opticFitted)
                                    : MagazineGripping::BoltHandle::Pulled(_boltCatchTime);
 }
 
@@ -614,7 +630,8 @@ void Man::CantWeapon(Matrix4Array& matrix) const
     const bool flip = _gestureAction == GestureMagFlip;
     const MagReload::Times& at = MagReload::Of[std::clamp(_gestureStance, 0, 2)];
     const float in = !flip ? at.in : weapon->DoubleMagazineMove().turns ? MagFlip::TurnIn : MagFlip::In;
-    const float cant = SmoothStep(0, OverTop::Canted, _boltCatchTime) *
+    const OverTop::Times over = OverTop::TimesOf(weapon->_opticFitted);
+    const float cant = SmoothStep(0, over.canted, _boltCatchTime) *
                        (1 - SmoothStep(in, flip ? MagFlip::Home : std::min(at.back, in + 0.14f), _gestureTime));
     if (cant <= 0.001f)
     {
@@ -623,7 +640,7 @@ void Man::CantWeapon(Matrix4Array& matrix) const
     // about his right wrist, which stays where it is: the hand turns with the weapon
     const Matrix4 on = matrix[arm.gun] * WeaponOnGun(weapon);
     const Matrix4 roll = OverTop::Roll(on.Rotate(weapon->_boltHandleBack), on.Rotate(VUp),
-                                       matrix[arm.hand].FastTransform(arm.wrist), OverTop::Cant * cant);
+                                       matrix[arm.hand].FastTransform(arm.wrist), over.cant * cant);
     matrix[arm.gun] = roll * matrix[arm.gun];
     matrix[arm.hand] = roll * matrix[arm.hand];
 }
@@ -690,7 +707,7 @@ void Man::LeftArmReload(Matrix4Array& matrix) const
             : SmoothStep(at.in - Straight - Lead, at.in - Straight, t) * (1 - SmoothStep(at.in, at.in + Let, t));
     const float out = old ? SmoothStep(at.grab, at.grab + Straight, t) : 1 - SmoothStep(at.in - Straight, at.in, t);
     // (a double magazine's second one in: from where that is)
-    const WeaponType::MagazineHold& hold = weapon->HoldOfMagazine(old && _doubleMagFlipped);
+    const WeaponType::MagazineHold& hold = weapon->HoldOfMagazine(old && _doubleMagFlipped, LoadedMagazineName(weapon));
     if (weight > 0.001f)
     {
         const Matrix4 grip = MagazineGrip(arm, weapon, hold, Vector3(0, -Drop * out, 0));
@@ -775,7 +792,7 @@ bool Man::FlipDoubleMagazine(int slot, int magazine)
             using namespace MagazineGripping;
             const WeaponType* weapon = GetMagazineSlot(slot)._weapon;
             loaded->_reloadMagazine +=
-                weapon->_boltHandleOver   ? OverTop::Time
+                weapon->_boltHandleOver   ? OverTop::TimesOf(weapon->_opticFitted).time
                 : weapon->_hasBoltHandle ? BoltHandle::Time -
                                                (BoltHandle::Until - MagFlip::Home) * DoubleMagazineFlipTime
                                           : BoltCatch::Time;

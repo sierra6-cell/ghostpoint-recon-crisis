@@ -104,6 +104,7 @@ before, with neither the gain nor the loss.
 | Patrol camp | Theirs: one more patrol out, from further, starting at the camp. Both: patrols through gaps 40% narrower*. Ours: recon targets 30% further* | Fewer, shorter patrols |
 | Forward command post | Attacks on two fronts more often, and from 25% further*. Ours: fire missions within 5 km* hit more often and come a turn sooner | An attack being massed for breaks up, and no new one until it is replaced |
 | Artillery | Our fire missions come from it. Weighs 25%* in the fights within 8 km* that the player is not in. Theirs shells our positions he knows of | No fire missions until it is replaced. A campaign that never had one keeps firing from the base |
+| Vehicle pool (ours: part of the HQ camp) | Theirs: damaged armour is repaired there and new armour comes in | What was being repaired is lost; no repairs and no new armour until it is replaced, then less until it is fully set up |
 | Main camp (ours: the HQ camp) | Reserves: their counterattacks up to 4 men* bigger | Their reinforcements halved, no new attack on two fronts. Lost or moved, an attack being massed for waits a turn |
 
 **Setting up.** Everything above is scaled by how far the position is set up:
@@ -112,7 +113,8 @@ before, with neither the gain nor the loss.
 | --- | --- | --- |
 | There at the start of the campaign | 100% | |
 | New, or moved | 50% | 1 turn |
-| Replacing one destroyed | 25% | 3 turns*; command post, artillery and main camp 5* (after the 3 turns with none) |
+| Replacing one destroyed | 25% | 3 turns*; command post, artillery, main camp and vehicle pool 5* (after the 3 turns with none) |
+| Our HQ camp with its vehicle pool, hit by a Scud | 25% | 5 turns*, with fewer replacements (from 62% up) and no attack on two fronts until then |
 
 **Cost.** A new one takes a quarter of its men* from the side's manpower (theirs: from
 the nearest garrisons), and ours 10 requisition*, or 25* for a command post or artillery.
@@ -135,7 +137,9 @@ either side of where a gun or a man looks free.
 
 - **Forested strategic hill:** a small wood on a strategic hill: an MG
   position on each side at the edge, tents and resting men inside. (Yev's idea.)
-- **Road block:** today's checkpoint with an MG position, on a road between two towns.
+The road block, ambush, mortar pit, supply point and air defence site are coded (13 Dec).
+
+- **Road block:** today's checkpoint, one of its men on a machine gun by the road.
 - **Crossroads ambush:** a forest edge 50 to 150 m* from a road bend, 1 MG
   position and an AT team. No tents, never known until found.
 - **Mortar pit:** in a clearing or behind a crest, 1 to 2 mortars, 1 to 3 km* from a
@@ -147,7 +151,8 @@ either side of where a gun or a man looks free.
 
 **Patrol camp tent:** the tent, net, map table, radio and chair of the deployed
 M577, as an object of its own without the vehicle. It is cut out of the M577's model, so
-it needs the gr mod.
+it needs the gr mod. Coded (13 Dec) as `GR_CommandTent`; until the gr mod has it, our
+patrol camps keep the net.
 
 ## Russian versions
 
@@ -269,7 +274,8 @@ Four states, from the distance to the front and the turns since the last attack 
    enemy's threat level and density. Overlooks, outposts, patrol camps and the forward
    command post of both sides, with mixed garrisons, AT teams, patrols, and
    bushes near the front.
-   Still open: the main camp, pool and artillery in place of today's simple HQ camp.
+   Our HQ in the field is the main camp with the vehicle pool by it (the simple camp only
+   where that has no room); our artillery is a position of its own.
 3. **What each position does for its side**, setting up over turns, fire missions on
    them, and hill outposts that follow the front.
 4. **What the men do.** The four states, sitting and talking, fires,

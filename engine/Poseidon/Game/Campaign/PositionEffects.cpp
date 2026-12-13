@@ -77,7 +77,8 @@ bool OverlookWarns(const CampaignState& state, Side side, Pos at)
 int PositionHolders(const CampaignState& state, Side side, const Site& site)
 {
     return int(std::lround(2 * PositionReady(state, side, PositionKind::OverlookForest, site.pos, OverlookView) +
-                           3 * PositionReady(state, side, PositionKind::HillOutpost, site.pos, OutpostHelps)));
+                           3 * PositionReady(state, side, PositionKind::HillOutpost, site.pos, OutpostHelps) +
+                           2 * PositionReady(state, side, PositionKind::MortarPit, site.pos, MortarHelps)));
 }
 
 float GunsWeigh(const CampaignState& state, Side side, Pos at)
@@ -221,6 +222,20 @@ std::vector<std::string> PositionShelling(CampaignState& state)
 std::vector<std::string> PositionDisrupts(CampaignState& state, Side side, PositionKind kind, bool lost)
 {
     const bool west = side == Side::West;
+    if (kind == PositionKind::VehiclePool && !west && lost)
+    {
+        // (what was being repaired there is gone with it)
+        CampaignState::ArmourPool& pool = state.armour;
+        const size_t gone = pool.repairs.size();
+        for (const auto& repair : pool.repairs)
+        {
+            pool.lost[repair.first]++;
+        }
+        pool.repairs.clear();
+        return {"His vehicle pool is gone" + (gone ? ", and " + std::to_string(gone) + " damaged vehicle" + (gone == 1 ? "" : "s") +
+                                                         " in it" : std::string()) +
+                ": no new armour for him until he has another."};
+    }
     CampaignState::ProngPlan& plan = west ? state.westProng : state.eastProng;
     const Site* staging = plan.staging >= 0 ? state.FindSite(plan.staging) : nullptr;
     const bool camp = kind == PositionKind::MainCamp;
@@ -272,7 +287,7 @@ const char* PositionDoes(PositionKind kind)
     switch (kind)
     {
         case PositionKind::MainCamp: return "reserves, and staging for attacks";
-        case PositionKind::VehiclePool: return "the vehicles";
+        case PositionKind::VehiclePool: return "armour repaired and replaced";
         case PositionKind::Artillery: return "fire missions; weighs in on fights within 8 km";
         case PositionKind::CommandPost: return "attacks on two fronts; quicker, surer fire missions near it";
         case PositionKind::OverlookForest:
@@ -280,6 +295,10 @@ const char* PositionDoes(PositionKind kind)
         case PositionKind::HillOutpost:
         case PositionKind::WoodedHill: return "sees 3 km round it; helps the sites near it hold";
         case PositionKind::PatrolCamp: return "more patrols, further, through narrower gaps";
+        case PositionKind::Ambush: return "waits by a road for what comes along it";
+        case PositionKind::MortarPit: return "helps the sites within 2.5 km hold";
+        case PositionKind::SupplyPoint: return "what is set up within 5 km is ready sooner";
+        case PositionKind::AirDefence: return "shoots at aircraft near it";
     }
     return "";
 }

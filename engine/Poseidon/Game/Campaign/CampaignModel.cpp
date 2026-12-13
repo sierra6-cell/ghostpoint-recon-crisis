@@ -3723,11 +3723,14 @@ std::vector<std::string> Apply(CampaignState& state, const MissionOffer& offer, 
             fromSites += held.owner == Side::West ? SiteManpowerPerTurn(held.features) : 0;
         }
         // (our command track lost: replacements halved for a while)
-        const int replacements = (ManpowerPerTurn + fromSites) / (WestReinforceSlow(state) ? 2 : 1);
+        // (and our HQ camp hit by a Scud: fewer till it is set up again)
+        const float camp = HqReplacements(state);
+        const int replacements = int(camp * float((ManpowerPerTurn + fromSites) / (WestReinforceSlow(state) ? 2 : 1)) + 0.5f);
         state.manpower += replacements;
         lines.push_back("Replacements have come in: +" + std::to_string(replacements) + " manpower (" +
                         std::to_string(fromSites) + " from the sites held" +
-                        (WestReinforceSlow(state) ? ", halved: our command track lost" : "") + ").");
+                        (WestReinforceSlow(state) ? ", halved: our command track lost" : "") +
+                        (camp < 1 ? ", fewer while the HQ camp recovers from the Scud" : "") + ").");
     }
 
     // the strategic points held: the port's and the base's trickle, and what
@@ -4189,9 +4192,17 @@ namespace
 void ArmourTurn(CampaignState& state)
 {
     CampaignState::ArmourPool& pool = state.armour;
+    // (his vehicle pool: gone, neither; being set up, less of both, and the
+    // repairs from half up)
+    const float ready = SingleReady(state, Side::East, PositionKind::VehiclePool);
+    if (ready == 0)
+    {
+        return;
+    }
+    const bool repairs = ready < 0 || ready >= 0.5f;
     for (auto it = pool.repairs.begin(); it != pool.repairs.end();)
     {
-        if (state.turn >= it->second)
+        if (repairs && state.turn >= it->second)
         {
             pool.stock[it->first] = std::min(ArmourStockMax[it->first], pool.stock[it->first] + 1);
             it = pool.repairs.erase(it);
@@ -4208,7 +4219,7 @@ void ArmourTurn(CampaignState& state)
         static const int every[] = {0, 2, 5, 8};
         for (int k = 1; k < EnemyVehicleKinds; k++)
         {
-            if (state.turn % every[k] == 0)
+            if (state.turn % every[k] == 0 && (ready < 0 || ready >= 1 || Rand01(state) < ready))
             {
                 pool.stock[k] = std::min(ArmourStockMax[k], pool.stock[k] + 1);
             }
@@ -4753,8 +4764,8 @@ std::vector<std::string> EnemyTurn(CampaignState& state)
     }
     // ... or his men
     PositionMuster(state, lines);
-    // (our HQ camp set up again, a turn after it moved)
-    state.hqReady = 1;
+    // (our HQ camp set up further: again a turn after it moved, longer after a hit)
+    state.hqReady = state.hqReady + state.hqGain > 0.99f ? 1 : state.hqReady + state.hqGain;
     // his Scud on our base
     {
         const std::vector<std::string> scuds = EastLeaderless(state) ? std::vector<std::string>() : ScudStrikes(state);
@@ -6195,14 +6206,24 @@ std::vector<std::string> ScudStrikes(CampaignState& state)
                     " manpower, -" + std::to_string(ScudStrikeRequisition) +
                     " requisition). Find the launcher: recon his rear, then raid it or call a fire mission.");
     state.cutscenes.push_back({CutsceneKind::Sabotage, Side::East, hq, 1, "a Scud strike on our HQ"});
+    state.hqReady = HqStruckReady;
+    state.hqGain = (1 - HqStruckReady) / HqStruckTurns;
     const std::vector<std::string> moved = MoveHq(state, true);
     lines.insert(lines.end(), moved.begin(), moved.end());
+    lines.push_back("Papa Bear: it will take the HQ and the vehicle pool " + std::to_string(HqStruckTurns) +
+                    " turns to be back to full strength.");
     return lines;
 }
 
 namespace
 {
 std::function<bool(Pos)> s_campGround;
+std::function<bool(Pos)> s_campFits;
+}
+
+void SetCampFitsProbe(std::function<bool(Pos)> fits)
+{
+    s_campFits = std::move(fits);
 }
 
 void SetCampGroundProbe(std::function<bool(Pos)> ground)
@@ -6218,6 +6239,11 @@ Pos HqPos(const CampaignState& state)
     }
     const Site* base = state.FindSite(state.baseSiteId);
     return base ? base->pos : Pos{};
+}
+
+float HqReplacements(const CampaignState& state)
+{
+    return state.hqReady < 1 && state.hqGain < 0.5f ? 0.5f + 0.5f * state.hqReady : 1.0f;
 }
 
 std::string HqWhere(const CampaignState& state)
@@ -6311,7 +6337,8 @@ std::vector<std::string> MoveHq(CampaignState& state, bool afterStrike)
                         continue;
                     }
                 }
-                const float score = std::min(his, 6000.f) + 500 * Rand01(state);
+                float score = std::min(his, 6000.f) + 500 * Rand01(state);
+                score += score + HqFullCamp > bestScore && (!s_campFits || s_campFits(p)) ? HqFullCamp : 0;
                 if (score > bestScore)
                 {
                     bestScore = score;
@@ -6341,7 +6368,12 @@ std::vector<std::string> MoveHq(CampaignState& state, bool afterStrike)
                     ", to " + HqWhere(state) + ", away from the front.");
     if (wasField)
     {
-        state.hqReady = 0.5f;
+        // (one still recovering from a hit goes on as slowly)
+        if (!afterStrike)
+        {
+            state.hqGain = state.hqReady < 1 ? state.hqGain : 0.5f;
+            state.hqReady = std::min(state.hqReady, 0.5f);
+        }
         const std::vector<std::string> waits = PositionDisrupts(state, Side::West, PositionKind::MainCamp, afterStrike);
         lines.insert(lines.end(), waits.begin(), waits.end());
     }
@@ -7238,7 +7270,7 @@ std::string Save(const CampaignState& s)
         o << "radar " << r.id << " " << r.pos.x << " " << r.pos.z << " " << r.moveTurn << " " << r.quietUntil << " "
           << r.reported << "\n";
     }
-    o << "positionsturn " << s.positionsTurn << " " << s.hqReady << "\n";
+    o << "positionsturn " << s.positionsTurn << " " << s.hqReady << " " << s.hqGain << "\n";
     for (const FieldPosition& p : s.positions)
     {
         o << "position " << p.id << " " << int(p.side) << " " << int(p.kind) << " " << p.pos.x << " " << p.pos.z << " "
@@ -7497,13 +7529,17 @@ bool Load(const std::string& text, CampaignState& out)
         else if (key == "positionsturn")
         {
             ls >> s.positionsTurn >> s.hqReady;
+            if (float gain = 0; ls >> gain && gain > 0)
+            {
+                s.hqGain = gain;
+            }
         }
         else if (key == "position")
         {
             FieldPosition p;
             ls >> p.id >> a >> b >> p.pos.x >> p.pos.z >> p.turn >> p.facing >> p.siteId >> p.strength >> p.sinceTurn >>
                 p.hitTurn >> p.leaving >> p.known >> p.watch >> p.ready >> p.gain >> p.launchers >> p.mortars;
-            if (ls && a >= 0 && a <= int(Side::East) && b >= 0 && b <= int(PositionKind::PatrolCamp))
+            if (ls && a >= 0 && a <= int(Side::East) && b >= 0 && b < PositionKindCount)
             {
                 p.side = Side(a);
                 p.kind = PositionKind(b);

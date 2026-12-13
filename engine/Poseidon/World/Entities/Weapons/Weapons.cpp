@@ -860,6 +860,7 @@ void WeaponType::InitShape() const
                 _partMode.Resize(n);
                 _partMagazines.Resize(n);
                 _casingPart = -1;
+                _opticFitted = false;
                 const ParamEntry* magazines = _parClass->FindEntry("partMagazines");
                 for (int i = 0; i < n; i++)
                 {
@@ -959,6 +960,8 @@ void WeaponType::InitShape() const
                             _partHidden[i] = 1;
                         }
                     }
+                    _opticFitted = _opticFitted ||
+                                   (!_partHidden[i] && (strncmp(s, "sight_", 6) == 0 || strncmp(s, "pso", 3) == 0));
                 }
                 // a belt (its rounds fed from a box or a pouch, not a magazine's):
                 // its rounds from the feed outward, for ShiftBelt
@@ -1161,17 +1164,13 @@ void WeaponType::AnimateLoad(LODShape* shape, int level, float progress) const
     }
 }
 
-void WeaponType::ShowParts(const PartState& state) const
+// the magazine whose part shows: the one loaded, if a part is it; else the
+// weapon's own (an empty weapon, or another weapon's magazine in it)
+RString WeaponType::ShownMagazine(const RString& loaded) const
 {
-    if (!_model)
-    {
-        return;
-    }
-    // the magazine whose part shows: the one loaded, if a part is it; else the
-    // weapon's own (an empty weapon, or another weapon's magazine in it)
-    RString shown = ";" + state.magazine + ";";
+    RString shown = ";" + loaded + ";";
     bool loadedHasPart = false;
-    for (int i = 0; i < _partMagazines.Size() && state.magazine.GetLength() > 0; i++)
+    for (int i = 0; i < _partMagazines.Size() && loaded.GetLength() > 0; i++)
     {
         loadedHasPart = loadedHasPart || strstr(_partMagazines[i], shown) != nullptr;
     }
@@ -1181,6 +1180,16 @@ void WeaponType::ShowParts(const PartState& state) const
         own.Lower();
         shown = ";" + own + ";";
     }
+    return shown;
+}
+
+void WeaponType::ShowParts(const PartState& state) const
+{
+    if (!_model)
+    {
+        return;
+    }
+    const RString shown = ShownMagazine(state.magazine);
     // a charging handle: pulled back at the reload's start, the magazine out
     // only after it is (ChargingMagazineOut of the reload's animation) and in
     // again before its end, when the handle goes forward
@@ -1362,11 +1371,17 @@ void WeaponType::FindMagazines() const
     }
     _magazinesFound = true;
     std::vector<Vector3> points[2]; // (the magazine it has, a double one's first; a double one's second)
+    // (a double one before any other it can take: the RPK's drum is listed first)
+    bool isDouble = false;
+    for (int i = 0; i < _parts.Size(); i++)
+    {
+        isDouble = isDouble || (!_partHidden[i] && _partKind[i] == PartMagazineFirst && _parts[i].GetSelection(0) >= 0);
+    }
     for (int i = 0; i < _parts.Size(); i++)
     {
         const int which = _partHidden[i]                        ? -1
                           : _partKind[i] == PartMagazineSecond ? 1
-                          : _partKind[i] == PartMagazineFirst || _partKind[i] == PartMagazine ? 0
+                          : _partKind[i] == PartMagazineFirst || (!isDouble && _partKind[i] == PartMagazine) ? 0
                                                                                                : -1;
         if (which < 0 || !points[which].empty() || _parts[i].GetSelection(0) < 0)
         {
@@ -1380,12 +1395,11 @@ void WeaponType::FindMagazines() const
             points[which].push_back(shape->OrigPos(sel[k]));
         }
     }
-    for (int which = 0; which < 2; which++)
+    auto holdOf = [&](const std::vector<Vector3>& all, MagazineHold& hold)
     {
-        const std::vector<Vector3>& all = points[which];
         if (all.empty())
         {
-            continue;
+            return;
         }
         float foot = all[0].Y();
         for (const Vector3& p : all)
@@ -1413,13 +1427,36 @@ void WeaponType::FindMagazines() const
         }
         if (high[0] >= low[0])
         {
-            _magazineHold[which].spot = (low + high) * 0.5f;
-            _magazineHold[which].half = (high[2] - low[2]) / 2;
+            hold.spot = (low + high) * 0.5f;
+            hold.half = (high[2] - low[2]) / 2;
             if (inGrip)
             {
-                _magazineHold[which].spot -= Vector3(0, 0.02f, 0);
+                hold.spot -= Vector3(0, 0.02f, 0);
             }
         }
+    };
+    holdOf(points[0], _magazineHold[0]);
+    holdOf(points[1], _magazineHold[1]);
+    // each of those that show with their own magazine loaded
+    _partMagazineHold.Resize(_parts.Size());
+    for (int i = 0; i < _parts.Size(); i++)
+    {
+        _partMagazineHold[i] = MagazineHold();
+        _partMagazineHold[i].half = -1;
+        if (_partHidden[i] || _partKind[i] != PartMagazine || _partMagazines[i].GetLength() == 0 ||
+            _parts[i].GetSelection(0) < 0)
+        {
+            continue;
+        }
+        Shape* shape = _model->Level(0);
+        shape->SaveOriginalPos();
+        const NamedSelection& sel = shape->NamedSel(_parts[i].GetSelection(0));
+        std::vector<Vector3> all;
+        for (int k = 0; k < sel.Size(); k++)
+        {
+            all.push_back(shape->OrigPos(sel[k]));
+        }
+        holdOf(all, _partMagazineHold[i]);
     }
     _doubleMagazineMove = DoubleMagazine::Find(points[0], points[1]);
 }
@@ -1430,9 +1467,17 @@ const DoubleMagazine::Move& WeaponType::DoubleMagazineMove() const
     return _doubleMagazineMove;
 }
 
-const WeaponType::MagazineHold& WeaponType::HoldOfMagazine(bool second) const
+const WeaponType::MagazineHold& WeaponType::HoldOfMagazine(bool second, const RString& loaded) const
 {
     FindMagazines();
+    const RString shown = second ? RString() : ShownMagazine(loaded);
+    for (int i = 0; !second && i < _partMagazineHold.Size(); i++)
+    {
+        if (_partMagazineHold[i].half >= 0 && strstr(_partMagazines[i], shown) != nullptr)
+        {
+            return _partMagazineHold[i];
+        }
+    }
     return _magazineHold[second ? 1 : 0];
 }
 

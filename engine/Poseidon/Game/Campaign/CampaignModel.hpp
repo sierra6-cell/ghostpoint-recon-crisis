@@ -574,6 +574,10 @@ enum class PositionKind
     HillOutpost,    // on a hill between the towns
     WoodedHill,     // a small wood on such a hill, machine guns all round
     PatrolCamp,
+    Ambush,      // at the edge of the woods by a road
+    MortarPit,   // its mortars support the sites near it
+    SupplyPoint, // what is set up near it is ready sooner
+    AirDefence,  // a gun and missiles on open high ground
 };
 // A field position of either side (PositionPlan.hpp): a camp, an overlook, an
 // outpost. `pos` and `turn` set every piece of it (PlacePosition).
@@ -634,7 +638,11 @@ struct CampaignState
     bool hqField = false;
     Pos hqPos;
     int hqMoves = 0;
-    float hqReady = 1; // our HQ camp: 0.5 for the turn it moved
+    // our HQ camp and the vehicle pool with it: how far set up, and what it
+    // gains a turn: 0.5 the turn it moved, from HqStruckReady up over
+    // HqStruckTurns after a Scud hit it (Yev 2026-12-13); till then no attack
+    // on two fronts of ours, and after a hit fewer replacements
+    float hqReady = 1, hqGain = 0.5f;
     bool scudAimSet = false;
     Pos scudAimPos;
     // his radar BRM-1Ks out in the woods (Radar), the last one's id, and no new
@@ -1068,6 +1076,9 @@ std::vector<std::string> ScudStrikes(CampaignState& state);
 constexpr float HqClearOfSites = 700;  // metres from any site
 constexpr float HqFromFront = 1500;    // at least this far from his nearest site
 constexpr float HqWithinOurs = 3000;   // at most this far from the site of ours nearest it
+constexpr float HqFullCamp = 4000;     // a place the whole camp fits is worth so many metres further back
+// Whether it fits at a place (the game's; none set: anywhere).
+void SetCampFitsProbe(std::function<bool(Pos)> fits);
 Pos HqPos(const CampaignState& state);
 // "grid 1234 5678, 1.2 km NE of Figari"
 std::string HqWhere(const CampaignState& state);
@@ -1076,6 +1087,9 @@ bool HqKnown(const CampaignState& state);
 // The HQ camp moved to a new spot (as above) he does not know of, once he
 // knows where it is (or a Scud hit it): the lines for the log.
 std::vector<std::string> MoveHq(CampaignState& state, bool afterStrike);
+constexpr float HqStruckReady = 0.25f;
+constexpr int HqStruckTurns = 5;
+float HqReplacements(const CampaignState& state); // the part of the replacements that comes in, 0.6 to 1
 // Ground a camp can stand on: level, dry, open (the game's; none: any).
 void SetCampGroundProbe(std::function<bool(Pos)> ground);
 bool ScudInPlay(const CampaignState& state);

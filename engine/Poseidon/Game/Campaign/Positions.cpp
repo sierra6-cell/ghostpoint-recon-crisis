@@ -124,6 +124,18 @@ const Template& TemplateOf(PositionKind kind)
         {"patrol camp", 265, 90, 300,
          {Gun(2.9f, -8.2f, 265), Gun(-0.5f, 7.5f, 265), CommandNet(6.8f, 1.8f, 75),
           One(Piece::Tent, 8.6f, 10.9f, 260, 3, 0.2f, true)}},
+        {"ambush", 180, 0, 200, {Gun(0, -6, 180), Wall(13, -5, 170), Wall(-13, -5, 190)}},
+        {"mortar pit", 0, 180, 200,
+         {One(Piece::Mortar, -5, 0, 0, 2.5f, 0.12f, true), One(Piece::Mortar, 6, 1, 0, 2.5f, 0.12f, false),
+          One(Piece::Ammo, 0, -6, 0, 1.5f, 0.2f, true), Gun(-14, 14, 335), Wall(12, 14, 20)}},
+        {"supply point", 0, 180, 200,
+         {{{{Piece::AmmoTruck, -9, 0, 0}, {Piece::FuelTruck, -3.5f, 0, 0}, {Piece::Truck, 2, 0, 0}}, 2, 0.15f, true},
+          {{{Piece::Net, 13, -2, 0}, {Piece::Ammo, 12, -3, 0}, {Piece::Ammo, 14, -1, 90}}, 3, 0.15f, true},
+          One(Piece::Tent, 2, -14, 0, 3, 0.2f, false), Gun(-18, 16, 335), Wall(16, 16, 25)}},
+        {"air defence site", 0, -1, 250,
+         {One(Piece::AirDefenceGun, -16, 4, 0, 4, 0.15f, true), One(Piece::AirDefenceMissiles, 17, -3, 0, 4, 0.15f, true),
+          One(Piece::Tent, 1, -12, 180, 3, 0.2f, false), One(Piece::Ammo, -4, -5, 0, 1.5f, 0.2f, false),
+          Gun(2, 22, 0), Wall(-20, -18, 225), Wall(22, -20, 135)}},
     };
     return templates[static_cast<int>(kind)];
 }
@@ -363,6 +375,77 @@ std::optional<Candidate> Judge(const Ground& ground, const PositionRequest& requ
             }
             return best;
         }
+        case PositionKind::Ambush:
+        {
+            if (!woods || NearestTown(request, cell) < 500)
+            {
+                return std::nullopt;
+            }
+            // out of the woods towards a road 50 to 150 m off, in sight
+            std::optional<Candidate> best;
+            for (float out = 0; out < 360; out += 90)
+            {
+                const Pos edge = Along(cell, out, 21);
+                if (ground.Woods(Along(cell, out, Ground::Grid)) || !ground.Dry(Along(cell, out, Ground::Grid)) ||
+                    SlopeAt(ground, edge, 15) > 0.3f)
+                {
+                    continue;
+                }
+                int road = 0;
+                for (float off = -40; off <= 40; off += 20)
+                {
+                    for (float far = 60; far <= 150; far += 30)
+                    {
+                        const Pos q = Along(edge, out + off, far);
+                        road += ground.Road(q) && Sees(ground, edge, q);
+                    }
+                }
+                const float score = 0.08f * std::min(road, 10) + 0.05f * WoodsRound(ground, cell) - wantedAt / 4000;
+                if (road >= 3 && !ground.Road(edge) && (!best || score > best->score))
+                {
+                    best = {edge, Wrap(out - t.facing), score};
+                }
+            }
+            return best;
+        }
+        case PositionKind::MortarPit:
+        {
+            const int round = WoodsRound(ground, cell);
+            if (woods || round < 2 || SlopeAt(ground, cell, 20) > 0.1f || NearestTown(request, cell) < 600)
+            {
+                return std::nullopt;
+            }
+            return Candidate{cell, request.front ? Wrap(Azimuth(cell, *request.front) - t.facing) : 0,
+                             0.12f * round - 2 * SlopeAt(ground, cell, 20) - wantedAt / 4000};
+        }
+        case PositionKind::SupplyPoint:
+        {
+            const int round = WoodsRound(ground, cell);
+            const float road = RoadDistance(ground, cell, 150);
+            if (woods || ground.Road(cell) || round < 2 || road >= 130 || SlopeAt(ground, cell, 30) > 0.12f ||
+                NearestTown(request, cell) < 350)
+            {
+                return std::nullopt;
+            }
+            const float trees = WoodsDirection(ground, cell);
+            return Candidate{cell, trees < 0 ? 0 : Wrap(trees - t.woods), 0.1f * round - road / 500 - wantedAt / 4000};
+        }
+        case PositionKind::AirDefence:
+        {
+            const float here = ground.Height(cell);
+            float round = 0;
+            for (int k = 0; k < 8; k++)
+            {
+                round += ground.Height(Along(cell, k * 45.0f, 400)) / 8;
+            }
+            if (woods || WoodsRound(ground, cell) > 2 || here - round < 5 || SlopeAt(ground, cell, 30) > 0.14f ||
+                NearestTown(request, cell) < 300)
+            {
+                return std::nullopt;
+            }
+            return Candidate{cell, request.front ? Wrap(Azimuth(cell, *request.front) - t.facing) : 0,
+                             std::min(here - round, 40.0f) / 60 - wantedAt / 5000};
+        }
         case PositionKind::OverlookHill:
         {
             const float toTown = Azimuth(cell, request.near);
@@ -538,6 +621,12 @@ const char* PieceClass(Piece piece, Side side)
     return "";
 }
 
+bool CrewServed(Piece piece)
+{
+    return piece == Piece::MachineGun || piece == Piece::Launcher || piece == Piece::Mortar ||
+           piece == Piece::AirDefenceGun || piece == Piece::AirDefenceMissiles;
+}
+
 const char* BushModel(int which)
 {
     static const char* const models[] = {"data3d\\ker buxus.p3d", "data3d\\ker s bobulema.p3d", "data3d\\ker deravej.p3d",
@@ -548,9 +637,61 @@ const char* BushModel(int which)
 float WallFacing(const Position& position, const PlacedPiece& wall)
 {
     const bool aimed = position.kind == PositionKind::OverlookForest || position.kind == PositionKind::OverlookHill ||
-                       position.kind == PositionKind::PatrolCamp;
+                       position.kind == PositionKind::PatrolCamp || position.kind == PositionKind::Ambush;
     const float out = aimed ? position.facing : Azimuth(position.at, wall.at);
     return Between(wall.facing, out) <= 90 ? Wrap(wall.facing) : Wrap(wall.facing + 180);
+}
+
+namespace
+{
+std::optional<Position> AnyTurn(const Ground& ground, PositionKind kind, Pos at)
+{
+    for (int k = 0; k < 8; k++)
+    {
+        if (auto p = PlacePosition(ground, kind, at, k * 45.0f))
+        {
+            return p;
+        }
+    }
+    return std::nullopt;
+}
+} // namespace
+
+std::optional<HqLayout> PlaceHq(const Ground& ground, Pos at)
+{
+    std::optional<Position> camp = AnyTurn(ground, PositionKind::MainCamp, at);
+    for (float out = 20; out <= HqShift && !camp; out += 20)
+    {
+        for (int k = 0; k < 8 && !camp; k++)
+        {
+            camp = AnyTurn(ground, PositionKind::MainCamp, Along(at, k * 45.0f, out));
+        }
+    }
+    if (!camp)
+    {
+        return std::nullopt;
+    }
+    HqLayout hq{*camp, std::nullopt};
+    for (float out = 110; out <= 190 && !hq.pool; out += 20)
+    {
+        for (int k = 0; k < 12 && !hq.pool; k++)
+        {
+            const Pos p = Along(camp->at, k * 30.0f, out);
+            if (ground.Woods(p))
+            {
+                continue;
+            }
+            auto pool = AnyTurn(ground, PositionKind::VehiclePool, p);
+            const bool apart = pool && std::none_of(pool->pieces.begin(), pool->pieces.end(), [&](const PlacedPiece& a)
+                                                    { return std::any_of(camp->pieces.begin(), camp->pieces.end(), [&](const PlacedPiece& b)
+                                                                         { return Distance(a.at, b.at) < 12; }); });
+            if (apart)
+            {
+                hq.pool = pool;
+            }
+        }
+    }
+    return hq;
 }
 
 std::vector<PlacedPiece> HeavyWeapons(const Ground& ground, const Position& position, int launchers, int mortars)
@@ -799,7 +940,8 @@ std::optional<Position> FindPosition(const Ground& ground, const PositionRequest
     // those that look one way keep to it (within what the edge allows); the
     // all-round ones may stand any way round
     const bool aimed = request.kind == PositionKind::OverlookForest || request.kind == PositionKind::OverlookHill ||
-                       request.kind == PositionKind::PatrolCamp || request.kind == PositionKind::Artillery;
+                       request.kind == PositionKind::PatrolCamp || request.kind == PositionKind::Artillery ||
+                       request.kind == PositionKind::Ambush || request.kind == PositionKind::SupplyPoint;
     for (const Candidate& c : found)
     {
         for (int k = 0; k < (aimed ? 3 : 24); k++)

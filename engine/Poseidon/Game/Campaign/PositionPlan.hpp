@@ -18,7 +18,7 @@
 //   it, in the gaps between the sites and away from the main roads and the
 //   supply routes: never in the rear;
 // - artillery further back, in range of it;
-// - (the East's) main camp, at its rear.
+// - (the East's) main camp and vehicle pool, at its rear (ours: HqPos).
 // What a side has for them (PositionLimit) sets how many. One the front has
 // left behind is given up. One attacked or shelled that held moves elsewhere,
 // and what the other side knew of it is worth nothing; an outpost stays on its
@@ -33,7 +33,7 @@ constexpr float OutpostMoveReach = 2500; // another hill "near"
 constexpr int PositionGapKept = 6;       // turns more a replacement counts as one
 constexpr float MovedReady = 0.5f;       // how far set up one is the turn it moved (or is new)
 constexpr float ReplacedReady = 0.25f;   // ... one in the place of one destroyed
-constexpr int ReplacedTurns = 3, ReplacedTurnsBig = 5; // ... and the turns to full (a command post, a battery, a main camp)
+constexpr int ReplacedTurns = 3, ReplacedTurnsBig = 5; // ... and the turns to full (a command post, a battery, a main camp, a vehicle pool)
 constexpr int PatrolCampTurns = 4;       // a patrol camp moves on after these, attacked or not
 
 // How threatened the East feels, 0 to 1 (Yev 2026-12-13): its posture

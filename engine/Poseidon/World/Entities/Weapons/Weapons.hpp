@@ -373,7 +373,8 @@ public:
 	// "bolt_handle_tip") and the way back along the bore; the part "bolt_handle"
 	// goes with it (ShiftBoltHandle)
 	// (_boltHandleOver: pulled by the left hand over the top, OverTop)
-	mutable bool _boltHandleOver = false;
+	// (_opticFitted: an optic on it, over such a handle: OverTop::Round)
+	mutable bool _boltHandleOver = false, _opticFitted = false;
 	float _leftHandBack = 0; // the left hand further back along it (ShortFront)
 	mutable bool _hasBoltHandle = false;
 	mutable Vector3 _boltHandleTip = VZero, _boltHandleBack = VZero;
@@ -430,6 +431,8 @@ public:
 	mutable bool _magazinesFound = false; // FindMagazines
 	mutable DoubleMagazine::Move _doubleMagazineMove;
 	mutable MagazineHold _magazineHold[2];
+	mutable AutoArray<MagazineHold> _partMagazineHold; // each magazine part's own (half < 0: no magazine)
+	RString ShownMagazine(const RString &loaded) const; // ";class;" whose part shows with that one loaded
 	mutable bool _magazineShifted = false; // (ShiftMagazine has it out of its place)
 	mutable AutoArray<RString> _partMode;
 	// the magazine classes a part is (partMagazines[]: part, class, part, class...;
@@ -520,7 +523,9 @@ public:
 	const DoubleMagazine::Move &DoubleMagazineMove() const;
 	// Where the magazine it has in is held: its middle MagazineGripHeight above
 	// its foot, there `half` as thick (a double one's second position: `second`)
-	const MagazineHold &HoldOfMagazine(bool second) const;
+	// (one of several it can take, each a part: that of the one `loaded`, its class
+	// in lower case; the RPK's hand had been as far out as its drum's side, 12-13)
+	const MagazineHold &HoldOfMagazine(bool second, const RString &loaded) const;
 	static constexpr float MagazineGripHeight = 0.035f;
 	void FindMagazines() const; // (both, from the model, once)
 	// its belt's rounds pulled one round towards the feed by a shot (sinceShot

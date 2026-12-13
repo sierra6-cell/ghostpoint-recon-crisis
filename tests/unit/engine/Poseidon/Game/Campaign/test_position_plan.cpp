@@ -751,3 +751,123 @@ TEST_CASE("Position missions: found, raided, defended", "[campaign][positions]")
         CHECK(came < 40);
     }
 }
+
+TEST_CASE("Position plan: our HQ camp and its vehicle pool stand clear of each other", "[campaign][positions]")
+{
+    Island island;
+    int full = 0, pools = 0;
+    for (int i = 0; i < 40; i++)
+    {
+        const Pos at{2500.0f + 170 * i, 6100.0f + 90 * (i % 7)};
+        const auto hq = PlaceHq(island, at);
+        if (!hq)
+        {
+            continue;
+        }
+        full++;
+        CHECK(Distance(hq->camp.at, at) <= HqShift + 1);
+        for (const Piece needed : {Piece::CommandTruck, Piece::CommandTrack, Piece::Ammo, Piece::MapTable})
+        {
+            CHECK(std::any_of(hq->camp.pieces.begin(), hq->camp.pieces.end(), [&](const PlacedPiece& p) { return p.piece == needed; }));
+        }
+        if (hq->pool)
+        {
+            pools++;
+            for (const PlacedPiece& a : hq->pool->pieces)
+            {
+                for (const PlacedPiece& b : hq->camp.pieces)
+                {
+                    CHECK(Distance(a.at, b.at) >= 12);
+                }
+            }
+        }
+    }
+    CHECK(full > 0);
+    CHECK(pools > 0);
+}
+
+TEST_CASE("Position plan: what a mortar pit and a supply point do", "[campaign][positions]")
+{
+    CampaignState s = War(1);
+    const Site town = s.sites[0];
+    const int alone = PositionHolders(s, Side::West, town);
+    FieldPosition pit;
+    pit.id = s.nextId++;
+    pit.side = Side::West;
+    pit.kind = PositionKind::MortarPit;
+    pit.pos = {town.pos.x + 1500, town.pos.z};
+    s.positions = {pit};
+    CHECK(PositionHolders(s, Side::West, town) == alone + 2);
+    CHECK(PositionHolders(s, Side::East, town) == alone);
+    for (const PositionKind k : {PositionKind::MortarPit, PositionKind::SupplyPoint, PositionKind::AirDefence, PositionKind::Artillery})
+    {
+        s.positions[0].kind = k;
+        s.mostTaken = 4;
+        CHECK(LaunchersWanted(s, s.positions[0]) == 0);
+    }
+    // saved and read again, the new kinds too
+    s.positions[0].kind = PositionKind::AirDefence;
+    CampaignState t;
+    REQUIRE(Load(Save(s), t));
+    REQUIRE(t.positions.size() == 1);
+    CHECK(t.positions[0].kind == PositionKind::AirDefence);
+}
+
+TEST_CASE("Position effects: the enemy's vehicle pool lost, his armour waits for another", "[campaign][positions]")
+{
+    auto turns = [](CampaignState s, int n)
+    {
+        for (int i = 0; i < n; i++)
+        {
+            s.turn++;
+            EnemyTurn(s);
+        }
+        return s.armour;
+    };
+    CampaignState s = War(3);
+    s.sites.back().owner = Side::East;
+    s.sites.back().features |= FeatureMilitaryBase;
+    s.armour.stock[1] = 5;
+    s.armour.repairs = {{1, s.turn + 1}, {3, s.turn + 1}};
+    const int tanks = s.armour.stock[3] = 1;
+    CHECK(turns(s, 3).stock[3] >= tanks + 1); // (none ever: as before)
+    FieldPosition pool;
+    pool.id = s.nextId++;
+    pool.side = Side::East;
+    pool.kind = PositionKind::VehiclePool;
+    pool.pos = s.sites.back().pos;
+    s.positions = {pool};
+    CHECK(turns(s, 3).stock[3] >= tanks + 1);
+    const std::vector<std::string> lines = PositionLost(s, pool.id, Side::None);
+    REQUIRE(lines.size() == 1);
+    CHECK(lines[0].find("2 damaged vehicles") != std::string::npos);
+    CHECK(s.armour.repairs.empty());
+    CHECK(s.armour.lost[3] == 1);
+    CHECK(SingleReady(s, Side::East, PositionKind::VehiclePool) == 0);
+    CHECK(turns(s, 3).stock[1] == 5);
+    CHECK(turns(s, 3).stock[3] == tanks);
+}
+
+TEST_CASE("Position effects: our HQ camp hit by a Scud takes turns to recover", "[campaign][positions]")
+{
+    CampaignState s = War(5);
+    CHECK(HqReplacements(s) == 1);
+    s.hqReady = 0.5f; // (moved: no fewer replacements)
+    CHECK(HqReplacements(s) == 1);
+    s.hqReady = HqStruckReady;
+    s.hqGain = (1 - HqStruckReady) / HqStruckTurns;
+    CampaignState t;
+    REQUIRE(Load(Save(s), t));
+    CHECK(std::fabs(t.hqGain - s.hqGain) < 0.001f);
+    int n = 0;
+    for (float last = 0; s.hqReady < 1 && n < 20; n++)
+    {
+        CHECK(HqReplacements(s) < 1);
+        CHECK(s.hqReady > last);
+        last = s.hqReady;
+        s.lastScudTurn = s.turn; // (no other hit meanwhile)
+        EnemyTurn(s);
+    }
+    CHECK(n == HqStruckTurns);
+    CHECK(HqReplacements(s) == 1);
+}

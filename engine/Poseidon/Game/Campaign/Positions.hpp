@@ -15,7 +15,7 @@
 namespace Poseidon::Campaign
 {
 
-constexpr int PositionKindCount = 9;
+constexpr int PositionKindCount = 13;
 const char* PositionName(PositionKind kind);
 
 // What a piece is; each side has its own class for it.
@@ -50,6 +50,8 @@ enum class Piece
     Bush, // (no class: a model of the game's, BushModel)
 };
 const char* PieceClass(Piece piece, Side side);
+// It comes with its gunner: a machine gun, a launcher, a mortar, air defence.
+bool CrewServed(Piece piece);
 // The game's bushes, by `which` (any number).
 const char* BushModel(int which);
 
@@ -105,6 +107,16 @@ std::vector<PlacedPiece> Concealment(const Ground& ground, const Position& posit
 std::vector<PlacedPiece> HeavyWeapons(const Ground& ground, const Position& position, int launchers, int mortars);
 // Which way the men behind a wall look: out from the position.
 float WallFacing(const Position& position, const PlacedPiece& wall);
+
+// Our HQ in the field: the main camp within HqShift of `at`, whichever way it
+// fits, and the vehicle pool beside it where there is room for one.
+constexpr float HqShift = 60;
+struct HqLayout
+{
+    Position camp;
+    std::optional<Position> pool;
+};
+std::optional<HqLayout> PlaceHq(const Ground& ground, Pos at);
 
 struct PositionRequest
 {
