@@ -1177,6 +1177,10 @@ public:
 	(
 		int weapon, Matrix4 &pos, Vector3 &vel
 	) const; // how should be cartridge disposed
+	// the spent case of a round thrown out of the weapon; at the shot, but for one
+	// whose bolt is worked by hand
+	void ThrowCartridge(int weapon, const AmmoType *type);
+	virtual bool HoldsCartridge(int weapon) const {return false;}
 
 	//! Check if weapon is loaded
 	virtual bool GetWeaponLoaded( int weapon ) const;

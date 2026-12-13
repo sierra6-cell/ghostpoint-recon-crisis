@@ -1877,6 +1877,34 @@ Vector3 EntityAI::GetWeaponPoint(int weapon) const
     return GetWeaponCenter(weapon);
 }
 
+void EntityAI::ThrowCartridge(int weapon, const AmmoType* type)
+{
+    if (type->_cartridgeType && EnableVisualEffects(SimulateVisibleNear))
+    {
+        Vector3 viewerPos = GScene->GetCamera()->Position();
+
+        SimulationImportance importance = CalculateImportance(&viewerPos, 1);
+        if (importance <= SimulateVisibleNear)
+        {
+            // check current muzzle catridge position / velocity
+            // create a transformation from weapon direction
+            Matrix4 pos;
+            Vector3 vel;
+            if (GetWeaponCartridgePos(weapon, pos, vel))
+            {
+                pos = Transform() * pos;
+                vel = Transform().Rotate(vel);
+
+                Entity* fx = CreateThing(type->_cartridgeType, pos, vel);
+                if (fx)
+                {
+                    // any additional processing
+                }
+            }
+        }
+    }
+}
+
 bool EntityAI::GetWeaponCartridgePos(int weapon, Matrix4& pos, Vector3& vel) const
 {
     if (weapon >= 0 && weapon < NMagazineSlots())
@@ -2802,29 +2830,9 @@ void EntityAI::FireWeaponEffects(int weapon, const Magazine* magazine, EntityAI*
         _shootTarget = target;
 // perform cartridge effects
 #if 1
-        if (type->_cartridgeType && EnableVisualEffects(SimulateVisibleNear))
+        if (!HoldsCartridge(weapon))
         {
-            Vector3 viewerPos = GScene->GetCamera()->Position();
-
-            SimulationImportance importance = CalculateImportance(&viewerPos, 1);
-            if (importance <= SimulateVisibleNear)
-            {
-                // check current muzzle catridge position / velocity
-                // create a transformation from weapon direction
-                Matrix4 pos;
-                Vector3 vel;
-                if (GetWeaponCartridgePos(weapon, pos, vel))
-                {
-                    pos = Transform() * pos;
-                    vel = Transform().Rotate(vel);
-
-                    Entity* fx = CreateThing(type->_cartridgeType, pos, vel);
-                    if (fx)
-                    {
-                        // any additional processing
-                    }
-                }
-            }
+            ThrowCartridge(weapon, type);
         }
 #endif
     }

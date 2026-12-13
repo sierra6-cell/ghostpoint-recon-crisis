@@ -117,3 +117,29 @@ TEST_CASE("the right hand racks the bolt handle and takes the grip again", "[mag
     CHECK(Pulled(Back) == Approx(Travel));
     CHECK(Pulled(Release + Home) == Approx(0).margin(1e-5));
 }
+
+TEST_CASE("the MP5's cocking handle: drawn back, up into its notch, slapped down", "[magazinegrip][weapon]")
+{
+    using namespace Poseidon::MagazineGripping;
+    for (const float turned : {1.0f, -1.0f}) // (-1: turned half round, as the engine has the animations)
+    {
+        auto v = [&](float x, float y, float z) { return Vector3(x * turned, y, z * turned); };
+        const CockingHandle::Place at{v(-0.109f, 0.072f, -0.027f), v(-0.033f, 0.092f, -0.016f), v(1, 0, 0)};
+        Matrix4 hold = MIdentity;
+        const Vector3 wrist(turned * -0.3f, 0, 0), up(0, 1, 0);
+        CHECK(CockingHandle::Drawn(at, CockingHandle::Pull) == Catch::Approx(0).margin(1e-5));
+        CHECK(CockingHandle::Drawn(at, CockingHandle::Back) == Catch::Approx(0.076f).margin(1e-4));
+        CHECK(CockingHandle::Weight(0) == 0);
+        CHECK(CockingHandle::Weight(CockingHandle::Back) == Catch::Approx(1));
+        CHECK(CockingHandle::Weight(CockingHandle::Time) == Catch::Approx(0).margin(1e-5));
+        // the hand goes back with the handle, then up with it
+        auto draw = [&](float t) { return CockingHandle::Draw(hold, wrist, up, at, t).FastTransform(wrist); };
+        const Vector3 back = draw(CockingHandle::Back) - draw(CockingHandle::Pull);
+        CHECK(back.Distance(v(0.076f, 0, 0)) < 1e-3f);
+        const Vector3 lifted = draw(CockingHandle::Up) - draw(CockingHandle::Back);
+        CHECK(lifted.Y() == Catch::Approx(0.02f).margin(1e-3));
+        // the slap comes down on it, and through
+        auto slap = [&](float t) { return CockingHandle::Slap(hold, wrist, up, hold, at, t).FastTransform(wrist); };
+        CHECK(slap(BoltCatch::Beside).Y() - slap(BoltCatch::Slap + 0.04f).Y() > 0.09f);
+    }
+}

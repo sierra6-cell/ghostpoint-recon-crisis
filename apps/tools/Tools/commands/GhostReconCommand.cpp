@@ -34,6 +34,7 @@
 #include <fstream>
 #include <functional>
 #include <iostream>
+#include <random>
 #include <map>
 #include <optional>
 #include <set>
@@ -5484,7 +5485,7 @@ const BoltHandlePlace BoltHandles[] = {{"ak47", {-0.004f, 0.308f, 0.086f}, {0.02
                                        {"vss", {0.004f, -0.296f, -0.012f}, {0.023f, -0.283f, -0.002f}},
                                        {"m14", {0.0115f, 0.2505f, 0.0915f}, {0.026f, 0.2555f, 0.1025f}},
                                        {"m82", {0.008f, 0.324f, 0.080f}, {0.043f, 0.329f, 0.092f}},
-                                       // (the SVD's is only painted on: where it would be)
+                                       // (where the SVD's is painted on, without its part)
                                        {"svd", {0.009f, -0.195f, -0.001f}, {0.022f, -0.185f, 0.009f}}};
 
 // The faces of `model` inside the box taken out of their objects, into one named
@@ -5548,6 +5549,97 @@ size_t SplitPart(GR::Model& model, const GR::Vec3& lo, const GR::Vec3& hi, const
     return taken;
 }
 
+// The weapons whose bolt is worked by hand (by their .blend): those with a part
+// "Bolt", found as it is read.
+std::set<std::string> GBoltActions;
+
+// A bolt action's part "Bolt" (Yev's M24 and Remington, 12-12): the middle of its
+// front end is the axis it turns on, what is farthest from that its knob. An empty
+// "Bolt_Axis" or "Bolt_Knob" in the .blend is kept instead.
+bool BoltActionPoints(const GR::Model& model, GR::Vec3& axis, GR::Vec3& knob)
+{
+    const auto bolt = std::find_if(model.objects.begin(), model.objects.end(),
+                                   [](const GR::GeometryObject& o) { return Lower(o.name) == "bolt"; });
+    if (bolt == model.objects.end() || bolt->positions.empty())
+    {
+        return false;
+    }
+    auto middle = [&](auto&& taken)
+    {
+        GR::Vec3 lo{1e9f, 1e9f, 1e9f}, hi{-1e9f, -1e9f, -1e9f};
+        for (const auto& p : bolt->positions)
+        {
+            if (taken(p))
+            {
+                lo = {std::min(lo.x, p.x), std::min(lo.y, p.y), std::min(lo.z, p.z)};
+                hi = {std::max(hi.x, p.x), std::max(hi.y, p.y), std::max(hi.z, p.z)};
+            }
+        }
+        return GR::Vec3{(lo.x + hi.x) / 2, (lo.y + hi.y) / 2, (lo.z + hi.z) / 2};
+    };
+    auto given = [&](const char* name, GR::Vec3& at)
+    {
+        for (const auto& p : model.points)
+        {
+            if (Lower(p.name) == name)
+            {
+                at = p.position;
+                return;
+            }
+        }
+    };
+    float front = -1e9f;
+    for (const auto& p : bolt->positions)
+    {
+        front = std::max(front, p.y);
+    }
+    axis = middle([&](const GR::Vec3& p) { return p.y > front - 0.003f; });
+    given("bolt_axis", axis);
+    auto off = [&](const GR::Vec3& p) { return std::hypot(p.x - axis.x, p.z - axis.z); };
+    float far_ = 0;
+    for (const auto& p : bolt->positions)
+    {
+        far_ = std::max(far_, off(p));
+    }
+    knob = middle([&](const GR::Vec3& p) { return off(p) > far_ - 0.018f; });
+    given("bolt_knob", knob);
+    return far_ > 0.03f; // (else a bolt without a handle)
+}
+
+// A cocking handle that locks back (Yev's MP5: its parts "ChargingHandleForward"
+// and "ChargingHandleRear"): the left end of the one, the top of the other.
+std::set<std::string> GCockingHandles;
+bool CockingPoints(const GR::Model& model, GR::Vec3& front, GR::Vec3& rear)
+{
+    auto end = [&](const char* name, bool top, GR::Vec3& at)
+    {
+        const auto part = std::find_if(model.objects.begin(), model.objects.end(),
+                                       [&](const GR::GeometryObject& o) { return Lower(o.name) == name; });
+        if (part == model.objects.end() || part->positions.empty())
+        {
+            return false;
+        }
+        auto out = [&](const GR::Vec3& p) { return top ? p.z : -p.x; };
+        float most = -1e9f;
+        for (const auto& p : part->positions)
+        {
+            most = std::max(most, out(p));
+        }
+        GR::Vec3 lo{1e9f, 1e9f, 1e9f}, hi{-1e9f, -1e9f, -1e9f};
+        for (const auto& p : part->positions)
+        {
+            if (out(p) > most - 0.008f)
+            {
+                lo = {std::min(lo.x, p.x), std::min(lo.y, p.y), std::min(lo.z, p.z)};
+                hi = {std::max(hi.x, p.x), std::max(hi.y, p.y), std::max(hi.z, p.z)};
+            }
+        }
+        at = {(lo.x + hi.x) / 2, (lo.y + hi.y) / 2, (lo.z + hi.z) / 2};
+        return true;
+    };
+    return end("charginghandleforward", false, front) && end("charginghandlerear", true, rear);
+}
+
 // Its bolt catch's or handle's point, and the handle a part of its own that
 // comes back with the hand. A "Bolt_Catch" or "Bolt_Handle_Tip" empty in the
 // .blend is kept instead.
@@ -5565,6 +5657,24 @@ void AddBoltPoints(GR::Model& model, const std::string& source)
         p.name = name, p.position = at;
         model.points.push_back(p);
     };
+    if (GR::Vec3 front, rear; CockingPoints(model, front, rear))
+    {
+        GCockingHandles.insert(source);
+        add("Cocking_Front", front);
+        add("Cocking_Rear", rear);
+        add("Bolt_Catch", rear);
+        std::cout << "  " << source << ": a cocking handle that locks back, forward at (" << front.x << ", " << front.y
+                  << ", " << front.z << "), in its notch at (" << rear.x << ", " << rear.y << ", " << rear.z << ")"
+                  << std::endl;
+    }
+    if (GR::Vec3 axis, knob; BoltActionPoints(model, axis, knob))
+    {
+        GBoltActions.insert(source);
+        add("Bolt_Axis", axis);
+        add("Bolt_Knob", knob);
+        std::cout << "  " << source << ": a bolt action, its axis at (" << axis.x << ", " << axis.y << ", " << axis.z
+                  << "), its knob at (" << knob.x << ", " << knob.y << ", " << knob.z << ")" << std::endl;
+    }
     for (const auto& c : BoltCatches)
     {
         if (source == c.source)
@@ -5576,18 +5686,45 @@ void AddBoltPoints(GR::Model& model, const std::string& source)
     {
         if (source == h.source)
         {
-            const size_t faces = SplitPart(model, h.lo, h.hi, "Bolt_Handle");
-            std::cout << "  " << source << ": bolt handle, " << faces << " faces" << std::endl;
-            float tip = h.hi.x;
-            if (faces > 0)
+            // (Yev's own part, a "Cocking_Handle" or "Bolt_Handle" (12-12); else
+            // taken out of the rifle)
+            auto own = std::find_if(model.objects.begin(), model.objects.end(),
+                                    [](const GR::GeometryObject& o)
+                                    {
+                                        const std::string n = Lower(o.name);
+                                        return n.rfind("cocking", 0) == 0 || n.rfind("bolt_handle", 0) == 0;
+                                    });
+            const bool modelled = own != model.objects.end();
+            if (modelled)
             {
-                tip = h.lo.x;
-                for (const auto& p : model.objects.back().positions)
-                {
-                    tip = std::max(tip, p.x);
-                }
+                own->name = "Bolt_Handle";
             }
-            add("Bolt_Handle_Tip", {tip, (h.lo.y + h.hi.y) / 2, (h.lo.z + h.hi.z) / 2});
+            const size_t faces = modelled ? 0 : SplitPart(model, h.lo, h.hi, "Bolt_Handle");
+            const GR::GeometryObject* handle = modelled ? &*own : faces > 0 ? &model.objects.back() : nullptr;
+            GR::Vec3 tip{h.hi.x, (h.lo.y + h.hi.y) / 2, (h.lo.z + h.hi.z) / 2};
+            if (handle && !handle->positions.empty())
+            {
+                // the middle of its right end (the M14's is the whole operating rod)
+                float right = -1e9f;
+                for (const auto& p : handle->positions)
+                {
+                    right = std::max(right, p.x);
+                }
+                GR::Vec3 lo{1e9f, 1e9f, 1e9f}, hi{-1e9f, -1e9f, -1e9f};
+                for (const auto& p : handle->positions)
+                {
+                    if (p.x > right - 0.004f)
+                    {
+                        lo.y = std::min(lo.y, p.y), hi.y = std::max(hi.y, p.y);
+                        lo.z = std::min(lo.z, p.z), hi.z = std::max(hi.z, p.z);
+                    }
+                }
+                tip = {right, (lo.y + hi.y) / 2, (lo.z + hi.z) / 2};
+            }
+            std::cout << "  " << source << ": bolt handle "
+                      << (modelled ? "its own part" : handle ? "taken out of the rifle" : "not modelled") << ", its tip at ("
+                      << tip.x << ", " << tip.y << ", " << tip.z << ")" << std::endl;
+            add("Bolt_Handle_Tip", tip);
         }
     }
 }
@@ -21333,6 +21470,97 @@ bool WriteBoltSound(const fs::path& cwaDir, const fs::path& work, const fs::path
     return true;
 }
 
+std::vector<float> BoltHomeSound(const fs::path& cwaDir, const fs::path& work, int& rate);
+
+// The MP5's cocking handle drawn back into its notch (the bolt drawn back of
+// WriteBoltRackSound's), and slapped out of it: the flat of the hand, a short dull
+// thump, and the bolt home with it.
+bool WriteCockingSounds(const fs::path& cwaDir, const fs::path& work, const fs::path& drawn, const fs::path& slapped)
+{
+    int rate = 0, stockRate = 0;
+    const std::vector<float> home = BoltHomeSound(cwaDir, work, rate);
+    PboCommand::Extract((cwaDir / "AddOns" / "O_WP.PBO").string(), work.string(), "snip_reload.wav");
+    std::vector<float> stock;
+    for (const auto& e : fs::recursive_directory_iterator(work))
+    {
+        if (e.is_regular_file() && Lower(e.path().filename().string()) == "snip_reload.wav")
+        {
+            stock = ReadMonoWav(e.path(), stockRate);
+        }
+    }
+    if (home.empty() || stockRate <= 0 || stock.size() < static_cast<size_t>(1.4f * stockRate))
+    {
+        std::cerr << "  warning: no sounds for the MP5's cocking handle" << std::endl;
+        return false;
+    }
+    std::vector<float> pull(stock.begin() + static_cast<size_t>(1.09f * stockRate),
+                            stock.begin() + static_cast<size_t>(1.36f * stockRate));
+    float homePeak = 1e-3f, pullPeak = 1e-3f;
+    for (float v : home)
+    {
+        homePeak = std::max(homePeak, std::fabs(v));
+    }
+    for (float v : pull)
+    {
+        pullPeak = std::max(pullPeak, std::fabs(v));
+    }
+    for (size_t i = 0; i < pull.size(); i++)
+    {
+        const float t = static_cast<float>(i) / stockRate, left = static_cast<float>(pull.size() - i) / stockRate;
+        pull[i] *= std::min({1.0f, t / 0.005f, left / 0.05f}) * 0.8f * homePeak / pullPeak;
+    }
+    WriteMonoWav(drawn, stockRate, pull);
+    const size_t after = static_cast<size_t>(0.012f * rate); // (the bolt home just after the hand)
+    std::vector<float> s(after + home.size(), 0.0f);
+    std::mt19937 random(5);
+    std::uniform_real_distribution<float> noise(-1, 1);
+    float low = 0;
+    const float smooth = 1 - std::exp(-2 * 3.14159265f * 900 / rate);
+    for (size_t i = 0; i < s.size(); i++)
+    {
+        const float t = static_cast<float>(i) / rate;
+        low += (noise(random) - low) * smooth;
+        s[i] = std::min(1.0f, t / 0.001f) * std::exp(-t / 0.014f) * low * 1.6f * homePeak;
+        s[i] += i >= after ? home[i - after] : 0.0f;
+        s[i] = std::clamp(s[i], -1.0f, 1.0f);
+    }
+    WriteMonoWav(slapped, rate, s);
+    return true;
+}
+
+// The same bolt in three for a reload: opened, a round pushed in (the click of its
+// handle, short and soft) and closed.
+bool WriteBoltReloadSounds(const fs::path& bolt, const fs::path& folder)
+{
+    int rate = 0;
+    const std::vector<float> all = fs::exists(bolt) ? ReadMonoWav(bolt, rate) : std::vector<float>();
+    struct Cut
+    {
+        const char* name;
+        float from, to, volume;
+    };
+    for (const Cut& c : {Cut{"bolt_open.wav", 0, 0.54f, 1}, Cut{"bolt_round.wav", 0.015f, 0.10f, 0.45f},
+                         Cut{"bolt_close.wav", 0.755f, 1.23f, 1}})
+    {
+        const size_t from = static_cast<size_t>(c.from * rate),
+                     to = std::min(all.size(), static_cast<size_t>(c.to * rate));
+        if (rate <= 0 || from + rate / 20 > to)
+        {
+            std::cerr << "  warning: no bolt sounds for a reload" << std::endl;
+            return false;
+        }
+        std::vector<float> s(all.begin() + from, all.begin() + to);
+        const size_t fade = static_cast<size_t>(0.01f * rate);
+        for (size_t i = 0; i < s.size(); i++)
+        {
+            s[i] *= c.volume * std::min({1.0f, static_cast<float>(i) / fade,
+                                         static_cast<float>(s.size() - 1 - i) / (2 * fade)});
+        }
+        WriteMonoWav(folder / c.name, rate, s);
+    }
+    return true;
+}
+
 // The bolt going home when its catch is struck (the M4's and M16's, empty): the
 // last clack of the stock M16's reload (Sound.pbo's weapons\\m16load.wss, from
 // 2.1 s on), alone.
@@ -26785,6 +27013,30 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
             if (sound)
             {
                 cfg << "\t\tboltCatchSound[]={\"\\gr\\s\\bolt_catch.wav\",0.001,1};\n";
+            }
+        }
+        if (GCockingHandles.count(boltOf))
+        {
+            static const bool sounds = WriteCockingSounds(cwaDir, staging.parent_path() / "stocksounds",
+                                                          staging / "s" / "hk_pull.wav", staging / "s" / "hk_slap.wav");
+            if (sounds)
+            {
+                cfg << "\t\tboltOpenSound[]={\"\\gr\\s\\hk_pull.wav\",0.001,1};\n"
+                    << "\t\tboltCatchSound[]={\"\\gr\\s\\hk_slap.wav\",0.002,1};\n";
+            }
+        }
+        // a bolt action's: worked by hand, its rounds too (no magazine's sound)
+        if (GBoltActions.count(boltOf))
+        {
+            static const bool sounds =
+                WriteBoltSound(cwaDir, staging.parent_path() / "stocksounds", staging / "s" / "bolt.wav") &&
+                WriteBoltReloadSounds(staging / "s" / "bolt.wav", staging / "s");
+            if (sounds)
+            {
+                cfg << "\t\tboltOpenSound[]={\"\\gr\\s\\bolt_open.wav\",0.5,1};\n"
+                    << "\t\tboltRoundSound[]={\"\\gr\\s\\bolt_round.wav\",0.5,1};\n"
+                    << "\t\tboltCloseSound[]={\"\\gr\\s\\bolt_close.wav\",0.5,1};\n"
+                    << "\t\treloadMagazineSound[]={\"\",1,1};\n";
             }
         }
         // a weapon with attachments: its parts, and those its own combination hides

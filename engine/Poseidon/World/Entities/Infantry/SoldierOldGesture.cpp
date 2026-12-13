@@ -346,12 +346,7 @@ float Man::StrikeBoltCatch(float deltaT, float speed)
     _boltCatchTime = was + deltaT - std::max(until, 0.0f);
     if (was < sound && _boltCatchTime >= sound && weapon->_boltCatchSound.name.GetLength() > 0)
     {
-        const SoundPars& pars = weapon->_boltCatchSound;
-        if (IWave* wave = GSoundScene->OpenAndPlayOnce(pars.name, WorldPosition(), Speed(), pars.vol, pars.freq))
-        {
-            GSoundScene->SimulateSpeedOfSound(wave);
-            GSoundScene->AddSound(wave);
-        }
+        PlayBoltSound(weapon->_boltCatchSound);
     }
     const float left = _boltCatchTime - time;
     _boltCatchTime = std::min(_boltCatchTime, time);
@@ -371,8 +366,185 @@ Matrix4 Man::HandOnBoltCatch(const LeftArmRig& arm, const WeaponType* weapon, co
         return grip;
     }
     const Matrix4 on = WeaponOnGun(weapon);
+    if (weapon->_hasCocking)
+    {
+        return MagazineGripping::CockingHandle::Slap(arm.hold, arm.wrist, on.Rotate(VUp), grip,
+                                                     {on.FastTransform(weapon->_cockingFront),
+                                                      on.FastTransform(weapon->_cockingRear),
+                                                      on.Rotate(weapon->_boltHandleBack)},
+                                                     _boltCatchTime);
+    }
     return MagazineGripping::BoltCatch::Hand(arm.hold, arm.wrist, on.Rotate(VUp), grip,
                                              on.FastTransform(weapon->_boltCatch), _boltCatchTime);
+}
+
+const WeaponType* Man::CockingWeapon() const
+{
+    if (_cockTime < 0 || _gestureAction != ManActReloadMagazine || _currentWeapon < 0 ||
+        _currentWeapon >= NMagazineSlots())
+    {
+        return nullptr;
+    }
+    const WeaponType* weapon = GetMagazineSlot(_currentWeapon)._weapon;
+    return weapon && weapon->_model && weapon->_hasCocking ? weapon : nullptr;
+}
+
+bool Man::SimulateCocking(float deltaT)
+{
+    using namespace MagazineGripping;
+    const WeaponType* weapon = CockingWeapon();
+    if (!weapon || _cockTime >= CockingHandle::Time)
+    {
+        return false;
+    }
+    const float was = _cockTime;
+    _cockTime = std::min(was + deltaT, CockingHandle::Time);
+    if (was < CockingHandle::Sound && _cockTime >= CockingHandle::Sound)
+    {
+        PlayBoltSound(weapon->_boltOpenSound);
+    }
+    if (was < CockingHandle::Held && _cockTime >= CockingHandle::Held)
+    {
+        // (the magazine's own sounds: from here on, Man::ReloadMagazine)
+        PlayReloadMagazineSound(_currentWeapon, GetMagazineSlot(_currentWeapon)._muzzle);
+    }
+    return _cockTime < CockingHandle::Held;
+}
+
+void Man::LeftArmCock(Matrix4Array& matrix) const
+{
+    using namespace MagazineGripping;
+    const WeaponType* weapon = CockingWeapon();
+    const LeftArmRig& arm = Type()->_moveType->GetLeftArm();
+    const float weight = weapon ? CockingHandle::Weight(_cockTime) : 0;
+    if (weight <= 0.001f || !arm.valid || Type()->_priWeaponIndex < 0 ||
+        matrix.Size() <= std::max({arm.bicep, arm.forearm, arm.hand, arm.gun}))
+    {
+        return;
+    }
+    const Matrix4 on = WeaponOnGun(weapon);
+    ReachLeftArm(arm, matrix,
+                 matrix[arm.gun] * CockingHandle::Draw(arm.hold, arm.wrist, on.Rotate(VUp),
+                                                       {on.FastTransform(weapon->_cockingFront),
+                                                        on.FastTransform(weapon->_cockingRear),
+                                                        on.Rotate(weapon->_boltHandleBack)},
+                                                       _cockTime),
+                 weight);
+}
+
+void Man::PlayBoltSound(const SoundPars& pars)
+{
+    if (pars.name.GetLength() == 0)
+    {
+        return;
+    }
+    if (IWave* wave = GSoundScene->OpenAndPlayOnce(pars.name, WorldPosition(), Speed(), pars.vol, pars.freq))
+    {
+        GSoundScene->SimulateSpeedOfSound(wave);
+        GSoundScene->AddSound(wave);
+    }
+}
+
+const WeaponType* Man::BoltWeapon() const
+{
+    if (_currentWeapon < 0 || _currentWeapon >= NMagazineSlots())
+    {
+        return nullptr;
+    }
+    const MagazineSlot& slot = GetMagazineSlot(_currentWeapon);
+    const WeaponType* weapon = slot._weapon;
+    return weapon && weapon->_model && weapon->_hasBolt && weapon->_muzzles.Size() > 0 &&
+                   slot._muzzle == weapon->_muzzles[0]
+               ? weapon
+               : nullptr;
+}
+
+bool Man::HoldsCartridge(int weapon) const
+{
+    return weapon == _currentWeapon && BoltWeapon();
+}
+
+bool Man::BoltReloading() const
+{
+    return _gestureAction == ManActReloadMagazine && _gestureContext && _gestureContext->function == MFReload &&
+           BoltWeapon();
+}
+
+BoltAction::Motion Man::BoltNow(const WeaponType* weapon) const
+{
+    if (!weapon || weapon != BoltWeapon() || _isDead)
+    {
+        return {};
+    }
+    if (BoltReloading() && _boltTime < 0)
+    {
+        return BoltAction::Reload(_gestureTime * BoltAction::ReloadTime);
+    }
+    return _boltWeapon == _currentWeapon ? BoltAction::AfterShot(_boltTime) : BoltAction::Motion();
+}
+
+// The bolt worked after a shot. While there are rounds the time is told from the
+// rifle's being ready again (its sound is, too, and a slower man's); then the
+// case out as the bolt comes all the way back, of a reload's too.
+void Man::SimulateBolt(float deltaT)
+{
+    const WeaponType* weapon = BoltWeapon();
+    if (_isDead || !weapon || (_boltWeapon != _currentWeapon && !BoltReloading()))
+    {
+        _boltTime = -1;
+        _boltCase = false;
+        return;
+    }
+    if (_boltTime >= 0)
+    {
+        const Magazine* magazine = GetMagazineSlot(_currentWeapon)._magazine;
+        const bool loaded = magazine && magazine->_ammo > 0;
+        const float was = _boltTime;
+        _boltTime = loaded && magazine->_reload > 0 ? std::max(_boltTime, BoltAction::Cycle - magazine->_reload)
+                                                    : _boltTime + deltaT;
+        // (the last round's: the engine plays no reloadSound then)
+        if (!loaded && GetMagazineSlot(_currentWeapon)._muzzle->_reloadSound.name.GetLength() > 0)
+        {
+            if (was < BoltAction::OpenSound && _boltTime >= BoltAction::OpenSound)
+            {
+                PlayBoltSound(weapon->_boltOpenSound);
+            }
+            if (was < BoltAction::ShotCloseSound && _boltTime >= BoltAction::ShotCloseSound)
+            {
+                PlayBoltSound(weapon->_boltCloseSound);
+            }
+        }
+        if (_boltTime >= BoltAction::Cycle)
+        {
+            _boltTime = -1;
+        }
+    }
+    if (_boltCase && BoltNow(weapon).back > 0.97f)
+    {
+        _boltCase = false;
+        if (const WeaponModeType* mode = GetWeaponMode(_currentWeapon); mode && mode->_ammo)
+        {
+            ThrowCartridge(_currentWeapon, mode->_ammo);
+        }
+    }
+}
+
+void Man::RightArmBolt(Matrix4Array& matrix) const
+{
+    const WeaponType* weapon = BoltWeapon();
+    const LeftArmRig& arm = Type()->_moveType->GetRightArm();
+    const BoltAction::Motion now = BoltNow(weapon);
+    if (now.knob + now.load + now.pouch <= 0 || !arm.valid || Type()->_priWeaponIndex < 0 ||
+        matrix.Size() <= std::max({arm.bicep, arm.forearm, arm.hand, arm.gun}))
+    {
+        return;
+    }
+    const Matrix4 on = matrix[arm.gun] * WeaponOnGun(weapon);
+    const Matrix4 rest = on.InverseGeneral() * matrix[arm.hand];
+    const bool prone = BoltReloading() && _gestureStance == 2;
+    ReachLeftArm(arm, matrix,
+                 on * BoltAction::Hand(rest, {weapon->_boltAxis, weapon->_boltKnob, weapon->_boltHandleBack}, now, prone),
+                 1, prone ? 0 : now.pouch * (2 - now.pouch) * 0.85f + now.load * 0.5f);
 }
 
 float Man::BoltHandlePulled(const WeaponType* weapon) const
@@ -469,7 +641,8 @@ Matrix4 Man::MagazineInHand(const WeaponType* weapon) const
     return MagazineFlipOffset(weapon);
 }
 
-void Man::ReachLeftArm(const LeftArmRig& arm, Matrix4Array& matrix, const Matrix4& hold, float weight) const
+void Man::ReachLeftArm(const LeftArmRig& arm, Matrix4Array& matrix, const Matrix4& hold, float weight,
+                       float sag) const
 {
     const Matrix4 held = matrix[arm.hand];
     Matrix4 hand = held;
@@ -494,6 +667,13 @@ void Man::ReachLeftArm(const LeftArmRig& arm, Matrix4Array& matrix, const Matrix
         side = Vector3(0, -1, 0) + reach * reach.Y(); // (the arm was straight: elbow down)
     }
     side.Normalize();
+    if (sag > 0)
+    {
+        const Vector3 down = Vector3(0, -1, 0) + reach * reach.Y();
+        side = side * (1 - sag) + down * sag;
+        side = side - reach * side.DotProduct(reach);
+        side.Normalize();
+    }
     const float out = std::sqrt(std::max(upper * upper - along * along, 0.0f));
     const Vector3 elbow = shoulder + reach * along + side * out;
 

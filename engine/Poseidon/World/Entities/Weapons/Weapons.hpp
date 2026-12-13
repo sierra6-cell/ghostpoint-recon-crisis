@@ -376,6 +376,17 @@ public:
 	mutable Vector3 _boltHandleTip = VZero, _boltHandleBack = VZero;
 	mutable bool _boltHandleShifted = false;
 	void ShiftBoltHandle(LODShape* shape, int level, float pulled) const;
+	// or a cocking handle that locks back (CockingHandle: the MP5's), slapped to
+	// let the bolt go (its point "bolt_catch" too): "cocking_front", "cocking_rear"
+	mutable bool _hasCocking = false, _cockingDrawn = false;
+	mutable Vector3 _cockingFront = VZero, _cockingRear = VZero;
+	void DrawCocking(LODShape* shape, int level, float drawn) const;
+	// or a bolt action (BoltAction.hpp): the part "bolt", with the points
+	// "bolt_axis" and "bolt_knob"; and its sounds in a reload
+	mutable bool _hasBolt = false, _boltTurned = false;
+	mutable Vector3 _boltAxis = VZero, _boltKnob = VZero;
+	SoundPars _boltOpenSound, _boltCloseSound, _boltRoundSound;
+	void TurnBolt(LODShape* shape, int level, const Matrix4& moved) const;
 	// a launcher carried collapsed until it is first in his hands (Man::LauncherModel)
 	mutable Ref<LODShapeWithShadow> _modelCollapsed;
 	mutable AnimationAnimatedTexture _animFire;
@@ -409,7 +420,7 @@ public:
 	// the second of the pair in the well ("..._position1", "..._position2"):
 	// PartMagazineFirst and PartMagazineSecond, a PartMagazine each, the one shown
 	// as the pair was last turned (magazineFlipped)
-	enum {PartPlain, PartBipodFolded, PartBipodOpen, PartPouch, PartAmmoBox, PartSpareMagazine, PartModeSwitch, PartMagazine, PartVenturiClosed, PartVenturiOpen, PartCasing, PartChargingForward, PartChargingRear, PartMagazineFirst, PartMagazineSecond, PartBoltHandle, PartRound};
+	enum {PartPlain, PartBipodFolded, PartBipodOpen, PartPouch, PartAmmoBox, PartSpareMagazine, PartModeSwitch, PartMagazine, PartVenturiClosed, PartVenturiOpen, PartCasing, PartChargingForward, PartChargingRear, PartMagazineFirst, PartMagazineSecond, PartBoltHandle, PartBolt, PartRound};
 	mutable AutoArray<int> _partKind;
 	// where a magazine is held (model space) and half its thickness there
 	struct MagazineHold {Vector3 spot = VZero; float half = 0.01f;};
@@ -489,6 +500,9 @@ public:
 		// its magazine taken out and put in by his hand (ShiftMagazine): shown all
 		// through the reload but while it is away
 		bool magazineByHand = false, magazineAway = false;
+		// a cocking handle worked by hand, in an empty reload: 1 in its notch, 0
+		// not (-1: one without its points, back all through any reload)
+		int cockingBack = -1;
 		bool magazineFlipped = false; // its double magazine the other way round (the second one in)
 	};
 	// Shows this weapon's parts in its model and hides the others (every LOD).
