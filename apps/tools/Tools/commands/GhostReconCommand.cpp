@@ -5484,7 +5484,7 @@ const BoltHandlePlace BoltHandles[] = {{"ak47", {-0.004f, 0.308f, 0.086f}, {0.02
                                        {"vss", {0.004f, -0.296f, -0.012f}, {0.023f, -0.283f, -0.002f}},
                                        {"m14", {0.0115f, 0.2505f, 0.0915f}, {0.026f, 0.2555f, 0.1025f}},
                                        {"m82", {0.008f, 0.324f, 0.080f}, {0.043f, 0.329f, 0.092f}},
-                                       // (the SVD's is only painted on: where it would be)
+                                       // (where the SVD's is painted on, without its part)
                                        {"svd", {0.009f, -0.195f, -0.001f}, {0.022f, -0.185f, 0.009f}}};
 
 // The faces of `model` inside the box taken out of their objects, into one named
@@ -5576,18 +5576,45 @@ void AddBoltPoints(GR::Model& model, const std::string& source)
     {
         if (source == h.source)
         {
-            const size_t faces = SplitPart(model, h.lo, h.hi, "Bolt_Handle");
-            std::cout << "  " << source << ": bolt handle, " << faces << " faces" << std::endl;
-            float tip = h.hi.x;
-            if (faces > 0)
+            // (Yev's own part, a "Cocking_Handle" or "Bolt_Handle" (12-12); else
+            // taken out of the rifle)
+            auto own = std::find_if(model.objects.begin(), model.objects.end(),
+                                    [](const GR::GeometryObject& o)
+                                    {
+                                        const std::string n = Lower(o.name);
+                                        return n.rfind("cocking", 0) == 0 || n.rfind("bolt_handle", 0) == 0;
+                                    });
+            const bool modelled = own != model.objects.end();
+            if (modelled)
             {
-                tip = h.lo.x;
-                for (const auto& p : model.objects.back().positions)
-                {
-                    tip = std::max(tip, p.x);
-                }
+                own->name = "Bolt_Handle";
             }
-            add("Bolt_Handle_Tip", {tip, (h.lo.y + h.hi.y) / 2, (h.lo.z + h.hi.z) / 2});
+            const size_t faces = modelled ? 0 : SplitPart(model, h.lo, h.hi, "Bolt_Handle");
+            const GR::GeometryObject* handle = modelled ? &*own : faces > 0 ? &model.objects.back() : nullptr;
+            GR::Vec3 tip{h.hi.x, (h.lo.y + h.hi.y) / 2, (h.lo.z + h.hi.z) / 2};
+            if (handle && !handle->positions.empty())
+            {
+                // the middle of its right end (the M14's is the whole operating rod)
+                float right = -1e9f;
+                for (const auto& p : handle->positions)
+                {
+                    right = std::max(right, p.x);
+                }
+                GR::Vec3 lo{1e9f, 1e9f, 1e9f}, hi{-1e9f, -1e9f, -1e9f};
+                for (const auto& p : handle->positions)
+                {
+                    if (p.x > right - 0.004f)
+                    {
+                        lo.y = std::min(lo.y, p.y), hi.y = std::max(hi.y, p.y);
+                        lo.z = std::min(lo.z, p.z), hi.z = std::max(hi.z, p.z);
+                    }
+                }
+                tip = {right, (lo.y + hi.y) / 2, (lo.z + hi.z) / 2};
+            }
+            std::cout << "  " << source << ": bolt handle "
+                      << (modelled ? "its own part" : handle ? "taken out of the rifle" : "not modelled") << ", its tip at ("
+                      << tip.x << ", " << tip.y << ", " << tip.z << ")" << std::endl;
+            add("Bolt_Handle_Tip", tip);
         }
     }
 }
