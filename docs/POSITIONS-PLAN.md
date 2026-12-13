@@ -33,7 +33,8 @@ Groups that stay rigid, whatever the rest of the position does:
    or moved on its own.
 2. Each rigid group is set on the ground at its own height. It must be dry,
    level enough for its kind, and clear of trees, houses and roads.
-3. If a group does not fit, try the next turn (every 15 degrees*), then the next
+3. A group with no room on its spot may stand up to 8 m beside it, for a tree or
+   a wall. If it still does not fit, try the next turn (every 15 degrees*), then the next
    place. A position whose main group (command net, gun or tent) has no room is not
    used there. Only a lone sandbag wall may be left out.
 4. Same campaign, same place: the spot is chosen once, saved, and stays until
