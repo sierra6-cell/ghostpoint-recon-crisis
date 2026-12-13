@@ -2,6 +2,7 @@
 
 #include <Poseidon/Game/Campaign/CampaignModel.hpp>
 #include <Poseidon/Game/Campaign/PositionEffects.hpp>
+#include <Poseidon/Game/Campaign/PositionMissions.hpp>
 #include <Poseidon/Game/Campaign/PositionPlan.hpp>
 
 #include <Poseidon/AI/AI.hpp>
@@ -2189,7 +2190,7 @@ void MarkMission()
 {
     const bool assault = s_mission.type == MissionType::Assault;
     const Site* site = s_state.FindSite(s_mission.siteId);
-    const std::string name = site ? site->name : "the objective";
+    const std::string name = site ? site->name : !s_mission.place.empty() ? s_mission.place : "the objective";
     s_markerSpots.clear();
     // the objective first, where it is; what intel says about its garrison
     // goes in its text rather than in a marker of its own on top of it
@@ -2198,7 +2199,7 @@ void MarkMission()
                             : s_mission.type == MissionType::Hunt ? std::string("The crash site (the crew left it)")
                             : s_mission.type == MissionType::Intercept ? std::string("Enemy recon patrol: last seen")
                             : s_mission.type == MissionType::Saboteurs ? std::string("Saboteurs: dropped near here")
-                            : s_mission.type == MissionType::Raid ? "Objective: raid at " + name
+                            : s_mission.type == MissionType::Raid ? "Objective: raid " + std::string(site ? "at " : "") + name
                             : (defend ? "Objective: hold " : assault ? "Objective: take " : "Objective: recon ") + name;
     if (const Intel* own = s_state.FindIntel(s_mission.targetUnitId))
     {
@@ -4071,7 +4072,7 @@ void ManPosition(const FieldPosition& field, const Position& position, const std
     manned.side = field.side;
     const int unitId = west ? OurGarrison : PositionMenId + field.id;
     // (fighting lately about here: everybody at his post; else by how near the front)
-    const bool wary = DefenceAlert(s_state, field.pos, s_mission.start);
+    const bool wary = field.id == s_mission.positionId && west ? true : DefenceAlert(s_state, field.pos, s_mission.start);
     const Stance stance = PositionStance(s_state, field);
     if (!wary)
     {
@@ -4114,6 +4115,7 @@ void ManPosition(const FieldPosition& field, const Position& position, const std
         {
             Equip(spawned.group, true);
         }
+        spawned.atObjective = !west && field.id == s_mission.positionId;
         manned.men.insert(manned.men.end(), spawned.soldiers.begin(), spawned.soldiers.end());
         return spawned;
     };
@@ -4291,16 +4293,20 @@ void SpawnPositions(int& budget, bool night)
         const bool west = p.side == Side::West;
         const bool line = std::any_of(s_state.units.begin(), s_state.units.end(), [&](const Unit& u)
                                       { return u.kind == UnitKind::DefenceLine && u.strength > 0 && Distance(u.pos, p.pos) < 200; });
-        // (not where the team comes in, nor on top of a defence line or the HQ camp)
-        if (Distance(p.pos, s_mission.centre) > s_mission.boundary + (west ? 150 : 300) || line ||
-            Distance(p.pos, s_mission.insertion) < (west ? 120 : 500) || Distance(p.pos, HqPos(s_state)) < 150)
+        // (not where the team comes in, nor on top of a defence line or the HQ camp;
+        // the one the mission is about always)
+        if (p.id != s_mission.positionId && (Distance(p.pos, s_mission.centre) > s_mission.boundary + (west ? 150 : 300) || line ||
+            Distance(p.pos, s_mission.insertion) < (west ? 120 : 500) || Distance(p.pos, HqPos(s_state)) < 150))
         {
             continue;
         }
         near.push_back(&p);
     }
     std::sort(near.begin(), near.end(), [](const FieldPosition* a, const FieldPosition* b)
-              { return Distance(a->pos, s_mission.centre) < Distance(b->pos, s_mission.centre); });
+              {
+                  const bool first = a->id == s_mission.positionId, second = b->id == s_mission.positionId;
+                  return first != second ? first : Distance(a->pos, s_mission.centre) < Distance(b->pos, s_mission.centre);
+              });
     const IslandGround ground;
     int ours = 0, his = 0;
     for (const FieldPosition* p : near)
@@ -4361,6 +4367,11 @@ std::vector<std::string> PositionsAfterMission()
                     p->known = true;
                 }
             }
+        }
+        // (the mission was about it: PositionMission did the rest)
+        if (m.id == s_mission.positionId)
+        {
+            continue;
         }
         // (the strobe at its entrance: seen by one of his with NVGs, by chance)
         if (FieldPosition* ours = FindFieldPosition(s_state, m.id);
@@ -4929,8 +4940,10 @@ void SpawnDefence(int& budget, bool night)
     {
         return;
     }
-    // its vehicles: trucks for the first groups, armour with them
-    const std::vector<EnemyVehicle> vehicles = CounterattackVehicles(s_state);
+    // its vehicles: trucks for the first groups, armour with them (on a field
+    // position: on foot, and its own men are at their posts)
+    const bool field = s_mission.positionId >= 0;
+    const std::vector<EnemyVehicle> vehicles = field ? std::vector<EnemyVehicle>() : CounterattackVehicles(s_state);
     const int trucks = int(std::count(vehicles.begin(), vehicles.end(), EnemyVehicle::Truck));
     const bool cautious = ArmourCautious(s_state);
     const Pos objective = s_mission.objective;
@@ -4953,7 +4966,10 @@ void SpawnDefence(int& budget, bool night)
                                                    : "; gpcampgroup setGroupId [\"" + callsign + "\", \"GroupColor0\"]"));
         s_spawned.push_back(std::move(men));
     };
-    position(axis, OurGarrison, "", 1, 0.5f);
+    if (!field)
+    {
+        position(axis, OurGarrison, "", 1, 0.5f);
+    }
     const int teams = s_mission.friendlySupport / FireTeam;
     for (int t = 0; t < teams; t++)
     {
@@ -5058,6 +5074,10 @@ Entity* SpawnAsset(const char* cls, Pos p, float degrees); // (below)
 // in from s_mission.insertion).
 void SpawnObjectiveGarrison(int& budget, bool night)
 {
+    if (s_mission.positionId >= 0)
+    {
+        return; // (a field position: SpawnPositions)
+    }
     // his HQ assets at the site (EnemyAssets): the command post Ural set up,
     // the BRM-1K with its radar up and its crew aboard, each where intel puts
     // it (on clear, level ground near there); destroyed, his radio net or his
@@ -5637,9 +5657,16 @@ void BuildMission()
     // crossroads; road patrols from where their road comes nearest the
     // area, walking it between their towns
     int joined = 0; // patrols with the garrison
+    // (the position the mission is about: its men kept back)
+    int kept = 0;
+    if (const FieldPosition* p = FindFieldPosition(s_state, s_mission.positionId); p && p->side == Side::East)
+    {
+        kept = std::min(budget, p->strength);
+        budget -= kept;
+    }
     for (const Unit& u : s_state.units)
     {
-        if (u.side != Side::East || u.strength <= 0 || u.siteId == s_mission.siteId || budget <= 0 ||
+        if (u.side != Side::East || u.strength <= 0 || (u.siteId == s_mission.siteId && s_mission.positionId < 0) || budget <= 0 ||
             u.kind == UnitKind::Counterattack || u.kind == UnitKind::Reserve ||
             std::find(s_mission.stages.begin(), s_mission.stages.end(), u.siteId) != s_mission.stages.end())
         {
@@ -5695,6 +5722,7 @@ void BuildMission()
     }
     // the field positions of both sides in the area
     s_positions.clear();
+    budget += kept;
     if (!s_mission.landing)
     {
         SpawnPositions(budget, night);
@@ -8188,6 +8216,10 @@ void Finish(bool won)
         CloseReport();
     }
     r.friendlyLost = r.friendlyStart - CountAlive(s_team);
+    for (const MannedPosition& m : s_positions)
+    {
+        r.positionLost += m.id == s_mission.positionId ? int(m.men.size()) - CountAlive(m.men) : 0;
+    }
     for (const auto& [id, unit] : s_soldierUnit)
     {
         if (!Alive(unit))
@@ -9638,7 +9670,7 @@ void UpdateDefend(float now)
         }
     }
     const Site* site = s_state.FindSite(s_mission.siteId);
-    const std::string name = site ? site->name : "the site";
+    const std::string name = site ? site->name : !s_mission.place.empty() ? s_mission.place : "the site";
     if (near > 0)
     {
         s_lastAttackerNear = now;
@@ -11727,6 +11759,49 @@ void UpdateRunning()
     if (s_mission.type == MissionType::Saboteurs)
     {
         UpdateSaboteurs(at);
+        return;
+    }
+    // a raid on a field position: at most a quarter of its men left there and the
+    // team in it; a hill outpost is ours then, from the others it is back out
+    if (s_mission.type == MissionType::Raid && s_mission.positionId >= 0)
+    {
+        static bool broken = false;
+        if (s_raidStarted != s_missionStartTime)
+        {
+            s_raidStarted = s_missionStartTime;
+            broken = false;
+        }
+        int men = 0, left = 0;
+        for (const MannedPosition& m : s_positions)
+        {
+            if (m.id == s_mission.positionId)
+            {
+                men += int(m.men.size());
+                for (const auto& man : m.men)
+                {
+                    left += Alive(man) && Distance(ToPos(man->Position()), s_mission.objective) < 200;
+                }
+            }
+        }
+        if (!broken && PositionBroken(men, left) && Distance(at, s_mission.objective) < 120)
+        {
+            broken = true;
+            ObjectiveStatus(0, "DONE");
+            RadioHq("GP_HqGreatWork");
+            LOG_INFO(Mission, "Campaign: the position is broken up ({} of {} left)", left, men);
+            const FieldPosition* p = FindFieldPosition(s_state, s_mission.positionId);
+            if (p && (p->kind == PositionKind::HillOutpost || p->kind == PositionKind::WoodedHill))
+            {
+                Hint("The outpost is taken: the hill is ours.");
+                Finish(true);
+                return;
+            }
+            Hint("The position is broken up. Get back to the insertion point.");
+        }
+        else if (broken && Distance(at, s_mission.insertion) < 75)
+        {
+            Finish(true);
+        }
         return;
     }
     // a raid: its target destroyed, then back out

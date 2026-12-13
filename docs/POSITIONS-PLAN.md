@@ -1,7 +1,7 @@
 # Campaign positions: plan (13 Dec 2026)
 
 From Yev's "Positions Examples" mission (Everon) and the notes of 13 Dec 2026.
-Steps 1 to 5 are coded (see "Order of work"). Distances and numbers marked * are proposals to tune.
+Steps 1 to 6 are coded (see "Order of work"). Distances and numbers marked * are proposals to tune.
 
 ## What Yev's examples hold
 
@@ -236,8 +236,13 @@ Four states, from the distance to the front and the turns since the last attack 
 - **Found by:** recon reports, seeing it in a mission, documents, prisoners,
   high ground we hold, or where a patrol came from. A patrol from a camp
   tells only the nearest town ("a camp somewhere near Morton").
-- Once found: **recon**, **attack** or **raid** it. Ours can be found by the
-  enemy in the same ways, and then be attacked: a **defend** mission.
+- **Recon:** one not found may be suspected (45% a turn*): a recon to somewhere within
+  250 m* of it. Seeing its men finds it.
+- **Raid:** one we know of, up to 3 km* from a site of ours, two on offer at most*, those that hurt him
+  most first. Broken up with a quarter of its men left; then back to the insertion point. A hill outpost
+  is ours at once. If it holds, it moves and has to be found again.
+- **Defend:** he may come for one of ours he knows of (30% a turn*, more on guard), 6 to 16 men* on foot,
+  between his counterattacks on the towns. If we go elsewhere, its men hold alone.
 - **Defended with success:** it moves, as above.
 - **Lost:** its tents, guns and supplies are gone, and what it gave with them
   (overlook: view of the town's roads; outpost: view of the ground round it;

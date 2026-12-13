@@ -1,5 +1,6 @@
 #include <Poseidon/Game/Campaign/CampaignModel.hpp>
 #include <Poseidon/Game/Campaign/PositionEffects.hpp>
+#include <Poseidon/Game/Campaign/PositionMissions.hpp>
 
 #include <algorithm>
 #include <map>
@@ -1113,6 +1114,11 @@ std::vector<MissionOffer> Offers(const CampaignState& state)
         }
         offers.push_back(o);
     }
+    // the field positions: ours he is coming for, his to raid or to find
+    for (MissionOffer& o : PositionOffers(state))
+    {
+        offers.push_back(std::move(o));
+    }
     // his saboteurs put down this turn: stop them
     for (const Intel& i : state.intel)
     {
@@ -1918,7 +1924,7 @@ Orders OrdersFor(const CampaignState& state, const MissionOffer& offer)
 {
     Orders orders;
     const Site* site = state.FindSite(offer.siteId);
-    const std::string name = site ? site->name : "the objective";
+    const std::string name = site ? site->name : !offer.place.empty() ? offer.place : "the objective";
     const Site* capital = Capital(state);
     const Site* base = state.landed ? NearestOwned(state, offer.objective, Side::West) : nullptr;
     const bool assault = offer.type == MissionType::Assault;
@@ -1935,7 +1941,7 @@ Orders OrdersFor(const CampaignState& state, const MissionOffer& offer)
     {
         orders.enemy = "Intel puts " + RangeText(own->low, own->high) + " enemy forming up " +
                        Km(Distance(offer.objective, own->pos)) + " " + Bearing(offer.objective, own->pos) + " of " +
-                       name + " to retake it. Expect them from that way, in more than one group, within minutes.";
+                       name + (offer.positionId >= 0 ? " to take it" : " to retake it") + ". Expect them from that way, in more than one group, within minutes.";
     }
     else if (own)
     {
@@ -2029,8 +2035,10 @@ Orders OrdersFor(const CampaignState& state, const MissionOffer& offer)
     else if (defend)
     {
         orders.mission = "Hold " + name + " against the counterattack, from " + start + ".";
-        orders.intent = "The enemy wants " + name + " back. Break the attack and keep the ground: it is worth more "
-                        "held than retaken.";
+        orders.intent = offer.positionId >= 0
+                            ? "What it does for us round here stops if it is lost. Break the attack."
+                            : "The enemy wants " + name + " back. Break the attack and keep the ground: it is worth more "
+                              "held than retaken.";
     }
     else if (assault)
     {
@@ -2137,6 +2145,21 @@ Orders OrdersFor(const CampaignState& state, const MissionOffer& offer)
     {
         orders.objectives.push_back("Observe the garrison at " + name + " (or find it empty).");
         orders.objectives.push_back("Return to " + insertion + ".");
+    }
+    if (offer.positionId >= 0 && !defend)
+    {
+        const bool raid = offer.type == MissionType::Raid;
+        orders.enemy = offer.brief;
+        orders.mission = (raid ? "Break up " : "Find ") + name + (raid ? " at " : ", from ") + start + ".";
+        orders.intent = raid ? "What it does for the enemy round here stops with it, until he has another."
+                             : "We cannot shell or raid what we have not found. See it, stay unseen, and bring it back.";
+        orders.objectives = {raid ? "Break up " + name + ": at most a quarter of its men left."
+                                  : "Find the enemy position and see its men.",
+                             "Return to " + insertion + " (a hill outpost: hold it instead)."};
+        if (!raid)
+        {
+            orders.objectives[1] = "Return to " + insertion + ".";
+        }
     }
     if (offer.type == MissionType::Saboteurs)
     {
@@ -2915,7 +2938,7 @@ std::vector<std::string> Apply(CampaignState& state, const MissionOffer& offer, 
 {
     std::vector<std::string> lines;
     Site* site = state.FindSite(offer.siteId);
-    const std::string siteName = site ? site->name : "the objective";
+    const std::string siteName = site ? site->name : !offer.place.empty() ? offer.place : "the objective";
     const bool offensive = IsOffensive(offer);
 
     int killed = 0;
@@ -3033,7 +3056,12 @@ std::vector<std::string> Apply(CampaignState& state, const MissionOffer& offer, 
         site->scoutedTurn = state.turn + 1;
     }
 
-    if (offer.type == MissionType::Defend)
+    if (offer.positionId >= 0)
+    {
+        const std::vector<std::string> did = PositionMission(state, offer, result);
+        lines.insert(lines.end(), did.begin(), did.end());
+    }
+    else if (offer.type == MissionType::Defend)
     {
         // its vehicles: lost, damaged, abandoned
         {
@@ -4301,6 +4329,84 @@ int CounterattackForce(const CampaignState& state, const Site& site, int cap, st
     return men;
 }
 
+// His going at a position of ours he knows of (PositionMissions.hpp): not with a
+// counterattack pending, nor leaderless; at least as many men as hold it.
+void PositionMuster(CampaignState& state, std::vector<std::string>& lines)
+{
+    if (PendingCounterattack(state) || EastLeaderless(state))
+    {
+        return;
+    }
+    for (const FieldPosition& p : state.positions)
+    {
+        if (p.side != Side::West || !p.known || p.leaving)
+        {
+            continue;
+        }
+        Site at; // (the position as a site, for who can get there)
+        at.id = -1;
+        at.pos = p.pos;
+        const int cap = std::clamp(p.strength * 3 / 2, PositionAttackMin, PositionAttackMax);
+        std::vector<std::pair<int, int>> taken;
+        const int men = CounterattackForce(state, at, cap, &taken);
+        if (men < std::max(PositionAttackMin, std::min(p.strength, PositionAttackMax)) ||
+            Rand01(state) >= PositionAttackChance + 0.1f * EnemyPosture(state))
+        {
+            continue;
+        }
+        Pos from{};
+        for (const auto& [id, n] : taken)
+        {
+            Unit* g = state.FindUnit(id);
+            g->strength -= n;
+            from.x += g->pos.x * n / men;
+            from.z += g->pos.z * n / men;
+        }
+        Unit& attack = AddUnit(state, Side::East, UnitKind::Counterattack, men, Towards(p.pos, from, CounterattackFormUp), -1);
+        attack.guards = PositionTarget(p.id);
+        const int low = std::max(1, int(men * 0.75f)), high = int(std::ceil(men * 1.25f));
+        Report(state, attack, low, high, 0.7f);
+        lines.push_back("Papa Bear: the enemy is forming up to attack " + PositionPlace(p) + ": " + RangeText(low, high) +
+                        " men.");
+        return; // (one at a time)
+    }
+}
+
+// ... and nobody went to help: its own men against them.
+void PositionAttacked(CampaignState& state, Unit& attack, int id, int lossCost, std::vector<std::string>& lines)
+{
+    const int came = attack.strength;
+    int back = came;
+    if (const FieldPosition* p = FindFieldPosition(state, id); p && p->side == Side::West && p->known)
+    {
+        const std::string place = PositionPlace(*p);
+        const int men = p->strength;
+        // (dug in, behind its guns: worth half as much again when set up)
+        const bool held = Prevails(state, float(men) * (1 + 0.5f * p->ready) * GunsWeigh(state, Side::West, p->pos),
+                                   float(came) * GunsWeigh(state, Side::East, p->pos), true);
+        const int lost = held ? std::min(men - 1, 1 + int(Rand01(state) * men * 0.4f)) : men - men / 3;
+        const int cost = lost * lossCost;
+        state.manpower = std::max(0, state.manpower - cost);
+        back = held ? came / 2 : came - std::min(came - 1, men / 3);
+        lines.push_back("Papa Bear: " + place + (held ? " held against " : " fell to ") + std::to_string(came) + " enemy (" +
+                        std::to_string(men) + " of ours; -" + std::to_string(cost) + " manpower).");
+        if (held)
+        {
+            PositionHeld(state, id, men - lost);
+        }
+        else
+        {
+            const std::vector<std::string> more = PositionLost(state, id, Side::East);
+            lines.insert(lines.end(), more.begin(), more.end());
+        }
+    }
+    if (Unit* refuge = NearestGarrison(state, attack.pos, -1))
+    {
+        refuge->strength += back;
+    }
+    attack.strength = 0;
+}
+
 std::vector<EnemyMove> EnemyMoves(CampaignState& state, const std::vector<int>& actedOn)
 {
     std::vector<EnemyMove> moves;
@@ -4401,6 +4507,11 @@ std::vector<std::string> EnemyTurn(CampaignState& state)
         Unit& attack = state.units[k];
         if (attack.kind != UnitKind::Counterattack || attack.strength <= 0)
         {
+            continue;
+        }
+        if (const int target = TargetPosition(attack); target >= 0)
+        {
+            PositionAttacked(state, attack, target, lossCost, lines);
             continue;
         }
         Site* site = state.FindSite(attack.guards);
@@ -4640,6 +4751,8 @@ std::vector<std::string> EnemyTurn(CampaignState& state)
         const std::vector<std::string> shelled = PositionShelling(state);
         lines.insert(lines.end(), shelled.begin(), shelled.end());
     }
+    // ... or his men
+    PositionMuster(state, lines);
     // (our HQ camp set up again, a turn after it moved)
     state.hqReady = 1;
     // his Scud on our base

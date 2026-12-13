@@ -1,5 +1,6 @@
 #include <catch2/catch_test_macros.hpp>
 #include <Poseidon/Game/Campaign/PositionEffects.hpp>
+#include <Poseidon/Game/Campaign/PositionMissions.hpp>
 #include <Poseidon/Game/Campaign/PositionPlan.hpp>
 
 #include <algorithm>
@@ -610,5 +611,143 @@ TEST_CASE("Position plan: heavy weapons by threat, and by what the side has", "[
         {
             CHECK(Distance(h.at, other.at) >= 3.5f);
         }
+    }
+}
+
+TEST_CASE("Position missions: found, raided, defended", "[campaign][positions]")
+{
+    Island island;
+    int id = -1;
+    auto offer = [](const CampaignState& s, MissionType type, int position)
+    {
+        for (const MissionOffer& o : PositionOffers(s))
+        {
+            if (o.type == type && o.positionId == position)
+            {
+                return o;
+            }
+        }
+        return MissionOffer{};
+    };
+    // one of his close to a site of ours, the only one
+    auto only = [&](PositionKind kind, Side side)
+    {
+        CampaignState s = WarWith(island, kind, side, id);
+        FieldPosition p = *FindFieldPosition(s, id);
+        for (const Site& site : s.sites)
+        {
+            if (site.owner == Side::West)
+            {
+                p.pos = {site.pos.x + 900, site.pos.z};
+            }
+        }
+        s.positions = {p};
+        return s;
+    };
+
+    SECTION("a recon finds it; only then can it be raided")
+    {
+        CampaignState s = only(PositionKind::CommandPost, Side::East);
+        CHECK(offer(s, MissionType::Raid, id).positionId < 0);
+        MissionOffer recon;
+        int suspected = 0;
+        for (int i = 0; i < 40; i++, s.turn++)
+        {
+            const MissionOffer o = offer(s, MissionType::Recon, id);
+            if (o.positionId == id)
+            {
+                recon = o;
+                suspected++;
+                CHECK(Distance(o.objective, s.positions[0].pos) <= PositionRough + 1);
+            }
+        }
+        CHECK(suspected > 5); // (some turns, not all)
+        CHECK(suspected < 35);
+        MissionResult r;
+        PositionMission(s, recon, r);
+        CHECK_FALSE(s.positions[0].known);
+        r.objectiveDone = true;
+        PositionMission(s, recon, r);
+        CHECK(s.positions[0].known);
+        CHECK(offer(s, MissionType::Raid, id).positionId == id);
+        CHECK(offer(s, MissionType::Recon, id).positionId < 0);
+    }
+    SECTION("a raid: destroyed, or held and moving; an outpost changes hands")
+    {
+        CampaignState s = only(PositionKind::CommandPost, Side::East);
+        s.positions[0].known = true;
+        s.positions[0].strength = 12;
+        const MissionOffer raid = offer(s, MissionType::Raid, id);
+        REQUIRE(raid.positionId == id);
+        MissionResult r;
+        r.positionLost = 3;
+        CampaignState held = s;
+        PositionMission(held, raid, r);
+        REQUIRE(held.positions.size() == 1);
+        CHECK(held.positions[0].leaving);
+        CHECK(held.positions[0].strength == 9);
+        r.objectiveDone = true;
+        PositionMission(s, raid, r);
+        CHECK(s.positions.empty());
+
+        CampaignState hill = only(PositionKind::HillOutpost, Side::East);
+        hill.positions[0].known = true;
+        PositionMission(hill, offer(hill, MissionType::Raid, id), r);
+        REQUIRE(hill.positions.size() == 1);
+        CHECK(hill.positions[0].side == Side::West);
+    }
+    SECTION("he comes for one of ours he knows of")
+    {
+        CampaignState s = only(PositionKind::CommandPost, Side::West);
+        for (Unit& u : s.units)
+        {
+            u.startStrength = 15;
+            u.strength = 30;
+        }
+        CampaignState quiet = s;
+        for (int i = 0; i < 10; i++, quiet.turn++)
+        {
+            EnemyTurn(quiet); // (not known: left alone)
+            for (const Unit& u : quiet.units)
+            {
+                CHECK((TargetPosition(u) < 0 || quiet.positions[0].known));
+            }
+        }
+        int came = 0;
+        for (uint32_t seed = 1; seed <= 40; seed++)
+        {
+            CampaignState t = s;
+            t.seed = seed;
+            t.rng = seed * 7919;
+            t.lastCounterattackTurn = t.turn; // (between his counterattacks on the sites)
+            t.positions[0].known = true;
+            EnemyTurn(t);
+            const auto attack = std::find_if(t.units.begin(), t.units.end(), [](const Unit& u) { return TargetPosition(u) >= 0; });
+            if (attack == t.units.end())
+            {
+                continue;
+            }
+            came++;
+            const MissionOffer defend = offer(t, MissionType::Defend, id);
+            REQUIRE(defend.positionId == id);
+            CHECK(defend.targetUnitId == attack->id);
+            MissionResult r;
+            r.objectiveDone = true;
+            CampaignState held = t;
+            PositionMission(held, defend, r);
+            REQUIRE(FindFieldPosition(held, id));
+            CHECK(FindFieldPosition(held, id)->leaving);
+            CHECK(held.FindUnit(defend.targetUnitId)->strength == 0);
+            CampaignState lost = t;
+            PositionMission(lost, defend, MissionResult{});
+            CHECK_FALSE(FindFieldPosition(lost, id));
+            // (nobody went: settled the turn after)
+            t.turn++;
+            EnemyTurn(t);
+            const Unit* after = t.FindUnit(defend.targetUnitId);
+            CHECK((!after || after->strength == 0));
+        }
+        CHECK(came > 2);
+        CHECK(came < 40);
     }
 }

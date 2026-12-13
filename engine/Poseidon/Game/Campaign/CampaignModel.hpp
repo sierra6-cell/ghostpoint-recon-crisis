@@ -277,6 +277,10 @@ struct MissionOffer
     int allotManpower = -1, allotRequisition = -1;
     // a raid's target: one of his HQ assets (Asset::id, EnemyAssets)
     int raidAsset = -1;
+    // a field position's recon, raid or defence (PositionMissions.hpp):
+    // FieldPosition::id, no site; what the texts call it
+    int positionId = -1;
+    std::string place;
     // one of his radar BRM-1Ks in the area (Radar::id, -1: none): the game puts it
     // there with its guards; an assault takes it as a secondary objective when
     // it was reported (radarReported)
@@ -363,6 +367,7 @@ struct MissionResult
     int friendlyLost = 0;
     int supportLost = 0;
     int garrisonLost = 0; // our own base and towns' men lost
+    int positionLost = 0; // the men of the field position the mission was about lost
     int m2Lost = 0;       // the M2 team's men lost
     int minutes = 0; // how long the mission took, insertion to the end
     bool documents = false; // the command post's map table and radio searched
