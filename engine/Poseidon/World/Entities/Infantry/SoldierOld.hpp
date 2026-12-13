@@ -376,6 +376,7 @@ namespace MagFlip
 {
 constexpr float Reach = 0.22f, Down = 0.42f, Swap = 0.58f, In = 0.76f;
 constexpr float Drop = 0.12f; // metres down, clear of the well
+constexpr float Home = 0.95f; // his hand back on the rifle
 // A pair taped one up, one down (the AK's) turned right over instead, held by
 // its middle: further down for it, turning from `TurnFrom`, over at `TurnSwap`
 // (the hand rolls `Roll` radians with it and back, taking it again)
@@ -394,11 +395,15 @@ namespace MagReload
 struct Times
 {
     float grab, away, out, in;
+    float back; // (the hand on the rifle again: what the right one does waits for it; Yev 12-13)
 };
-constexpr Times Of[3] = {{0.24f, 0.40f, 0.45f, 0.61f}, {0.24f, 0.37f, 0.42f, 0.60f}, {0.105f, 0.25f, 0.29f, 0.485f}};
+constexpr Times Of[3] = {
+    {0.24f, 0.40f, 0.45f, 0.61f, 0.73f}, {0.24f, 0.37f, 0.42f, 0.60f, 0.91f}, {0.105f, 0.25f, 0.29f, 0.485f, 0.94f}};
 // the hand led onto the magazine over `Lead` and let go over `Let`; the
 // magazine straight out of the well (and in) over `Straight`, `Drop` metres
 constexpr float Lead = 0.07f, Let = 0.08f, Straight = 0.04f, Drop = 0.09f;
+// one in the pistol grip (the Uzi's): down the length of it before it is clear
+constexpr float GripStraight = 0.07f, GripDrop = 0.16f;
 } // namespace MagReload
 
 // The left arm's bones and joints (the model as made), and how the hand is
@@ -1163,6 +1168,8 @@ class Man : public Person
     void RightArmRack(Matrix4Array& matrix) const;
     float BoltHandlePulled(const WeaponType* weapon) const;
     void LeftArmCock(Matrix4Array& matrix) const;
+    void CantWeapon(Matrix4Array& matrix) const; // (to the left hand, for a handle over the top)
+    void LeftArmShortFront(Matrix4Array& matrix) const; // (a short weapon: ShortFront)
     bool SimulateCocking(float deltaT); // (true while the reload waits)
     const WeaponType* CockingWeapon() const; // the one he reloads so (null: none)
     // a bolt action: his weapon if he has one in his hands and is loading it;

@@ -143,3 +143,24 @@ TEST_CASE("the MP5's cocking handle: drawn back, up into its notch, slapped down
         CHECK(slap(BoltCatch::Beside).Y() - slap(BoltCatch::Slap + 0.04f).Y() > 0.09f);
     }
 }
+
+TEST_CASE("a handle over the top is pulled back and let go, the weapon canted left", "[magazinegrip]")
+{
+    using namespace Poseidon::MagazineGripping;
+    CHECK(OverTop::Pulled(0) == 0);
+    CHECK(std::fabs(OverTop::Pulled(OverTop::Release - 0.001f) - OverTop::Travel) < 1e-4f);
+    CHECK(OverTop::Pulled(OverTop::Time) < 1e-4f);
+
+    // muzzle to -x, so right is back x up = +z
+    const Vector3 back(1, 0, 0), up(0, 1, 0), pivot(0.1f, 0.2f, 0.3f);
+    const Matrix4 roll = OverTop::Roll(back, up, pivot, OverTop::Cant);
+    CHECK(roll.FastTransform(pivot).Distance(pivot) < 1e-5f);
+    const Vector3 top = roll.Rotate(up);
+    CHECK(top.DotProduct(back.CrossProduct(up)) < -0.2f); // to the left
+    CHECK(std::fabs(top.Size() - 1) < 1e-5f);
+
+    // the left hand a short weapon holds further back; not at the pouch
+    const Vector3 rest(ShortFront::RestBack, ShortFront::RestUp, ShortFront::RestRight);
+    CHECK(ShortFront::Weight(rest, back) == 1);
+    CHECK(ShortFront::Weight(rest + Vector3(0.1f, -0.3f, 0), back) == 0);
+}

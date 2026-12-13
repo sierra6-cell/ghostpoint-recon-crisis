@@ -138,7 +138,7 @@ constexpr float Sound = 0.40f;   // (the pull's; the bolt goes home in it at the
 constexpr float Home = 0.04f;    // the bolt forward again, after the release
 constexpr float Travel = 0.09f;  // metres it comes back
 constexpr float Clear = 0.07f;   // metres the hand is out to the side on its way
-constexpr float Until = 0.93f;   // of the gesture: it waits there for him to be done
+constexpr float Until = 0.97f;   // of the gesture: it waits there for him to be done
 constexpr float Fist = 0.128f;   // the middle of the hand on the pistol grip, behind the model's origin
 constexpr float PastTip = 0.010f; // the hand's middle, to the right of the handle's tip
 
@@ -175,4 +175,92 @@ inline Matrix4 Hand(const Matrix4& rest, const Vector3& tip, const Vector3& back
     return hand;
 }
 } // namespace BoltHandle
+
+// A handle pulled over the top of the weapon by the left hand (Yev 12-13: the
+// Uzi's and the 9A-91's), from the new magazine's being in, as the bolt catch's
+// slap: up over the weapon, palm down, the fingers across it and round the
+// handle, back with it, and let go.
+namespace OverTop
+{
+constexpr float Grab = 0.38f, Pull = 0.43f, Back = 0.57f, Release = 0.61f, Time = 0.66f;
+constexpr float Sound = 0.45f;
+constexpr float Travel = 0.07f;
+constexpr float Along = 0.120f, Thick = 0.032f; // the fingers' hold of it, as Grip's
+constexpr float Over = 0.07f, Out = 0.30f;      // metres above it on the way; how far out round the weapon
+
+// the weapon canted to the left for it, its top to the hand (Yev 12-13;
+// radians), by Canted, and back as the hand goes home
+constexpr float Cant = 0.30f, Canted = 0.30f;
+
+// A turn of `angle` about the line along `back` through `pivot`, the top (`up`)
+// to the left.
+inline Matrix4 Roll(const Vector3& back, const Vector3& up, const Vector3& pivot, float angle)
+{
+    const Vector3 b = back.Normalized(), right = b.CrossProduct(up).Normalized(), top = right.CrossProduct(b);
+    const float c = std::cos(angle), s = std::sin(angle);
+    const auto turned = [&](const Vector3& v)
+    {
+        const float r = v.DotProduct(right), u = v.DotProduct(top);
+        return b * v.DotProduct(b) + right * (r * c - u * s) + top * (u * c + r * s);
+    };
+    Matrix4 roll = MIdentity;
+    roll.SetDirectionAside(turned(Vector3(1, 0, 0)));
+    roll.SetDirectionUp(turned(Vector3(0, 1, 0)));
+    roll.SetDirection(turned(Vector3(0, 0, 1)));
+    roll.SetPosition(pivot - turned(pivot));
+    return roll;
+}
+
+inline float Pulled(float since)
+{
+    return since < Release ? Travel * BoltCatch::Smooth(Pull, Back, since)
+                           : Travel * std::clamp(1 - (since - Release) / BoltHandle::Home, 0.0f, 1.0f);
+}
+
+// (`handle`: its middle; `back`: the way back along the bore; as Grip's frame)
+inline Matrix4 Hand(const Matrix4& hold, const Vector3& wrist, const Vector3& up, const Matrix4& grip,
+                    const Vector3& handle, const Vector3& back, float since)
+{
+    const Vector3 right = back.CrossProduct(up);
+    const Vector3 fingers = (right * 0.85f - back * 0.5f - up * 0.12f).Normalized();
+    Vector3 palm = -up;
+    palm = (palm - fingers * palm.DotProduct(fingers)).Normalized();
+    // (the hand's own axes, the way round `hold` has them)
+    const Vector3 aside = fingers * (wrist.X() < 0 ? -1.0f : 1.0f);
+    const float way =
+        hold.DirectionAside().DotProduct(hold.DirectionUp().CrossProduct(hold.Direction())) < 0 ? -1.0f : 1.0f;
+    const float over = BoltCatch::Smooth(0, Grab, since);
+    const Vector3 up1 = (grip.DirectionUp() * (1 - over) - palm * over).Normalized();
+    Vector3 aside1 = grip.DirectionAside() * (1 - over) + aside * over;
+    aside1 = (aside1 - up1 * aside1.DotProduct(up1)).Normalized();
+    Matrix4 hand = hold;
+    hand.SetDirectionAside(aside1);
+    hand.SetDirectionUp(up1);
+    hand.SetDirection(aside1.CrossProduct(up1) * way);
+    hand.SetPosition(Vector3(0, 0, 0));
+    // its hold of the handle, and its wrist at the magazine
+    const Vector3 at = handle + back * (Travel * BoltCatch::Smooth(Pull, Back, since)) +
+                       up * (Over * (1 - BoltCatch::Smooth(0.6f * Grab, Grab, since)));
+    const Vector3 there = at - fingers * Along - palm * Thick;
+    const Vector3 from = grip.FastTransform(wrist);
+    const Vector3 to = from * (1 - over) + there * over - right * (Out * over * (1 - over));
+    hand.SetPosition(to - hand.Rotate(wrist));
+    return hand;
+}
+} // namespace OverTop
+
+// A weapon much shorter in front than a rifle (the Uzi): the left hand as far
+// back along it as `by` (metres) from where the rifles' animations have it,
+// while it is there (its wrist near Rest: back, up and right of the model's
+// origin); not while it is off at the pouch. How much of that:
+namespace ShortFront
+{
+constexpr float RestBack = -0.045f, RestUp = -0.027f, RestRight = -0.079f;
+inline float Weight(const Vector3& wrist, const Vector3& back)
+{
+    const Vector3 up(0, 1, 0), right = back.CrossProduct(up);
+    return 1 - BoltCatch::Smooth(0.10f, 0.20f,
+                                 wrist.Distance(back * RestBack + up * RestUp + right * RestRight));
+}
+} // namespace ShortFront
 } // namespace Poseidon::MagazineGripping
