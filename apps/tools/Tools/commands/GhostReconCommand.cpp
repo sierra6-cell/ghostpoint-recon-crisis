@@ -17078,12 +17078,14 @@ bool BuildCommandTent(const fs::path& data3d)
         geometry.resolution = resolution;
         lods.push_back(geometry);
     }
+    // (its canvas ends 8 cm above the lowest of it, a peg and the chairs' feet: that on the ground)
+    constexpr float Sunk = 0.08f;
     for (MLOD::WriterLod& lod : lods)
     {
         for (auto& p : lod.points)
         {
             p.x -= (lo[0] + hi[0]) / 2;
-            p.y -= lo[1];
+            p.y -= lo[1] + Sunk;
             p.z -= (lo[2] + hi[2]) / 2;
         }
     }
