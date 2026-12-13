@@ -808,6 +808,16 @@ void Soldier::KeyboardPilot(float deltaT, SimulationImportance prec)
         }
     }
 
+    // hurt in the leg: that move's limp (LegWounds)
+    if (Limps())
+    {
+        const MoveId limp = LimpMove(moveWanted);
+        if (limp != MoveIdNone)
+        {
+            moveWanted = limp;
+        }
+    }
+
     // (another weapon taken out or put away as he walks on; Yev 12-12)
     if (_forceMove.id == MoveIdNone && SwitchWeaponWalking(moveWanted))
     {

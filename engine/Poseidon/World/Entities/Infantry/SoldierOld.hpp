@@ -1,6 +1,7 @@
 #pragma once
 
 #include <Poseidon/World/Entities/Infantry/Person.hpp>
+#include <Poseidon/World/Entities/Infantry/LegWounds.hpp>
 #include <Poseidon/World/Entities/Weapons/BoltAction.hpp>
 #include <Poseidon/World/Simulation/Animation/Animation.hpp>
 #include <Poseidon/AI/AI.hpp>
@@ -739,6 +740,7 @@ class Man : public Person
     char _lastBlastFrom = 'f';
     Foundation::Time _lastBlastTime;
     bool _blasted = false;
+    LegWounds::Legs _legs; // how hurt each leg is (the hit zone is both)
     // His death move, fixed when he dies (-1: not yet).
     int _deathMove = -1;
     // the stance he last stood settled in (a change of stance under way: from this)
@@ -1015,6 +1017,10 @@ class Man : public Person
 
     float LandSlope(bool& forceStand) const;
     bool IsAbleToStand() const;
+    // Hurt in the legs so that he limps.
+    bool Limps() const;
+    // The limp for a move on foot (MoveIdNone: none, or no such move).
+    MoveId LimpMove(MoveId move) const;
     bool IsAbleToFire() const override;
 
     float GetHandsHit() const { return GetHit(Type()->_handsHit); }
@@ -1067,6 +1073,9 @@ class Man : public Person
 
     void KilledBy(EntityAI* owner) override;
     void SetDammage(float dammage) override;
+    // (the legs' hits also kept by leg, LegWounds)
+    float DirectLocalHit(int component, float val) override;
+    float LocalHit(Vector3Par pos, float val, float valRange) override;
     void ReactToDammage() override;
 
     float NeedsAmbulance() const override;

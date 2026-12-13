@@ -3753,8 +3753,47 @@ GR::StockAnimation ReadStockAnimation(const fs::path& rtm)
     return out;
 }
 
+// Ghost Recon's wounded walk for a limp state (GRLimp<move>, AddLimpMoves), and
+// how much faster it plays: at its own pace it goes 0.3 to 0.4 m/s, about a crawl's.
+struct LimpAnim
+{
+    const char* bmf;
+    float rate;
+};
+
+LimpAnim LimpAnimation(const std::string& move)
+{
+    const bool run = Contains(move, "Run");
+    const size_t gait = run ? move.find("Run") + 3 : move.find("Walk") + 4;
+    const std::string dir = move.substr(gait);
+    const int way = dir == "B" || dir == "LB" || dir == "RB" ? 1 : dir == "L" ? 2 : dir == "R" ? 3 : 0;
+    static const LimpAnim slow[] = {
+        {"270_tuw_wk_1", 1.3f}, {"262_tuw_wbk_1", 1.5f}, {"261_tuw_sl_1", 1.5f}, {"264_tuw_sr_1", 1.5f}};
+    static const LimpAnim fast[] = {
+        {"271_tuw_wk_2", 1.4f}, {"269_tuw_wbk_2", 1.5f}, {"263_tuw_sl_2", 1.4f}, {"266_tuw_sr_2", 1.4f}};
+    static const LimpAnim crouched[] = {
+        {"332_tcw_wk1", 1.5f}, {"333_tcw_wbk_1", 1.8f}, {"334_tcw_sl_1", 1.8f}, {"335_tcw_sr_1", 1.8f}};
+    return Contains(move, "Crouch") ? crouched[way] : run ? fast[way] : slow[way];
+}
+
 StatePlan PlanState(const std::string& state)
 {
+    // a limp: the move's own weapon and arms on Ghost Recon's wounded walk
+    if (state.rfind("GRLimp", 0) == 0)
+    {
+        const std::string move = state.substr(6);
+        const LimpAnim limp = LimpAnimation(move);
+        StatePlan plan = PlanState(move);
+        if (plan.hands.empty())
+        {
+            plan.hands = "1035_npc_bs_frm"; // the rifle on the back: free arms
+        }
+        plan.legs = limp.bmf;
+        plan.travel = true;
+        plan.rate = limp.rate;
+        plan.rtm = std::string("l_") + std::string(limp.bmf).substr(0, 3) + "_" + plan.rtm;
+        return plan;
+    }
     for (const auto& special : SpecialStates)
     {
         if (state == special.state)
@@ -4877,6 +4916,82 @@ void AddHandGunMoves(std::vector<std::string>& lines)
         }
         lines.insert(lines.begin() + close, extra.begin(), extra.end());
     }
+}
+
+// Limping (Yev 12-13): GRLimp<move> for every walk and run on foot, Ghost
+// Recon's wounded walks (LimpAnimation), in the place of the move itself while
+// the soldier's leg is hurt (LegWounds in the engine, which plays them; without
+// them he crawls, as in the stock game). Each blends with its stance and that
+// stance's other moves. After the hand-gun and launcher moves, which they cover.
+void AddLimpMoves(std::vector<std::string>& lines)
+{
+    std::vector<std::string> states;
+    for (const char* stance : {"Combat", "Crouch", "HandGunStand", "HandGunCrouch", "WeaponStand", "Stand", "Civil"})
+    {
+        std::vector<std::string> moves, all = {stance};
+        size_t open = 0, close = 0;
+        for (const char* gait : {"Walk", "Run", "Sprint"})
+        {
+            for (const char* dir : {"F", "LF", "RF", "L", "R", "LB", "RB", "B"})
+            {
+                const std::string move = std::string(stance) + gait + dir;
+                if (!FindMoveState(lines, move, open, close))
+                {
+                    continue;
+                }
+                all.push_back(move);
+                if (std::string(gait) != "Sprint")
+                {
+                    moves.push_back(move);
+                }
+            }
+        }
+        if (!FindMoveState(lines, stance, open, close) || moves.empty())
+        {
+            throw std::runtime_error(std::string("no moves on foot for ") + stance);
+        }
+        for (const auto& move : moves)
+        {
+            all.push_back("GRLimp" + move);
+        }
+        for (const auto& move : moves)
+        {
+            const std::string name = "GRLimp" + move;
+            std::string with;
+            for (const auto& other : all)
+            {
+                if (other != name)
+                {
+                    with += (with.empty() ? "\"" : ",\"") + other + "\",1";
+                }
+            }
+            states.push_back("\t\tclass " + name + ": " + move);
+            states.push_back("\t\t{");
+            states.push_back("\t\t\tequivalentTo=\"" + name + "\";");
+            states.push_back("\t\t\tconnectAs=\"\";");
+            states.push_back("\t\t\tvariantsAI[]={};");
+            states.push_back("\t\t\tvariantsPlayer[]={};");
+            states.push_back("\t\t\tinterpolateTo[]={};");
+            states.push_back("\t\t\tinterpolateWith[]={" + with + "};");
+            states.push_back("\t\t};");
+        }
+    }
+    // (at the end of the states: after all they derive from)
+    size_t last = 0, open = 0, close = 0;
+    for (const char* stance : {"Combat", "Crouch", "HandGunStand", "HandGunCrouch", "WeaponStand", "Stand", "Civil"})
+    {
+        for (const char* gait : {"Walk", "Run"})
+        {
+            for (const char* dir : {"F", "LF", "RF", "L", "R", "LB", "RB", "B"})
+            {
+                if (FindMoveState(lines, std::string(stance) + gait + dir, open, close))
+                {
+                    last = std::max(last, close);
+                }
+            }
+        }
+    }
+    lines.insert(lines.begin() + last + 1, states.begin(), states.end());
 }
 
 // The launcher standing (WeaponStand): the stock launcher stance (Weapon) is
@@ -30566,6 +30681,7 @@ void SetupMod(CLI::App& gr)
                 AddIdleMoves(lines);
                 AddLeanMoves(lines);
                 AddLauncherMoves(lines);
+                AddLimpMoves(lines);
                 AddDeathMoves(lines);
                 AppendAddonMoves(lines, cwaDir, stagingRoot);
                 std::map<std::string, StatePlan> plans;

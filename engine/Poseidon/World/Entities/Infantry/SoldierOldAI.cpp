@@ -2690,6 +2690,16 @@ void Soldier::AIPilot(float deltaT, SimulationImportance prec)
 
     MoveId moveWanted = map ? map->GetAction(selAction) : GetDefaultMove();
 
+    // hurt in the leg: that move's limp (LegWounds)
+    if (Limps())
+    {
+        const MoveId limp = LimpMove(moveWanted);
+        if (limp != MoveIdNone)
+        {
+            moveWanted = limp;
+        }
+    }
+
     if (_forceMove.id == MoveIdNone && SwitchWeaponWalking(moveWanted))
     {
         moveWanted = _primaryMove.id;

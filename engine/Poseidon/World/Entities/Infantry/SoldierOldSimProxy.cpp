@@ -1459,12 +1459,28 @@ float Man::LandSlope(bool& forceStand) const
 
 bool Man::IsAbleToStand() const
 {
-    if (GetHit(Type()->_legsHit) >= 0.9f)
+    const float legs = GetHitCont(Type()->_legsHit);
+    if (legs < LegWounds::Broken)
     {
-        return false;
+        return true;
     }
-    // check landscape slope
-    return true;
+    // (a leg hurt: he limps, if his moves have limps; both: he crawls)
+    return LegWounds::CanStand(legs, _legs, Type()->GetMoveId("GRLimpCombatWalkF") != MoveIdNone);
+}
+
+bool Man::Limps() const
+{
+    return GetHitCont(Type()->_legsHit) >= LegWounds::LimpFrom;
+}
+
+MoveId Man::LimpMove(MoveId move) const
+{
+    if (move == MoveIdNone)
+    {
+        return MoveIdNone;
+    }
+    const std::string limp = LegWounds::LimpOf(Type()->GetMoveName(move));
+    return limp.empty() ? MoveId(MoveIdNone) : Type()->GetMoveId(RStringB(limp.c_str()));
 }
 
 bool Man::IsAbleToFire() const

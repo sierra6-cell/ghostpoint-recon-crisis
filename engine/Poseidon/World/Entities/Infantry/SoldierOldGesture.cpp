@@ -925,15 +925,22 @@ void Man::ChangeWeaponMoves(MoveId wanted)
     const ActionMap* to = type->GetActionMap(wanted);
     MoveId move = wanted;
     bool walking = false;
+    const bool limps = Limps();
     static const ManAction gaits[] = {ManActWalkF,  ManActWalkLF, ManActWalkRF, ManActWalkL,  ManActWalkR,  ManActWalkLB,
                                       ManActWalkRB, ManActWalkB,  ManActSlowF,  ManActSlowLF, ManActSlowRF, ManActSlowL,
                                       ManActSlowR,  ManActSlowLB, ManActSlowRB, ManActSlowB,  ManActFastF,  ManActFastLF,
                                       ManActFastRF, ManActFastL,  ManActFastR,  ManActFastLB, ManActFastRB, ManActFastB};
     for (ManAction gait : gaits)
     {
-        if (from && to && from->GetAction(gait) == _primaryMove.id && to->GetAction(gait) != MoveIdNone)
+        const MoveId now = from ? from->GetAction(gait) : MoveId(MoveIdNone);
+        const bool limping = limps && now != MoveIdNone && LimpMove(now) == _primaryMove.id;
+        if (from && to && (now == _primaryMove.id || limping) && to->GetAction(gait) != MoveIdNone)
         {
             move = to->GetAction(gait);
+            if (limping && LimpMove(move) != MoveIdNone)
+            {
+                move = LimpMove(move);
+            }
             walking = true;
             break;
         }
