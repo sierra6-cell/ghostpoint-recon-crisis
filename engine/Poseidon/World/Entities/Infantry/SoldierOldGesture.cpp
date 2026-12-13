@@ -5,6 +5,7 @@
 
 #include <Poseidon/World/Entities/Infantry/SoldierOldCommon.hpp>
 #include <Poseidon/World/Entities/Weapons/MagazineGrip.hpp>
+#include <Poseidon/World/Scene/Thing.hpp>
 #include <Poseidon/Foundation/Containers/StaticArray.hpp>
 #include <Poseidon/Foundation/Framework/Log.hpp>
 #include <Poseidon/Foundation/Math/Math3D.hpp>
@@ -184,6 +185,10 @@ const LeftArmRig& MovesType::SolveArm(LeftArmRig& arm, const char* bicep, const 
         if (i == 12)
         {
             arm.hold = pose[arm.gun].InverseGeneral() * pose[arm.hand];
+        }
+        if (i == 0)
+        {
+            arm.rest = pose[arm.gun].InverseGeneral() * pose[arm.hand];
         }
     }
     arm.valid = JointOf(joints[0], arm.shoulder) && JointOf(joints[1], arm.elbow) && JointOf(joints[2], arm.wrist);
@@ -718,6 +723,116 @@ void Man::LeftArmReload(Matrix4Array& matrix) const
         _magazineHeld = matrix[arm.gun].InverseGeneral() * matrix[arm.hand] *
                         MagazineGrip(arm, weapon, hold, VZero).InverseGeneral();
     }
+}
+
+const WeaponType* Man::LauncherHandled() const
+{
+    if (_gestureAction != ManActReloadMagazine || !_gestureContext || _gestureContext->function != MFReload ||
+        _currentWeapon < 0 || _currentWeapon >= NMagazineSlots() || Type()->_priWeaponIndex < 0)
+    {
+        return nullptr;
+    }
+    const MagazineSlot& slot = GetMagazineSlot(_currentWeapon);
+    const WeaponType* weapon = slot._weapon;
+    return weapon && weapon->_model && weapon->_muzzles.Size() > 1 && slot._muzzle != weapon->_muzzles[0] &&
+                   weapon->HasLauncher()
+               ? weapon
+               : nullptr;
+}
+
+LauncherReload::Place Man::LauncherPlace(const WeaponType* weapon) const
+{
+    const Matrix4 on = WeaponOnGun(weapon);
+    return {on.FastTransform(weapon->_launchHold), on.FastTransform(weapon->_launchRound),
+            on.Rotate(weapon->_boltHandleBack).Normalized(), on.Rotate(VUp).Normalized()};
+}
+
+// Over the reload's own animation: the weapon drawn back under his right arm,
+// that hand with it, and the left one at the launcher but while it is at the
+// vest, where the animation has it.
+void Man::LeftArmLaunch(Matrix4Array& matrix) const
+{
+    _launchHeld = MIdentity;
+    const WeaponType* weapon = LauncherHandled();
+    const LeftArmRig& left = Type()->_moveType->GetLeftArm();
+    const LeftArmRig& right = Type()->_moveType->GetRightArm();
+    if (!weapon || !left.valid || !right.valid ||
+        matrix.Size() <= std::max({left.bicep, left.forearm, left.hand, left.gun, right.bicep, right.forearm, right.hand}))
+    {
+        return;
+    }
+    using namespace LauncherReload;
+    const Times& when = Of[std::clamp(_gestureStance, 0, 2)];
+    const float t = _gestureTime;
+    const Place at = LauncherPlace(weapon);
+    const Arm arm{left.rest, left.hold, left.wrist};
+    const Matrix4 gun = matrix[left.gun];
+    const Vector3 shoulder = gun.InverseGeneral().FastTransform(matrix[left.bicep].FastTransform(left.shoulder));
+    const float reach = left.shoulder.Distance(left.elbow) + left.elbow.Distance(left.wrist);
+    const Vector3 drawn = gun.Rotate(Drawn(arm, at, when, shoulder, reach, t));
+    if (drawn.SquareSize() > 1e-8f)
+    {
+        matrix[left.gun].SetPosition(gun.Position() + drawn);
+        Matrix4 hand = matrix[right.hand];
+        hand.SetPosition(hand.Position() + drawn);
+        ReachLeftArm(right, matrix, hand, 1);
+    }
+    const Matrix4 toGun = matrix[left.gun].InverseGeneral();
+    ReachLeftArm(left, matrix, matrix[left.gun] * Hand(arm, at, when, toGun * matrix[left.hand], t), 1);
+    if (t >= when.out && t < when.in)
+    {
+        _launchHeld = toGun * matrix[left.hand] * OnRound(arm, at, 0).InverseGeneral();
+    }
+}
+
+void Man::SimulateLaunch(float was)
+{
+    const WeaponType* weapon = LauncherHandled();
+    if (!weapon)
+    {
+        return;
+    }
+    const LauncherReload::Times& when = LauncherReload::Of[std::clamp(_gestureStance, 0, 2)];
+    auto passed = [&](float at) { return was < at && _gestureTime >= at; };
+    if (passed(when.shut - 0.01f) && weapon->_boltCatchSound.name.GetLength() > 0)
+    {
+        PlayBoltSound(weapon->_boltCatchSound); // (shut, with a click)
+    }
+    // the spent case falls from the breech as the barrel clears it (a round not
+    // fired goes back to the vest)
+    const Magazine* magazine = GetMagazineSlot(_currentWeapon)._magazine;
+    Shape* proxies = _shape->MemoryLevel();
+    if (LauncherReload::CaseOut(when, was) || !LauncherReload::CaseOut(when, _gestureTime) || !weapon->_launchCasing || !magazine || magazine->_ammo > 0 || !proxies ||
+        Type()->_priWeaponIndex >= proxies->NProxies() || !EnableVisualEffects(SimulateVisibleNear))
+    {
+        return;
+    }
+    Matrix4 held = AnimateProxyMatrix(_shape->FindMemoryLevel(), proxies->Proxy(Type()->_priWeaponIndex));
+    held.Orthogonalize();
+    if (weapon->_model->Remarks() & REM_REVERSED)
+    {
+        held = held * Matrix4(MScale, -1, +1, -1);
+    }
+    const Vector3 back = weapon->_boltHandleBack;
+    Matrix4 at;
+    at.SetDirectionAndUp(-back, VUp);
+    at.SetPosition(weapon->_launchRear - back * 0.017f);
+    const Vector3 push = back * 0.15f - VUp * 0.7f + VUp.CrossProduct(back) * (0.2f * GRandGen.RandomValue());
+    CreateThing(weapon->_launchCasing, Transform() * held * at, Speed() + Transform().Rotate(held.Rotate(push)));
+}
+
+void Man::SimulateLaunchSight(float deltaT)
+{
+    constexpr float FlipTime = 0.3f;
+    bool up = false;
+    if (_currentWeapon >= 0 && _currentWeapon < NMagazineSlots())
+    {
+        const MagazineSlot& slot = GetMagazineSlot(_currentWeapon);
+        const WeaponType* weapon = slot._weapon;
+        up = weapon && weapon->_model && weapon->_muzzles.Size() > 1 && slot._muzzle != weapon->_muzzles[0] &&
+             weapon->HasLauncher();
+    }
+    _launchSight = std::clamp(_launchSight + (up ? deltaT : -deltaT) / FlipTime, 0.0f, 1.0f);
 }
 
 Matrix4 Man::MagazineInHand(const WeaponType* weapon) const

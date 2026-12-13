@@ -3,6 +3,7 @@
 #include <Poseidon/World/Entities/Infantry/Person.hpp>
 #include <Poseidon/World/Entities/Infantry/LegWounds.hpp>
 #include <Poseidon/World/Entities/Weapons/BoltAction.hpp>
+#include <Poseidon/World/Entities/Weapons/LauncherReload.hpp>
 #include <Poseidon/World/Simulation/Animation/Animation.hpp>
 #include <Poseidon/AI/AI.hpp>
 #include <Poseidon/World/Entities/Infantry/Head.hpp>
@@ -417,6 +418,7 @@ struct LeftArmRig
     int bicep = -1, forearm = -1, hand = -1, gun = -1;
     Vector3 shoulder, elbow, wrist;
     Matrix4 hold;
+    Matrix4 rest; // (and as it holds the front of the rifle, aiming)
 };
 
 class MovesType : public RefCountWithLinks
@@ -783,6 +785,9 @@ class Man : public Person
     bool _boltCase = false;
     // the magazine as his left hand has it, on the gun's bone (LeftArmReload)
     mutable Matrix4 _magazineHeld = MIdentity;
+    // a launcher's round likewise (LeftArmLaunch), and how far up its sight is
+    mutable Matrix4 _launchHeld = MIdentity;
+    float _launchSight = 0;
     // the move to go to as the gesture ends (binoculars: he walks until they are up)
     MoveId _switchPending = MoveIdNone;
     Ref<ActionContextBase> _gestureContext;
@@ -1191,6 +1196,14 @@ class Man : public Person
     void PlayBoltSound(const SoundPars& pars);
     bool HoldsCartridge(int weapon) const override;
     void LeftArmReload(Matrix4Array& matrix) const;
+    // The launcher under his rifle (LauncherReload.hpp): the weapon whose launcher
+    // he is loading (null: none); his arms and the weapon as he does; its sounds
+    // and spent case as the reload goes from `was` on; and its sight put up or down
+    const WeaponType* LauncherHandled() const;
+    LauncherReload::Place LauncherPlace(const WeaponType* weapon) const;
+    void LeftArmLaunch(Matrix4Array& matrix) const;
+    void SimulateLaunch(float was);
+    void SimulateLaunchSight(float deltaT);
     Matrix4 MagazineInHand(const WeaponType* weapon) const;
     // the weapon model's frame to the gun's bone's
     Matrix4 WeaponOnGun(const WeaponType* weapon) const;
