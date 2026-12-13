@@ -30,9 +30,18 @@ constexpr int PositionGapTurns = 3;
 constexpr float OutpostMoveReach = 2500; // another hill "near"
 constexpr int PatrolCampTurns = 4;       // a patrol camp moves on after these, attacked or not
 
-// How many positions a side can keep up, by the sites and men it has.
+// How threatened the East feels, 0 to 1 (Yev 2026-12-13): its posture
+// (EnemyPosture), the men its garrisons have lost, how near our sites are to
+// its strategic ones, our attacks and what we are massing for one, our patrols
+// seen. The more, the denser its positions: more of them and likelier
+// (within what its men allow), two overlooks at a town by the front, bigger
+// garrisons.
+float EastThreat(const CampaignState& state);
+// How many positions a side can keep up, by the sites and men it has (and the
+// East's threat).
 int PositionLimit(const CampaignState& state, Side side);
 int PositionMen(PositionKind kind); // at full strength
+int PositionMen(const CampaignState& state, Side side, PositionKind kind); // ... as things stand
 
 // Whether it is near the front (its guns and sandbags hidden among bushes).
 bool PositionAtFront(const CampaignState& state, const FieldPosition& position);

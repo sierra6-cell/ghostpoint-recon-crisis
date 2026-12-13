@@ -72,6 +72,15 @@ terrain; the spot that sees most wins.
   - the Russian main camp at their rear.
 - **Resources set how many:** sites and manpower (ours also requisition). Ours at most
   8*, theirs 12*.
+- **The more threatened the enemy feels, the denser his positions.** A threat
+  level from 0 to 1 is worked out every turn from his posture (the three stages
+  of `EnemyPosture`), the men his garrisons have lost, how near our sites are to
+  his strategic ones, our recent attacks and any attack we are massing for, and
+  our patrols he has seen. A higher level means, within what his men allow:
+  - more positions, and new ones sooner;
+  - two overlooks at a town by the front (from 0.5*);
+  - garrisons up to half as big again*;
+  - later, with step 4: static AT and mortars earlier.
 - **Given up** when the front has left it behind. New ones appear a few at a time.
 - **Moves** after an attack it held, or an artillery or Scud strike, both sides
   alike. What the other side knew of it is then worth nothing.
@@ -212,8 +221,10 @@ Four states, from the distance to the front and the turns since the last attack 
 
 1. **Templates and placing.** All kinds in code, both sides, with a test that sets every
    kind on Everon and draws the result on a map picture for Yev to judge. Exe only.
-2. **On the map in missions.** Overlooks, outposts, patrol camps and the forward
-   command post of both sides, with mixed garrisons, AT teams and patrols.
+2. **On the map in missions.** Which positions there are and how they move, the
+   enemy's threat level and density. Overlooks, outposts, patrol camps and the forward
+   command post of both sides, with mixed garrisons, AT teams, patrols, and
+   bushes near the front.
    The main camp, pool and artillery replace today's simple camp.
 3. **What the men do.** The four states, sitting and talking, fires,
    shifts, alarm, strobes.

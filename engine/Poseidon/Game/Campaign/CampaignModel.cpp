@@ -7004,7 +7004,7 @@ std::string Save(const CampaignState& s)
     {
         o << "position " << p.id << " " << int(p.side) << " " << int(p.kind) << " " << p.pos.x << " " << p.pos.z << " "
           << p.turn << " " << p.facing << " " << p.siteId << " " << p.strength << " " << p.sinceTurn << " " << p.hitTurn
-          << " " << p.leaving << " " << p.known << "\n";
+          << " " << p.leaving << " " << p.known << " " << p.watch << "\n";
     }
     for (const PositionGap& g : s.positionGaps)
     {
@@ -7263,7 +7263,7 @@ bool Load(const std::string& text, CampaignState& out)
         {
             FieldPosition p;
             ls >> p.id >> a >> b >> p.pos.x >> p.pos.z >> p.turn >> p.facing >> p.siteId >> p.strength >> p.sinceTurn >>
-                p.hitTurn >> p.leaving >> p.known;
+                p.hitTurn >> p.leaving >> p.known >> p.watch;
             if (ls && a >= 0 && a <= int(Side::East) && b >= 0 && b <= int(PositionKind::PatrolCamp))
             {
                 p.side = Side(a);

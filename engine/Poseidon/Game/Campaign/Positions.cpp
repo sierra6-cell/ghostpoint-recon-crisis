@@ -398,22 +398,26 @@ std::optional<Candidate> Judge(const Ground& ground, const PositionRequest& requ
         case PositionKind::WoodedHill:
         {
             const bool wooded = request.kind == PositionKind::WoodedHill;
-            if (woods != wooded || NearestTown(request, cell) < 400)
+            if (woods != wooded || NearestTown(request, cell) < 300)
             {
                 return std::nullopt;
             }
             const float here = ground.Height(cell);
             float round = 0;
+            // (a summit, or a shoulder or spur: higher ground behind it on
+            // one side only, the rest falling away; Yev 12-13)
+            int higher = 0;
             for (int k = 0; k < 8; k++)
             {
                 const float at150 = ground.Height(Along(cell, k * 45.0f, 150));
-                if (at150 > here + (wooded ? 6 : 2))
+                higher += at150 > here + (wooded ? 6 : 2);
+                if (at150 > here + 25 || higher > 3)
                 {
                     return std::nullopt;
                 }
                 round += ground.Height(Along(cell, k * 45.0f, 400)) / 8;
             }
-            if (here - round < (wooded ? 15 : 25))
+            if (here - round < (wooded ? 7 : 10))
             {
                 return std::nullopt;
             }
@@ -440,15 +444,22 @@ std::optional<Candidate> Judge(const Ground& ground, const PositionRequest& requ
                     seen += dx * dx + dz * dz <= 576 && ground.Dry(q) && Sees(ground, cell, q, wooded ? 15.f : 2.f);
                 }
             }
-            return Candidate{cell, 0, seen / 450.0f + (here - round) / 200 - wantedAt / 4000};
+            return Candidate{cell, 0, seen / 450.0f + (here - round) / 200 - 0.06f * higher - wantedAt / 4000};
         }
         case PositionKind::MainCamp:
         case PositionKind::CommandPost:
         {
             const bool main = request.kind == PositionKind::MainCamp;
             const int round = WoodsRound(ground, cell);
-            if (woods || round < (main ? 2 : 3) || round > 6 || SlopeAt(ground, cell, 45) > (main ? 0.12f : 0.10f) ||
-                NearestTown(request, cell) < (main ? 400 : 600))
+            // (a command post: any edge of the woods, or the open within 125 m
+            // of them, the more they close round it the better; Yev 12-13)
+            bool by = round > 0;
+            for (int k = 0; k < 8 && !by; k++)
+            {
+                by = ground.Woods(Along(cell, k * 45.0f, 125));
+            }
+            if (woods || (main ? round < 2 || round > 6 : !by) || SlopeAt(ground, cell, 45) > (main ? 0.12f : 0.15f) ||
+                NearestTown(request, cell) < (main ? 400 : 350))
             {
                 return std::nullopt;
             }

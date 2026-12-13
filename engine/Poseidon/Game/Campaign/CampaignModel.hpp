@@ -583,6 +583,7 @@ struct FieldPosition
     int hitTurn = -100;  // last attacked, shelled or struck
     bool leaving = false; // it held, and goes elsewhere before the next turn
     bool known = false;   // the other side knows where it is
+    bool watch = false;   // an overlook watching a town of the other side's
 };
 // One destroyed or taken: none of its kind for that site before `until`.
 struct PositionGap

@@ -141,7 +141,7 @@ float ToSegment(Pos p, Pos a, Pos b)
 // as far from the one side's nearest site as from the other's; below: in
 // front of it), the best on the line; none in the rear, far out in front, or
 // right by a site of his.
-constexpr float PatrolDeep = 900, PatrolForward = -700, PatrolFromHis = 800, PatrolReach = 3000;
+constexpr float PatrolDeep = 900, PatrolForward = -700, PatrolFromHis = 800, PatrolReach = 3500;
 
 std::optional<float> PatrolWorth(const CampaignState& state, Side side, Pos p, float slack = 0)
 {
@@ -180,7 +180,8 @@ bool StillWanted(const CampaignState& state, const FieldPosition& p)
     {
         case PositionKind::OverlookForest:
         case PositionKind::OverlookHill:
-            return site && (site->owner == p.side || ours < 3500);
+            // (its town lost, it is gone with it)
+            return site && (p.watch ? ours < 3000 : site->owner == p.side);
         case PositionKind::HillOutpost:
         case PositionKind::WoodedHill:
             return ours <= 3000 && his >= ours * 0.7f;
@@ -203,6 +204,7 @@ struct Wanted
     Side side = Side::East;
     int siteId = -1;
     float chance = 0; // of its being there at all
+    int most = 1;     // how many of them
 };
 
 std::vector<Wanted> WhatTheWarWants(const CampaignState& state, Side side)
@@ -237,6 +239,8 @@ std::vector<Wanted> WhatTheWarWants(const CampaignState& state, Side side)
         w.request.worth = std::move(worth);
         wanted.push_back(std::move(w));
     };
+    const float threat = side == Side::East ? EastThreat(state) : 0;
+    const float likely = side == Side::East ? 0.75f + 0.7f * threat : 1;
     const Site* rear = nullptr;
     float rearFront = -1;
     std::vector<std::pair<float, const Site*>> front;
@@ -262,9 +266,10 @@ std::vector<Wanted> WhatTheWarWants(const CampaignState& state, Side side)
         const bool facing = his < 3500;
         if (IsTown(s))
         {
-            add(PositionKind::OverlookForest, s, 800, (facing ? 0.65f : 0.15f) + (s.features ? 0.15f : 0), nullptr);
+            add(PositionKind::OverlookForest, s, 800, likely * ((facing ? 0.65f : 0.15f) + (s.features ? 0.15f : 0)), nullptr);
+            wanted.back().most = facing && threat >= 0.5f ? 2 : 1;
         }
-        add(PositionKind::HillOutpost, s, 2000, facing ? 0.5f : 0.15f,
+        add(PositionKind::HillOutpost, s, 2000, likely * (facing ? 0.5f : 0.15f),
             [&state, side](Pos p) { return HillWorth(state, side, p); });
     }
     std::stable_sort(front.begin(), front.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
@@ -275,9 +280,9 @@ std::vector<Wanted> WhatTheWarWants(const CampaignState& state, Side side)
     // what belongs to the front as a whole: by its nearest sites
     add(PositionKind::CommandPost, *front[0].second, 3500, 0.8f,
         [&state, side](Pos p) { return InBand(state, side, p, CommandBand); });
-    for (size_t i = 0; i < std::min<size_t>(front.size(), 3); i++)
+    for (size_t i = 0; i < std::min<size_t>(front.size(), side == Side::East ? 4 : 3); i++)
     {
-        add(PositionKind::PatrolCamp, *front[i].second, 2500, side == Side::East ? 0.6f : 0.45f,
+        add(PositionKind::PatrolCamp, *front[i].second, 3500, side == Side::East ? likely * 0.6f : 0.45f,
             [&state, side](Pos p) { return PatrolWorth(state, side, p); });
     }
     if (front[0].first < Far)
@@ -357,6 +362,44 @@ int PositionMen(PositionKind kind)
     return 6;
 }
 
+int PositionMen(const CampaignState& state, Side side, PositionKind kind)
+{
+    return int(PositionMen(kind) * (side == Side::East ? 1 + 0.5f * EastThreat(state) : 1) + 0.5f);
+}
+
+float EastThreat(const CampaignState& state)
+{
+    float threat = 0.175f * float(std::clamp(EnemyPosture(state), 0, 2));
+    // his men lost and not made good
+    int had = 0, has = 0;
+    for (const Unit& u : state.units)
+    {
+        if (u.side == Side::East && u.kind == UnitKind::Infantry)
+        {
+            had += std::max(u.startStrength, u.strength);
+            has += u.strength;
+        }
+    }
+    threat += had ? 0.4f * float(had - has) / float(had) : 0;
+    // our sites by his strategic ones: all of it within 1.5 km, none from 5 km
+    float near = Far;
+    for (const Site& s : state.sites)
+    {
+        if (s.owner == Side::East && (s.features || s.kind == SiteKind::Capital))
+        {
+            near = std::min(near, NearestSite(state, s.pos, Side::West));
+        }
+    }
+    threat += 0.2f * std::clamp((5000 - near) / 3500, 0.0f, 1.0f);
+    // our attacks lately, and one being made ready
+    threat += state.turn - state.westPressure <= 2 || state.turn - state.westProng.lastTurn <= 2 ? 0.15f : 0;
+    threat += state.westProng.staging >= 0 || state.offensive.target >= 0 ? 0.1f : 0;
+    // our patrols seen: on alert now, and by how often it was
+    threat += state.eastAlertUntil >= state.turn ? 0.1f : 0;
+    threat += 0.02f * float(std::min(state.lessons.reconSpotted, 5));
+    return std::clamp(threat, 0.0f, 1.0f);
+}
+
 int PositionLimit(const CampaignState& state, Side side)
 {
     int sites = 0, men = 0;
@@ -373,7 +416,7 @@ int PositionLimit(const CampaignState& state, Side side)
         men += u.side == side ? u.strength : 0;
     }
     return side == Side::West ? std::clamp(1 + sites / 2 + state.manpower / 40 + state.requisition / 400, 1, 8)
-                              : std::clamp(1 + sites / 3 + men / 50, 1, 12);
+                              : std::clamp(int((2 + sites / 2 + men / 40) * (0.5f + 0.9f * EastThreat(state))), 1, 16);
 }
 
 bool PositionAtFront(const CampaignState& state, const FieldPosition& p)
@@ -522,7 +565,7 @@ std::vector<std::string> PositionTurn(CampaignState& state, const Ground& ground
         }
         if (!p.leaving)
         {
-            p.strength = std::min(PositionMen(p.kind), p.strength + 2);
+            p.strength = std::max(p.strength, std::min(PositionMen(state, p.side, p.kind), p.strength + 2));
             continue;
         }
         auto w = std::find_if(wanted.begin(), wanted.end(), [&](const Wanted& o)
@@ -594,8 +637,8 @@ std::vector<std::string> PositionTurn(CampaignState& state, const Ground& ground
     for (const Wanted& w : wanted)
     {
         const PositionKind kind = Family(w.request.kind);
-        const bool there = std::any_of(state.positions.begin(), state.positions.end(), [&](const FieldPosition& p)
-                                       { return p.side == w.side && p.siteId == w.siteId && Family(p.kind) == kind; });
+        const int there = int(std::count_if(state.positions.begin(), state.positions.end(), [&](const FieldPosition& p)
+                                            { return p.side == w.side && p.siteId == w.siteId && Family(p.kind) == kind; }));
         const bool lately = std::any_of(state.positionGaps.begin(), state.positionGaps.end(), [&](const PositionGap& g)
                                         { return g.side == w.side && g.siteId == w.siteId && g.kind == kind; });
         // (one command post, one main camp, one battery a side)
@@ -603,10 +646,12 @@ std::vector<std::string> PositionTurn(CampaignState& state, const Ground& ground
         const bool another = single && std::any_of(state.positions.begin(), state.positions.end(), [&](const FieldPosition& p)
                                                    { return p.side == w.side && p.kind == kind; });
         const float roll = Roll(state, state.turn, w.side, int(kind), w.siteId);
-        const float chance = first ? w.chance : w.chance * 0.4f;
-        if (!there && !lately && !another && roll < chance)
+        const float pace = 0.4f + (w.side == Side::East ? 0.3f * EastThreat(state) : 0);
+        const float chance = first ? w.chance : w.chance * pace;
+        if (there < w.most && !lately && !another && roll < chance)
         {
-            tries.push_back({&w, roll / chance});
+            // (what the front cannot do without goes first)
+            tries.push_back({&w, roll / chance * (kind == PositionKind::CommandPost ? 0.4f : kind == PositionKind::PatrolCamp ? 0.7f : 1)});
         }
     }
     std::stable_sort(tries.begin(), tries.end(), [](const Try& a, const Try& b) { return a.order < b.order; });
@@ -629,8 +674,10 @@ std::vector<std::string> PositionTurn(CampaignState& state, const Ground& ground
             p.id = state.nextId++;
             p.side = t.w->side;
             p.siteId = t.w->siteId;
+            const Site* site = state.FindSite(p.siteId);
+            p.watch = site && site->owner != p.side;
             Set(p, *at, state.turn);
-            p.strength = PositionMen(p.kind);
+            p.strength = PositionMen(state, p.side, p.kind);
             state.positions.push_back(p);
             tell(p, "is set up at " + At(state, p) + ".");
         }

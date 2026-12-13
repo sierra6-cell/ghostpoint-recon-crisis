@@ -272,3 +272,54 @@ TEST_CASE("Position plan: a garrison is a mix, every gun it can man is manned", 
     CHECK(has(post, "SoldierEAT"));
     CHECK(PositionGarrison(Side::East, 1, 4, 6, false).size() == 1);
 }
+
+TEST_CASE("Position plan: the more threatened, the denser his positions", "[campaign][positions]")
+{
+    Island island;
+    CampaignState calm = War(1);
+    CampaignState pressed = calm;
+    pressed.mostTaken = 4;
+    pressed.westPressure = pressed.turn;
+    pressed.offensive.target = 7;
+    pressed.eastAlertUntil = pressed.turn + 2;
+    pressed.lessons.reconSpotted = 3;
+    for (Unit& u : pressed.units)
+    {
+        u.startStrength = u.side == Side::East ? 20 : u.strength;
+    }
+    CHECK(EastThreat(calm) < 0.3f);
+    CHECK(EastThreat(pressed) > EastThreat(calm) + 0.4f);
+    CHECK(EastThreat(pressed) <= 1);
+    CHECK(PositionLimit(pressed, Side::East) > PositionLimit(calm, Side::East));
+    CHECK(PositionLimit(pressed, Side::West) == PositionLimit(calm, Side::West));
+    CHECK(PositionMen(pressed, Side::East, PositionKind::HillOutpost) > PositionMen(calm, Side::East, PositionKind::HillOutpost));
+    int few = 0, many = 0;
+    for (uint32_t seed = 1; seed <= 12; seed++)
+    {
+        for (const bool threat : {false, true})
+        {
+            CampaignState s = threat ? pressed : calm;
+            s.seed = seed;
+            PositionTurn(s, island);
+            (threat ? many : few) += int(std::count_if(s.positions.begin(), s.positions.end(),
+                                                       [](const FieldPosition& p) { return p.side == Side::East; }));
+        }
+    }
+    CHECK(many > few + 12);
+}
+
+TEST_CASE("Position plan: an overlook goes when its town falls", "[campaign][positions]")
+{
+    Island island;
+    for (uint32_t seed = 1; seed <= 10; seed++)
+    {
+        CampaignState s = War(seed);
+        PositionTurn(s, island);
+        s.sites[2].owner = Side::West;
+        s.turn++;
+        PositionTurn(s, island);
+        CHECK(std::none_of(s.positions.begin(), s.positions.end(), [&](const FieldPosition& p)
+                           { return p.side == Side::East && p.siteId == 2 && p.sinceTurn < s.turn &&
+                                    (p.kind == PositionKind::OverlookForest || p.kind == PositionKind::OverlookHill); }));
+    }
+}
