@@ -654,7 +654,11 @@ bool Man::ReloadMagazine(int slotIndex, int iMagazine)
             reloadOk = unit->GetPerson()->PlayAction(magazine->_type->_reloadAction, context);
             if (reloadOk)
             {
-                PlayReloadMagazineSound(slotIndex, muzzle);
+                // (an empty MP5's: once its handle is back, SimulateCocking)
+                if (!CockingWeapon())
+                {
+                    PlayReloadMagazineSound(slotIndex, muzzle);
+                }
                 ret = true;
             }
         }

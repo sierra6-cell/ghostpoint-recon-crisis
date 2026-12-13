@@ -1270,6 +1270,12 @@ void Soldier::FireWeaponEffects(int weapon, const Magazine* magazine, EntityAI* 
             _mGunFireWeapon = slot._weapon;
             _lastBulletWeapon = slot._weapon;
             _lastBulletTime = Glob.uiTime;
+            if (weapon == _currentWeapon && BoltWeapon())
+            {
+                _boltTime = 0;
+                _boltWeapon = weapon;
+                _boltCase = true;
+            }
             // a suppressor: no flash (its light neither), a wisp of smoke
             const bool suppressed = slot._weapon && slot._weapon->_suppressed;
             _mGunClouds.Start(EffectTuning::GunSmokeTime * (suppressed ? EffectTuning::SuppressedSmoke : 1.0f));

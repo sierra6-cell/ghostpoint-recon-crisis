@@ -78,6 +78,12 @@ WeaponType::PartState Man::PartStateOf(const WeaponType* weapon) const
                 state.magazineAway = _gestureTime >= at.away && _gestureTime < at.out;
                 state.magazineFlipped = state.magazineFlipped && _gestureTime < at.away;
             }
+            // (an empty MP5's handle: up in its notch until it is slapped)
+            if (CockingWeapon() == weapon)
+            {
+                using namespace MagazineGripping;
+                state.cockingBack = _cockTime >= CockingHandle::Swap && _boltCatchTime < BoltCatch::Slap;
+            }
         }
         // another weapon's magazine in it (the weapon's own is its muzzle's first)
         state.foreignMagazine = slot._magazine && slot._muzzle->_magazines.Size() > 0 &&
@@ -582,6 +588,23 @@ void Man::DrawProxies(int level, ClipFlags clipFlags, const Matrix4& transform, 
             weapon->ShiftMagazine(pshape, pLevel, MagazineInHand(weapon));
             // (its bolt handle in his right one)
             weapon->ShiftBoltHandle(pshape, pLevel, BoltHandlePulled(weapon));
+            if (weapon->_hasCocking)
+            {
+                using namespace MagazineGripping;
+                const bool drawn = CockingWeapon() == weapon && _cockTime < CockingHandle::Swap;
+                weapon->DrawCocking(pshape, pLevel,
+                                    drawn ? CockingHandle::Drawn({weapon->_cockingFront, weapon->_cockingRear,
+                                                                  weapon->_boltHandleBack},
+                                                                 _cockTime)
+                                          : 0);
+            }
+            // (or its bolt worked)
+            if (weapon->_hasBolt)
+            {
+                weapon->TurnBolt(pshape, pLevel,
+                                 BoltAction::Bolt({weapon->_boltAxis, weapon->_boltKnob, weapon->_boltHandleBack},
+                                                  BoltNow(weapon)));
+            }
             // (and a belt pulled into it)
             weapon->ShiftBelt(pshape, pLevel, sinceShot);
         }
@@ -1963,6 +1986,13 @@ bool Man::StartGesture(int action, int stance, ActionContextBase* context)
     _boltCatchTime =
         action == ManActReloadMagazine && context && context->function == MFReload && BoltHeldBack(_currentWeapon) ? 0.0f
                                                                                                                   : -1.0f;
+    _cockTime = _boltCatchTime >= 0 && GetMagazineSlot(_currentWeapon)._weapon->_hasCocking ? 0.0f : -1.0f;
+    // (a bolt action's, right after a shot: on from the bolt as it is)
+    if (BoltReloading() && _boltTime >= 0 && _boltTime < BoltAction::Join)
+    {
+        _gestureTime = _boltTime / BoltAction::ReloadTime;
+        _boltTime = -1;
+    }
     LOG_DEBUG(Physics, "{}: gesture {} (stance {}) over {}", (const char*)GetDebugName(), action, stance,
               (const char*)Type()->GetMoveName(_primaryMove.id));
     return true;
@@ -1980,9 +2010,45 @@ void Man::SimulateGesture(float deltaT)
     }
     // (a reload with a crew-served weapon's assistant beside him: faster)
     const bool reload = _gestureContext && _gestureContext->function == MFReload;
+    if (SimulateCocking(deltaT))
+    {
+        return;
+    }
     const float speed = gesture->Speed(_gestureStance);
     const float faster = reload ? CrewServed::ReloadSpeed(this) : 1.0f;
-    _gestureTime += StrikeBoltCatch(deltaT, speed * faster) * speed * faster;
+    if (BoltReloading())
+    {
+        // (its own length in every stance; the bolt still being worked after a
+        // shot: closed first)
+        if (_boltTime >= 0)
+        {
+            return;
+        }
+        using namespace BoltAction;
+        const float was = _gestureTime * ReloadTime, now = was + deltaT * faster;
+        _gestureTime = now / ReloadTime;
+        const WeaponType* weapon = BoltWeapon();
+        auto passed = [&](float at) { return was < at && now >= at; };
+        if (passed(OpenSound))
+        {
+            PlayBoltSound(weapon->_boltOpenSound);
+        }
+        for (int i = 0; i < Rounds; i++)
+        {
+            if (passed(FirstRound + (i + 0.4f) * RoundTime))
+            {
+                PlayBoltSound(weapon->_boltRoundSound);
+            }
+        }
+        if (passed(CloseSound))
+        {
+            PlayBoltSound(weapon->_boltCloseSound);
+        }
+    }
+    else
+    {
+        _gestureTime += StrikeBoltCatch(deltaT, speed * faster) * speed * faster;
+    }
     _gestureElapsed += deltaT;
     // the binoculars nearly up: into their own moves, under the end of it
     if (_switchPending != MoveIdNone && (1 - _gestureTime) / speed <= gesture->blendOut + 0.1f)
@@ -2037,6 +2103,13 @@ void Man::PrepareMoveMatrices(Matrix4Array& matrix) const
     }
 
     const GestureInfo* gesture = ActiveGesture();
+    // a bolt worked, after a shot or to load it: the right arm alone, the rifle
+    // held as it is in the left hand
+    if (matrix.Size() > 0 && (!gesture || BoltReloading()) && BoltWeapon() && IsPrimaryWeaponInMove())
+    {
+        RightArmBolt(matrix);
+        return;
+    }
     if (!gesture || matrix.Size() == 0)
     {
         return;
@@ -2051,6 +2124,7 @@ void Man::PrepareMoveMatrices(Matrix4Array& matrix) const
     AnimationRT* anim = gesture->anim[_gestureStance];
     if (weight <= 0.001f || !anim)
     {
+        LeftArmCock(matrix);
         return;
     }
     MATRIX_4_ARRAY(layer, 128);
@@ -2080,6 +2154,7 @@ void Man::PrepareMoveMatrices(Matrix4Array& matrix) const
     {
         LeftArmReload(matrix);
         RightArmRack(matrix);
+        LeftArmCock(matrix);
     }
 }
 

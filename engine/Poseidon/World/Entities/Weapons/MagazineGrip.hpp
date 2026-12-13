@@ -73,6 +73,60 @@ inline Matrix4 Hand(const Matrix4& hold, const Vector3& wrist, const Vector3& up
 }
 } // namespace BoltCatch
 
+// The MP5's cocking handle, its magazine empty (Yev 12-13): before the old one
+// comes out the left hand draws the handle back and turns it up into its notch;
+// the new one in, it slaps it down out of there and the bolt goes home (the HK
+// slap, in BoltCatch's time). Seconds from the reload's start until the hand has
+// the handle, has it back, has it up in the notch (shown there from Swap on),
+// and is back; the rest of the reload waits until Held.
+namespace CockingHandle
+{
+constexpr float Grab = 0.30f, Pull = 0.34f, Back = 0.52f, Swap = 0.59f, Up = 0.66f, Held = 0.70f, Time = 0.95f;
+constexpr float Sound = 0.36f;
+// the fingers' hold of it, as Grip's
+constexpr float Along = 0.115f, Thick = 0.042f;
+// the slap: the hand's lower edge comes down on it from Rise over it, Low past it
+constexpr float SlapAlong = 0.105f, SlapThick = 0.030f, Edge = 0.040f, Rise = 0.09f, Low = 0.03f, Out = 0.042f;
+
+struct Place
+{
+    Vector3 front, rear, back; // the handle forward and in its notch; the way back along the bore
+};
+
+// How far back it is (metres), still turned down.
+inline float Drawn(const Place& at, float since)
+{
+    return (at.rear - at.front).DotProduct(at.back) * BoltCatch::Smooth(Pull, Back, since);
+}
+
+inline float Weight(float since)
+{
+    return BoltCatch::Smooth(0, Grab, since) * (1 - BoltCatch::Smooth(Held, Time, since));
+}
+
+inline Matrix4 Draw(const Matrix4& hold, const Vector3& wrist, const Vector3& up, const Place& at, float since)
+{
+    const float lift = BoltCatch::Smooth(Back, Up, since), there = Weight(since);
+    const Vector3 drawn = at.front + at.back * Drawn(at, since);
+    const Vector3 left = up.CrossProduct(at.back);
+    const Vector3 to = drawn * (1 - lift) + at.rear * lift + left * (0.16f * there * (1 - there));
+    return Grip(hold, wrist, up, to, 0, Along, Thick);
+}
+
+inline Matrix4 Slap(const Matrix4& hold, const Vector3& wrist, const Vector3& up, const Matrix4& grip, const Place& at,
+                    float since)
+{
+    using namespace BoltCatch;
+    const Vector3 left = up.CrossProduct(at.back);
+    const float over = Smooth(0, Beside, since), down = Smooth(Beside, BoltCatch::Slap + 0.04f, since);
+    const Vector3 to = at.rear + left * Out + up * (Edge + Rise * (1 - down) - Low * down);
+    Matrix4 hand = Grip(hold, wrist, up, to, 0, SlapAlong, SlapThick);
+    // (out round the magazine and the receiver on its way up)
+    hand.SetPosition(grip.Position() * (1 - over) + hand.Position() * over + left * (0.2f * over * (1 - over)));
+    return hand;
+}
+} // namespace CockingHandle
+
 // The bolt racked by its handle after an empty magazine's change (Yev 12-12: the
 // Kalashnikovs', SVD's, VSS's, M82's and M14's): seconds from the new magazine's
 // being in until the right hand has the handle, begins to pull, has it back, lets

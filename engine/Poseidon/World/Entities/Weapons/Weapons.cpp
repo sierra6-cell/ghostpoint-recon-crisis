@@ -777,18 +777,33 @@ void WeaponType::InitShape() const
             _model->CalculateMinMax();
             _hasBoltCatch = _model->MemoryPointExists("bolt_catch");
             _boltCatch = _hasBoltCatch ? Vector3(_model->MemoryPoint("bolt_catch")) : VZero;
-            _hasBoltHandle = false;
-            if (Shape* mem = _model->MemoryLevel(); mem && mem->PointIndex("bolt_handle_tip") >= 0 &&
-                                                    mem->PointIndex("usti hlavne") >= 0 &&
+            _hasBoltHandle = _hasBolt = _hasCocking = false;
+            if (Shape* mem = _model->MemoryLevel(); mem && mem->PointIndex("usti hlavne") >= 0 &&
                                                     mem->PointIndex("konec hlavne") >= 0)
             {
                 Vector3 back = mem->NamedPosition("konec hlavne") - mem->NamedPosition("usti hlavne");
                 back = Vector3(back.X(), 0, back.Z());
                 if (back.SquareSize() > 1e-6f)
                 {
-                    _hasBoltHandle = true;
-                    _boltHandleTip = mem->NamedPosition("bolt_handle_tip");
                     _boltHandleBack = back.Normalized();
+                    _hasBoltHandle = mem->PointIndex("bolt_handle_tip") >= 0;
+                    if (_hasBoltHandle)
+                    {
+                        _boltHandleTip = mem->NamedPosition("bolt_handle_tip");
+                    }
+                    _hasCocking = mem->PointIndex("cocking_front") >= 0 && mem->PointIndex("cocking_rear") >= 0 &&
+                                  mem->PointIndex("bolt_catch") >= 0;
+                    if (_hasCocking)
+                    {
+                        _cockingFront = mem->NamedPosition("cocking_front");
+                        _cockingRear = mem->NamedPosition("cocking_rear");
+                    }
+                    _hasBolt = mem->PointIndex("bolt_axis") >= 0 && mem->PointIndex("bolt_knob") >= 0;
+                    if (_hasBolt)
+                    {
+                        _boltAxis = mem->NamedPosition("bolt_axis");
+                        _boltKnob = mem->NamedPosition("bolt_knob");
+                    }
                 }
             }
             _animFire.Init(_model, "zasleh", nullptr);
@@ -882,6 +897,10 @@ void WeaponType::InitShape() const
                     {
                         _partKind[i] = PartModeSwitch;
                         _partMode[i] = RString(s + 11);
+                    }
+                    else if (strcmp(s, "bolt") == 0)
+                    {
+                        _partKind[i] = PartBolt;
                     }
                     else if (strcmp(s, "bolt_handle") == 0)
                     {
@@ -1186,8 +1205,8 @@ void WeaponType::ShowParts(const PartState& state) const
                               magazineOut) ||
                              (kind == PartMagazineFirst && state.magazineFlipped) ||
                              (kind == PartMagazineSecond && !state.magazineFlipped) ||
-                             (kind == PartChargingForward && state.reloading) ||
-                             (kind == PartChargingRear && !state.reloading) ||
+                             (kind == PartChargingForward && (state.cockingBack >= 0 ? state.cockingBack > 0 : state.reloading)) ||
+                             (kind == PartChargingRear && (state.cockingBack >= 0 ? state.cockingBack == 0 : !state.reloading)) ||
                              (kind == PartModeSwitch && state.mode.GetLength() > 0 && stricmp(state.mode, _partMode[i]) != 0) ||
                              (kind > PartRound && (state.foreignMagazine || (state.ammo >= 0 && state.ammo < kind - PartRound)));
             if (_loadSequence)
@@ -1292,6 +1311,40 @@ void WeaponType::ShiftBoltHandle(LODShape* shape, int level, float pulled) const
         {
             Matrix4 moved = MIdentity;
             moved.SetPosition(_boltHandleBack * pulled);
+            _parts[i].Transform(shape, moved, level);
+        }
+    }
+}
+
+void WeaponType::DrawCocking(LODShape* shape, int level, float drawn) const
+{
+    if (drawn <= 0 && !_cockingDrawn)
+    {
+        return;
+    }
+    _cockingDrawn = true; // (as the magazine's)
+    const Matrix4 moved(MTranslation, _boltHandleBack * drawn);
+    for (int i = 0; i < _parts.Size(); i++)
+    {
+        if (_partKind[i] == PartChargingForward && _parts[i].GetSelection(level) >= 0)
+        {
+            _parts[i].Transform(shape, moved, level);
+        }
+    }
+}
+
+void WeaponType::TurnBolt(LODShape* shape, int level, const Matrix4& moved) const
+{
+    const bool turned = moved.Position().SquareSize() > 0 || moved.DirectionUp().Distance2(VUp) > 1e-8f;
+    if (!turned && !_boltTurned)
+    {
+        return;
+    }
+    _boltTurned = true; // (as the magazine's)
+    for (int i = 0; i < _parts.Size(); i++)
+    {
+        if (_partKind[i] == PartBolt && _parts[i].GetSelection(level) >= 0)
+        {
             _parts[i].Transform(shape, moved, level);
         }
     }
@@ -1511,6 +1564,14 @@ void WeaponType::Init(const char* name)
     if (const ParamEntry* sound = cls.FindEntry("boltCatchSound"))
     {
         GetValue(_boltCatchSound, *sound);
+    }
+    for (auto [name, pars] : {std::pair{"boltOpenSound", &_boltOpenSound}, std::pair{"boltCloseSound", &_boltCloseSound},
+                              std::pair{"boltRoundSound", &_boltRoundSound}})
+    {
+        if (const ParamEntry* sound = cls.FindEntry(name))
+        {
+            GetValue(*pars, *sound);
+        }
     }
     entry = cls.FindEntry("laser");
     _laser = entry && static_cast<int>(*entry) != 0;

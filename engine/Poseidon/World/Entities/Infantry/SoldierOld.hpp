@@ -1,6 +1,7 @@
 #pragma once
 
 #include <Poseidon/World/Entities/Infantry/Person.hpp>
+#include <Poseidon/World/Entities/Weapons/BoltAction.hpp>
 #include <Poseidon/World/Simulation/Animation/Animation.hpp>
 #include <Poseidon/AI/AI.hpp>
 #include <Poseidon/World/Entities/Infantry/Head.hpp>
@@ -765,6 +766,14 @@ class Man : public Person
     // the bolt catch to strike once the new magazine is in (the old one was
     // empty): seconds since it is in, 0 until then; below 0: not this time
     float _boltCatchTime = -1;
+    // an empty MP5's cocking handle drawn back first: seconds of it (below 0:
+    // not; CockingHandle), the rest of the reload waiting
+    float _cockTime = -1;
+    // a bolt action worked after a shot: seconds of it (BoltAction::AfterShot; below
+    // 0: not), with which weapon, and whether the spent case is still in it
+    float _boltTime = -1;
+    int _boltWeapon = -1;
+    bool _boltCase = false;
     // the magazine as his left hand has it, on the gun's bone (LeftArmReload)
     mutable Matrix4 _magazineHeld = MIdentity;
     // the move to go to as the gesture ends (binoculars: he walks until they are up)
@@ -1153,6 +1162,18 @@ class Man : public Person
     // or racked by its handle with the right hand; how far back that is
     void RightArmRack(Matrix4Array& matrix) const;
     float BoltHandlePulled(const WeaponType* weapon) const;
+    void LeftArmCock(Matrix4Array& matrix) const;
+    bool SimulateCocking(float deltaT); // (true while the reload waits)
+    const WeaponType* CockingWeapon() const; // the one he reloads so (null: none)
+    // a bolt action: his weapon if he has one in his hands and is loading it;
+    // the bolt and his hand now; and it all going on
+    const WeaponType* BoltWeapon() const;
+    bool BoltReloading() const;
+    BoltAction::Motion BoltNow(const WeaponType* weapon) const;
+    void RightArmBolt(Matrix4Array& matrix) const;
+    void SimulateBolt(float deltaT);
+    void PlayBoltSound(const SoundPars& pars);
+    bool HoldsCartridge(int weapon) const override;
     void LeftArmReload(Matrix4Array& matrix) const;
     Matrix4 MagazineInHand(const WeaponType* weapon) const;
     // the weapon model's frame to the gun's bone's
@@ -1161,7 +1182,8 @@ class Man : public Person
     Matrix4 MagazineGrip(const LeftArmRig& arm, const WeaponType* weapon, const WeaponType::MagazineHold& hold,
                          const Vector3& moved) const;
     // the hand brought `weight` of the way to `hold`, the arm bent to it
-    void ReachLeftArm(const LeftArmRig& arm, Matrix4Array& matrix, const Matrix4& hold, float weight) const;
+    // (`sag`: how far the elbow hangs down instead of staying out as it is, 0..1)
+    void ReachLeftArm(const LeftArmRig& arm, Matrix4Array& matrix, const Matrix4& hold, float weight, float sag = 0) const;
     void SimulateGesture(float deltaT);
     const GestureInfo* ActiveGesture() const;
     // Bone matrices of the current move (primary/secondary blend) with the
