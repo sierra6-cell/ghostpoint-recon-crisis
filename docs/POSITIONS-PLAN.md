@@ -49,7 +49,7 @@ Groups that stay rigid, whatever the rest of the position does:
 | Overlook, forest | Forest edge that faces the town, 200 to 600 m* from it, one for each road in or out that can be seen from there |
 | Overlook, hill | On the slope facing the town, just before it gets too steep (the last point with slope under 12 degrees*), with the widest view |
 | Strategic hilltop outpost | A hilltop that sees the roads and ground between towns |
-| Patrol camp | Concave forest edge that faces away from every town |
+| Patrol camp | On the line between the two sides, even slightly forward of it, never in the rear. Concave forest edge that faces away from every town, 200 m* or more from any main road, 600 m* from towns, clear of the supply routes |
 
 **Concave edge:** count woods in the squares round an edge point. More woods
 than open ground (about 5 of 8) means the edge bends inwards there. The
@@ -58,6 +58,34 @@ campaign already finds forest edges, level ground and hilltops this way
 
 **Field of view:** rays from eye height to the town and its roads over the
 terrain; the spot that sees most wins.
+
+## Which ones are there, and when they move (Yev, 13 Dec)
+
+- **Every campaign differs.** The campaign's seed decides which positions exist
+  and which of the good places each one takes.
+- **The war decides what makes sense.** Looked at again every turn:
+  - overlooks at towns near the front, sometimes one watching a town of the other side;
+  - outposts on hills that are strategic *now*: those that look over the sites
+    where the two sides meet, on the holder's side of the line;
+  - the command post 1.2 to 4 km* behind the front, artillery 2 to 5.5 km*;
+  - patrol camps on the front line, in the gaps between sites;
+  - the Russian main camp at their rear.
+- **Resources set how many:** sites and manpower (ours also requisition). Ours at most
+  8*, theirs 12*.
+- **Given up** when the front has left it behind. New ones appear a few at a time.
+- **Moves** after an attack it held, or an artillery or Scud strike, both sides
+  alike. What the other side knew of it is then worth nothing.
+- **A hill outpost stays**, unless another strategic hill is within 2.5 km*.
+- **Destroyed:** gone, and no new one there for 3 turns*. **An outpost that is
+  taken** belongs to the taker.
+- Patrol camps also move on by themselves after about 4 turns*.
+
+## Bushes near the front (Yev, 13 Dec)
+
+Positions within 3 km* of the enemy's nearest site, and every patrol camp, hide
+their machine guns and sandbags among the game's own bushes. They stand to the
+sides and a little ahead, are turned with the position, and leave 35 degrees*
+either side of where a gun or a man looks free.
 
 ## More kinds of position
 
@@ -162,8 +190,7 @@ Four states, from the distance to the front and the turns since the last attack 
   tells only the nearest town ("a camp somewhere near Morton").
 - Once found: **recon**, **attack** or **raid** it. Ours can be found by the
   enemy in the same ways, and then be attacked: a **defend** mission.
-- **Defended with success:** it moves to another place for the next turn, and the
-  enemy's knowledge of it is gone. The same for an enemy position that beats us off.
+- **Defended with success:** it moves, as above.
 - **Lost:** its tents, guns and supplies are gone, and what it gave with them
   (overlook: view of the town's roads; outpost: view of the ground round it;
   patrol camp: patrols; command post: shorter reach for support;
@@ -199,4 +226,3 @@ Old campaign saves: positions are added to them at the next turn, as the strateg
 ## For Yev to decide
 
 1. RPG-25: is the RPG-29 right in its place?
-2. May an enemy position that beat our attack off also move away, or only ours?

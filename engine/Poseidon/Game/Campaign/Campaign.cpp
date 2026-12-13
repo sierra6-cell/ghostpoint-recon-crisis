@@ -1,6 +1,7 @@
 #include <Poseidon/Game/Campaign/Campaign.hpp>
 
 #include <Poseidon/Game/Campaign/CampaignModel.hpp>
+#include <Poseidon/Game/Campaign/PositionPlan.hpp>
 
 #include <Poseidon/AI/AI.hpp>
 #include <Poseidon/AI/AICenter.hpp>
@@ -475,6 +476,15 @@ int s_reserveLeft = 0, s_reserveSent = 0, s_reserveOrder = -1;
 float s_reserveDue = 0;
 float s_outroStart = 0;        // the outro began (s_clock)
 void ShowDebrief();
+// the field positions in this mission: which (FieldPosition::id) and their men
+struct MannedPosition
+{
+    int id = 0;
+    Side side = Side::East;
+    std::vector<OLink<EntityAI>> men;
+};
+std::vector<MannedPosition> s_positions;
+constexpr int PositionMenId = 4000000; // (an enemy one's men: Spawned::unitId, + its id)
 // an outpost's chairs by its TV table, for men off duty
 std::vector<Post> s_seats;
 // a town's observation post: on a hill this far from it, this much higher
@@ -3714,6 +3724,342 @@ void SpawnOurPresence()
     }
 }
 
+// --- the field positions (PositionPlan.hpp) ------------------------------------
+
+int CountAlive(const std::vector<OLink<EntityAI>>& list);
+
+// The island as the placing sees it.
+class IslandGround : public Ground
+{
+  public:
+    float Height(Pos p) const override { return GLandscape ? GLandscape->SurfaceYAboveWater(p.x, p.z) : 0; }
+    bool Dry(Pos p) const override { return DryLand(p); }
+    bool Woods(Pos p) const override
+    {
+        const GeographyInfo g = At(p);
+        return g.u.forestInner || g.u.forestOuter;
+    }
+    bool Road(Pos p) const override
+    {
+        const GeographyInfo g = At(p);
+        return g.u.road || g.u.track;
+    }
+    bool MainRoad(Pos p) const override { return At(p).u.road; }
+    // (a forest's blocks are one object a square: their trees do not count,
+    // the example positions stand among them too)
+    bool Clear(Pos p, float radius) const override
+    {
+        const float grid = LandGrid, reach = radius + 25;
+        const int range = LandRange;
+        for (int cz = std::max(0, int((p.z - reach) / grid)); cz <= std::min(range - 1, int((p.z + reach) / grid)); cz++)
+        {
+            for (int cx = std::max(0, int((p.x - reach) / grid)); cx <= std::min(range - 1, int((p.x + reach) / grid)); cx++)
+            {
+                const ObjectList& list = GLandscape->GetObjects(cz, cx);
+                for (int o = 0; o < list.Size(); o++)
+                {
+                    const Object* obj = list[o];
+                    if (!obj || obj->GetType() != Primary || !obj->GetShape() ||
+                        stricmp((const char*)obj->GetShape()->GetPropertyClass(), "forest") == 0)
+                    {
+                        continue;
+                    }
+                    const float size = obj->GetDestructType() == DestructTree ? 0.7f : 0.7f * obj->GetRadius();
+                    if (Distance(ToPos(obj->Position()), p) < radius + size)
+                    {
+                        return false;
+                    }
+                }
+            }
+        }
+        return true;
+    }
+    float Size() const override { return float(LandSize); }
+
+  private:
+    static GeographyInfo At(Pos p)
+    {
+        const int range = LandRange;
+        return GLandscape->GetGeography(std::clamp(int(p.x / LandGrid), 0, range - 1), std::clamp(int(p.z / LandGrid), 0, range - 1));
+    }
+};
+
+// The turn's positions, once a turn; the lines for the log.
+std::vector<std::string> TurnPositions()
+{
+    if (!GLandscape)
+    {
+        return {};
+    }
+    const std::vector<std::string> lines = PositionTurn(s_state, IslandGround());
+    const std::string stamp = ClockText(s_state, s_state.minutes);
+    for (const std::string& line : lines)
+    {
+        s_state.log.push_back(stamp + ": " + line);
+    }
+    for (const FieldPosition& p : s_state.positions)
+    {
+        LOG_INFO(Mission, "Campaign: position {}: {} {} at {:.0f}, {:.0f}, {} men, since turn {}{}", p.id,
+                 p.side == Side::West ? "our" : "the enemy's", PositionName(p.kind), p.pos.x, p.pos.z, p.strength, p.sinceTurn,
+                 p.known ? ", known" : "");
+    }
+    return lines;
+}
+
+// One of the game's bushes. It is there for the mission only (the landscape
+// drops what is not its own when the next one starts), and it hides what is
+// behind it from the AI, as the map's own do.
+void SpawnBush(Pos p, float degrees, int which)
+{
+    Ref<LODShapeWithShadow> shape = Shapes.New(BushModel(which), false, true);
+    if (!shape || shape->NLevels() <= 0 || !DryLand(p))
+    {
+        return;
+    }
+    Ref<Object> bush = new ObjectPlain(shape, -1);
+    bush->SetType(TypeVehicle);
+    const float a = degrees / 57.29578f;
+    Matrix3 orient;
+    orient.SetUpAndDirection(VUp, Vector3(std::sin(a), 0, std::cos(a)));
+    Matrix4 transform;
+    transform.SetOrientation(orient);
+    transform.SetPosition(Vector3(p.x, GLandscape->SurfaceY(p.x, p.z), p.z) + orient * shape->BoundingCenter());
+    bush->SetTransform(transform);
+    GLandscape->AddObject(bush);
+}
+
+void ManPosition(const FieldPosition& field, const Position& position, int& budget, bool night)
+{
+    const bool west = field.side == Side::West;
+    std::vector<PlacedPiece> guns, walls;
+    Pos inside = position.at;
+    for (const PlacedPiece& p : position.pieces)
+    {
+        if (p.piece == Piece::MachineGun)
+        {
+            guns.push_back(p);
+        }
+        else if (p.piece == Piece::Sandbags || p.piece == Piece::Howitzer)
+        {
+            // behind the sandbags; beside the howitzer
+            const bool bags = p.piece == Piece::Sandbags;
+            PlacedPiece post = p;
+            post.facing = bags ? WallFacing(position, p) : p.facing;
+            const float a = (post.facing + (bags ? 180 : 250)) / 57.29578f;
+            const float off = bags ? 1.5f : 3.5f;
+            post.at = {p.at.x + std::sin(a) * off, p.at.z + std::cos(a) * off};
+            walls.push_back(post);
+        }
+        else if (p.piece == Piece::Net)
+        {
+            inside = {p.at.x + 5, p.at.z};
+        }
+    }
+    const int men = west ? field.strength : std::min(field.strength, budget);
+    if (men <= 0)
+    {
+        return;
+    }
+    budget -= west ? 0 : men;
+    const bool armour = west ? s_state.armour.counterattacks > 0 : s_state.lessons.armourSeen > 0;
+    const std::vector<GarrisonMan> list = PositionGarrison(field.side, men, int(guns.size()), int(walls.size()), armour);
+    MannedPosition manned;
+    manned.id = field.id;
+    manned.side = field.side;
+    const int unitId = west ? OurGarrison : PositionMenId + field.id;
+    const bool wary = DefenceAlert(s_state, field.pos, s_mission.start);
+    const std::string behaviour = std::string("gpcampgroup setBehaviour \"") + (wary ? "AWARE" : "SAFE") + "\"; ";
+    // the men of `duties` as a group, from the `from`th on, `count` at most
+    auto group = [&](std::initializer_list<Duty> duties, size_t from, size_t count, Pos at, float spread, std::vector<Duty>& out)
+    {
+        std::vector<const char*> classes;
+        std::vector<KitMan> kit;
+        size_t k = 0;
+        for (const GarrisonMan& man : list)
+        {
+            if (std::find(duties.begin(), duties.end(), man.duty) == duties.end() || k++ < from || classes.size() >= count)
+            {
+                continue;
+            }
+            classes.push_back(man.kit.soldierClass);
+            kit.push_back(man.kit);
+            out.push_back(man.duty);
+        }
+        Spawned spawned;
+        if (classes.empty())
+        {
+            return spawned;
+        }
+        spawned = SpawnGroup(west ? TWest : TEast, unitId, int(classes.size()), at, spread, 0.5f, 0, nullptr, &classes);
+        for (size_t i = 0; i < kit.size() && i < spawned.soldiers.size(); i++)
+        {
+            if (*kit[i].weapon)
+            {
+                WeaponSelect::ReplaceWeapon(spawned.soldiers[i].GetLink(), kit[i].launcher, kit[i].weapon,
+                                            kit[i].launcher ? 2 : 6);
+            }
+        }
+        if (night && spawned.group)
+        {
+            Equip(spawned.group, true);
+        }
+        manned.men.insert(manned.men.end(), spawned.soldiers.begin(), spawned.soldiers.end());
+        return spawned;
+    };
+    auto setGun = [&](const PlacedPiece& g, const char* then)
+    {
+        Exec(std::string("gpcampmg = \"") + PieceClass(Piece::MachineGun, field.side) + "\" createVehicle " + ScriptPos(g.at) +
+             "; gpcampmg setPos " + ScriptPos(g.at) + "; gpcampmg setDir " + Num(g.facing) + then);
+    };
+    // at their posts: the gunners on the guns, the others behind the walls
+    size_t gun = 0, wall = 0;
+    for (size_t from = 0;; from += MaxGroupSize)
+    {
+        std::vector<Duty> duties;
+        Spawned posts = group({Duty::Gun, Duty::Post}, from, MaxGroupSize, position.at, 6, duties);
+        if (!posts.group)
+        {
+            break;
+        }
+        Waypoints(posts.group, behaviour + "gpcampgroup setFormDir " + Num(position.facing) +
+                                   "; {_x stop true} forEach units gpcampgroup");
+        for (size_t i = 0; i < posts.soldiers.size() && i < duties.size(); i++)
+        {
+            if (!posts.soldiers[i])
+            {
+                continue;
+            }
+            GWorld->GetGameState()->VarSet("gpcampman", GameValueExt(static_cast<Object*>(posts.soldiers[i].GetLink())));
+            if (duties[i] == Duty::Gun && gun < guns.size())
+            {
+                setGun(guns[gun++], "; gpcampman moveInGunner gpcampmg");
+            }
+            else if (wall < walls.size())
+            {
+                const PlacedPiece& w = walls[wall++];
+                const float a = w.facing / 57.29578f;
+                Exec("gpcampman setPos " + ScriptPos(w.at) + "; gpcampman setDir " + Num(w.facing) + "; gpcampman doWatch " +
+                     ScriptPos({w.at.x + 200 * std::sin(a), w.at.z + 200 * std::cos(a)}));
+            }
+        }
+        s_spawned.push_back(std::move(posts));
+    }
+    // the guns nobody is on stand there all the same
+    for (; gun < guns.size(); gun++)
+    {
+        setGun(guns[gun], "");
+    }
+    // a pair (or two) walking round it
+    for (size_t from = 0;; from += 2)
+    {
+        std::vector<Duty> duties;
+        const float out = guns.size() <= 2 ? 80.f : 70.f + 12.f * from;
+        const float a = position.facing / 57.29578f;
+        const Pos start{position.at.x + out * std::sin(a), position.at.z + out * std::cos(a)};
+        Spawned round = group({Duty::Round}, from, 2, Nearest(start, 60, StandingGround), 3, duties);
+        if (!round.group)
+        {
+            break;
+        }
+        std::vector<Pos> loop = Circle(position.at, out, 6);
+        if (from)
+        {
+            std::reverse(loop.begin(), loop.end());
+        }
+        Walk(round, loop);
+        s_spawned.push_back(std::move(round));
+    }
+    std::vector<Duty> duties;
+    Spawned rest = group({Duty::Inside}, 0, MaxGroupSize, inside, 4, duties);
+    if (rest.group)
+    {
+        Waypoints(rest.group, behaviour + "gpcampgroup setFormDir " + Num(position.facing) +
+                                  "; {_x stop true} forEach units gpcampgroup");
+        s_spawned.push_back(std::move(rest));
+    }
+    s_positions.push_back(std::move(manned));
+}
+
+// The positions in the mission area, the nearest to its middle first: every
+// piece, the bushes near the front, and the men.
+void SpawnPositions(int& budget, bool night)
+{
+    std::vector<const FieldPosition*> near;
+    for (const FieldPosition& p : s_state.positions)
+    {
+        const bool west = p.side == Side::West;
+        const bool line = std::any_of(s_state.units.begin(), s_state.units.end(), [&](const Unit& u)
+                                      { return u.kind == UnitKind::DefenceLine && u.strength > 0 && Distance(u.pos, p.pos) < 200; });
+        // (not where the team comes in, nor on top of a defence line or the HQ camp)
+        if (Distance(p.pos, s_mission.centre) > s_mission.boundary + (west ? 150 : 300) || line ||
+            Distance(p.pos, s_mission.insertion) < (west ? 120 : 500) || Distance(p.pos, HqPos(s_state)) < 150)
+        {
+            continue;
+        }
+        near.push_back(&p);
+    }
+    std::sort(near.begin(), near.end(), [](const FieldPosition* a, const FieldPosition* b)
+              { return Distance(a->pos, s_mission.centre) < Distance(b->pos, s_mission.centre); });
+    const IslandGround ground;
+    int ours = 0, his = 0;
+    for (const FieldPosition* p : near)
+    {
+        const bool west = p->side == Side::West;
+        int& count = west ? ours : his;
+        if (count >= (west ? 2 : 3) || (!west && budget < 4))
+        {
+            continue;
+        }
+        auto position = PlacePosition(ground, p->kind, p->pos, p->turn);
+        if (!position)
+        {
+            LOG_WARN(Mission, "Campaign: position {} ({}) has no room at {:.0f}, {:.0f}", p->id, PositionName(p->kind), p->pos.x,
+                     p->pos.z);
+            continue;
+        }
+        for (const PlacedPiece& piece : position->pieces)
+        {
+            if (piece.piece != Piece::MachineGun) // (those come with their gunners)
+            {
+                SpawnProp(PieceClass(piece.piece, p->side), piece.at, piece.facing);
+            }
+        }
+        int bushes = 0;
+        if (PositionAtFront(s_state, *p))
+        {
+            for (const PlacedPiece& b : Concealment(ground, *position))
+            {
+                SpawnBush(b.at, b.facing, bushes++);
+            }
+        }
+        ManPosition(*p, *position, budget, night);
+        count++;
+        LOG_INFO(Mission, "Campaign: {} {} in the area at {:.0f}, {:.0f} ({} men, {} bushes)", west ? "our" : "the enemy's",
+                 PositionName(p->kind), p->pos.x, p->pos.z, p->strength, bushes);
+    }
+}
+
+// How the mission left them: those attacked move or are gone by the next turn,
+// those of his that we saw are known.
+void PositionsAfterMission()
+{
+    for (const MannedPosition& m : s_positions)
+    {
+        for (const Spawned& s : s_spawned)
+        {
+            if (s.unitId == PositionMenId + m.id && s.maxSeen > 0)
+            {
+                if (FieldPosition* p = FindFieldPosition(s_state, m.id))
+                {
+                    p->known = true;
+                }
+            }
+        }
+        PositionFought(s_state, m.id, int(m.men.size()) - CountAlive(m.men), m.side == Side::West ? Side::East : Side::West);
+    }
+    s_positions.clear();
+}
+
 // --- the enemy commander's answers (AdaptationOf) --------------------------------
 
 std::vector<AIGroup*> SideGroups(bool ours);
@@ -5009,6 +5355,12 @@ void BuildMission()
                                : std::vector<Pos>{{u.pos.x + 250, u.pos.z + 150}, u.pos});
         }
         s_spawned.push_back(std::move(spawned));
+    }
+    // the field positions of both sides in the area
+    s_positions.clear();
+    if (!s_mission.landing)
+    {
+        SpawnPositions(budget, night);
     }
     // his towns and patrols in the rest of the area (Yev 12-10)
     if (s_mission.type != MissionType::Defend && !s_mission.landing)
@@ -7603,9 +7955,15 @@ void Finish(bool won)
     r.assetLost = s_mission.type == MissionType::Saboteurs && s_sabAssetLost;
     PlayMusic(!won ? MusicDefeat : s_mission.type == MissionType::Recon ? MusicReconDone : MusicVictory, 2);
     s_debrief = Apply(s_state, s_mission, r);
+    PositionsAfterMission();
     // the enemy's turn: what it did that we could see
     {
         const std::vector<std::string> moves = EnemyTurn(s_state);
+        s_debrief.insert(s_debrief.end(), moves.begin(), moves.end());
+    }
+    // the field positions as the front now stands
+    {
+        const std::vector<std::string> moves = TurnPositions();
         s_debrief.insert(s_debrief.end(), moves.begin(), moves.end());
     }
     // and whether the war is over (the capital taken, the base lost, no team
@@ -11540,6 +11898,27 @@ void DrawMap(const MapView& v, const MissionOffer* offer)
                 MapText(d, ImVec2(p.x + 8, p.y - 6), col, "radar BRM-1K");
             }
         }
+        // the field positions: ours (red where he knows of them), and his we know of
+        for (const FieldPosition& f : s_state.positions)
+        {
+            const bool ours = f.side == Side::West;
+            if (!ours && !f.known)
+            {
+                continue;
+            }
+            const ImVec2 p = v.To(f.pos);
+            const ImU32 col = ours && !f.known ? Friendly : IM_COL32(255, 128, 128, 255);
+            // (sandbags: a half ring, its round side to where it looks)
+            const float a = f.facing / 57.29578f - 1.5707963f;
+            d->PathArcTo(p, 6, a - 1.4f, a + 1.4f);
+            d->PathStroke(IM_COL32(0, 0, 0, 200), 0, 4.f);
+            d->PathArcTo(p, 6, a - 1.4f, a + 1.4f);
+            d->PathStroke(col, 0, 2.f);
+            if (v.Metres(1000) >= 40)
+            {
+                MapText(d, ImVec2(p.x + 8, p.y - 6), col, PositionName(f.kind));
+            }
+        }
         // our assets at each site: how many, and how many of them he knows of
         {
             std::map<int, std::pair<int, int>> at; // site: assets, known
@@ -13735,6 +14114,12 @@ void Start()
     if (s_state.roads.empty())
     {
         s_state.roads = ReadRoadLinks(s_state.sites);
+    }
+    // the field positions (a new campaign, or one begun before them)
+    if (s_state.positionsTurn != s_state.turn)
+    {
+        TurnPositions();
+        WriteSave();
     }
     s_playerGroup = group;
     s_team.clear();

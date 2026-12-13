@@ -139,3 +139,30 @@ TEST_CASE("Positions: each side has a class for every piece", "[campaign][positi
         CHECK(PieceClass(static_cast<Piece>(k), Side::East)[0]);
     }
 }
+
+TEST_CASE("Positions: bushes hide the guns and block none of them", "[campaign][positions]")
+{
+    Island island;
+    for (const PositionKind kind : {PositionKind::OverlookForest, PositionKind::OverlookHill, PositionKind::HillOutpost,
+                                    PositionKind::PatrolCamp, PositionKind::CommandPost})
+    {
+        const auto straight = PlacePosition(island, kind, {8000, 3000}, 0), turned = PlacePosition(island, kind, {8000, 3000}, 90);
+        REQUIRE(straight);
+        REQUIRE(turned);
+        const auto bushes = Concealment(island, *straight), other = Concealment(island, *turned);
+        CHECK(bushes.size() >= 3);
+        REQUIRE(bushes.size() == other.size());
+        for (size_t i = 0; i < bushes.size(); i++)
+        {
+            CHECK(std::fabs(Distance(bushes[i].at, straight->at) - Distance(other[i].at, turned->at)) < 0.1f);
+            for (const PlacedPiece& p : straight->pieces)
+            {
+                if (p.piece == Piece::MachineGun && Distance(p.at, bushes[i].at) < BushView)
+                {
+                    const float way = std::atan2(bushes[i].at.x - p.at.x, bushes[i].at.z - p.at.z) * 57.29578f;
+                    CHECK(Apart(way, p.facing) >= BushArc - 0.1f);
+                }
+            }
+        }
+    }
+}

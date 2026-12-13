@@ -555,6 +555,44 @@ struct Radar
     bool reported = false;
 };
 
+enum class PositionKind
+{
+    MainCamp,
+    VehiclePool,
+    Artillery,
+    CommandPost,
+    OverlookForest, // over a town, at the edge of the woods
+    OverlookHill,   // over a town, on a slope before it falls away
+    HillOutpost,    // on a hill between the towns
+    WoodedHill,     // a small wood on such a hill, machine guns all round
+    PatrolCamp,
+};
+// A field position of either side (PositionPlan.hpp): a camp, an overlook, an
+// outpost. `pos` and `turn` set every piece of it (PlacePosition).
+struct FieldPosition
+{
+    int id = 0;
+    Side side = Side::East;
+    PositionKind kind = PositionKind::PatrolCamp;
+    Pos pos;
+    float turn = 0;   // degrees
+    float facing = 0; // degrees
+    int siteId = -1;  // the site it is there for
+    int strength = 0; // its men
+    int sinceTurn = 0;   // there since
+    int hitTurn = -100;  // last attacked, shelled or struck
+    bool leaving = false; // it held, and goes elsewhere before the next turn
+    bool known = false;   // the other side knows where it is
+};
+// One destroyed or taken: none of its kind for that site before `until`.
+struct PositionGap
+{
+    Side side = Side::East;
+    PositionKind kind = PositionKind::PatrolCamp;
+    int siteId = -1;
+    int until = 0;
+};
+
 struct CampaignState
 {
     int version = 1;
@@ -649,6 +687,11 @@ struct CampaignState
         bool hit = false;         // (ours) its staging area's assets hit by his saboteurs
     } eastProng, westProng;
     int westPressure = -100, eastPressure = -100;
+    // the field positions (PositionTurn): those there, those lost lately, and the
+    // last turn they were gone over (-1: never, an older save too)
+    std::vector<FieldPosition> positions;
+    std::vector<PositionGap> positionGaps;
+    int positionsTurn = -1;
     std::vector<std::string> log;
     std::vector<std::string> unlocked; // the armory's items bought (ArmoryItem::id)
     std::vector<RosterEntry> roster;   // the team's classes and loadouts, kept from mission to mission

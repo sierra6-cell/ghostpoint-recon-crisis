@@ -6999,6 +6999,17 @@ std::string Save(const CampaignState& s)
         o << "radar " << r.id << " " << r.pos.x << " " << r.pos.z << " " << r.moveTurn << " " << r.quietUntil << " "
           << r.reported << "\n";
     }
+    o << "positionsturn " << s.positionsTurn << "\n";
+    for (const FieldPosition& p : s.positions)
+    {
+        o << "position " << p.id << " " << int(p.side) << " " << int(p.kind) << " " << p.pos.x << " " << p.pos.z << " "
+          << p.turn << " " << p.facing << " " << p.siteId << " " << p.strength << " " << p.sinceTurn << " " << p.hitTurn
+          << " " << p.leaving << " " << p.known << "\n";
+    }
+    for (const PositionGap& g : s.positionGaps)
+    {
+        o << "positiongap " << int(g.side) << " " << int(g.kind) << " " << g.siteId << " " << g.until << "\n";
+    }
     o << "lastcounter " << s.lastCounterattackTurn << "\n";
     o << "hqassets " << s.eastRadioDownUntil << " " << s.eastReinforceSlowUntil << " " << s.westRadioDownUntil << " "
       << s.westReinforceSlowUntil << " " << s.eastHqLost << " " << s.eastReconLost << " " << s.lastHqFireTurn << "\n";
@@ -7243,6 +7254,30 @@ bool Load(const std::string& text, CampaignState& out)
             Radar r;
             ls >> r.id >> r.pos.x >> r.pos.z >> r.moveTurn >> r.quietUntil >> r.reported;
             s.radars.push_back(r);
+        }
+        else if (key == "positionsturn")
+        {
+            ls >> s.positionsTurn;
+        }
+        else if (key == "position")
+        {
+            FieldPosition p;
+            ls >> p.id >> a >> b >> p.pos.x >> p.pos.z >> p.turn >> p.facing >> p.siteId >> p.strength >> p.sinceTurn >>
+                p.hitTurn >> p.leaving >> p.known;
+            if (ls && a >= 0 && a <= int(Side::East) && b >= 0 && b <= int(PositionKind::PatrolCamp))
+            {
+                p.side = Side(a);
+                p.kind = PositionKind(b);
+                s.positions.push_back(p);
+            }
+        }
+        else if (key == "positiongap")
+        {
+            PositionGap g;
+            ls >> a >> b >> g.siteId >> g.until;
+            g.side = Side(a);
+            g.kind = PositionKind(b);
+            s.positionGaps.push_back(g);
         }
         else if (key == "hqfield")
         {

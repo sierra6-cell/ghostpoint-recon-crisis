@@ -1,0 +1,71 @@
+#pragma once
+
+#include <Poseidon/Game/Campaign/Positions.hpp>
+
+#include <string>
+#include <vector>
+
+// Which field positions each side has, where, and when they move (Yev
+// 2026-12-13): they differ from campaign to campaign (its seed) and follow
+// the war. Asked every turn what the war calls for:
+// - an overlook by a town near the front (its holder's; now and then the
+//   other side's, watching it);
+// - an outpost on a hill that commands the ground where the two sides meet:
+//   which hills those are goes by who holds the sites round them;
+// - a forward command post behind the front, out of the towns;
+// - patrol camps on the line between the two sides, even a little forward of
+//   it, in the gaps between the sites and away from the main roads and the
+//   supply routes: never in the rear;
+// - artillery further back, in range of it;
+// - (the East's) main camp, at its rear.
+// What a side has for them (PositionLimit) sets how many. One the front has
+// left behind is given up. One attacked or shelled that held moves elsewhere,
+// and what the other side knew of it is worth nothing; an outpost stays on its
+// hill unless another that matters is near. One destroyed is gone, and none
+// takes its place for PositionGapTurns; an outpost taken is the taker's.
+namespace Poseidon::Campaign
+{
+
+constexpr int PositionGapTurns = 3;
+constexpr float OutpostMoveReach = 2500; // another hill "near"
+constexpr int PatrolCampTurns = 4;       // a patrol camp moves on after these, attacked or not
+
+// How many positions a side can keep up, by the sites and men it has.
+int PositionLimit(const CampaignState& state, Side side);
+int PositionMen(PositionKind kind); // at full strength
+
+// Whether it is near the front (its guns and sandbags hidden among bushes).
+bool PositionAtFront(const CampaignState& state, const FieldPosition& position);
+
+// Its men (Yev 2026-12-13: not riflemen alone): what each does, his class, and
+// the weapon he has in place of the class's own ("": that).
+enum class Duty
+{
+    Gun,   // on one of the machine guns
+    Post,  // behind a wall (or by a howitzer), looking out
+    Round, // walking round it
+    Inside,
+};
+struct GarrisonMan
+{
+    Duty duty = Duty::Post;
+    KitMan kit;
+};
+// `men` of them for a position with so many guns and walls; `armour`: the
+// other side's is about (an anti-tank team in place of riflemen).
+std::vector<GarrisonMan> PositionGarrison(Side side, int men, int guns, int walls, bool armour);
+
+// The turn's changes: call it once a turn (more does nothing). The lines are
+// for our log: our own only.
+std::vector<std::string> PositionTurn(CampaignState& state, const Ground& ground);
+
+FieldPosition* FindFieldPosition(CampaignState& state, int id);
+// Attacked, shelled or struck, with `men` left: it held.
+void PositionHeld(CampaignState& state, int id, int men);
+// Overrun by `taker`, or (None) destroyed.
+void PositionLost(CampaignState& state, int id, Side taker);
+// How a mission left it: `lost` of its men down, `seen` the enemy (held or
+// lost by what is left of it; nothing down, it was not attacked).
+void PositionFought(CampaignState& state, int id, int lost, Side by);
+
+} // namespace Poseidon::Campaign
