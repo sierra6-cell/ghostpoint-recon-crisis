@@ -16,6 +16,7 @@
 #include <Poseidon/Foundation/Logging/Logging.hpp>
 #include <Poseidon/Game/Commands/GameStateExt.hpp>
 #include <Poseidon/Graphics/Core/Engine.hpp>
+#include <Poseidon/Graphics/Rendering/Lighting/Lights.hpp>
 #include <Poseidon/IO/ParamFileExt.hpp>
 #include <Poseidon/UI/InGame/InGameUI.hpp>
 #include <Poseidon/UI/Map/GridReference.hpp>
@@ -485,6 +486,36 @@ struct MannedPosition
     std::vector<OLink<EntityAI>> men;
 };
 std::vector<MannedPosition> s_positions;
+// The men of a position at their posts and off duty (Yev 2026-12-13): they
+// change over every ShiftMin to ShiftMax s; at the first sign of the enemy
+// those sitting get up and take posts.
+struct CampMan
+{
+    OLink<EntityAI> man;
+    Post place;
+    int rest = 0;          // 0 at a post, 1 sitting, 2 standing talking
+    float walkingTill = 0; // on his way to it (0: there)
+};
+struct CampLife
+{
+    std::vector<OLink<AIGroup>> groups;
+    std::vector<CampMan> men;
+    bool west = false;
+    float nextShift = 0;
+    bool shifts = false;
+    bool alarm = false;
+};
+std::vector<CampLife> s_camps;
+constexpr float ShiftMin = 600, ShiftMax = 900;
+// The IR strobe at the safe way into a position of ours, at night: a flash a
+// second, seen only through NVGs and thermal sights.
+struct SafeEntrance
+{
+    Ref<LightPoint> light;
+    Pos at;
+};
+std::vector<SafeEntrance> s_entrances;
+constexpr float StrobeGivesAway = 0.1f; // ... and by chance seen by one of his who has them
 constexpr int PositionMenId = 4000000; // (an enemy one's men: Spawned::unitId, + its id)
 // an outpost's chairs by its TV table, for men off duty
 std::vector<Post> s_seats;
@@ -3829,6 +3860,154 @@ void SpawnBush(Pos p, float degrees, int which)
     GLandscape->AddObject(bush);
 }
 
+bool IdentifiedBy(AIGroup* group, EntityAI* ai);
+
+// A man of a position where he is to be: sitting, talking, or at his post
+// looking out.
+void SettleCampMan(CampMan& m)
+{
+    m.walkingTill = 0;
+    if (!Alive(m.man))
+    {
+        return;
+    }
+    const float a = m.place.dir / 57.29578f;
+    GWorld->GetGameState()->VarSet("gpcampman", GameValueExt(static_cast<Object*>(m.man.GetLink())));
+    Exec("gpcampman setDir " + Num(m.place.dir) + "; gpcampman stop true; " +
+         (m.rest == 1   ? std::string("gpcampman switchMove \"EffectStandSitDown\"")
+          : m.rest == 2 ? std::string("gpcampman switchMove \"EffectStandTalk\"")
+                        : "gpcampman doWatch " +
+                              ScriptPos({m.place.at.x + 200 * std::sin(a), m.place.at.z + 200 * std::cos(a)})));
+}
+
+// ... on his feet, and off to it.
+void SendCampMan(CampMan& m, bool up, SpeedMode speed)
+{
+    if (!Alive(m.man))
+    {
+        return;
+    }
+    GWorld->GetGameState()->VarSet("gpcampman", GameValueExt(static_cast<Object*>(m.man.GetLink())));
+    Exec(std::string(up ? "gpcampman switchMove \"\"; " : "") + "gpcampman stop false; gpcampman doMove " +
+         ScriptPos(m.place.at));
+    PaceOf({m.man}, speed);
+    m.walkingTill = s_clock + 90;
+}
+
+// The life of the positions in the area: the alarm, and the shifts.
+void UpdateCamps()
+{
+    for (CampLife& c : s_camps)
+    {
+        if (c.alarm)
+        {
+            continue;
+        }
+        bool contact = s_alerted && !c.west;
+        for (const auto& g : c.groups)
+        {
+            AIGroup* group = g;
+            AIUnit* leader = group ? group->Leader() : nullptr;
+            // (shots heard, an enemy made out: the engine's own alert)
+            contact = contact || (leader && leader->GetCombatMode() >= CMCombat);
+            for (const auto& man : s_team)
+            {
+                contact = contact || (group && group->GetCenter() && group->GetCenter()->GetSide() != TWest && Alive(man) &&
+                                      IdentifiedBy(group, man));
+            }
+        }
+        int alive = 0;
+        for (const CampMan& m : c.men)
+        {
+            alive += Alive(m.man) ? 1 : 0;
+        }
+        contact = contact || alive < int(c.men.size());
+        if (contact)
+        {
+            // up, and to the posts: beside the men at the walls, or out from
+            // where he sat
+            c.alarm = true;
+            std::vector<Post> posts;
+            for (const CampMan& m : c.men)
+            {
+                if (m.rest == 0)
+                {
+                    posts.push_back(m.place);
+                }
+            }
+            size_t next = 0;
+            for (CampMan& m : c.men)
+            {
+                if (m.rest == 0)
+                {
+                    continue;
+                }
+                const Post beside = posts.empty() ? Post{m.place.at, m.place.dir + 180} : posts[next % posts.size()];
+                const float a = beside.dir / 57.29578f, off = posts.empty() ? 0.0f : next / posts.size() % 2 ? -2.5f : 2.5f;
+                const float ahead = posts.empty() ? 15.0f : 0.0f;
+                m.place = {{beside.at.x + off * std::cos(a) + ahead * std::sin(a), beside.at.z - off * std::sin(a) + ahead * std::cos(a)},
+                           beside.dir};
+                m.rest = 0;
+                next++;
+                SendCampMan(m, true, SpeedFull);
+            }
+            for (const auto& g : c.groups)
+            {
+                if (g)
+                {
+                    Waypoints(g, "gpcampgroup setBehaviour \"COMBAT\"; gpcampgroup setCombatMode \"RED\"");
+                }
+            }
+            LOG_INFO(Mission, "Campaign: alarm at a position: {} men off duty to their posts", next);
+            continue;
+        }
+        // on their way to change over: there (or long enough about it)
+        for (CampMan& m : c.men)
+        {
+            if (m.walkingTill > 0 && Alive(m.man) &&
+                (Distance(ToPos(m.man->Position()), m.place.at) < 1.5f || s_clock >= m.walkingTill))
+            {
+                SettleCampMan(m);
+            }
+        }
+        if (!c.shifts || s_clock < c.nextShift)
+        {
+            continue;
+        }
+        c.nextShift = s_clock + ShiftMin + (ShiftMax - ShiftMin) * GRandGen.RandomValue();
+        // each man at a post with one off duty, two at most at a time
+        int changed = 0;
+        for (size_t i = 0, k = 0; i < c.men.size() && changed < 2; i++)
+        {
+            if (c.men[i].rest != 0 || c.men[i].walkingTill > 0)
+            {
+                continue;
+            }
+            while (k < c.men.size() && (c.men[k].rest == 0 || c.men[k].walkingTill > 0))
+            {
+                k++;
+            }
+            if (k >= c.men.size())
+            {
+                break;
+            }
+            std::swap(c.men[i].place, c.men[k].place);
+            std::swap(c.men[i].rest, c.men[k].rest);
+            SendCampMan(c.men[i], false, SpeedLimited);
+            SendCampMan(c.men[k], true, SpeedLimited);
+            changed++;
+        }
+        // (the next time others: those changed go to the back)
+        std::rotate(c.men.begin(), c.men.begin() + std::min<size_t>(changed, c.men.size()), c.men.end());
+    }
+    // the strobes
+    const bool seen = GEngine && (GEngine->GetNightVision() || GEngine->GetThermal() != 0);
+    for (const SafeEntrance& in : s_entrances)
+    {
+        in.light->SetBrightness(seen && std::fmod(s_clock, 1.0f) < 0.1f ? 3.0f : 0.0f);
+    }
+}
+
 void ManPosition(const FieldPosition& field, const Position& position, int& budget, bool night)
 {
     const bool west = field.side == Side::West;
@@ -3863,13 +4042,21 @@ void ManPosition(const FieldPosition& field, const Position& position, int& budg
     }
     budget -= west ? 0 : men;
     const bool armour = west ? s_state.armour.counterattacks > 0 : s_state.lessons.armourSeen > 0;
-    const std::vector<GarrisonMan> list = PositionGarrison(field.side, men, int(guns.size()), int(walls.size()), armour);
+    std::vector<GarrisonMan> list = PositionGarrison(field.side, men, int(guns.size()), int(walls.size()), armour);
     MannedPosition manned;
     manned.id = field.id;
     manned.side = field.side;
     const int unitId = west ? OurGarrison : PositionMenId + field.id;
+    // (fighting lately about here: everybody at his post; else by how near the front)
     const bool wary = DefenceAlert(s_state, field.pos, s_mission.start);
-    const std::string behaviour = std::string("gpcampgroup setBehaviour \"") + (wary ? "AWARE" : "SAFE") + "\"; ";
+    const Stance stance = PositionStance(s_state, field);
+    if (!wary)
+    {
+        StandDown(list, OffDuty(stance, field.side, men, night));
+    }
+    const char* const mode = stance == Stance::Stealth ? "STEALTH" : wary ? "AWARE" : "SAFE";
+    const std::string behaviour = std::string("gpcampgroup setBehaviour \"") + mode + "\"; ";
+    CampLife life;
     // the men of `duties` as a group, from the `from`th on, `count` at most
     auto group = [&](std::initializer_list<Duty> duties, size_t from, size_t count, Pos at, float spread, std::vector<Duty>& out)
     {
@@ -3941,8 +4128,13 @@ void ManPosition(const FieldPosition& field, const Position& position, int& budg
                 const float a = w.facing / 57.29578f;
                 Exec("gpcampman setPos " + ScriptPos(w.at) + "; gpcampman setDir " + Num(w.facing) + "; gpcampman doWatch " +
                      ScriptPos({w.at.x + 200 * std::sin(a), w.at.z + 200 * std::cos(a)}));
+                CampMan post;
+                post.man = posts.soldiers[i];
+                post.place = {w.at, w.facing};
+                life.men.push_back(post);
             }
         }
+        life.groups.push_back(posts.group);
         s_spawned.push_back(std::move(posts));
     }
     // the guns nobody is on stand there all the same
@@ -3968,7 +4160,58 @@ void ManPosition(const FieldPosition& field, const Position& position, int& budg
             std::reverse(loop.begin(), loop.end());
         }
         Walk(round, loop);
+        if (stance == Stance::Stealth)
+        {
+            // (low and slow)
+            Waypoints(round.group, "gpcampgroup setBehaviour \"STEALTH\"; gpcampgroup setSpeedMode \"LIMITED\"");
+        }
         s_spawned.push_back(std::move(round));
+    }
+    // off duty: in threes, sitting facing each other (the East's round a fire,
+    // far from the front), every third lot standing and talking
+    for (size_t from = 0;; from += MaxGroupSize)
+    {
+        std::vector<Duty> duties;
+        Spawned idle = group({Duty::Rest}, from, MaxGroupSize, inside, 5, duties);
+        if (!idle.group)
+        {
+            break;
+        }
+        Waypoints(idle.group, behaviour + "gpcampgroup setFormDir " + Num(position.facing) +
+                                  "; {_x stop true} forEach units gpcampgroup");
+        const size_t n = idle.soldiers.size();
+        for (size_t first = 0; first < n;)
+        {
+            // (nobody left over to sit alone)
+            const size_t lot = n - first == 4 ? 2 : std::min<size_t>(3, n - first);
+            const size_t which = (from + first) / 3;
+            const float out = 5.0f + 3.0f * which, turn = 2.4f * which + position.facing / 57.29578f;
+            const Pos middle = Nearest({inside.x + out * std::sin(turn), inside.z + out * std::cos(turn)}, 30, StandingGround);
+            const bool talk = which % 3 == 2;
+            if (!talk && !west && stance == Stance::Rest)
+            {
+                Exec("gpcampfire = \"Fire\" createVehicle " + ScriptPos(middle) + "; gpcampfire setPos " + ScriptPos(middle) +
+                     "; gpcampfire inflame true");
+            }
+            for (size_t i = 0; i < lot; i++)
+            {
+                const float a = 6.2831853f * i / lot + turn, r = talk ? 1.0f : 1.7f;
+                CampMan man;
+                man.man = idle.soldiers[first + i];
+                man.place = {{middle.x + r * std::sin(a), middle.z + r * std::cos(a)}, a * 57.29578f + 180};
+                man.rest = talk ? 2 : 1;
+                if (man.man)
+                {
+                    GWorld->GetGameState()->VarSet("gpcampman", GameValueExt(static_cast<Object*>(man.man.GetLink())));
+                    Exec("gpcampman setPos " + ScriptPos(man.place.at));
+                    SettleCampMan(man);
+                    life.men.push_back(man);
+                }
+            }
+            first += lot;
+        }
+        life.groups.push_back(idle.group);
+        s_spawned.push_back(std::move(idle));
     }
     std::vector<Duty> duties;
     Spawned rest = group({Duty::Inside}, 0, MaxGroupSize, inside, 4, duties);
@@ -3976,7 +4219,28 @@ void ManPosition(const FieldPosition& field, const Position& position, int& budg
     {
         Waypoints(rest.group, behaviour + "gpcampgroup setFormDir " + Num(position.facing) +
                                   "; {_x stop true} forEach units gpcampgroup");
+        life.groups.push_back(rest.group);
         s_spawned.push_back(std::move(rest));
+    }
+    if (std::any_of(life.men.begin(), life.men.end(), [](const CampMan& m) { return m.rest != 0; }))
+    {
+        life.west = west;
+        life.shifts = std::any_of(life.men.begin(), life.men.end(), [](const CampMan& m) { return m.rest == 0; });
+        life.nextShift = s_clock + ShiftMin + (ShiftMax - ShiftMin) * GRandGen.RandomValue();
+        s_camps.push_back(std::move(life));
+    }
+    // the strobe at the safe way in, behind it
+    if (west && night && GScene)
+    {
+        const float a = (position.facing + 180) / 57.29578f;
+        SafeEntrance in;
+        in.at = Nearest({position.at.x + 20 * std::sin(a), position.at.z + 20 * std::cos(a)}, 40, StandingGround);
+        in.light = new LightPoint(Color(0.9f, 0.95f, 1), Color(0, 0, 0));
+        in.light->SetPosition(Vector3(in.at.x, GLandscape->SurfaceYAboveWater(in.at.x, in.at.z) + 0.4f, in.at.z));
+        in.light->SetInfrared(true);
+        in.light->SetBrightness(0);
+        GScene->AddLight(in.light);
+        s_entrances.push_back(std::move(in));
     }
     s_positions.push_back(std::move(manned));
 }
@@ -4056,6 +4320,12 @@ std::vector<std::string> PositionsAfterMission()
                     p->known = true;
                 }
             }
+        }
+        // (the strobe at its entrance: seen by one of his with NVGs, by chance)
+        if (FieldPosition* ours = FindFieldPosition(s_state, m.id);
+            ours && m.side == Side::West && s_night && GRandGen.RandomValue() < StrobeGivesAway)
+        {
+            ours->known = true;
         }
         // (lost or hit: what that does)
         const FieldPosition* p = FindFieldPosition(s_state, m.id);
@@ -5166,6 +5436,8 @@ void BuildMission()
     s_nearObjectiveSince = -1;
     s_lastDefendersShown = false;
     s_walkers.clear();
+    s_camps.clear();
+    s_entrances.clear();
     s_alerted = false;
     s_playerEngaged = false;
     s_flareSpotted = -1;
@@ -11153,6 +11425,7 @@ void UpdateRunning()
     UpdateM2Team();
     UpdateDeltaTow();
     UpdateWalkers();
+    UpdateCamps();
     UpdateAlarm();
     UpdateCollapse();
     UpdateRadio();
@@ -14234,6 +14507,8 @@ void Reset()
     }
     s_phase = Phase::Idle;
     s_spawned.clear();
+    s_camps.clear();
+    s_entrances.clear();
     s_team.clear();
     s_soldierUnit.clear();
     s_lifts.clear();

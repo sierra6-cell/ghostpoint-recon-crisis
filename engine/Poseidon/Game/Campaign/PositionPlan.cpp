@@ -482,7 +482,8 @@ std::vector<GarrisonMan> PositionGarrison(Side side, int men, int guns, int wall
     const KitMan medium{west ? "SoldierWMG" : "SoldierEMG", west ? "GR_M240" : "GR_PKM", false};
     const KitMan grenadier{west ? "SoldierWG" : "SoldierEG", "", false};
     const KitMan tank{west ? "SoldierWLAW" : "SoldierELAW", "", false};
-    const KitMan tankTeam{west ? "SoldierWAT" : "SoldierEAT", "", false};
+    // (the Russian team: the RPG-29, beside the RPG-75 of the single man; Yev 12-13)
+    const KitMan tankTeam{west ? "SoldierWAT" : "SoldierEAT", west ? "" : "GR_RPG29", !west};
     const KitMan medic{west ? "SoldierWMedic" : "SoldierEMedic", "", false};
     // those not on the guns, what matters most first
     std::vector<KitMan> mix{light, grenadier, tank};
@@ -513,6 +514,58 @@ std::vector<GarrisonMan> PositionGarrison(Side side, int men, int guns, int wall
         list.push_back(man);
     }
     return list;
+}
+
+Stance PositionStance(const CampaignState& state, const FieldPosition& p)
+{
+    const float his = NearestSite(state, p.pos, Foe(p.side));
+    if (p.kind == PositionKind::PatrolCamp || his < 1500)
+    {
+        return Stance::Stealth;
+    }
+    if (his < 3000)
+    {
+        return Stance::Front;
+    }
+    const bool camp = p.kind == PositionKind::MainCamp || p.kind == PositionKind::VehiclePool;
+    const bool quiet = state.turn - p.hitTurn > RestAfterAttack;
+    return quiet && (p.side == Side::East || camp) ? Stance::Rest : Stance::Guard;
+}
+
+int OffDuty(Stance stance, Side side, int men, bool night)
+{
+    float part = 0;
+    switch (stance)
+    {
+        case Stance::Rest: part = night ? 0.65f : 0.5f; break;
+        case Stance::Guard: part = side == Side::East ? (night ? 0.4f : 0.2f) : (night ? 0.25f : 0.0f); break;
+        case Stance::Front: part = night ? 0.25f : 0.0f; break;
+        case Stance::Stealth: break;
+    }
+    // (nobody sits alone)
+    const int off = int(float(men) * part);
+    return off >= 2 ? off : 0;
+}
+
+void StandDown(std::vector<GarrisonMan>& list, int men)
+{
+    // (a pair on its round goes as a pair)
+    const int rounds = int(std::count_if(list.begin(), list.end(), [](const GarrisonMan& m) { return m.duty == Duty::Round; }));
+    int spare = std::max(0, rounds - 2) / 2 * 2;
+    for (const Duty from : {Duty::Inside, Duty::Post, Duty::Round})
+    {
+        for (auto it = list.rbegin(); it != list.rend() && men > 0; ++it)
+        {
+            if (it->duty != from || (from == Duty::Round && spare <= 0))
+            {
+                continue;
+            }
+            it->duty = Duty::Rest;
+            men--;
+            spare -= from == Duty::Round ? 1 : 0;
+        }
+        men = from == Duty::Post ? men / 2 * 2 : men;
+    }
 }
 
 FieldPosition* FindFieldPosition(CampaignState& state, int id)

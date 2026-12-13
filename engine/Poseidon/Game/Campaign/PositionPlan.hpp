@@ -64,6 +64,7 @@ enum class Duty
     Post,  // behind a wall (or by a howitzer), looking out
     Round, // walking round it
     Inside,
+    Rest, // off duty: sitting or talking
 };
 struct GarrisonMan
 {
@@ -73,6 +74,28 @@ struct GarrisonMan
 // `men` of them for a position with so many guns and walls; `armour`: the
 // other side's is about (an anti-tank team in place of riflemen).
 std::vector<GarrisonMan> PositionGarrison(Side side, int men, int guns, int walls, bool armour);
+
+// What its men are at (Yev 2026-12-13), by how near the front it is and how
+// long ago it was last attacked:
+// - Rest: half of them off duty, more at night, sitting and talking; ours only
+//   in a main camp, the East's at any position far from the front, by a fire;
+// - Guard: at their posts but at ease; some rest at night;
+// - Front: everybody at his post, weapons down; some rest at night;
+// - Stealth: closest to the front, and patrol camps: in and out low and slow,
+//   no fires, no talk.
+enum class Stance
+{
+    Rest,
+    Guard,
+    Front,
+    Stealth,
+};
+constexpr int RestAfterAttack = 3; // turns without one before anybody rests
+Stance PositionStance(const CampaignState& state, const FieldPosition& position);
+// How many of `men` are off duty.
+int OffDuty(Stance stance, Side side, int men, bool night);
+// ... taken from the list: those with nothing to do first, never off the guns.
+void StandDown(std::vector<GarrisonMan>& list, int men);
 
 // The turn's changes: call it once a turn (more does nothing). The lines are
 // for our log: our own only.

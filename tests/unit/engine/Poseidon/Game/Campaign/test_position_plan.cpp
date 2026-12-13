@@ -506,3 +506,48 @@ TEST_CASE("Position plan: hill outposts stand by the front, and follow it", "[ca
     }
     CHECK(moved > 0);
 }
+
+TEST_CASE("Position plan: who rests, where", "[campaign][positions]")
+{
+    CampaignState s = War(3);
+    auto at = [&](Side side, PositionKind kind, Pos pos)
+    {
+        FieldPosition p;
+        p.side = side;
+        p.kind = kind;
+        p.pos = pos;
+        return p;
+    };
+    // (sites: ours at x 2000 and 4000, his from 6000 on)
+    CHECK(PositionStance(s, at(Side::East, PositionKind::HillOutpost, {9000, 6000})) == Stance::Rest);
+    CHECK(PositionStance(s, at(Side::East, PositionKind::CommandPost, {6200, 6000})) == Stance::Front);
+    CHECK(PositionStance(s, at(Side::East, PositionKind::OverlookHill, {5000, 5000})) == Stance::Stealth);
+    CHECK(PositionStance(s, at(Side::East, PositionKind::PatrolCamp, {9000, 6000})) == Stance::Stealth);
+    CHECK(PositionStance(s, at(Side::West, PositionKind::HillOutpost, {1000, 6000})) == Stance::Guard);
+    CHECK(PositionStance(s, at(Side::West, PositionKind::MainCamp, {1000, 6000})) == Stance::Rest);
+    FieldPosition hit = at(Side::East, PositionKind::HillOutpost, {9000, 6000});
+    hit.hitTurn = s.turn - 1;
+    CHECK(PositionStance(s, hit) == Stance::Guard);
+
+    CHECK(OffDuty(Stance::Rest, Side::East, 10, false) == 5);
+    CHECK(OffDuty(Stance::Rest, Side::East, 10, true) > 5);
+    CHECK(OffDuty(Stance::Guard, Side::West, 16, false) == 0);
+    CHECK(OffDuty(Stance::Front, Side::West, 16, false) == 0);
+    CHECK(OffDuty(Stance::Stealth, Side::East, 16, true) == 0);
+    CHECK(OffDuty(Stance::Front, Side::East, 5, true) == 0); // (nobody alone)
+
+    for (const int men : {5, 8, 10, 16, 24})
+    {
+        const std::vector<GarrisonMan> before = PositionGarrison(Side::East, men, 4, 4, false);
+        std::vector<GarrisonMan> list = before;
+        const int off = OffDuty(Stance::Rest, Side::East, men, true);
+        StandDown(list, off);
+        auto count = [](const std::vector<GarrisonMan>& l, Duty d)
+        { return int(std::count_if(l.begin(), l.end(), [&](const GarrisonMan& m) { return m.duty == d; })); };
+        CHECK(int(list.size()) == men);
+        CHECK(count(list, Duty::Gun) == count(before, Duty::Gun));
+        CHECK(count(list, Duty::Rest) <= off);
+        CHECK(count(list, Duty::Round) % 2 == count(before, Duty::Round) % 2);
+        CHECK((count(before, Duty::Round) < 2 || count(list, Duty::Round) >= 2));
+    }
+}

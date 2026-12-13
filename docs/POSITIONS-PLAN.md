@@ -1,7 +1,7 @@
 # Campaign positions: plan (13 Dec 2026)
 
 From Yev's "Positions Examples" mission (Everon) and the notes of 13 Dec 2026.
-Steps 1 to 3 are coded (see "Order of work"). Distances and numbers marked * are proposals to tune.
+Steps 1 to 4 are coded (see "Order of work"). Distances and numbers marked * are proposals to tune.
 
 ## What Yev's examples hold
 
@@ -197,8 +197,7 @@ A medic from squad size up.
 **AT teams** (2 men), one more where armour is expected:
 
 - US: LAW, AT4, Carl Gustaf.
-- Russian: RPG-75 and RPG-29 are in the mod; also the stock AT-4 launcher.
-  **There is no RPG-25 in the mod.** I would use the RPG-29 in its place.
+- Russian: RPG-75 and RPG-29 (Yev, 13 Dec).
 
 **Sentries:** at small positions they move out up to 150 m* to the spot with
 the best view of the ways in, and stay in sight of the position.
@@ -221,7 +220,7 @@ Four states, from the distance to the front and the turns since the last attack 
 - **Resting:** in twos and threes, sitting on the ground facing each other or a fire, or standing and talking.
 - **Alarm:** a shot, a body or an enemy seen: sitting men get up, take
   their posts, fires stay but nobody stays by them.
-- **Shifts:** every 10 to 15 minutes* resting men and sentries swap.
+- **Shifts:** every 10 to 15 minutes* up to two resting men* swap with men at the walls.
 - **IR strobes:** US positions mark the safe way in with a strobe at night.
   It is seen only through night vision, which fewer Russians have. Those who do see it can find the position.
 
@@ -270,7 +269,3 @@ Four states, from the distance to the front and the turns since the last attack 
 7. **The extra kinds**, and the M577's tent (with the next gr mod rebuild).
 
 Old campaign saves: positions are added to them at the next turn, as the strategic points were.
-
-## For Yev to decide
-
-1. RPG-25: is the RPG-29 right in its place?
