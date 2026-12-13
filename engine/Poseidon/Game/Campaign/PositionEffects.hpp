@@ -19,6 +19,9 @@
 // - the artillery: the fire missions, and its weight in the fights near it
 //   that the player is not in;
 // - a patrol camp: more patrols, further, through narrower gaps;
+// - a mortar pit helps the sites in its reach hold;
+// - a supply point: what is being set up near it is ready sooner;
+// - an ambush and an air defence site: what they shoot at in a mission;
 // - the main camp (ours: the HQ camp): the reserves, and staging; lost or
 //   moved, an attack being massed for waits a turn.
 // With none of a kind (never one, or a save from before them) nothing changes
@@ -31,6 +34,8 @@ constexpr float GunWeight = 0.25f;        // ... this much
 constexpr float CommandReach = 5000;      // what a command post runs
 constexpr float CampReach = 3500;         // the sites a patrol camp's patrols go to
 constexpr float OutpostHelps = 2000;      // the sites an outpost helps hold
+constexpr float MortarHelps = 2500;       // the sites a mortar pit supports
+constexpr float SupplyReach = 5000;       // the positions a supply point serves
 constexpr float OverlookView = 1500;
 constexpr float PositionSees = 0.12f;     // a patrol's step in view of one seen
 constexpr int PositionFireCost = 60;      // requisition, a fire mission on one of his positions

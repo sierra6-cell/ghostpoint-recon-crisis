@@ -785,3 +785,30 @@ TEST_CASE("Position plan: our HQ camp and its vehicle pool stand clear of each o
     CHECK(full > 0);
     CHECK(pools > 0);
 }
+
+TEST_CASE("Position plan: what a mortar pit and a supply point do", "[campaign][positions]")
+{
+    CampaignState s = War(1);
+    const Site town = s.sites[0];
+    const int alone = PositionHolders(s, Side::West, town);
+    FieldPosition pit;
+    pit.id = s.nextId++;
+    pit.side = Side::West;
+    pit.kind = PositionKind::MortarPit;
+    pit.pos = {town.pos.x + 1500, town.pos.z};
+    s.positions = {pit};
+    CHECK(PositionHolders(s, Side::West, town) == alone + 2);
+    CHECK(PositionHolders(s, Side::East, town) == alone);
+    for (const PositionKind k : {PositionKind::MortarPit, PositionKind::SupplyPoint, PositionKind::AirDefence, PositionKind::Artillery})
+    {
+        s.positions[0].kind = k;
+        s.mostTaken = 4;
+        CHECK(LaunchersWanted(s, s.positions[0]) == 0);
+    }
+    // saved and read again, the new kinds too
+    s.positions[0].kind = PositionKind::AirDefence;
+    CampaignState t;
+    REQUIRE(Load(Save(s), t));
+    REQUIRE(t.positions.size() == 1);
+    CHECK(t.positions[0].kind == PositionKind::AirDefence);
+}

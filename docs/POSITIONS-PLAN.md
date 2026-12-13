@@ -135,7 +135,9 @@ either side of where a gun or a man looks free.
 
 - **Forested strategic hill:** a small wood on a strategic hill: an MG
   position on each side at the edge, tents and resting men inside. (Yev's idea.)
-- **Road block:** today's checkpoint with an MG position, on a road between two towns.
+The road block, ambush, mortar pit, supply point and air defence site are coded (13 Dec).
+
+- **Road block:** today's checkpoint, one of its men on a machine gun by the road.
 - **Crossroads ambush:** a forest edge 50 to 150 m* from a road bend, 1 MG
   position and an AT team. No tents, never known until found.
 - **Mortar pit:** in a clearing or behind a crest, 1 to 2 mortars, 1 to 3 km* from a

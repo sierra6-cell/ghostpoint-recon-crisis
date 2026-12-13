@@ -15,7 +15,7 @@
 namespace Poseidon::Campaign
 {
 
-constexpr int PositionKindCount = 9;
+constexpr int PositionKindCount = 13;
 const char* PositionName(PositionKind kind);
 
 // What a piece is; each side has its own class for it.
@@ -50,6 +50,8 @@ enum class Piece
     Bush, // (no class: a model of the game's, BushModel)
 };
 const char* PieceClass(Piece piece, Side side);
+// It comes with its gunner: a machine gun, a launcher, a mortar, air defence.
+bool CrewServed(Piece piece);
 // The game's bushes, by `which` (any number).
 const char* BushModel(int which);
 

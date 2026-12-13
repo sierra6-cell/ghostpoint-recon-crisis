@@ -4035,9 +4035,15 @@ void ManPosition(const FieldPosition& field, const Position& position, const std
     Pos inside = position.at;
     for (const PlacedPiece& p : position.pieces)
     {
-        if (p.piece == Piece::MachineGun)
+        if (CrewServed(p.piece))
         {
-            guns.push_back(p);
+            // (the machine guns first, then the air defence)
+            const bool last = p.piece == Piece::AirDefenceGun || p.piece == Piece::AirDefenceMissiles;
+            guns.insert(last && field.kind != PositionKind::AirDefence
+                            ? guns.end()
+                            : std::find_if(guns.begin(), guns.end(), [&](const PlacedPiece& g)
+                                           { return g.piece != p.piece && g.piece != Piece::MachineGun; }),
+                        p);
         }
         else if (p.piece == Piece::Sandbags || p.piece == Piece::Howitzer)
         {
@@ -4066,7 +4072,8 @@ void ManPosition(const FieldPosition& field, const Position& position, const std
         return;
     }
     budget -= west ? 0 : men;
-    const bool armour = west ? s_state.armour.counterattacks > 0 : s_state.lessons.armourSeen > 0;
+    const bool armour = (west ? s_state.armour.counterattacks > 0 : s_state.lessons.armourSeen > 0) ||
+                        field.kind == PositionKind::Ambush; // (for what comes down the road)
     std::vector<GarrisonMan> list = PositionGarrison(field.side, men, int(guns.size()), int(walls.size()), armour);
     MannedPosition manned;
     manned.id = field.id;
@@ -4305,7 +4312,7 @@ void BuildHqCamp(Pos at, bool night, HqSlots* slots)
     {
         for (const PlacedPiece& piece : position.pieces)
         {
-            if (piece.piece == Piece::MachineGun) // (those come with their gunners)
+            if (CrewServed(piece.piece)) // (those come with their gunners)
             {
                 continue;
             }
@@ -4405,7 +4412,7 @@ void SpawnPositions(int& budget, bool night)
         }
         for (const PlacedPiece& piece : position->pieces)
         {
-            if (piece.piece != Piece::MachineGun) // (those come with their gunners)
+            if (!CrewServed(piece.piece)) // (those come with their gunners)
             {
                 SpawnProp(PieceClass(piece.piece, p->side), piece.at, piece.facing);
             }
@@ -5794,6 +5801,15 @@ void BuildMission()
             SpawnProp("Fence", {at.x + 5, at.z + 5}, facing);
             SpawnProp("Fence", {at.x - 5, at.z - 5}, facing + 180);
             Waypoints(spawned.group, "gpcampgroup setBehaviour \"SAFE\"; gpcampgroup setFormDir " + Num(facing));
+            // (a road block: one of them on a machine gun by the road)
+            const float side = (facing + 90) / 57.29578f;
+            const Pos gun{at.x + 7 * std::sin(side), at.z + 7 * std::cos(side)};
+            if (n >= 3 && spawned.soldiers.size() >= 3 && spawned.soldiers.back() && StandingGround(gun) && ClearOfObjects(gun, 2))
+            {
+                GWorld->GetGameState()->VarSet("gpcampman", GameValueExt(static_cast<Object*>(spawned.soldiers.back().GetLink())));
+                Exec(std::string("gpcampmg = \"") + PieceClass(Piece::MachineGun, Side::East) + "\" createVehicle " + ScriptPos(gun) +
+                     "; gpcampmg setPos " + ScriptPos(gun) + "; gpcampmg setDir " + Num(facing) + "; gpcampman moveInGunner gpcampmg");
+            }
         }
         else if (u.kind == UnitKind::Patrol)
         {

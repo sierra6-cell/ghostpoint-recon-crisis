@@ -77,7 +77,8 @@ bool OverlookWarns(const CampaignState& state, Side side, Pos at)
 int PositionHolders(const CampaignState& state, Side side, const Site& site)
 {
     return int(std::lround(2 * PositionReady(state, side, PositionKind::OverlookForest, site.pos, OverlookView) +
-                           3 * PositionReady(state, side, PositionKind::HillOutpost, site.pos, OutpostHelps)));
+                           3 * PositionReady(state, side, PositionKind::HillOutpost, site.pos, OutpostHelps) +
+                           2 * PositionReady(state, side, PositionKind::MortarPit, site.pos, MortarHelps)));
 }
 
 float GunsWeigh(const CampaignState& state, Side side, Pos at)
@@ -280,6 +281,10 @@ const char* PositionDoes(PositionKind kind)
         case PositionKind::HillOutpost:
         case PositionKind::WoodedHill: return "sees 3 km round it; helps the sites near it hold";
         case PositionKind::PatrolCamp: return "more patrols, further, through narrower gaps";
+        case PositionKind::Ambush: return "waits by a road for what comes along it";
+        case PositionKind::MortarPit: return "helps the sites within 2.5 km hold";
+        case PositionKind::SupplyPoint: return "what is set up within 5 km is ready sooner";
+        case PositionKind::AirDefence: return "shoots at aircraft near it";
     }
     return "";
 }

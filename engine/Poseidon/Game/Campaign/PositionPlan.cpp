@@ -136,7 +136,8 @@ std::optional<float> InBand(const CampaignState& state, Side side, Pos p, Band b
     return -std::fabs(his - (band.from + band.to) / 2) / 4000;
 }
 
-constexpr Band CommandBand{1200, 4000}, GunBand{2000, 5500};
+constexpr Band CommandBand{1200, 4000}, GunBand{2000, 5500}, AmbushBand{700, 3000}, MortarBand{1200, 4000},
+    SupplyBand{2500, 8000}, AirDefenceBand{1800, 7000};
 
 float ToSegment(Pos p, Pos a, Pos b)
 {
@@ -203,6 +204,17 @@ bool StillWanted(const CampaignState& state, const FieldPosition& p)
         case PositionKind::MainCamp:
         case PositionKind::VehiclePool:
             return his > 2000 && ours < 3000;
+        case PositionKind::Ambush:
+        case PositionKind::MortarPit:
+        case PositionKind::SupplyPoint:
+        case PositionKind::AirDefence:
+        {
+            const Band band = p.kind == PositionKind::Ambush        ? AmbushBand
+                              : p.kind == PositionKind::MortarPit   ? MortarBand
+                              : p.kind == PositionKind::SupplyPoint ? SupplyBand
+                                                                    : AirDefenceBand;
+            return his > band.from * 0.7f && (his >= Far || his < band.to * 1.3f) && ours < his * 1.4f;
+        }
     }
     return false;
 }
@@ -298,6 +310,21 @@ std::vector<Wanted> WhatTheWarWants(const CampaignState& state, Side side)
     {
         add(PositionKind::Artillery, *front[0].second, 4500, 0.6f,
             [&state, side](Pos p) { return InBand(state, side, p, GunBand); });
+    }
+    auto band = [&state, side](Band b) { return [&state, side, b](Pos p) { return InBand(state, side, p, b); }; };
+    if (front[0].first < Far)
+    {
+        for (size_t i = 0; i < std::min<size_t>(front.size(), 2); i++)
+        {
+            add(PositionKind::Ambush, *front[i].second, 3000, side == Side::East ? likely * 0.35f : 0.2f, band(AmbushBand));
+        }
+        add(PositionKind::MortarPit, *front[0].second, 3000, likely * 0.35f, band(MortarBand));
+        add(PositionKind::SupplyPoint, *front[0].second, 5000, likely * 0.4f, band(SupplyBand));
+        // (against what the other side has flying)
+        if ((side == Side::East ? state.westAir : state.eastAir) > 0)
+        {
+            add(PositionKind::AirDefence, *front[0].second, 4500, likely * 0.4f, band(AirDefenceBand));
+        }
     }
     if (side == Side::East && rear && rearFront > 3500)
     {
@@ -398,6 +425,10 @@ int PositionMen(PositionKind kind)
         case PositionKind::Artillery: return 14;
         case PositionKind::VehiclePool: return 8;
         case PositionKind::MainCamp: return 24;
+        case PositionKind::Ambush:
+        case PositionKind::MortarPit: return 6;
+        case PositionKind::SupplyPoint:
+        case PositionKind::AirDefence: return 8;
     }
     return 6;
 }
@@ -482,7 +513,11 @@ int LaunchersWanted(const CampaignState& state, const FieldPosition& p)
         case PositionKind::MainCamp:
         case PositionKind::CommandPost: return 2;
         case PositionKind::PatrolCamp:
-        case PositionKind::VehiclePool: return 0;
+        case PositionKind::VehiclePool:
+        case PositionKind::Artillery: // (no machine gun of its own to stand by)
+        case PositionKind::MortarPit:
+        case PositionKind::SupplyPoint:
+        case PositionKind::AirDefence: return 0;
         default: return 1;
     }
 }
@@ -496,7 +531,7 @@ int MortarsWanted(const CampaignState& state, const FieldPosition& p)
 
 bool PositionAtFront(const CampaignState& state, const FieldPosition& p)
 {
-    return p.kind == PositionKind::PatrolCamp || NearestSite(state, p.pos, Foe(p.side)) < 3000;
+    return p.kind == PositionKind::PatrolCamp || p.kind == PositionKind::Ambush || NearestSite(state, p.pos, Foe(p.side)) < 3000;
 }
 
 std::vector<GarrisonMan> PositionGarrison(Side side, int men, int guns, int walls, bool armour)
@@ -544,7 +579,7 @@ std::vector<GarrisonMan> PositionGarrison(Side side, int men, int guns, int wall
 Stance PositionStance(const CampaignState& state, const FieldPosition& p)
 {
     const float his = NearestSite(state, p.pos, Foe(p.side));
-    if (p.kind == PositionKind::PatrolCamp || his < 1500)
+    if (p.kind == PositionKind::PatrolCamp || p.kind == PositionKind::Ambush || his < 1500)
     {
         return Stance::Stealth;
     }
@@ -674,7 +709,11 @@ std::vector<std::string> PositionTurn(CampaignState& state, const Ground& ground
     {
         if (p.ready < 1)
         {
-            p.ready = p.ready + p.gain > 0.99f ? 1 : p.ready + p.gain;
+            // (a supply point near: half as fast again)
+            const bool supplied = p.kind != PositionKind::SupplyPoint &&
+                                  PositionReady(state, p.side, PositionKind::SupplyPoint, p.pos, SupplyReach) >= 0.5f;
+            const float more = p.gain * (supplied ? 1.5f : 1);
+            p.ready = p.ready + more > 0.99f ? 1 : p.ready + more;
             if (p.ready >= 1)
             {
                 tell(p, "at " + At(state, p) + " is fully set up.");
@@ -859,7 +898,7 @@ std::vector<std::string> PositionTurn(CampaignState& state, const Ground& ground
         if (there < w.most && !lately && !another && roll < chance)
         {
             // (what the front cannot do without goes first)
-            tries.push_back({&w, roll / chance * (kind == PositionKind::CommandPost ? 0.4f : kind == PositionKind::PatrolCamp ? 0.7f : 1)});
+            tries.push_back({&w, roll / chance * (kind == PositionKind::CommandPost ? 0.4f : kind == PositionKind::PatrolCamp ? 0.7f : kind > PositionKind::PatrolCamp ? 1.5f : 1)});
         }
     }
     std::stable_sort(tries.begin(), tries.end(), [](const Try& a, const Try& b) { return a.order < b.order; });

@@ -574,6 +574,10 @@ enum class PositionKind
     HillOutpost,    // on a hill between the towns
     WoodedHill,     // a small wood on such a hill, machine guns all round
     PatrolCamp,
+    Ambush,      // at the edge of the woods by a road
+    MortarPit,   // its mortars support the sites near it
+    SupplyPoint, // what is set up near it is ready sooner
+    AirDefence,  // a gun and missiles on open high ground
 };
 // A field position of either side (PositionPlan.hpp): a camp, an overlook, an
 // outpost. `pos` and `turn` set every piece of it (PlacePosition).
