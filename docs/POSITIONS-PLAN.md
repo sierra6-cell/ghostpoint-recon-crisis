@@ -1,0 +1,201 @@
+# Campaign positions: plan (13 Dec 2026)
+
+From Yev's "Positions Examples" mission (Everon) and the notes of 13 Dec 2026.
+Nothing here is built yet. Distances and numbers marked * are proposals to tune.
+
+## What Yev's examples hold
+
+Eleven markers. Offsets from the marker, all turned together when placed.
+
+| Example | Objects |
+| --- | --- |
+| Main camp | 4 MG positions about 45 m out on all sides, sandbags between them, M577, 5 t command truck, field hospital with an ambulance under a net, 3 tents, the net with map table, TV, radio and ammo, `Fortress1` |
+| Vehicle pool (200 m east of the camp) | 4 MG positions 40 to 53 m out, 3 cargo trucks in a row, ammo, repair and fuel trucks, HMMWV, helipad, M6 and Vulcan outside |
+| Artillery position | 4 M198 facing the same way, 20 to 35 m from the centre, M6 and Vulcan, 3 trucks, the command net |
+| Forward command post | 4 MG positions 30 to 37 m out, 4 sandbags, M577, hospital tent, 2 tents, the command net |
+| Strategic hilltop outpost | 4 MG positions 27 to 38 m out, 6 sandbags, `Fortress1` in the middle |
+| Town overlook, forest edge (3) | 1 MG position at the edge, a sandbag wall 14 to 30 m to each side |
+| Town overlook, hill (2) | 1 MG position, a sandbag wall about 8 to 15 m to each side, turned outwards |
+| Patrol base | 2 MG positions 16 m apart on the same side, 1 tent, the command net |
+
+Groups that stay rigid, whatever the rest of the position does:
+
+- **MG position:** `GR_CamoMGPosition` and its gun (2.0 m right of the gun,
+  turned 180 degrees from it). The gunner goes with it.
+- **Command net:** `Shed` with `Tablemap`, `VideoTable`, `Vysilacka` and the
+  ammo box.
+- **Aid station:** `MASH`, and the ambulance under its own net.
+- **Truck row**, **service trucks**, and **gun line** (the howitzers).
+
+## Placing a position
+
+1. Take the template and one turn for all of it. Nothing inside it is turned
+   or moved on its own.
+2. Each rigid group is set on the ground at its own height. It must be dry,
+   level enough for its kind, and clear of trees, houses and roads.
+3. If a group does not fit, try the next turn (every 15 degrees*), then the next
+   place. A position whose main group (command net, gun or tent) has no room is not
+   used there. Only a lone sandbag wall may be left out.
+4. Same campaign, same place: the spot is chosen once, saved, and stays until
+   the position moves.
+
+| Position | Where |
+| --- | --- |
+| Main camp | Level ground at a forest edge, 50 to 300 m* from a road, farthest from the enemy. The command vehicles need slope under 5 degrees* |
+| Vehicle pool | Beside the road nearest the camp, within 300 m* of it, level, room for the helipad |
+| Artillery | Open, level, behind the front (2 to 5 km*), near a road, guns turned to the enemy |
+| Forward command post | Near the front, 600 m* or more from any town, in a concave forest edge |
+| Overlook, forest | Forest edge that faces the town, 200 to 600 m* from it, one for each road in or out that can be seen from there |
+| Overlook, hill | On the slope facing the town, just before it gets too steep (the last point with slope under 12 degrees*), with the widest view |
+| Strategic hilltop outpost | A hilltop that sees the roads and ground between towns |
+| Patrol camp | Concave forest edge that faces away from every town |
+
+**Concave edge:** count woods in the squares round an edge point. More woods
+than open ground (about 5 of 8) means the edge bends inwards there. The
+campaign already finds forest edges, level ground and hilltops this way
+(`TreelineNear`, `BaseCampAt`); this adds the score.
+
+**Field of view:** rays from eye height to the town and its roads over the
+terrain; the spot that sees most wins.
+
+## More kinds of position
+
+- **Forested strategic hill:** a small wood on a strategic hill: an MG
+  position on each side at the edge, tents and resting men inside. (Yev's idea.)
+- **Road block:** today's checkpoint with an MG position, on a road between two towns.
+- **Crossroads ambush:** a forest edge 50 to 150 m* from a road bend, 1 MG
+  position and an AT team. No tents, never known until found.
+- **Mortar pit:** in a clearing or behind a crest, 1 to 2 mortars, 1 to 3 km* from a
+  town it supports.
+- **Supply point:** trucks and ammo at a forest edge by a road, few guards; a
+  good raid objective.
+- **Radar or air defence site:** on open high ground behind the front: Vulcan
+  and M6, or their Russian match.
+
+**Patrol camp tent:** the tent, net, map table, radio and chair of the deployed
+M577, as an object of its own without the vehicle. It is cut out of the M577's model, so
+it needs the gr mod.
+
+## Russian versions
+
+Same templates, other classes. One table maps each object:
+
+| US | Russian |
+| --- | --- |
+| `GR_M2Medium` | `GR_NSV`, or `GR_AGS17` at one position of a large camp |
+| `GR_M577`, `GR_Truck5tCommand` | `GR_UralCommand` (and the BRM-1K) |
+| 5 t trucks (cargo, ammo, fuel, repair) | Ural trucks of the same kinds |
+| HMMWV | UAZ |
+| M6, Vulcan | BRDM-2 with Strela, ZSU (Shilka) |
+| `GR_M198` | `GR_D30` |
+| `ReammoBoxWest` | `ReammoBoxEast` |
+| US tents | Russian tents (`CampEast`, `ACamp`) |
+| TOW, M252 | `GR_Fagot`, `GR_Podnos` |
+
+(In three of the US examples the ammo box is `ReammoBoxEast`. I will use the
+West's for ours.)
+
+## Heavy weapons by threat and resources
+
+| | When |
+| --- | --- |
+| Static AT (TOW / Fagot) | Enemy armour is expected, or the position looks along a road. One at an overlook or outpost, two at a main camp or command post |
+| Mortar (M252 / Podnos) | Command posts, hilltop outposts and main camps within range of the front |
+| Both cost resources | The side pays for them from what it has (ours: requisition; theirs: strength and supply). A poor side gets the MG positions only |
+
+They replace a sandbag wall's spot or stand 10 to 20 m* behind the front, so the
+templates keep their shape.
+
+## Garrisons
+
+| Position | Men* | At posts | Patrols and sentries |
+| --- | --- | --- | --- |
+| Town overlook | 4 to 6 | gunner, 2 at the walls | 2 sentries out to 100 m |
+| Patrol camp | 6 to 10 | 2 gunners | 2 sentries, and a patrol of 4 that is often out |
+| Strategic outpost | 8 to 12 | 4 gunners, 2 at the walls | a pair walking round |
+| Forward command post | 14 to 20 | 4 gunners, 4 at the walls | 2 pairs, an officer at the map |
+| Artillery | 12 to 16 | the gun crews | 2 pairs |
+| Main camp with its pool | 24 to 36 | 8 gunners | 3 pairs, crews at the vehicles |
+
+**The mix:** never riflemen alone. Each 8 men: leader, 1 light MG (M249 / RPK),
+1 medium MG (M240 / PKM) from squad size up, 1 to 2 UGL grenadiers, 1 AT man, the rest riflemen.
+A medic from squad size up.
+
+**AT teams** (2 men), one more where armour is expected:
+
+- US: LAW, AT4, Carl Gustaf.
+- Russian: RPG-75 and RPG-29 are in the mod; also the stock AT-4 launcher.
+  **There is no RPG-25 in the mod.** I would use the RPG-29 in its place.
+
+**Sentries:** at small positions they move out up to 150 m* to the spot with
+the best view of the ways in, and stay in sight of the position.
+
+**Limits:** the game has at most 12 men in a group, and the campaign a cap on
+men in a mission. Positions far from the player stay numbers in the save, and
+only those in the mission area are put on the map.
+
+## What the men do
+
+Four states, from the distance to the front and the turns since the last attack near it:
+
+| State | US | Russian |
+| --- | --- | --- |
+| **Rest** (far back) | Only main camps not attacked for 3 turns*. Half the men off duty by day, more at night | Any position far from the front or a recent attack. Campfires |
+| **Guard** (behind the front) | Most at their posts, weapons down, walking slowly; a few resting at night | Same, more resting |
+| **Near the front** | Everybody at his post; resting only at night, inside the position | Same |
+| **Stealth** (closest, and patrol camps) | In and out crouched and slowly, no fires, no talk | Same |
+
+- **Resting:** in twos and threes, sitting on the ground facing each other or a fire, or standing and talking.
+- **Alarm:** a shot, a body or an enemy seen: sitting men get up, take
+  their posts, fires stay but nobody stays by them.
+- **Shifts:** every 10 to 15 minutes* resting men and sentries swap.
+- **IR strobes:** US positions mark the safe way in with a strobe at night.
+  It is seen only through night vision, which fewer Russians have. Those who do see it can find the position.
+
+## Positions as objectives
+
+- Each position is a unit of the campaign with a strength, a side, a spot and
+  its kind. An enemy one starts **unknown** and is not on the map.
+- **Found by:** recon reports, seeing it in a mission, documents, prisoners,
+  high ground we hold, or where a patrol came from. A patrol from a camp
+  tells only the nearest town ("a camp somewhere near Morton").
+- Once found: **recon**, **attack** or **raid** it. Ours can be found by the
+  enemy in the same ways, and then be attacked: a **defend** mission.
+- **Defended with success:** it moves to another place for the next turn, and the
+  enemy's knowledge of it is gone. The same for an enemy position that beats us off.
+- **Lost:** its tents, guns and supplies are gone, and what it gave with them
+  (overlook: view of the town's roads; outpost: view of the ground round it;
+  patrol camp: patrols; command post: shorter reach for support;
+  artillery: fire missions).
+
+## What has to be built
+
+| Already there | New, exe only | New, needs the gr mod |
+| --- | --- | --- |
+| Objects set exactly in place, forest edges, level ground, hilltops | Templates, turning them, concave edges, field of view | The M577's tent as an object of its own |
+| Walking pairs, men at sandbags, posts | Four states, shifts, alarm for resting men | |
+| Campfires (defence lines have them) | Fires by state | |
+| Sitting and talking animations (`EffectStandSitDown`, `EffectStandTalk`) | Sitting men in pairs who get up on alarm | |
+| IR strobe grenade | A strobe that lasts the whole night | |
+| All the guns: M2, NSV, AGS-17, TOW, Fagot, M252, Podnos, M198, D-30 | Choosing them by threat and cost | |
+| Units, intel, objectives, saves | The new unit kinds, finding and moving them | |
+
+## Order of work
+
+1. **Templates and placing.** All kinds in code, both sides, with a test that sets every
+   kind on Everon and draws the result on a map picture for Yev to judge. Exe only.
+2. **On the map in missions.** Overlooks, outposts, patrol camps and the forward
+   command post of both sides, with mixed garrisons, AT teams and patrols.
+   The main camp, pool and artillery replace today's simple camp.
+3. **What the men do.** The four states, sitting and talking, fires,
+   shifts, alarm, strobes.
+4. **Heavy weapons** by threat and resources.
+5. **Objectives.** Unknown until found, recon, attack, raid, defend, and moving after a defence.
+6. **The extra kinds**, and the M577's tent (with the next gr mod rebuild).
+
+Old campaign saves: positions are added to them at the next turn, as the strategic points were.
+
+## For Yev to decide
+
+1. RPG-25: is the RPG-29 right in its place?
+2. May an enemy position that beat our attack off also move away, or only ours?
