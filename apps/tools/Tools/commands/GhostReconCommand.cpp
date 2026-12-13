@@ -5461,6 +5461,149 @@ void MoveModel(GR::Model& model, const GR::Vec3& d, bool points)
     }
 }
 
+// What lets the bolt go after an empty magazine's change, in the .blend's own
+// frame (the engine: Man::StrikeBoltCatch): the bolt catch the left hand strikes
+// (the paddle on the texture, just behind and above the magazine's top), or the
+// bolt handle the right hand racks, above the magazine's front: the box it is in.
+struct BoltCatchPlace
+{
+    const char* source;
+    GR::Vec3 at;
+};
+const BoltCatchPlace BoltCatches[] = {
+    {"m4", {-0.021f, 0.187f, 0.097f}}, {"m16", {-0.021f, 0.187f, 0.097f}}, {"sr25", {-0.0215f, 0.169f, 0.082f}}};
+struct BoltHandlePlace
+{
+    const char* source;
+    GR::Vec3 lo, hi;
+};
+const BoltHandlePlace BoltHandles[] = {{"ak47", {-0.004f, 0.308f, 0.086f}, {0.020f, 0.318f, 0.098f}},
+                                       {"ak74", {-0.004f, 0.308f, 0.086f}, {0.020f, 0.318f, 0.098f}},
+                                       {"aks74u", {-0.004f, 0.308f, 0.086f}, {0.020f, 0.318f, 0.098f}},
+                                       {"rpk74", {-0.004f, 0.308f, 0.086f}, {0.020f, 0.318f, 0.098f}},
+                                       {"vss", {0.004f, -0.296f, -0.012f}, {0.023f, -0.283f, -0.002f}},
+                                       {"m14", {0.0115f, 0.2505f, 0.0915f}, {0.026f, 0.2555f, 0.1025f}},
+                                       {"m82", {0.008f, 0.324f, 0.080f}, {0.043f, 0.329f, 0.092f}},
+                                       // (the SVD's is only painted on: where it would be)
+                                       {"svd", {0.009f, -0.195f, -0.001f}, {0.022f, -0.185f, 0.009f}}};
+
+// The faces of `model` inside the box taken out of their objects, into one named
+// `name`; the number of them.
+size_t SplitPart(GR::Model& model, const GR::Vec3& lo, const GR::Vec3& hi, const std::string& name)
+{
+    GR::GeometryObject part;
+    part.name = name;
+    size_t taken = 0;
+    for (auto& object : model.objects)
+    {
+        const std::string lower = Lower(object.name);
+        if (lower.find("proxy_lod0") != std::string::npos)
+        {
+            continue;
+        }
+        auto inside = [&](uint16_t i)
+        {
+            const GR::Vec3& p = object.positions[i];
+            return p.x >= lo.x && p.x <= hi.x && p.y >= lo.y && p.y <= hi.y && p.z >= lo.z && p.z <= hi.z;
+        };
+        for (auto& mesh : object.meshes)
+        {
+            auto out = mesh;
+            out.faces.clear();
+            std::vector<GR::Mesh::Face> stay;
+            for (GR::Mesh::Face f : mesh.faces)
+            {
+                if (!inside(f.position[0]) || !inside(f.position[1]) || !inside(f.position[2]))
+                {
+                    stay.push_back(f);
+                    continue;
+                }
+                for (uint16_t& i : f.position)
+                {
+                    part.positions.push_back(object.positions[i]);
+                    i = static_cast<uint16_t>(part.positions.size() - 1);
+                }
+                out.faces.push_back(f);
+            }
+            if (!out.faces.empty())
+            {
+                taken += out.faces.size();
+                mesh.faces = std::move(stay);
+                part.meshes.push_back(std::move(out));
+            }
+        }
+    }
+    if (taken > 0)
+    {
+        model.objects.erase(std::remove_if(model.objects.begin(), model.objects.end(),
+                                           [](const GR::GeometryObject& o)
+                                           {
+                                               return !o.meshes.empty() &&
+                                                      std::all_of(o.meshes.begin(), o.meshes.end(),
+                                                                  [](const GR::Mesh& m) { return m.faces.empty(); });
+                                           }),
+                            model.objects.end());
+        model.objects.push_back(std::move(part));
+    }
+    return taken;
+}
+
+// Its bolt catch's or handle's point, and the handle a part of its own that
+// comes back with the hand. A "Bolt_Catch" or "Bolt_Handle_Tip" empty in the
+// .blend is kept instead.
+void AddBoltPoints(GR::Model& model, const std::string& source)
+{
+    auto add = [&](const char* name, const GR::Vec3& at)
+    {
+        if (std::any_of(model.points.begin(), model.points.end(),
+                        [&](const GR::AttachPoint& p) { return Lower(p.name) == Lower(name); }))
+        {
+            return;
+        }
+        GR::AttachPoint p;
+        p.axisX = {1, 0, 0}, p.axisY = {0, 1, 0}, p.axisZ = {0, 0, 1};
+        p.name = name, p.position = at;
+        model.points.push_back(p);
+    };
+    for (const auto& c : BoltCatches)
+    {
+        if (source == c.source)
+        {
+            add("Bolt_Catch", c.at);
+        }
+    }
+    for (const auto& h : BoltHandles)
+    {
+        if (source == h.source)
+        {
+            const size_t faces = SplitPart(model, h.lo, h.hi, "Bolt_Handle");
+            std::cout << "  " << source << ": bolt handle, " << faces << " faces" << std::endl;
+            float tip = h.hi.x;
+            if (faces > 0)
+            {
+                tip = h.lo.x;
+                for (const auto& p : model.objects.back().positions)
+                {
+                    tip = std::max(tip, p.x);
+                }
+            }
+            add("Bolt_Handle_Tip", {tip, (h.lo.y + h.hi.y) / 2, (h.lo.z + h.hi.z) / 2});
+        }
+    }
+}
+
+bool HasBoltHandle(const std::string& source)
+{
+    return std::any_of(std::begin(BoltHandles), std::end(BoltHandles),
+                       [&](const BoltHandlePlace& h) { return source == h.source; });
+}
+
+bool HasBoltCatch(const std::string& source)
+{
+    return std::any_of(std::begin(BoltCatches), std::end(BoltCatches),
+                       [&](const BoltCatchPlace& c) { return source == c.source; });
+}
+
 // The M60's rate of fire (rounds a minute; the M240's data is faster).
 constexpr float M60Rate = 550;
 
@@ -19932,8 +20075,8 @@ AttachmentFamily AttachmentFamilies[] = { // (OfferDoubleMagazine adds to them)
      {{"i", {GR::SightKind::AK, "svdiron"}}, {"p", {GR::SightKind::Kashtan, "1p78"}}, {"n", {GR::SightKind::PN58, "1pn58"}}}},
     // The VSS Vintorez (the user's vss.blend, Yev 11-30): its PSO-1 (the
     // rifle's own sight, set for 400 m), its iron sights (to 400 m), the 1P78
-    // and 1PN58 on the side rail; its wooden stock or the AS Val's metal one; a
-    // bipod (steadier resting, heavier offhand), a foregrip or a flashlight;
+    // and 1PN58 on the side rail; its wooden stock (Yev 12-12: the metal one only
+    // the AS Val's, StockNotIts); a bipod (steadier resting, heavier offhand), a foregrip or a flashlight;
     // covers (cosmetic), the scope's only on the PSO-1. Its 10-round magazine,
     // or the AS Val's 20, shows as loaded (MagazineParts).
     {"GR_VSS",
@@ -19944,7 +20087,6 @@ AttachmentFamily AttachmentFamilies[] = { // (OfferDoubleMagazine adds to them)
         {"i", "Iron sights", {}, "\t\tsightRangeMax=400;\n"},
         {"p", "1P78", {"sight_1p78"}, NoSightRange},
         {"n", "1PN58", {"sight_1pn58"}, NoSightRange}}},
-      {"Stock", {{"", "VSS (wood)", {"stock_wood"}}, {"x", "AS Val (metal)", {"stock_val"}}}},
       VssUnderbarrel,
       Covers},
      {},
@@ -19956,7 +20098,7 @@ AttachmentFamily AttachmentFamilies[] = { // (OfferDoubleMagazine adds to them)
       {"p", {GR::SightKind::Kashtan, "1p78"}},
       {"n", {GR::SightKind::PN58, "1pn58"}}}},
     // The AS Val (the same model): its iron sights, the OKP-7, 1P78 and 1PN58
-    // (no PSO-1: the VSS's), its folding metal stock or the VSS's wooden one
+    // (no PSO-1: the VSS's), its folding metal stock
     {"GR_ASVal",
      "i",
      "rifle",
@@ -19965,7 +20107,6 @@ AttachmentFamily AttachmentFamilies[] = { // (OfferDoubleMagazine adds to them)
         {"r", "OKP-7", {"sight_okp-7"}, NoSightRange},
         {"p", "1P78", {"sight_1p78"}, NoSightRange},
         {"n", "1PN58", {"sight_1pn58"}, NoSightRange}}},
-      {"Stock", {{"", "AS Val (metal)", {"stock_val"}}, {"y", "VSS (wood)", {"stock_wood"}}}},
       VssUnderbarrel,
       Covers},
      {},
@@ -20144,6 +20285,45 @@ void OfferDoubleMagazine(const std::string& weapon, const std::vector<std::strin
     }
 }
 
+// Of a weapon's magazines that are parts of their own (MagazineParts), those that
+// do not show with the one `pick` has it loaded with: the first of the last
+// magazines[] its options set, else the weapon's own.
+std::set<std::string> OtherMagazineParts(const std::string& weapon, const std::vector<const AttachmentOption*>& pick)
+{
+    const auto shown = MagazineParts.find(weapon);
+    if (shown == MagazineParts.end())
+    {
+        return {};
+    }
+    std::string loaded = weapon;
+    for (const AttachmentOption* o : pick)
+    {
+        const std::string config = o->config ? o->config : "";
+        const std::string key = "magazines[]={\"";
+        if (const size_t at = config.find(key); at != std::string::npos)
+        {
+            const size_t from = at + key.size();
+            loaded = config.substr(from, config.find('"', from) - from);
+        }
+    }
+    std::set<std::string> on, off;
+    for (const auto& [part, magazine] : shown->second)
+    {
+        (loaded == magazine ? on : off).insert(Lower(part));
+    }
+    for (const std::string& part : on)
+    {
+        off.erase(part);
+    }
+    return on.empty() ? std::set<std::string>() : off;
+}
+
+// The VSS and the AS Val share a model with both their stocks: the other's.
+std::string StockNotIts(const std::string& weapon)
+{
+    return weapon == "GR_VSS" ? "stock_val" : weapon == "GR_ASVal" ? "stock_wood" : "";
+}
+
 // The parts a combination hides (of the model's `parts`).
 std::vector<std::string> HiddenParts(const AttachmentFamily& family, const std::vector<const AttachmentOption*>& pick,
                                      const std::vector<std::string>& parts)
@@ -20199,8 +20379,14 @@ std::vector<std::string> HiddenParts(const AttachmentFamily& family, const std::
         }
     }
     std::vector<std::string> hidden;
+    const std::string notIts = StockNotIts(family.weapon);
     for (const auto& p : parts)
     {
+        if (!notIts.empty() && p == notIts)
+        {
+            hidden.push_back(p);
+            continue;
+        }
         // (nor a sight this weapon isn't offered: the AS Val's model has the VSS's PSO-1)
         if (!shown.count(p) && (optional.count(p) || p.rfind("att_", 0) == 0 || p.rfind("sight_", 0) == 0 || p == "pso-1"))
         {
@@ -21142,6 +21328,124 @@ bool WriteBoltSound(const fs::path& cwaDir, const fs::path& work, const fs::path
     {
         s[i] *= static_cast<float>(i) / fade;
         s[s.size() - 1 - i] *= static_cast<float>(i) / fade;
+    }
+    WriteMonoWav(out, rate, s);
+    return true;
+}
+
+// The bolt going home when its catch is struck (the M4's and M16's, empty): the
+// last clack of the stock M16's reload (Sound.pbo's weapons\\m16load.wss, from
+// 2.1 s on), alone.
+std::vector<float> BoltHomeSound(const fs::path& cwaDir, const fs::path& work, int& rate)
+{
+    fs::create_directories(work);
+    PboCommand::Extract((cwaDir / "DTA" / "Sound.pbo").string(), work.string(), "m16load.wss");
+    fs::path stock;
+    for (const auto& e : fs::recursive_directory_iterator(work))
+    {
+        if (e.is_regular_file() && Lower(e.path().filename().string()) == "m16load.wss")
+        {
+            stock = e.path();
+        }
+    }
+    std::vector<int16_t> in;
+    rate = 0;
+    if (!stock.empty())
+    {
+        const std::vector<uint8_t> file = ReadFile(stock);
+        if (Poseidon::WaveStream* ws = Poseidon::SoundLoadMemory(file.data(), file.size(), ".wss"))
+        {
+            Poseidon::WAVEFORMATEX format{};
+            ws->GetFormat(format);
+            if (format.wBitsPerSample == 16 && format.nChannels == 1)
+            {
+                rate = static_cast<int>(format.nSamplesPerSec);
+                in.resize(std::max(0, ws->GetUncompressedSize()) / 2);
+                ws->GetData(in.data(), 0, static_cast<int>(in.size() * 2));
+            }
+            delete ws;
+        }
+    }
+    const size_t from = static_cast<size_t>(2.1f * rate);
+    if (rate <= 0 || from + rate / 10 > in.size())
+    {
+        std::cerr << "  warning: no bolt catch sound (Sound.pbo's m16load.wss)" << std::endl;
+        return {};
+    }
+    std::vector<float> s;
+    for (size_t i = from; i < in.size(); i++)
+    {
+        s.push_back(in[i] / 32768.0f);
+    }
+    const size_t start = static_cast<size_t>(0.002f * rate), end = static_cast<size_t>(0.05f * rate); // (no clicks)
+    for (size_t i = 0; i < s.size(); i++)
+    {
+        s[i] *= std::min(1.0f, static_cast<float>(i) / start) *
+                std::min(1.0f, static_cast<float>(s.size() - 1 - i) / end);
+    }
+    return s;
+}
+
+bool WriteBoltCatchSound(const fs::path& cwaDir, const fs::path& work, const fs::path& out)
+{
+    int rate = 0;
+    const std::vector<float> s = BoltHomeSound(cwaDir, work, rate);
+    if (s.empty())
+    {
+        return false;
+    }
+    WriteMonoWav(out, rate, s);
+    return true;
+}
+
+// The bolt racked by its handle: the stock sniper rifle's bolt drawn back
+// (O_WP.PBO's snip_reload.wav, 1.09 to 1.36 s), then home as above when the hand
+// lets it go (0.18 s on: BoltHandle's Sound to its Release and Home).
+bool WriteBoltRackSound(const fs::path& cwaDir, const fs::path& work, const fs::path& out)
+{
+    int rate = 0, drawnRate = 0;
+    const std::vector<float> home = BoltHomeSound(cwaDir, work, rate);
+    PboCommand::Extract((cwaDir / "AddOns" / "O_WP.PBO").string(), work.string(), "snip_reload.wav");
+    std::vector<float> drawn;
+    for (const auto& e : fs::recursive_directory_iterator(work))
+    {
+        if (e.is_regular_file() && Lower(e.path().filename().string()) == "snip_reload.wav")
+        {
+            drawn = ReadMonoWav(e.path(), drawnRate);
+        }
+    }
+    if (home.empty() || drawnRate <= 0 || drawn.size() < static_cast<size_t>(1.4f * drawnRate))
+    {
+        return false;
+    }
+    auto loudest = [](const std::vector<float>& s, size_t from, size_t to)
+    {
+        float peak = 1e-3f;
+        for (size_t i = from; i < to; i++)
+        {
+            peak = std::max(peak, std::fabs(s[i]));
+        }
+        return peak;
+    };
+    const float from = 1.09f, length = 0.27f, release = 0.18f;
+    const float homePeak = loudest(home, 0, home.size());
+    const float drawnPeak =
+        loudest(drawn, static_cast<size_t>(from * drawnRate), static_cast<size_t>((from + length) * drawnRate));
+    std::vector<float> s(static_cast<size_t>(release * rate) + home.size(), 0.0f);
+    for (size_t i = 0; i < static_cast<size_t>(length * rate) && i < s.size(); i++)
+    {
+        const float t = static_cast<float>(i) / rate, at = (from + t) * drawnRate;
+        const size_t k = static_cast<size_t>(at);
+        const float fade = std::min({1.0f, t / 0.005f, (length - t) / 0.05f});
+        s[i] += (drawn[k] + (drawn[k + 1] - drawn[k]) * (at - k)) * fade * 0.8f * homePeak / drawnPeak;
+    }
+    for (size_t i = 0; i < home.size(); i++)
+    {
+        s[static_cast<size_t>(release * rate) + i] += home[i];
+    }
+    for (float& v : s)
+    {
+        v = std::clamp(v, -1.0f, 1.0f);
     }
     WriteMonoWav(out, rate, s);
     return true;
@@ -25521,6 +25825,7 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
             {
                 std::vector<std::pair<std::string, std::string>> images;
                 GR::Model mine = ReadBlend(blend, staging.parent_path() / "blend", images, true);
+                AddBoltPoints(mine, Lower(source));
                 // Yev's stock-model pistols sit lower in the hand than their
                 // Grip points put them (the grip check, 12-11: the slide rode
                 // on the fists, the trigger guard at the knuckles)
@@ -25541,6 +25846,14 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
                 if (std::string(plan.className) == "GR_SR25")
                 {
                     toHand = {0, 0.012f, 0};
+                    MoveModel(mine, toHand, true);
+                }
+                // (the M14's middle is at 0, the others' a centimetre or two to
+                // the left, where his hands are: it was to the right of them,
+                // Yev 12-12)
+                if (std::string(plan.className) == "GR_M14")
+                {
+                    toHand = {-0.025f, 0, 0};
                     MoveModel(mine, toHand, true);
                 }
                 if (gripAligned.count(plan.className))
@@ -25833,7 +26146,8 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
                             off.insert(p);
                         }
                     }
-                    if (const auto shown = MagazineParts.find(plan.className); shown != MagazineParts.end())
+                    if (const auto shown = MagazineParts.find(plan.className);
+                        shown != MagazineParts.end() && !FamilyOf(plan.className)) // (with one: each icon its own)
                     {
                         // (a part off only if none of its magazines is the weapon's own: the
                         // AKM's "magazine" is both GR_AK47's and the stock AK47's, Yev 12-09)
@@ -25912,6 +26226,11 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
                             {
                                 hidden.insert(Lower(p));
                             }
+                            // a magazine that is a part of its own, shown as it is loaded
+                            // (MagazineParts): the one this combination loads (the AKM's
+                            // subsonic one, the RPK-74's drum; Yev 12-12)
+                            const std::set<std::string> otherMagazines = OtherMagazineParts(plan.className, pick);
+                            hidden.insert(otherMagazines.begin(), otherMagazines.end());
                             const std::string name =
                                 pick == base ? std::string(plan.className) : std::string(plan.className) + "_" + codes;
                             const IconLayout layout =
@@ -26448,6 +26767,26 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
             }
         }
         GModeText[plan.className] = cfg.str().substr(modesFrom.size());
+        // the bolt let go after an empty magazine (its bolt_catch point, above)
+        const std::string boltOf = Lower(BlendFileOf(file));
+        if (HasBoltHandle(boltOf))
+        {
+            static const bool sound = WriteBoltRackSound(cwaDir, staging.parent_path() / "stocksounds",
+                                                         staging / "s" / "bolt_rack.wav");
+            if (sound)
+            {
+                cfg << "\t\tboltCatchSound[]={\"\\gr\\s\\bolt_rack.wav\",0.001,1};\n";
+            }
+        }
+        if (HasBoltCatch(boltOf))
+        {
+            static const bool sound = WriteBoltCatchSound(cwaDir, staging.parent_path() / "stocksounds",
+                                                          staging / "s" / "bolt_catch.wav");
+            if (sound)
+            {
+                cfg << "\t\tboltCatchSound[]={\"\\gr\\s\\bolt_catch.wav\",0.001,1};\n";
+            }
+        }
         // a weapon with attachments: its parts, and those its own combination hides
         if (const auto parts = GBlendParts.find(plan.className); parts != GBlendParts.end())
         {

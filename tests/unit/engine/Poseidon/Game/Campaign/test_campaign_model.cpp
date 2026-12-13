@@ -709,6 +709,34 @@ TEST_CASE("Campaign: the clock runs through days and months", "[campaign]")
     CHECK(ClockText(s, 1440) == "29 Feb 2000 00:00");
 }
 
+TEST_CASE("Campaign: the start date picked is a real one, and kept in the save", "[campaign]")
+{
+    CampaignState s;
+    SetStartDate(s, 2001, 2, 31);
+    CHECK(ClockText(s, 0) == "28 Feb 2001 00:00");
+    SetStartDate(s, 2004, 2, 31);
+    CHECK(ClockText(s, 0) == "29 Feb 2004 00:00");
+    SetStartDate(s, 12, 14, 0);
+    CHECK((s.startYear == FirstStartYear && s.startMonth == 12 && s.startDay == 1));
+    s = Generate("Eden", Island(), 99);
+    SetStartDate(s, 1987, 12, 24);
+    CampaignState loaded;
+    REQUIRE(Load(Save(s), loaded));
+    CHECK(ClockText(loaded, 0) == "24 Dec 1987 00:00");
+}
+
+TEST_CASE("Campaign: first light by the time of year", "[campaign]")
+{
+    CampaignState s; // (July)
+    CHECK(FirstLight(s, 0) == 4 * 60 + 30);
+    SetStartDate(s, 1999, 6, 1);
+    CHECK(FirstLight(s, 0) == 4 * 60 + 30);
+    SetStartDate(s, 1999, 12, 21);
+    CHECK(FirstLight(s, 0) >= 6 * 60 + 30);
+    CHECK(FirstLight(s, 0) <= 6 * 60 + 45);
+    CHECK(StartTime(MissionType::Assault, 2 * 60, FirstLight(s, 0)) == FirstLight(s, 0));
+}
+
 TEST_CASE("Campaign: assaults go in at first light, recons after dark", "[campaign]")
 {
     const int64_t day = 3 * 1440;
@@ -1000,7 +1028,12 @@ TEST_CASE("Campaign: a saved loadout's removed weapons become what replaced them
     CHECK(CurrentWeaponClass("GR_M16_rg") == "GR_M16_rg");
     CHECK(CurrentWeaponClass("GR_VSS") == "GR_VSS");
     CHECK(CurrentWeaponClass("GR_VSS_rx") == "GR_ASVal_r");
-    CHECK(CurrentWeaponClass("GR_VSS_qt") == "GR_VSS_q");
+    CHECK(CurrentWeaponClass("GR_VSS_qt") == "GR_VSS");
+    CHECK(CurrentWeaponClass("GR_VSS_qx") == "GR_VSS");
+    CHECK(CurrentWeaponClass("GR_VSS_nx") == "GR_VSS_n");
+    CHECK(CurrentWeaponClass("GR_ASVal_iy") == "GR_ASVal");
+    CHECK(CurrentWeaponClass("GR_ASVal_ry") == "GR_ASVal_r");
+    CHECK(CurrentWeaponClass("GR_ASVal_ij") == "GR_ASVal_ij");
     CHECK(CurrentWeaponClass("M16") == "M16");
     CampaignState s = Front(), back;
     s.roster.push_back({1, "Rifleman", {"GR_OICW", "GR_M1911", ""}, {{5}, {3}, {}}, "A. Shaw", 2, 1, true});

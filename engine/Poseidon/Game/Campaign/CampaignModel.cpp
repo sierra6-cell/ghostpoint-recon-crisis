@@ -299,6 +299,13 @@ int DaysIn(int year, int month)
 }
 } // namespace
 
+void SetStartDate(CampaignState& state, int year, int month, int day)
+{
+    state.startYear = std::clamp(year, FirstStartYear, LastStartYear);
+    state.startMonth = std::clamp(month, 1, 12);
+    state.startDay = std::clamp(day, 1, DaysIn(state.startYear, state.startMonth));
+}
+
 DateTime ClockAt(const CampaignState& state, int64_t minutes)
 {
     DateTime t;
@@ -373,7 +380,20 @@ std::string WeatherText(const Weather& weather)
     return text;
 }
 
-int64_t StartTime(MissionType type, int64_t ready)
+int FirstLight(const CampaignState& state, int64_t minutes)
+{
+    const DateTime t = ClockAt(state, minutes);
+    int day = t.day;
+    for (int m = 1; m < t.month; m++)
+    {
+        day += DaysIn(t.year, m);
+    }
+    // (04:30 all summer, towards 06:40 by the shortest day)
+    const float winter = 0.5f - 0.5f * std::cos(6.2831853f * float(day - 172) / 365.0f);
+    return 4 * 60 + 30 + std::max(0, int(140 * winter) - 10);
+}
+
+int64_t StartTime(MissionType type, int64_t ready, int firstLight)
 {
     const int64_t day = ready / 1440 * 1440;
     const int64_t m = ready - day;
@@ -386,11 +406,11 @@ int64_t StartTime(MissionType type, int64_t ready)
     {
         if (m >= 22 * 60)
         {
-            return day + 1440 + 4 * 60 + 30;
+            return day + 1440 + firstLight;
         }
-        if (m < 4 * 60 + 30)
+        if (m < firstLight)
         {
-            return day + 4 * 60 + 30;
+            return day + firstLight;
         }
         return ready;
     }
@@ -1235,7 +1255,7 @@ std::vector<MissionOffer> Offers(const CampaignState& state)
     for (MissionOffer& o : offers)
     {
         o.id = state.turn * 100 + index++;
-        o.start = StartTime(o.type, state.minutes + PlanningMinutes);
+        o.start = StartTime(o.type, state.minutes + PlanningMinutes, FirstLight(state, state.minutes));
         // what the objective is worth, and what a man lost costs
         const Site* site = state.FindSite(o.siteId);
         o.siteFeatures = site ? site->features : 0;
@@ -7788,8 +7808,16 @@ std::string CurrentWeaponClass(const std::string& weaponClass)
         {
             return "GR_ASVal_r";
         }
-        codes.erase(std::remove(codes.begin(), codes.end(), 't'), codes.end());
-        return codes.empty() ? "GR_VSS" : "GR_VSS_" + codes;
+        // (nor is the AS Val's metal stock, "x")
+        codes.erase(std::remove_if(codes.begin(), codes.end(), [](char c) { return c == 't' || c == 'x'; }), codes.end());
+        return codes.empty() || codes == "q" ? "GR_VSS" : "GR_VSS_" + codes; // (the PSO-1 alone: as it comes)
+    }
+    // the AS Val with the VSS's wooden stock ("y"): its own only, now
+    if (SameText(base, "GR_ASVal") && bar != std::string::npos)
+    {
+        std::string codes = weaponClass.substr(bar + 1);
+        codes.erase(std::remove(codes.begin(), codes.end(), 'y'), codes.end());
+        return codes.empty() || codes == "i" ? "GR_ASVal" : "GR_ASVal_" + codes;
     }
     return weaponClass;
 }
