@@ -72,4 +72,53 @@ inline Matrix4 Hand(const Matrix4& hold, const Vector3& wrist, const Vector3& up
     return hand;
 }
 } // namespace BoltCatch
+
+// The bolt racked by its handle after an empty magazine's change (Yev 12-12: the
+// Kalashnikovs', SVD's, VSS's, M82's and M14's): seconds from the new magazine's
+// being in until the right hand has the handle, begins to pull, has it back, lets
+// it go, is off, and has the pistol grip again.
+namespace BoltHandle
+{
+constexpr float Grab = 0.32f, Pull = 0.38f, Back = 0.52f, Release = 0.56f, Time = 0.92f;
+constexpr float Sound = 0.40f;   // (the pull's; the bolt goes home in it at the release)
+constexpr float Home = 0.04f;    // the bolt forward again, after the release
+constexpr float Travel = 0.09f;  // metres it comes back
+constexpr float Clear = 0.07f;   // metres the hand is out to the side on its way
+constexpr float Until = 0.93f;   // of the gesture: it waits there for him to be done
+constexpr float Fist = 0.128f;   // the middle of the hand on the pistol grip, behind the model's origin
+constexpr float PastTip = 0.010f; // the hand's middle, to the right of the handle's tip
+
+// How far back the handle is.
+inline float Pulled(float since)
+{
+    return since < Release ? Travel * BoltCatch::Smooth(Pull, Back, since)
+                           : Travel * std::clamp(1 - (since - Release) / Home, 0.0f, 1.0f);
+}
+
+// The right hand, in the weapon model's frame, from `rest` (as it has the pistol
+// grip) to the handle, whose tip is at `tip`: rolled over, palm down, the fingers
+// in front of it, back with it, and down to the grip again. `back`: the model's
+// way back along the bore. (Right is told from it, not from the model's +z: the
+// engine turns some models half round.)
+inline Matrix4 Hand(const Matrix4& rest, const Vector3& tip, const Vector3& back, float since)
+{
+    const Vector3 up(0, 1, 0), right = back.CrossProduct(up);
+    const float there = BoltCatch::Smooth(0, Grab, since) * (1 - BoltCatch::Smooth(Release, Time, since));
+    const float roll = there * 3.14159265f / 2, c = std::cos(roll), s = std::sin(roll);
+    auto turn = [&](const Vector3& v)
+    {
+        const float x = v.DotProduct(back), y = v.DotProduct(up), z = v.DotProduct(right);
+        return back * x + up * (y * c + z * s) + right * (z * c - y * s);
+    };
+    const Vector3 fist = back * Fist;
+    const Vector3 at = tip + right * PastTip + back * (Travel * BoltCatch::Smooth(Pull, Back, since));
+    const Vector3 to = fist * (1 - there) + at * there + right * (Clear * 4 * there * (1 - there));
+    Matrix4 hand = rest;
+    hand.SetDirectionAside(turn(rest.DirectionAside()));
+    hand.SetDirectionUp(turn(rest.DirectionUp()));
+    hand.SetDirection(turn(rest.Direction()));
+    hand.SetPosition(turn(rest.Position() - fist) + to);
+    return hand;
+}
+} // namespace BoltHandle
 } // namespace Poseidon::MagazineGripping

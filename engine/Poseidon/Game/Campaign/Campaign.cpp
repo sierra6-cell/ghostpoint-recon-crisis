@@ -13637,9 +13637,10 @@ void CloseScreen(bool intoMission = false)
 }
 
 // the date a new campaign starts on, picked as it is begun (Yev 12-12)
-int s_newYear = CampaignState().startYear, s_newMonth = CampaignState().startMonth, s_newDay = CampaignState().startDay;
+int s_newMonth = CampaignState().startMonth, s_newDay = CampaignState().startDay;
 
-// Day, month and year; what the seasons are like follows from the date
+// Day and month (the year always 1999, though the war can run on into the
+// next: Yev 12-12); what the seasons are like follows from the date
 // (GWorld's, set at each mission's start).
 void DrawStartDate()
 {
@@ -13658,14 +13659,13 @@ void DrawStartDate()
         s_newMonth = month + 1;
     }
     ImGui::SameLine();
-    ImGui::SetNextItemWidth(ImGui::GetFontSize() * 7);
-    ImGui::InputInt("##startyear", &s_newYear);
-    // (a year typed digit by digit: put right once it is done)
+    ImGui::TextColored(ImColor(Text), "%d", CampaignState().startYear);
+    // (a day typed digit by digit: put right once it is done)
     if (!ImGui::IsAnyItemActive())
     {
         CampaignState valid;
-        SetStartDate(valid, s_newYear, s_newMonth, s_newDay);
-        s_newYear = valid.startYear, s_newMonth = valid.startMonth, s_newDay = valid.startDay;
+        SetStartDate(valid, valid.startYear, s_newMonth, s_newDay);
+        s_newMonth = valid.startMonth, s_newDay = valid.startDay;
     }
 }
 
@@ -13675,7 +13675,7 @@ void NewCampaign()
     const uint32_t seed = uint32_t(std::chrono::system_clock::now().time_since_epoch().count());
     s_state = Generate(world, ReadSites(), seed, ReadCrossroads());
     s_state.roads = ReadRoadLinks(s_state.sites);
-    SetStartDate(s_state, s_newYear, s_newMonth, s_newDay);
+    SetStartDate(s_state, s_state.startYear, s_newMonth, s_newDay);
     WriteSave();
     LOG_INFO(Mission, "Campaign: new campaign on {} from {}: {} sites, {} units", world, ClockText(s_state, 0),
              s_state.sites.size(), s_state.units.size());
@@ -14418,7 +14418,7 @@ void Draw()
             {
                 s_confirmNew = true;
                 // (as this one began)
-                s_newYear = s_state.startYear, s_newMonth = s_state.startMonth, s_newDay = s_state.startDay;
+                s_newMonth = s_state.startMonth, s_newDay = s_state.startDay;
             }
         }
         else

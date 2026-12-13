@@ -89,3 +89,31 @@ TEST_CASE("the hand goes from the magazine to the bolt catch clear of the receiv
         CHECK((beside.FastTransform(knuckles) - at).DotProduct(r.left) * side > 0);
     }
 }
+
+TEST_CASE("the right hand racks the bolt handle and takes the grip again", "[magazinegrip][weapon]")
+{
+    using namespace MagazineGripping::BoltHandle;
+    for (const float turned : {1.0f, -1.0f}) // (-1: a model turned half round)
+    {
+        auto v = [&](float x, float y, float z) { return Vector3(x * turned, y, z * turned); };
+        const Vector3 back = v(1, 0, 0), tip = v(-0.063f, 0.0635f, 0.029f), fist = v(Fist, 0, 0);
+        Matrix4 rest = MIdentity;
+        rest.SetPosition(v(0.25f, -0.03f, 0));
+        const Vector3 held = rest.InverseGeneral().FastTransform(fist);
+        const Vector3 under = rest.InverseGeneral().FastTransform(fist + v(0, 0, -0.04f)); // (the fingers, to the left)
+        CHECK(Hand(rest, tip, back, 0).Position().Distance(rest.Position()) < 1e-5f);
+        CHECK(Hand(rest, tip, back, Time).Position().Distance(rest.Position()) < 1e-5f);
+        const Matrix4 grab = Hand(rest, tip, back, Grab);
+        CHECK(grab.FastTransform(held).Distance(tip + v(0, 0, PastTip)) < 1e-4f);
+        // palm down: what was to the left under the hand now, his wrist still behind it
+        CHECK((grab.FastTransform(under) - grab.FastTransform(held)).Distance(Vector3(0, -0.04f, 0)) < 1e-4f);
+        CHECK((grab.Position() - tip).DotProduct(back) > 0.08f);
+        const Matrix4 pulled = Hand(rest, tip, back, Back);
+        CHECK((pulled.Position() - grab.Position()).Distance(back * Travel) < 1e-4f);
+        // out to the right on the way, not through the receiver
+        CHECK(Hand(rest, tip, back, Grab / 2).FastTransform(held).DotProduct(v(0, 0, 1)) > 0.06f);
+    }
+    CHECK(Pulled(Pull) == 0);
+    CHECK(Pulled(Back) == Approx(Travel));
+    CHECK(Pulled(Release + Home) == Approx(0).margin(1e-5));
+}

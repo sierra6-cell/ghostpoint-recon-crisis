@@ -580,6 +580,8 @@ void Man::DrawProxies(int level, ClipFlags clipFlags, const Matrix4& transform, 
             weapon->KickBarrel(pshape, pLevel, sinceShot);
             // (its magazine in his hand: being changed, or a double one turned over)
             weapon->ShiftMagazine(pshape, pLevel, MagazineInHand(weapon));
+            // (its bolt handle in his right one)
+            weapon->ShiftBoltHandle(pshape, pLevel, BoltHandlePulled(weapon));
             // (and a belt pulled into it)
             weapon->ShiftBelt(pshape, pLevel, sinceShot);
         }
@@ -2042,6 +2044,7 @@ void Man::PrepareMoveMatrices(Matrix4Array& matrix) const
     if (_gestureAction == GestureMagFlip)
     {
         LeftArmFlip(matrix);
+        RightArmRack(matrix);
         return;
     }
     const float weight = gesture->Weight(_gestureTime, _gestureElapsed, _gestureStance);
@@ -2076,6 +2079,7 @@ void Man::PrepareMoveMatrices(Matrix4Array& matrix) const
     if (_gestureAction == ManActReloadMagazine)
     {
         LeftArmReload(matrix);
+        RightArmRack(matrix);
     }
 }
 

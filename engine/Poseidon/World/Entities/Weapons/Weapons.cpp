@@ -777,6 +777,20 @@ void WeaponType::InitShape() const
             _model->CalculateMinMax();
             _hasBoltCatch = _model->MemoryPointExists("bolt_catch");
             _boltCatch = _hasBoltCatch ? Vector3(_model->MemoryPoint("bolt_catch")) : VZero;
+            _hasBoltHandle = false;
+            if (Shape* mem = _model->MemoryLevel(); mem && mem->PointIndex("bolt_handle_tip") >= 0 &&
+                                                    mem->PointIndex("usti hlavne") >= 0 &&
+                                                    mem->PointIndex("konec hlavne") >= 0)
+            {
+                Vector3 back = mem->NamedPosition("konec hlavne") - mem->NamedPosition("usti hlavne");
+                back = Vector3(back.X(), 0, back.Z());
+                if (back.SquareSize() > 1e-6f)
+                {
+                    _hasBoltHandle = true;
+                    _boltHandleTip = mem->NamedPosition("bolt_handle_tip");
+                    _boltHandleBack = back.Normalized();
+                }
+            }
             _animFire.Init(_model, "zasleh", nullptr);
             _hasLaserPos = false;
             if (Shape* mem = _model->MemoryLevel(); mem && mem->PointIndex("laserorigin") >= 0)
@@ -868,6 +882,10 @@ void WeaponType::InitShape() const
                     {
                         _partKind[i] = PartModeSwitch;
                         _partMode[i] = RString(s + 11);
+                    }
+                    else if (strcmp(s, "bolt_handle") == 0)
+                    {
+                        _partKind[i] = PartBoltHandle;
                     }
                     else if (strcmp(s, "charginghandleforward") == 0)
                     {
@@ -1256,6 +1274,24 @@ void WeaponType::ShiftMagazine(LODShape* shape, int level, const Matrix4& moved)
         if ((kind == PartMagazine || kind == PartMagazineFirst || kind == PartMagazineSecond) &&
             _parts[i].GetSelection(level) >= 0)
         {
+            _parts[i].Transform(shape, moved, level);
+        }
+    }
+}
+
+void WeaponType::ShiftBoltHandle(LODShape* shape, int level, float pulled) const
+{
+    if (pulled <= 0 && !_boltHandleShifted)
+    {
+        return;
+    }
+    _boltHandleShifted = true; // (as the magazine's)
+    for (int i = 0; i < _parts.Size(); i++)
+    {
+        if (_partKind[i] == PartBoltHandle && _parts[i].GetSelection(level) >= 0)
+        {
+            Matrix4 moved = MIdentity;
+            moved.SetPosition(_boltHandleBack * pulled);
             _parts[i].Transform(shape, moved, level);
         }
     }

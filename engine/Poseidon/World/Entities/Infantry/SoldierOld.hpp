@@ -403,6 +403,7 @@ constexpr float Lead = 0.07f, Let = 0.08f, Straight = 0.04f, Drop = 0.09f;
 // The left arm's bones and joints (the model as made), and how the hand is
 // turned as it puts a magazine in, on the gun's bone: for the double magazine's
 // flip.
+// (The right arm's as well, for the bolt handle: no `hold`.)
 struct LeftArmRig
 {
     bool solved = false, valid = false;
@@ -417,7 +418,7 @@ class MovesType : public RefCountWithLinks
 
     AutoArray<MoveInfo> _moves;
     AutoArray<GestureInfo> _gestures; // indexed by ManAction, then ExtraGesture
-    mutable LeftArmRig _leftArm;
+    mutable LeftArmRig _leftArm, _rightArm;
     Ref<WeightInfo> _weights;
 
   public:
@@ -435,7 +436,9 @@ class MovesType : public RefCountWithLinks
     // Upper-body gesture for an action, or nullptr when the action plays a full-body move.
     // (or an ExtraGesture)
     const GestureInfo* GetGesture(int action) const;
-    const LeftArmRig& GetLeftArm() const;
+    const LeftArmRig& GetLeftArm() const { return SolveArm(_leftArm, "LBicep", "LForearm", "lruka"); }
+    const LeftArmRig& GetRightArm() const { return SolveArm(_rightArm, "RBicep", "RForearm", "pruka"); }
+    const LeftArmRig& SolveArm(LeftArmRig& arm, const char* bicep, const char* forearm, const char* hand) const;
     void LoadMoveGestures();
 
     const ActionVehMap& GetActionVehMap() const { return _name.motionType->GetActionVehMap(); }
@@ -1147,6 +1150,9 @@ class Man : public Person
     bool BoltHeldBack(int slot) const;
     float StrikeBoltCatch(float deltaT, float speed);
     Matrix4 HandOnBoltCatch(const LeftArmRig& arm, const WeaponType* weapon, const Matrix4& grip) const;
+    // or racked by its handle with the right hand; how far back that is
+    void RightArmRack(Matrix4Array& matrix) const;
+    float BoltHandlePulled(const WeaponType* weapon) const;
     void LeftArmReload(Matrix4Array& matrix) const;
     Matrix4 MagazineInHand(const WeaponType* weapon) const;
     // the weapon model's frame to the gun's bone's
