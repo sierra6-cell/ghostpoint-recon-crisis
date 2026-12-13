@@ -1,7 +1,7 @@
 # Campaign positions: plan (13 Dec 2026)
 
 From Yev's "Positions Examples" mission (Everon) and the notes of 13 Dec 2026.
-Nothing here is built yet. Distances and numbers marked * are proposals to tune.
+Steps 1 to 6 are coded (see "Order of work"). Distances and numbers marked * are proposals to tune.
 
 ## What Yev's examples hold
 
@@ -49,7 +49,7 @@ Groups that stay rigid, whatever the rest of the position does:
 | Overlook, forest | Forest edge that faces the town, 200 to 600 m* from it, one for each road in or out that can be seen from there |
 | Overlook, hill | On the slope facing the town, just before it gets too steep (the last point with slope under 12 degrees*), with the widest view |
 | Strategic hilltop outpost | A hilltop that sees the roads and ground between towns |
-| Patrol camp | Concave forest edge that faces away from every town |
+| Patrol camp | On the line between the two sides, even slightly forward of it, never in the rear. Concave forest edge that faces away from every town, 200 m* or more from any main road, 600 m* from towns, clear of the supply routes |
 
 **Concave edge:** count woods in the squares round an edge point. More woods
 than open ground (about 5 of 8) means the edge bends inwards there. The
@@ -58,6 +58,78 @@ campaign already finds forest edges, level ground and hilltops this way
 
 **Field of view:** rays from eye height to the town and its roads over the
 terrain; the spot that sees most wins.
+
+## Which ones are there, and when they move (Yev, 13 Dec)
+
+- **Every campaign differs.** The campaign's seed decides which positions exist
+  and which of the good places each one takes.
+- **The war decides what makes sense.** Looked at again every turn:
+  - overlooks at towns near the front, sometimes one watching a town of the other side;
+  - outposts on hills that are strategic *now*: those that look over the sites
+    where the two sides meet, on the holder's side of the line, at most about
+    2.2 km* behind it and best at 0.6 to 1.2 km*;
+  - the command post 1.2 to 4 km* behind the front, artillery 2 to 5.5 km*;
+  - patrol camps on the front line, in the gaps between sites;
+  - the Russian main camp at their rear.
+- **Resources set how many:** sites and manpower (ours also requisition). Ours at most
+  8*, theirs 16*.
+- **The more threatened the enemy feels, the denser his positions.** A threat
+  level from 0 to 1 is worked out every turn from his posture (the three stages
+  of `EnemyPosture`), the men his garrisons have lost, how near our sites are to
+  his strategic ones, our recent attacks and any attack we are massing for, and
+  our patrols he has seen. A higher level means, within what his men allow:
+  - more positions, and new ones sooner;
+  - two overlooks at a town by the front (from 0.5*);
+  - garrisons up to half as big again*;
+  - later, with step 5: static AT and mortars earlier.
+- **Given up** when the front has left it behind. New ones appear a few at a time.
+- **Moves** after an attack it held, or an artillery or Scud strike, both sides
+  alike. What the other side knew of it is then worth nothing.
+- **A hill outpost stays** when attacked, unless another strategic hill is within 2.5 km*.
+  It follows the front: left in the rear, or with a clearly better hill near, it goes
+  there the next turn.
+- **Destroyed:** gone, and no new one there for 3 turns*. **An outpost that is
+  taken** belongs to the taker.
+- Patrol camps also move on by themselves after about 4 turns*.
+
+## What each position does for its side (Yev, 13 Dec)
+
+Both sides alike. A side that never had one of a kind fights as the campaign did
+before, with neither the gain nor the loss.
+
+| Position | What it gives | When it is lost |
+| --- | --- | --- |
+| Town overlook | An attack on its town is no surprise: the defenders are on alert. Sees patrols and massing within 1.5 km*. 2 men's worth* to the town's defence | The town can be surprised again |
+| Hilltop outpost | Sees enemy units within 3 km, like held high ground. 3 men's worth* to each site within 2 km*. Shuts the gap it stands in to patrols | The gap opens. Taken, it works for the taker |
+| Patrol camp | Theirs: one more patrol out, from further, starting at the camp. Both: patrols through gaps 40% narrower*. Ours: recon targets 30% further* | Fewer, shorter patrols |
+| Forward command post | Attacks on two fronts more often, and from 25% further*. Ours: fire missions within 5 km* hit more often and come a turn sooner | An attack being massed for breaks up, and no new one until it is replaced |
+| Artillery | Our fire missions come from it. Weighs 25%* in the fights within 8 km* that the player is not in. Theirs shells our positions he knows of | No fire missions until it is replaced. A campaign that never had one keeps firing from the base |
+| Main camp (ours: the HQ camp) | Reserves: their counterattacks up to 4 men* bigger | Their reinforcements halved, no new attack on two fronts. Lost or moved, an attack being massed for waits a turn |
+
+**Setting up.** Everything above is scaled by how far the position is set up:
+
+| | Starts at | Full after |
+| --- | --- | --- |
+| There at the start of the campaign | 100% | |
+| New, or moved | 50% | 1 turn |
+| Replacing one destroyed | 25% | 3 turns*; command post, artillery and main camp 5* (after the 3 turns with none) |
+
+**Cost.** A new one takes a quarter of its men* from the side's manpower (theirs: from
+the nearest garrisons), and ours 10 requisition*, or 25* for a command post or artillery.
+
+**Found by the enemy.** Their patrols that pass within 600 m* may find ours, and
+their guns then shell it. Our battery can fire on theirs that we know of, from the map
+screen (60 requisition*). What is hit and holds moves.
+
+**Shown:** our positions on the map with how far they are set up, a list with what each
+does, and lines in the debrief.
+
+## Bushes near the front (Yev, 13 Dec)
+
+Positions within 3 km* of the enemy's nearest site, and every patrol camp, hide
+their machine guns and sandbags among the game's own bushes. They stand to the
+sides and a little ahead, are turned with the position, and leave 35 degrees*
+either side of where a gun or a man looks free.
 
 ## More kinds of position
 
@@ -104,8 +176,13 @@ West's for ours.)
 | Mortar (M252 / Podnos) | Command posts, hilltop outposts and main camps within range of the front |
 | Both cost resources | The side pays for them from what it has (ours: requisition; theirs: strength and supply). A poor side gets the MG positions only |
 
-They replace a sandbag wall's spot or stand 10 to 20 m* behind the front, so the
-templates keep their shape.
+A launcher stands beside a machine gun, the one looking the position's way first; the
+mortar 10 to 24 m* behind the middle. The templates keep their shape. Ours cost 30
+requisition* each, and only above 150*. The enemy has at most one for every 30 men*, and one more.
+
+The mortar fires at what its side sees 150 m to 2.5 km* from it: first rounds after 40 s*,
+5 rounds a time*, each lot closer, 4 times* at most, never within 120 m* of its own men.
+It stops when its gunner is down.
 
 ## Garrisons
 
@@ -125,8 +202,7 @@ A medic from squad size up.
 **AT teams** (2 men), one more where armour is expected:
 
 - US: LAW, AT4, Carl Gustaf.
-- Russian: RPG-75 and RPG-29 are in the mod; also the stock AT-4 launcher.
-  **There is no RPG-25 in the mod.** I would use the RPG-29 in its place.
+- Russian: RPG-75 and RPG-29 (Yev, 13 Dec).
 
 **Sentries:** at small positions they move out up to 150 m* to the spot with
 the best view of the ways in, and stay in sight of the position.
@@ -149,7 +225,7 @@ Four states, from the distance to the front and the turns since the last attack 
 - **Resting:** in twos and threes, sitting on the ground facing each other or a fire, or standing and talking.
 - **Alarm:** a shot, a body or an enemy seen: sitting men get up, take
   their posts, fires stay but nobody stays by them.
-- **Shifts:** every 10 to 15 minutes* resting men and sentries swap.
+- **Shifts:** every 10 to 15 minutes* up to two resting men* swap with men at the walls.
 - **IR strobes:** US positions mark the safe way in with a strobe at night.
   It is seen only through night vision, which fewer Russians have. Those who do see it can find the position.
 
@@ -160,10 +236,14 @@ Four states, from the distance to the front and the turns since the last attack 
 - **Found by:** recon reports, seeing it in a mission, documents, prisoners,
   high ground we hold, or where a patrol came from. A patrol from a camp
   tells only the nearest town ("a camp somewhere near Morton").
-- Once found: **recon**, **attack** or **raid** it. Ours can be found by the
-  enemy in the same ways, and then be attacked: a **defend** mission.
-- **Defended with success:** it moves to another place for the next turn, and the
-  enemy's knowledge of it is gone. The same for an enemy position that beats us off.
+- **Recon:** one not found may be suspected (45% a turn*): a recon to somewhere within
+  250 m* of it. Seeing its men finds it.
+- **Raid:** one we know of, up to 3 km* from a site of ours, two on offer at most*, those that hurt him
+  most first. Broken up with a quarter of its men left; then back to the insertion point. A hill outpost
+  is ours at once. If it holds, it moves and has to be found again.
+- **Defend:** he may come for one of ours he knows of (30% a turn*, more on guard), 6 to 16 men* on foot,
+  between his counterattacks on the towns. If we go elsewhere, its men hold alone.
+- **Defended with success:** it moves, as above.
 - **Lost:** its tents, guns and supplies are gone, and what it gave with them
   (overlook: view of the town's roads; outpost: view of the ground round it;
   patrol camp: patrols; command post: shorter reach for support;
@@ -185,18 +265,17 @@ Four states, from the distance to the front and the turns since the last attack 
 
 1. **Templates and placing.** All kinds in code, both sides, with a test that sets every
    kind on Everon and draws the result on a map picture for Yev to judge. Exe only.
-2. **On the map in missions.** Overlooks, outposts, patrol camps and the forward
-   command post of both sides, with mixed garrisons, AT teams and patrols.
-   The main camp, pool and artillery replace today's simple camp.
-3. **What the men do.** The four states, sitting and talking, fires,
+2. **On the map in missions.** Which positions there are and how they move, the
+   enemy's threat level and density. Overlooks, outposts, patrol camps and the forward
+   command post of both sides, with mixed garrisons, AT teams, patrols, and
+   bushes near the front.
+   Still open: the main camp, pool and artillery in place of today's simple HQ camp.
+3. **What each position does for its side**, setting up over turns, fire missions on
+   them, and hill outposts that follow the front.
+4. **What the men do.** The four states, sitting and talking, fires,
    shifts, alarm, strobes.
-4. **Heavy weapons** by threat and resources.
-5. **Objectives.** Unknown until found, recon, attack, raid, defend, and moving after a defence.
-6. **The extra kinds**, and the M577's tent (with the next gr mod rebuild).
+5. **Heavy weapons** by threat and resources.
+6. **Objectives.** Unknown until found, recon, attack, raid, defend, and moving after a defence.
+7. **The extra kinds**, and the M577's tent (with the next gr mod rebuild).
 
 Old campaign saves: positions are added to them at the next turn, as the strategic points were.
-
-## For Yev to decide
-
-1. RPG-25: is the RPG-29 right in its place?
-2. May an enemy position that beat our attack off also move away, or only ours?

@@ -310,6 +310,18 @@ std::optional<Candidate> Judge(const Ground& ground, const PositionRequest& requ
             {
                 return std::nullopt;
             }
+            // (a patrol camp: out of the way of the traffic)
+            for (int dz = -4; !overlook && dz <= 4; dz++)
+            {
+                for (int dx = -4; dx <= 4; dx++)
+                {
+                    const Pos q{cell.x + dx * Ground::Grid, cell.z + dz * Ground::Grid};
+                    if (Distance(q, cell) <= PatrolCampFromRoads && ground.MainRoad(q))
+                    {
+                        return std::nullopt;
+                    }
+                }
+            }
             Pos town = request.near;
             NearestTown(request, cell, overlook ? nullptr : &town);
             const float toTown = Azimuth(cell, town);
@@ -386,22 +398,26 @@ std::optional<Candidate> Judge(const Ground& ground, const PositionRequest& requ
         case PositionKind::WoodedHill:
         {
             const bool wooded = request.kind == PositionKind::WoodedHill;
-            if (woods != wooded || NearestTown(request, cell) < 400)
+            if (woods != wooded || NearestTown(request, cell) < 300)
             {
                 return std::nullopt;
             }
             const float here = ground.Height(cell);
             float round = 0;
+            // (a summit, or a shoulder or spur: higher ground behind it on
+            // one side only, the rest falling away; Yev 12-13)
+            int higher = 0;
             for (int k = 0; k < 8; k++)
             {
                 const float at150 = ground.Height(Along(cell, k * 45.0f, 150));
-                if (at150 > here + (wooded ? 6 : 2))
+                higher += at150 > here + (wooded ? 6 : 2);
+                if (at150 > here + 25 || higher > 3)
                 {
                     return std::nullopt;
                 }
                 round += ground.Height(Along(cell, k * 45.0f, 400)) / 8;
             }
-            if (here - round < (wooded ? 15 : 25))
+            if (here - round < (wooded ? 7 : 10))
             {
                 return std::nullopt;
             }
@@ -428,15 +444,22 @@ std::optional<Candidate> Judge(const Ground& ground, const PositionRequest& requ
                     seen += dx * dx + dz * dz <= 576 && ground.Dry(q) && Sees(ground, cell, q, wooded ? 15.f : 2.f);
                 }
             }
-            return Candidate{cell, 0, seen / 450.0f + (here - round) / 200 - wantedAt / 4000};
+            return Candidate{cell, 0, seen / 450.0f + (here - round) / 200 - 0.06f * higher - wantedAt / 4000};
         }
         case PositionKind::MainCamp:
         case PositionKind::CommandPost:
         {
             const bool main = request.kind == PositionKind::MainCamp;
             const int round = WoodsRound(ground, cell);
-            if (woods || round < (main ? 2 : 3) || round > 6 || SlopeAt(ground, cell, 45) > (main ? 0.12f : 0.10f) ||
-                NearestTown(request, cell) < (main ? 400 : 600))
+            // (a command post: any edge of the woods, or the open within 125 m
+            // of them, the more they close round it the better; Yev 12-13)
+            bool by = round > 0;
+            for (int k = 0; k < 8 && !by; k++)
+            {
+                by = ground.Woods(Along(cell, k * 45.0f, 125));
+            }
+            if (woods || (main ? round < 2 || round > 6 : !by) || SlopeAt(ground, cell, 45) > (main ? 0.12f : 0.15f) ||
+                NearestTown(request, cell) < (main ? 400 : 350))
             {
                 return std::nullopt;
             }
@@ -508,8 +531,160 @@ const char* PieceClass(Piece piece, Side side)
         case Piece::AirDefenceGun: return west ? "Vulcan" : "ZSU";
         case Piece::AirDefenceMissiles: return west ? "GR_M6" : "GR_BRDM_Strela";
         case Piece::Howitzer: return west ? "GR_M198" : "GR_D30";
+        case Piece::Launcher: return west ? "GR_TOW" : "GR_Fagot";
+        case Piece::Mortar: return west ? "GR_M252" : "GR_Podnos";
+        case Piece::Bush: return "";
     }
     return "";
+}
+
+const char* BushModel(int which)
+{
+    static const char* const models[] = {"data3d\\ker buxus.p3d", "data3d\\ker s bobulema.p3d", "data3d\\ker deravej.p3d",
+                                         "data3d\\ker listnac.p3d"};
+    return models[unsigned(which) % 4];
+}
+
+float WallFacing(const Position& position, const PlacedPiece& wall)
+{
+    const bool aimed = position.kind == PositionKind::OverlookForest || position.kind == PositionKind::OverlookHill ||
+                       position.kind == PositionKind::PatrolCamp;
+    const float out = aimed ? position.facing : Azimuth(position.at, wall.at);
+    return Between(wall.facing, out) <= 90 ? Wrap(wall.facing) : Wrap(wall.facing + 180);
+}
+
+std::vector<PlacedPiece> HeavyWeapons(const Ground& ground, const Position& position, int launchers, int mortars)
+{
+    std::vector<PlacedPiece> placed;
+    auto set = [&](Piece piece, Pos p, float facing, float slope, float room)
+    {
+        if (!ground.Dry(p) || SlopeAt(ground, p, 3) > slope || !ground.Clear(p, room))
+        {
+            return false;
+        }
+        for (const std::vector<PlacedPiece>* list : {&position.pieces, &static_cast<const std::vector<PlacedPiece>&>(placed)})
+        {
+            for (const PlacedPiece& other : *list)
+            {
+                if (Distance(other.at, p) < (other.piece == Piece::MachineGun || other.piece == Piece::Sandbags ? 3.5f : 5.0f))
+                {
+                    return false;
+                }
+            }
+        }
+        placed.push_back({piece, p, Wrap(facing)});
+        return true;
+    };
+    std::vector<PlacedPiece> guns;
+    for (const PlacedPiece& p : position.pieces)
+    {
+        if (p.piece == Piece::MachineGun)
+        {
+            guns.push_back(p);
+        }
+    }
+    std::stable_sort(guns.begin(), guns.end(), [&](const PlacedPiece& a, const PlacedPiece& b)
+                     { return Between(a.facing, position.facing) < Between(b.facing, position.facing); });
+    for (const PlacedPiece& gun : guns)
+    {
+        for (const float side : {90.0f, -90.0f, 115.0f, -115.0f})
+        {
+            if (launchers <= 0)
+            {
+                break;
+            }
+            if (set(Piece::Launcher, Along(gun.at, gun.facing + side, 7), gun.facing, 0.25f, 1.5f))
+            {
+                launchers--;
+                break; // (the next one by another gun)
+            }
+        }
+    }
+    for (const float out : {14.0f, 10.0f, 19.0f, 24.0f})
+    {
+        for (const float turn : {180.0f, 150.0f, 210.0f, 120.0f, 240.0f})
+        {
+            if (mortars > 0 && set(Piece::Mortar, Along(position.at, position.facing + turn, out), position.facing, 0.15f, 2.5f))
+            {
+                mortars--;
+            }
+        }
+    }
+    return placed;
+}
+
+std::vector<PlacedPiece> Concealment(const Ground& ground, const Position& position)
+{
+    struct Look
+    {
+        Pos from;
+        float facing;
+    };
+    std::vector<Look> looks;
+    for (const PlacedPiece& p : position.pieces)
+    {
+        if (p.piece == Piece::MachineGun || p.piece == Piece::Sandbags)
+        {
+            looks.push_back({p.at, p.piece == Piece::MachineGun ? p.facing : WallFacing(position, p)});
+        }
+    }
+    struct Spot
+    {
+        float turn, out; // degrees from where it looks, metres
+    };
+    static const Spot gun[] = {{-62, 5.0f}, {66, 5.4f}, {-98, 4.6f}, {108, 5.0f}, {-70, 7.5f}, {80, 8.0f}};
+    static const Spot wall[] = {{-64, 3.6f}, {68, 3.8f}, {-88, 4.4f}, {95, 4.2f}};
+    std::vector<PlacedPiece> bushes;
+    int n = 0;
+    auto set = [&](const Look& look, float turn, float out)
+    {
+        const Pos p = Along(look.from, look.facing + turn, out);
+        n++;
+        if (!ground.Dry(p) || !ground.Clear(p, 1))
+        {
+            return;
+        }
+        for (const PlacedPiece& other : position.pieces)
+        {
+            if (Distance(other.at, p) < (other.piece == Piece::Sandbags || other.piece == Piece::MachineGun ? 2.8f : 3.5f))
+            {
+                return;
+            }
+        }
+        for (const PlacedPiece& bush : bushes)
+        {
+            if (Distance(bush.at, p) < 2)
+            {
+                return;
+            }
+        }
+        for (const Look& l : looks)
+        {
+            if (Distance(l.from, p) < BushView && Between(l.facing, Azimuth(l.from, p)) < BushArc)
+            {
+                return;
+            }
+        }
+        bushes.push_back({Piece::Bush, p, Wrap(look.facing + 67.0f * n)});
+    };
+    for (const PlacedPiece& p : position.pieces)
+    {
+        if (p.piece == Piece::MachineGun)
+        {
+            for (const Spot& spot : gun)
+            {
+                set({p.at, p.facing}, spot.turn, spot.out);
+            }
+        }
+        else if (p.piece == Piece::Sandbags)
+        {
+            for (const Spot& spot : wall)
+            {
+                set({p.at, WallFacing(position, p)}, spot.turn, spot.out);
+            }
+        }
+    }
+    return bushes;
 }
 
 bool Sees(const Ground& ground, Pos from, Pos to, float eye, float target)
@@ -601,8 +776,14 @@ std::optional<Position> FindPosition(const Ground& ground, const PositionRequest
             {
                 continue;
             }
+            const std::optional<float> worth = request.worth ? request.worth(cell) : 0.0f;
+            if (!worth)
+            {
+                continue;
+            }
             if (auto candidate = Judge(ground, request, cell))
             {
+                candidate->score += *worth;
                 // (moved: another of the good places)
                 if (request.seed)
                 {

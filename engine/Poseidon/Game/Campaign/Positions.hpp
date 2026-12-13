@@ -3,6 +3,7 @@
 #include <Poseidon/Game/Campaign/CampaignModel.hpp>
 
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <string>
 #include <vector>
@@ -14,18 +15,6 @@
 namespace Poseidon::Campaign
 {
 
-enum class PositionKind
-{
-    MainCamp,
-    VehiclePool,
-    Artillery,
-    CommandPost,
-    OverlookForest, // over a town, at the edge of the woods
-    OverlookHill,   // over a town, on a slope before it falls away
-    HillOutpost,    // on a hill between the towns
-    WoodedHill,     // a small wood on such a hill, machine guns all round
-    PatrolCamp,
-};
 constexpr int PositionKindCount = 9;
 const char* PositionName(PositionKind kind);
 
@@ -56,8 +45,13 @@ enum class Piece
     AirDefenceGun,
     AirDefenceMissiles,
     Howitzer,
+    Launcher, // an anti-tank missile launcher on its tripod, manned
+    Mortar,   // ... a mortar
+    Bush, // (no class: a model of the game's, BushModel)
 };
 const char* PieceClass(Piece piece, Side side);
+// The game's bushes, by `which` (any number).
+const char* BushModel(int which);
 
 // The island as the placing sees it, in squares of `Grid` metres.
 class Ground
@@ -68,7 +62,8 @@ class Ground
     virtual float Height(Pos p) const = 0;
     virtual bool Dry(Pos p) const = 0;
     virtual bool Woods(Pos p) const = 0; // (the square)
-    virtual bool Road(Pos p) const = 0;  // (the square)
+    virtual bool Road(Pos p) const = 0;  // (the square: a road or a track)
+    virtual bool MainRoad(Pos p) const { return Road(p); } // (... a road, with traffic on it)
     // no building, wall or single tree within `radius`
     virtual bool Clear(Pos p, float radius) const = 0;
     virtual float Size() const = 0; // metres across
@@ -98,6 +93,19 @@ struct Position
 constexpr float Nudge = 8;
 std::optional<Position> PlacePosition(const Ground& ground, PositionKind kind, Pos at, float turn);
 
+// Bushes round the machine guns and the sandbags of a position near the front
+// (Yev 2026-12-13): to the sides and a little ahead of each, turned with it; none
+// in front of a gun or of the men behind a wall (BushArc either side of where
+// they look, out to BushView), nor on another piece.
+constexpr float BushArc = 35, BushView = 25;
+std::vector<PlacedPiece> Concealment(const Ground& ground, const Position& position);
+// Where its heavy weapons stand (Yev 2026-12-13): a launcher beside a machine
+// gun, that looking the way the position does first; a mortar some way behind
+// the middle. Those with no room are left out.
+std::vector<PlacedPiece> HeavyWeapons(const Ground& ground, const Position& position, int launchers, int mortars);
+// Which way the men behind a wall look: out from the position.
+float WallFacing(const Position& position, const PlacedPiece& wall);
+
 struct PositionRequest
 {
     PositionKind kind = PositionKind::MainCamp;
@@ -106,6 +114,9 @@ struct PositionRequest
     std::vector<Pos> towns;  // (every town: to look over, or to keep away from)
     std::optional<Pos> front; // the enemy: the artillery lays on it
     uint32_t seed = 0;       // (another place among the good ones each time it moves)
+    // what the place is worth as the war stands, added to how good the ground
+    // is; nothing where it may not be (none: anywhere)
+    std::function<std::optional<float>(Pos)> worth;
 };
 // The best place for one, clear of those in `taken`.
 std::optional<Position> FindPosition(const Ground& ground, const PositionRequest& request,
@@ -113,6 +124,7 @@ std::optional<Position> FindPosition(const Ground& ground, const PositionRequest
 
 // What is seen from eye height at `from`: the line to `to` clear of the ground
 // and of woods.
+constexpr float PatrolCampFromRoads = 200; // a patrol camp: no main road nearer
 bool Sees(const Ground& ground, Pos from, Pos to, float eye = 1.7f, float target = 1.5f);
 
 } // namespace Poseidon::Campaign
