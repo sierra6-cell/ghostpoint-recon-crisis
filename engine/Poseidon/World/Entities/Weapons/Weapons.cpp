@@ -850,6 +850,15 @@ void WeaponType::InitShape() const
                     }
                 }
             }
+            _launcherFound = _hasLauncher = false;
+            if (const ParamEntry* casing = _parClass->FindEntry("launchCasing"); casing && !_launchCasing)
+            {
+                if (VehicleType* type = dynamic_cast<VehicleType*>(VehicleTypes.New(RStringB(*casing))))
+                {
+                    _launchCasing = type;
+                    _launchCasing->VehicleAddRef();
+                }
+            }
             if (const ParamEntry* parts = _parClass->FindEntry("partSelections"))
             {
                 const ParamEntry* hidden = _parClass->FindEntry("hiddenSelections");
@@ -902,6 +911,22 @@ void WeaponType::InitShape() const
                     {
                         _partKind[i] = PartModeSwitch;
                         _partMode[i] = RString(s + 11);
+                    }
+                    else if (strstr(s, "m203_barrel"))
+                    {
+                        _partKind[i] = PartLaunchBarrel;
+                    }
+                    else if (strstr(s, "m203_leafsight"))
+                    {
+                        _partKind[i] = PartLaunchSight;
+                    }
+                    else if (strstr(s, "m203_round_casing"))
+                    {
+                        _partKind[i] = PartLaunchCase;
+                    }
+                    else if (strstr(s, "m203_round"))
+                    {
+                        _partKind[i] = PartLaunchRound;
                     }
                     else if (strcmp(s, "bolt") == 0)
                     {
@@ -1058,6 +1083,11 @@ void WeaponType::DeinitShape() const
     {
         _loadCasing->VehicleRelease();
         _loadCasing.Free();
+    }
+    if (_launchCasing)
+    {
+        _launchCasing->VehicleRelease();
+        _launchCasing.Free();
     }
     _beltRounds.Clear();
 }
@@ -1221,6 +1251,8 @@ void WeaponType::ShowParts(const PartState& state) const
                              (kind == PartChargingForward && (state.cockingBack >= 0 ? state.cockingBack > 0 : state.reloading)) ||
                              (kind == PartChargingRear && (state.cockingBack >= 0 ? state.cockingBack == 0 : !state.reloading)) ||
                              (kind == PartModeSwitch && state.mode.GetLength() > 0 && stricmp(state.mode, _partMode[i]) != 0) ||
+                             (kind == PartLaunchRound && !state.launchRound) ||
+                             (kind == PartLaunchCase && !state.launchCase) ||
                              (kind > PartRound && (state.foreignMagazine || (state.ammo >= 0 && state.ammo < kind - PartRound)));
             if (_loadSequence)
             {
@@ -1272,10 +1304,106 @@ void WeaponType::ShowParts(const PartState& state) const
             }
         }
     }
+    MoveLauncher(state);
     // a loaded weapon's venturi and spent case, as far as its reload is
     for (int level = 0; _loadSequence && level < _model->NLevels(); level++)
     {
         AnimateLoad(_model, level, state.loadProgress);
+    }
+}
+
+void WeaponType::FindLauncher() const
+{
+    if (_launcherFound || !_model)
+    {
+        return;
+    }
+    _launcherFound = true;
+    _hasLauncher = false;
+    if (_boltHandleBack.SquareSize() < 0.5f)
+    {
+        return;
+    }
+    const Vector3 back = _boltHandleBack, side = VUp.CrossProduct(back);
+    // a part's reach: forward to back, down to up, across
+    auto reachOf = [&](int kind, Vector3& low, Vector3& high)
+    {
+        low = Vector3(1e6f, 1e6f, 1e6f), high = -low;
+        for (int i = 0; i < _parts.Size(); i++)
+        {
+            if (_partKind[i] != kind || _partHidden[i] || _parts[i].GetSelection(0) < 0)
+            {
+                continue;
+            }
+            Shape* shape = _model->Level(0);
+            shape->SaveOriginalPos();
+            const NamedSelection& sel = shape->NamedSel(_parts[i].GetSelection(0));
+            for (int k = 0; k < sel.Size(); k++)
+            {
+                const Vector3 p = shape->OrigPos(sel[k]);
+                const float at[3] = {p.DotProduct(back), p.Y(), p.DotProduct(side)};
+                for (int a = 0; a < 3; a++)
+                {
+                    low[a] = std::min(low[a], at[a]), high[a] = std::max(high[a], at[a]);
+                }
+            }
+        }
+        return high[0] >= low[0];
+    };
+    auto point = [&](float along, float height, float across)
+    { return back * along + Vector3(0, height, 0) + side * across; };
+    Vector3 low, high;
+    if (!reachOf(PartLaunchBarrel, low, high))
+    {
+        return;
+    }
+    _hasLauncher = true;
+    const float across = (low[2] + high[2]) / 2, height = (low[1] + high[1]) / 2;
+    _launchRear = point(high[0], height, across);
+    // (held near the breech: as far as his arm goes)
+    _launchHold = point(high[0] - (high[0] - low[0]) * 0.1f, low[1], across);
+    _launchRound = point(high[0] - 0.033f, height, across);
+    if (reachOf(PartLaunchRound, low, high))
+    {
+        _launchRound = point((low[0] + high[0]) / 2, (low[1] + high[1]) / 2, (low[2] + high[2]) / 2);
+    }
+    if (reachOf(PartLaunchSight, low, high))
+    {
+        _launchHinge = point((low[0] + high[0]) / 2, low[1], (low[2] + high[2]) / 2);
+    }
+}
+
+// (every time: the model is shared, and as modelled its sight stands up)
+void WeaponType::MoveLauncher(const PartState& state) const
+{
+    if (!HasLauncher())
+    {
+        return;
+    }
+    const Matrix4 slid(MTranslation, -_boltHandleBack * state.launchSlid);
+    DoubleMagazine::Move fold; // (its top back towards him)
+    fold.turns = true;
+    fold.from = fold.to = _launchHinge;
+    fold.axis = VUp.CrossProduct(_boltHandleBack);
+    fold.angle = H_PI / 2;
+    const Matrix4 sight = fold.At(1 - state.launchSight);
+    for (int i = 0; i < _parts.Size(); i++)
+    {
+        const int kind = _partKind[i];
+        if (_partHidden[i] || (kind != PartLaunchBarrel && kind != PartLaunchSight && kind != PartLaunchRound))
+        {
+            continue;
+        }
+        const Matrix4& moved = kind == PartLaunchBarrel ? slid
+                               : kind == PartLaunchSight ? sight
+                                                         : state.launchRoundMoved;
+        for (int level = 0; level < _model->NLevels(); level++)
+        {
+            if (_parts[i].GetSelection(level) >= 0)
+            {
+                _parts[i].Transform(_model, moved, level);
+            }
+        }
     }
 }
 

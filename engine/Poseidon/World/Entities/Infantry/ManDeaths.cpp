@@ -39,6 +39,10 @@ void Man::NoteBulletHit(int component, Vector3Par modelPos, Vector3Par modelDir)
     }
     _lastHitZone = zone;
     _lastHitRight = modelPos.X() > 0;
+    if (type->_legsHit.IsConnectedCC(component))
+    {
+        _legs.Settle(_lastHitRight);
+    }
     // where it came from, in his own frame (forward +Z, right +X)
     const float fz = -modelDir.Z(), fx = -modelDir.X();
     _lastHitFrom = std::fabs(fz) >= std::fabs(fx) ? (fz >= 0 ? 'f' : 'b') : (fx >= 0 ? 'r' : 'l');
@@ -60,6 +64,46 @@ void Man::NoteBulletHit(int component, Vector3Par modelPos, Vector3Par modelDir)
             _ragdoll->Kick(PositionModelToWorld(modelPos), DirectionModelToWorld(modelDir) * 1.2f, 0.4f, 0.1f);
         }
     }
+}
+
+// The legs' hit zone takes no more once it is full, so each leg's own share is
+// added up here (what the base class adds to the zone).
+float Man::DirectLocalHit(int component, float val)
+{
+    const HitPoint& legs = Type()->_legsHit;
+    if (_allowDammage && component >= 0 && legs.GetIndex() >= 0 && legs.IsConnectedCC(component))
+    {
+        _legs.Before(GetHitCont(legs));
+        _legs.pending = val * legs.GetInvArmor(); // (its side: NoteBulletHit)
+    }
+    return base::DirectLocalHit(component, val);
+}
+
+float Man::LocalHit(Vector3Par pos, float val, float valRange)
+{
+    const HitPoint& legs = Type()->_legsHit;
+    if (!_allowDammage || legs.GetIndex() < 0)
+    {
+        return base::LocalHit(pos, val, valRange);
+    }
+    const float before = GetHitCont(legs);
+    const float pending = _legs.pending;
+    _legs.Before(before);
+    _legs.pending = pending;
+    const float result = base::LocalHit(pos, val, valRange);
+    const float more = GetHitCont(legs) - before;
+    if (valRange > 0)
+    {
+        // a blast: both legs, what the zone took; a full zone takes nothing
+        // more, so there its strength at his distance (the base class's falloff)
+        const float fall = floatMin(1, Square(Square(valRange)) / floatMax(Square(pos.SquareSize()), 1e-6f));
+        _legs.HitBoth(before >= LegWounds::Broken ? val * legs.GetInvArmor() * fall : more);
+    }
+    else if (more > 0)
+    {
+        _legs.Hit(pos.X() > 0, more);
+    }
+    return result;
 }
 
 void Man::AddBlastWound(Vector3Par worldPos, float strength)

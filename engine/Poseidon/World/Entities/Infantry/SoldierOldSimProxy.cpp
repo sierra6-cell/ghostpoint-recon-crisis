@@ -44,6 +44,37 @@ WeaponType::PartState Man::PartStateOf(const WeaponType* weapon) const
 {
     WeaponType::PartState state;
     state.bipodOpen = BipodOpen(weapon);
+    if (weapon && weapon->_model && weapon->HasLauncher())
+    {
+        state.launchSight = _launchSight * _launchSight * (3 - 2 * _launchSight);
+        for (int i = 0; i < NMagazineSlots(); i++)
+        {
+            const MagazineSlot& slot = GetMagazineSlot(i);
+            if (slot._weapon == weapon && weapon->_muzzles.Size() > 1 && slot._muzzle == weapon->_muzzles[1] &&
+                slot._magazine)
+            {
+                state.launchRound = slot._magazine->_ammo > 0;
+                state.launchCase = !state.launchRound;
+            }
+        }
+        if (LauncherHandled() == weapon)
+        {
+            // (the spent one falls out: a thing of its own, SimulateLaunch)
+            const LauncherReload::Times& when = LauncherReload::Of[std::clamp(_gestureStance, 0, 2)];
+            state.launchSlid = LauncherReload::Slid(when, _gestureTime);
+            const bool out = LauncherReload::CaseOut(when, _gestureTime);
+            state.launchRound = state.launchRound && !out;
+            state.launchCase = state.launchCase && !out;
+            if (_gestureTime >= when.out)
+            {
+                state.launchRound = true;
+                const Matrix4 in(MTranslation, -weapon->_boltHandleBack *
+                                                   (_gestureTime < when.in ? LauncherReload::Travel : state.launchSlid));
+                const Matrix4 on = WeaponOnGun(weapon);
+                state.launchRoundMoved = _gestureTime < when.in ? on.InverseGeneral() * _launchHeld * on * in : in;
+            }
+        }
+    }
     for (int i = 0; weapon && i < NMagazineSlots(); i++)
     {
         const MagazineSlot& slot = GetMagazineSlot(i);
@@ -1498,12 +1529,28 @@ float Man::LandSlope(bool& forceStand) const
 
 bool Man::IsAbleToStand() const
 {
-    if (GetHit(Type()->_legsHit) >= 0.9f)
+    const float legs = GetHitCont(Type()->_legsHit);
+    if (legs < LegWounds::Broken)
     {
-        return false;
+        return true;
     }
-    // check landscape slope
-    return true;
+    // (a leg hurt: he limps, if his moves have limps; both: he crawls)
+    return LegWounds::CanStand(legs, _legs, Type()->GetMoveId("GRLimpCombatWalkF") != MoveIdNone);
+}
+
+bool Man::Limps() const
+{
+    return GetHitCont(Type()->_legsHit) >= LegWounds::LimpFrom;
+}
+
+MoveId Man::LimpMove(MoveId move) const
+{
+    if (move == MoveIdNone)
+    {
+        return MoveIdNone;
+    }
+    const std::string limp = LegWounds::LimpOf(Type()->GetMoveName(move));
+    return limp.empty() ? MoveId(MoveIdNone) : Type()->GetMoveId(RStringB(limp.c_str()));
 }
 
 bool Man::IsAbleToFire() const
@@ -2095,7 +2142,9 @@ void Man::SimulateGesture(float deltaT)
     }
     else
     {
+        const float was = _gestureTime;
         _gestureTime += StrikeBoltCatch(deltaT, speed * faster) * speed * faster;
+        SimulateLaunch(was);
     }
     _gestureElapsed += deltaT;
     // the binoculars nearly up: into their own moves, under the end of it
@@ -2217,6 +2266,7 @@ void Man::PrepareMoveMatrices(Matrix4Array& matrix) const
     {
         CantWeapon(matrix);
         LeftArmReload(matrix);
+        LeftArmLaunch(matrix);
         RightArmRack(matrix);
         LeftArmCock(matrix);
     }

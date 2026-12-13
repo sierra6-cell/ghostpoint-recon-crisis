@@ -3753,8 +3753,47 @@ GR::StockAnimation ReadStockAnimation(const fs::path& rtm)
     return out;
 }
 
+// Ghost Recon's wounded walk for a limp state (GRLimp<move>, AddLimpMoves), and
+// how much faster it plays: at its own pace it goes 0.3 to 0.4 m/s, about a crawl's.
+struct LimpAnim
+{
+    const char* bmf;
+    float rate;
+};
+
+LimpAnim LimpAnimation(const std::string& move)
+{
+    const bool run = Contains(move, "Run");
+    const size_t gait = run ? move.find("Run") + 3 : move.find("Walk") + 4;
+    const std::string dir = move.substr(gait);
+    const int way = dir == "B" || dir == "LB" || dir == "RB" ? 1 : dir == "L" ? 2 : dir == "R" ? 3 : 0;
+    static const LimpAnim slow[] = {
+        {"270_tuw_wk_1", 1.3f}, {"262_tuw_wbk_1", 1.5f}, {"261_tuw_sl_1", 1.5f}, {"264_tuw_sr_1", 1.5f}};
+    static const LimpAnim fast[] = {
+        {"271_tuw_wk_2", 1.4f}, {"269_tuw_wbk_2", 1.5f}, {"263_tuw_sl_2", 1.4f}, {"266_tuw_sr_2", 1.4f}};
+    static const LimpAnim crouched[] = {
+        {"332_tcw_wk1", 1.5f}, {"333_tcw_wbk_1", 1.8f}, {"334_tcw_sl_1", 1.8f}, {"335_tcw_sr_1", 1.8f}};
+    return Contains(move, "Crouch") ? crouched[way] : run ? fast[way] : slow[way];
+}
+
 StatePlan PlanState(const std::string& state)
 {
+    // a limp: the move's own weapon and arms on Ghost Recon's wounded walk
+    if (state.rfind("GRLimp", 0) == 0)
+    {
+        const std::string move = state.substr(6);
+        const LimpAnim limp = LimpAnimation(move);
+        StatePlan plan = PlanState(move);
+        if (plan.hands.empty())
+        {
+            plan.hands = "1035_npc_bs_frm"; // the rifle on the back: free arms
+        }
+        plan.legs = limp.bmf;
+        plan.travel = true;
+        plan.rate = limp.rate;
+        plan.rtm = std::string("l_") + std::string(limp.bmf).substr(0, 3) + "_" + plan.rtm;
+        return plan;
+    }
     for (const auto& special : SpecialStates)
     {
         if (state == special.state)
@@ -4877,6 +4916,82 @@ void AddHandGunMoves(std::vector<std::string>& lines)
         }
         lines.insert(lines.begin() + close, extra.begin(), extra.end());
     }
+}
+
+// Limping (Yev 12-13): GRLimp<move> for every walk and run on foot, Ghost
+// Recon's wounded walks (LimpAnimation), in the place of the move itself while
+// the soldier's leg is hurt (LegWounds in the engine, which plays them; without
+// them he crawls, as in the stock game). Each blends with its stance and that
+// stance's other moves. After the hand-gun and launcher moves, which they cover.
+void AddLimpMoves(std::vector<std::string>& lines)
+{
+    std::vector<std::string> states;
+    for (const char* stance : {"Combat", "Crouch", "HandGunStand", "HandGunCrouch", "WeaponStand", "Stand", "Civil"})
+    {
+        std::vector<std::string> moves, all = {stance};
+        size_t open = 0, close = 0;
+        for (const char* gait : {"Walk", "Run", "Sprint"})
+        {
+            for (const char* dir : {"F", "LF", "RF", "L", "R", "LB", "RB", "B"})
+            {
+                const std::string move = std::string(stance) + gait + dir;
+                if (!FindMoveState(lines, move, open, close))
+                {
+                    continue;
+                }
+                all.push_back(move);
+                if (std::string(gait) != "Sprint")
+                {
+                    moves.push_back(move);
+                }
+            }
+        }
+        if (!FindMoveState(lines, stance, open, close) || moves.empty())
+        {
+            throw std::runtime_error(std::string("no moves on foot for ") + stance);
+        }
+        for (const auto& move : moves)
+        {
+            all.push_back("GRLimp" + move);
+        }
+        for (const auto& move : moves)
+        {
+            const std::string name = "GRLimp" + move;
+            std::string with;
+            for (const auto& other : all)
+            {
+                if (other != name)
+                {
+                    with += (with.empty() ? "\"" : ",\"") + other + "\",1";
+                }
+            }
+            states.push_back("\t\tclass " + name + ": " + move);
+            states.push_back("\t\t{");
+            states.push_back("\t\t\tequivalentTo=\"" + name + "\";");
+            states.push_back("\t\t\tconnectAs=\"\";");
+            states.push_back("\t\t\tvariantsAI[]={};");
+            states.push_back("\t\t\tvariantsPlayer[]={};");
+            states.push_back("\t\t\tinterpolateTo[]={};");
+            states.push_back("\t\t\tinterpolateWith[]={" + with + "};");
+            states.push_back("\t\t};");
+        }
+    }
+    // (at the end of the states: after all they derive from)
+    size_t last = 0, open = 0, close = 0;
+    for (const char* stance : {"Combat", "Crouch", "HandGunStand", "HandGunCrouch", "WeaponStand", "Stand", "Civil"})
+    {
+        for (const char* gait : {"Walk", "Run"})
+        {
+            for (const char* dir : {"F", "LF", "RF", "L", "R", "LB", "RB", "B"})
+            {
+                if (FindMoveState(lines, std::string(stance) + gait + dir, open, close))
+                {
+                    last = std::max(last, close);
+                }
+            }
+        }
+    }
+    lines.insert(lines.begin() + last + 1, states.begin(), states.end());
 }
 
 // The launcher standing (WeaponStand): the stock launcher stance (Weapon) is
@@ -20137,7 +20252,9 @@ const std::vector<AttachmentSlot> RifleSlots = {
     {"Underbarrel",
      {{"", "None", {"att_ub_heatshield", "att_ob_heatshield"}},
       {"f", "Foregrip", {"att_ub_foregrip", "att_ob_heatshield"}},
-      {"g", "M203", {"att_ub_m203"}},
+      // (Yev 12-13: its base, sliding barrel, leaf sight and a round its own
+      // parts, moved by the engine: WeaponType::MoveLauncher)
+      {"g", "M203", {"att_ub_m203", "att_ub_m203_base", "att_ub_m203_barrel", "att_ub_m203_leafsight", "m203_round", "m203_round_casing"}},
       // (special forces only)
       {"k", "MasterKey", {"att_ub_masterkey", "att_ob_heatshield"}, nullptr, "BlackOps"}}},
     // (the PEQ-2 or a flashlight on the left rail, Yev 12-08: white, red or
@@ -26005,6 +26122,127 @@ std::string BuildCrewServedParts()
     return cfg.str();
 }
 
+// The M203's spent case (gr\w\m203_case.p3d, CfgVehicles GR_M203Case), thrown out
+// of its breech as it is opened (Man::SimulateLaunch): the weapon's own part
+// "m203_round_casing" (Yev's, 12-13) on its own, its middle the origin, its open
+// end its +Z. The class ("": no such part).
+std::string GM203Case;
+void BuildM203Case(const MLODW::WriterLod& weapon, const fs::path& staging)
+{
+    const auto part = std::find_if(weapon.selections.begin(), weapon.selections.end(),
+                                   [](const auto& s) { return Lower(s.name) == "m203_round_casing"; });
+    if (!GM203Case.empty() || part == weapon.selections.end())
+    {
+        return;
+    }
+    MLODW::WriterLod visual;
+    visual.resolution = 1.0f;
+    std::map<int, int> remap;
+    float lo[3] = {FLT_MAX, FLT_MAX, FLT_MAX}, hi[3] = {-FLT_MAX, -FLT_MAX, -FLT_MAX};
+    for (size_t f = 0; f < weapon.faces.size(); f++)
+    {
+        const bool mine = std::all_of(weapon.faces[f].vertices.begin(), weapon.faces[f].vertices.end(),
+                                      [&](const auto& v) { return part->pointWeights[v.point] > 0.5f; });
+        if (!mine)
+        {
+            continue;
+        }
+        MLODW::WriterFace face = weapon.faces[f];
+        for (auto& v : face.vertices)
+        {
+            // (the weapon's muzzle is -X: turned about the vertical)
+            const auto [it, added] = remap.try_emplace(v.point, static_cast<int>(visual.points.size()));
+            if (added)
+            {
+                const auto& q = weapon.points[v.point];
+                const float at[3] = {q.z, q.y, -q.x};
+                visual.points.push_back({at[0], at[1], at[2], 0});
+                for (int k = 0; k < 3; k++)
+                {
+                    lo[k] = std::min(lo[k], at[k]), hi[k] = std::max(hi[k], at[k]);
+                }
+            }
+            v.point = it->second;
+            const auto n = weapon.normals[v.normal];
+            v.normal = static_cast<int>(visual.normals.size());
+            visual.normals.push_back({n.z, n.y, -n.x});
+        }
+        // (its inside too: seen into from its open end)
+        MLODW::WriterFace inside = face;
+        std::reverse(inside.vertices.begin(), inside.vertices.end());
+        for (auto& v : inside.vertices)
+        {
+            const auto n = visual.normals[v.normal];
+            v.normal = static_cast<int>(visual.normals.size());
+            visual.normals.push_back({-n.x, -n.y, -n.z});
+        }
+        visual.faces.push_back(face);
+        visual.faces.push_back(inside);
+    }
+    if (visual.faces.empty())
+    {
+        return;
+    }
+    for (auto& q : visual.points)
+    {
+        q.x -= (lo[0] + hi[0]) / 2, q.y -= (lo[1] + hi[1]) / 2, q.z -= (lo[2] + hi[2]) / 2;
+    }
+    MLODW::WriterLod geometry = visual;
+    geometry.resolution = MLODW::LodGeometry;
+    for (auto& face : geometry.faces)
+    {
+        face.texture.clear();
+    }
+    geometry.mass.assign(geometry.points.size(), 0.5f / geometry.points.size());
+    const auto bytes = MLODW::WriteMlod({visual, geometry});
+    std::ofstream(staging / "w" / "m203_case.p3d", std::ios::binary)
+        .write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+    std::cout << "  M203: its spent case \\gr\\w\\m203_case.p3d (" << visual.faces.size() << " faces, "
+              << (hi[2] - lo[2]) << " m long)" << std::endl;
+    GM203Case = "\tclass GR_M203Case: FxCartridge\n\t{\n\t\tmodel=\"\\gr\\w\\m203_case\";\n"
+                "\t\tdisplayName=\"40 mm case\";\n\t\ttimeToLive=30;\n\t\tdisappearAtContact=0;\n\t};\n";
+}
+
+// The M203's round and its case ("M203_Round", "M203_Round_Casing"), modelled
+// beside the weapon: put in the shut barrel's breech, their rear at its rear.
+void ChamberM203Round(GR::Model& weapon)
+{
+    auto boundsOf = [&](const char* name, GR::Vec3& lo, GR::Vec3& hi)
+    {
+        lo = {FLT_MAX, FLT_MAX, FLT_MAX}, hi = {-FLT_MAX, -FLT_MAX, -FLT_MAX};
+        for (const auto& o : weapon.objects)
+        {
+            for (size_t i = 0; Lower(o.name) == name && i < o.positions.size(); i++)
+            {
+                const auto& p = o.positions[i];
+                lo = {std::min(lo.x, p.x), std::min(lo.y, p.y), std::min(lo.z, p.z)};
+                hi = {std::max(hi.x, p.x), std::max(hi.y, p.y), std::max(hi.z, p.z)};
+            }
+        }
+        return hi.x >= lo.x;
+    };
+    GR::Vec3 lo, hi, rlo, rhi;
+    if (!boundsOf("att_ub_m203_barrel", lo, hi))
+    {
+        return;
+    }
+    for (const char* name : {"m203_round", "m203_round_casing"})
+    {
+        if (!boundsOf(name, rlo, rhi))
+        {
+            continue;
+        }
+        const GR::Vec3 by{(lo.x + hi.x - rlo.x - rhi.x) / 2, lo.y - rlo.y, (lo.z + hi.z - rlo.z - rhi.z) / 2};
+        for (auto& o : weapon.objects)
+        {
+            for (size_t i = 0; Lower(o.name) == name && i < o.positions.size(); i++)
+            {
+                o.positions[i] = Add(o.positions[i], by);
+            }
+        }
+    }
+}
+
 std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs::path& staging,
                          const std::vector<std::string>& gameConfig)
 {
@@ -26459,7 +26697,11 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
                     sd = front("suppressor");
                 }
                 // (a GP-25 its own part too: "gp25")
-                std::optional<GR::Vec3> gl = front("att_ub_m203");
+                std::optional<GR::Vec3> gl = front("att_ub_m203_barrel");
+                if (!gl)
+                {
+                    gl = front("att_ub_m203");
+                }
                 if (!gl)
                 {
                     gl = front("gp25");
@@ -26488,7 +26730,9 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
                 {
                     addMuzzle("masterkey", *mk);
                 }
+                ChamberM203Round(mine);
                 std::vector<MLODW::WriterLod> blendLods = GR::ToWeaponLods(mine, own);
+                BuildM203Case(blendLods.front(), staging);
                 // a pistol of one mesh (Yev's stock-model ones), or the stock
                 // hunting rifle: lower LODs cut down from it (the engine casts
                 // the shadow from the LOD drawn)
@@ -27211,6 +27455,10 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
         if (const auto parts = GBlendParts.find(plan.className); parts != GBlendParts.end())
         {
             cfg << "\t\tpartSelections[]={" << QuotedList(parts->second) << "};\n";
+            if (std::find(parts->second.begin(), parts->second.end(), "m203_round_casing") != parts->second.end())
+            {
+                cfg << "\t\tlaunchCasing=\"GR_M203Case\";\n";
+            }
             if (const auto shown = MagazineParts.find(plan.className); shown != MagazineParts.end())
             {
                 std::vector<std::string> pairs;
@@ -30566,6 +30814,7 @@ void SetupMod(CLI::App& gr)
                 AddIdleMoves(lines);
                 AddLeanMoves(lines);
                 AddLauncherMoves(lines);
+                AddLimpMoves(lines);
                 AddDeathMoves(lines);
                 AppendAddonMoves(lines, cwaDir, stagingRoot);
                 std::map<std::string, StatePlan> plans;
@@ -31549,11 +31798,15 @@ void SetupMod(CLI::App& gr)
                                                           : "")
                             << GTowCasing;
                     }
-                    // the wrecks' parts thrown off (BuildWreckParts; Thing, if neither case gave it)
+                    cfg << (GCarlGustafCasing.empty() && GTowCasing.empty()
+                                ? "\tclass Thing: All\n\t{\n\t};\n\tclass ThingEffect: Thing\n\t{\n\t};\n"
+                                  "\tclass FxCartridge: ThingEffect\n\t{\n\t};\n"
+                                : "")
+                        << GM203Case;
+                    // the wrecks' parts thrown off (BuildWreckParts; Thing given above)
                     if (!GWreckThings.empty())
                     {
-                        cfg << (GCarlGustafCasing.empty() && GTowCasing.empty() ? "\tclass Thing: All\n\t{\n\t};\n" : "")
-                            << GWreckThings;
+                        cfg << GWreckThings;
                     }
                     for (const auto& kit : SoldierKits)
                     {

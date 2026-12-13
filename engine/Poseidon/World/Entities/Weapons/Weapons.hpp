@@ -391,6 +391,17 @@ public:
 	mutable Vector3 _boltAxis = VZero, _boltKnob = VZero;
 	SoundPars _boltOpenSound, _boltCloseSound, _boltRoundSound;
 	void TurnBolt(LODShape* shape, int level, const Matrix4& moved) const;
+	// or a grenade launcher under it, loaded by hand (LauncherReload.hpp; Yev
+	// 12-13, the M203): its barrel slides forward ("...m203_barrel"), its leaf
+	// sight stands up while it is the one to fire ("...leafsight", else folded
+	// back), and the round and the spent case in its breech ("m203_round",
+	// "m203_round_casing", in their place with the barrel shut). Model space: the barrel's ends, its underside, the round's
+	// middle, the sight's hinge; the spent case's thing (CfgVehicles)
+	mutable bool _launcherFound = false, _hasLauncher = false;
+	mutable Vector3 _launchRear = VZero, _launchHold = VZero, _launchRound = VZero, _launchHinge = VZero;
+	mutable Ref<VehicleType> _launchCasing;
+	void FindLauncher() const;
+	bool HasLauncher() const {FindLauncher(); return _hasLauncher;}
 	// a launcher carried collapsed until it is first in his hands (Man::LauncherModel)
 	mutable Ref<LODShapeWithShadow> _modelCollapsed;
 	mutable AnimationAnimatedTexture _animFire;
@@ -424,7 +435,7 @@ public:
 	// the second of the pair in the well ("..._position1", "..._position2"):
 	// PartMagazineFirst and PartMagazineSecond, a PartMagazine each, the one shown
 	// as the pair was last turned (magazineFlipped)
-	enum {PartPlain, PartBipodFolded, PartBipodOpen, PartPouch, PartAmmoBox, PartSpareMagazine, PartModeSwitch, PartMagazine, PartVenturiClosed, PartVenturiOpen, PartCasing, PartChargingForward, PartChargingRear, PartMagazineFirst, PartMagazineSecond, PartBoltHandle, PartBolt, PartRound};
+	enum {PartPlain, PartBipodFolded, PartBipodOpen, PartPouch, PartAmmoBox, PartSpareMagazine, PartModeSwitch, PartMagazine, PartVenturiClosed, PartVenturiOpen, PartCasing, PartChargingForward, PartChargingRear, PartMagazineFirst, PartMagazineSecond, PartBoltHandle, PartBolt, PartLaunchBarrel, PartLaunchSight, PartLaunchRound, PartLaunchCase, PartRound};
 	mutable AutoArray<int> _partKind;
 	// where a magazine is held (model space) and half its thickness there
 	struct MagazineHold {Vector3 spot = VZero; float half = 0.01f;};
@@ -509,10 +520,18 @@ public:
 		// a cocking handle worked by hand, in an empty reload: 1 in its notch, 0
 		// not (-1: one without its points, back all through any reload)
 		int cockingBack = -1;
+		// a launcher under it (HasLauncher): its barrel forward (metres), its sight
+		// up (0 to 1), its round there and where his hand has it
+		// (loaded or in his hand: else not there; its spent case from the shot until
+		// it falls out as the barrel clears it)
+		float launchSlid = 0, launchSight = 0;
+		bool launchRound = false, launchCase = false;
+		Matrix4 launchRoundMoved = MIdentity;
 		bool magazineFlipped = false; // its double magazine the other way round (the second one in)
 	};
 	// Shows this weapon's parts in its model and hides the others (every LOD).
 	void ShowParts(const PartState &state) const;
+	void MoveLauncher(const PartState &state) const; // (its launcher's parts, of it)
 	// The barrel moved as it is `sinceShot` seconds after a shot (in `level`).
 	void KickBarrel(LODShape *shape, int level, float sinceShot) const;
 	// its magazine moved out of its place (model space), in `level`
