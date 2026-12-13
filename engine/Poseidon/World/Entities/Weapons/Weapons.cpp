@@ -775,6 +775,8 @@ void WeaponType::InitShape() const
         {
             _model->SetAutoCenter(false);
             _model->CalculateMinMax();
+            _hasBoltCatch = _model->MemoryPointExists("bolt_catch");
+            _boltCatch = _hasBoltCatch ? Vector3(_model->MemoryPoint("bolt_catch")) : VZero;
             _animFire.Init(_model, "zasleh", nullptr);
             _hasLaserPos = false;
             if (Shape* mem = _model->MemoryLevel(); mem && mem->PointIndex("laserorigin") >= 0)
@@ -1470,6 +1472,10 @@ void WeaponType::Init(const char* name)
     _handheldRecoilCoef = entry ? static_cast<float>(*entry) : 1.0f;
     entry = cls.FindEntry("doubleMagazine");
     _doubleMagazine = entry && static_cast<int>(*entry) != 0;
+    if (const ParamEntry* sound = cls.FindEntry("boltCatchSound"))
+    {
+        GetValue(_boltCatchSound, *sound);
+    }
     entry = cls.FindEntry("laser");
     _laser = entry && static_cast<int>(*entry) != 0;
     entry = cls.FindEntry("flashlight");

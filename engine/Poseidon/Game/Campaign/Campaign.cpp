@@ -13636,15 +13636,49 @@ void CloseScreen(bool intoMission = false)
     }
 }
 
+// the date a new campaign starts on, picked as it is begun (Yev 12-12)
+int s_newYear = CampaignState().startYear, s_newMonth = CampaignState().startMonth, s_newDay = CampaignState().startDay;
+
+// Day, month and year; what the seasons are like follows from the date
+// (GWorld's, set at each mission's start).
+void DrawStartDate()
+{
+    static const char* const months[] = {"January", "February", "March",     "April",   "May",      "June",
+                                         "July",    "August",   "September", "October", "November", "December"};
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextColored(ImColor(Text), "Starting on");
+    ImGui::SameLine();
+    ImGui::SetNextItemWidth(ImGui::GetFontSize() * 6);
+    ImGui::InputInt("##startday", &s_newDay);
+    ImGui::SameLine();
+    ImGui::SetNextItemWidth(ImGui::GetFontSize() * 8);
+    int month = s_newMonth - 1;
+    if (ImGui::Combo("##startmonth", &month, months, 12))
+    {
+        s_newMonth = month + 1;
+    }
+    ImGui::SameLine();
+    ImGui::SetNextItemWidth(ImGui::GetFontSize() * 7);
+    ImGui::InputInt("##startyear", &s_newYear);
+    // (a year typed digit by digit: put right once it is done)
+    if (!ImGui::IsAnyItemActive())
+    {
+        CampaignState valid;
+        SetStartDate(valid, s_newYear, s_newMonth, s_newDay);
+        s_newYear = valid.startYear, s_newMonth = valid.startMonth, s_newDay = valid.startDay;
+    }
+}
+
 void NewCampaign()
 {
     const std::string world = (const char*)Glob.header.worldname;
     const uint32_t seed = uint32_t(std::chrono::system_clock::now().time_since_epoch().count());
     s_state = Generate(world, ReadSites(), seed, ReadCrossroads());
     s_state.roads = ReadRoadLinks(s_state.sites);
+    SetStartDate(s_state, s_newYear, s_newMonth, s_newDay);
     WriteSave();
-    LOG_INFO(Mission, "Campaign: new campaign on {}: {} sites, {} units", world, s_state.sites.size(),
-             s_state.units.size());
+    LOG_INFO(Mission, "Campaign: new campaign on {} from {}: {} sites, {} units", world, ClockText(s_state, 0),
+             s_state.sites.size(), s_state.units.size());
 }
 } // namespace
 
@@ -13994,7 +14028,11 @@ void Draw()
     ImGui::Separator();
     ImGui::Spacing();
 
-    const ImVec2 avail = ImGui::GetContentRegionAvail();
+    ImVec2 avail = ImGui::GetContentRegionAvail();
+    if (s_phase == Phase::Choosing && s_confirmNew)
+    {
+        avail.y -= ImGui::GetFrameHeightWithSpacing(); // (the start date's row under it all)
+    }
     MapView view;
     view.size = std::min(avail.y, avail.x * 0.62f);
     view.min = ImGui::GetCursorScreenPos();
@@ -14379,10 +14417,14 @@ void Draw()
             if (ImGui::Button("New campaign", ImVec2(w * 0.2f, 0)))
             {
                 s_confirmNew = true;
+                // (as this one began)
+                s_newYear = s_state.startYear, s_newMonth = s_state.startMonth, s_newDay = s_state.startDay;
             }
         }
         else
         {
+            ImGui::NewLine();
+            DrawStartDate();
             if (ImGui::Button("Really start over? Yes", ImVec2(w * 0.25f, 0)))
             {
                 NewCampaign();

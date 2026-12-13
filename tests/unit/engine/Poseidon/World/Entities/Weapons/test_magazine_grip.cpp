@@ -66,3 +66,26 @@ TEST_CASE("the hand holds the same with the animation turned half round", "[maga
     CHECK(turned.Y() == Approx(at.Y()).margin(1e-4));
     CHECK(turned.Z() == Approx(-at.Z()).margin(1e-4));
 }
+
+TEST_CASE("the hand goes from the magazine to the bolt catch clear of the receiver, and strikes it", "[magazinegrip][weapon]")
+{
+    using namespace MagazineGripping::BoltCatch;
+    for (const float turned : {1.0f, -1.0f})
+    {
+        const Reload r = Loaded(turned);
+        const Matrix4 grip = MagazineGripping::Grip(r.hold, r.wrist, r.up, r.magazine, 0.009f);
+        // up the gun and a little back, as the M4's catch from where its magazine is held
+        const Vector3 at = r.magazine + r.up * 0.124f + r.back * 0.052f;
+        CHECK(Hand(r.hold, r.wrist, r.up, grip, at, 0).Position().Distance(grip.Position()) < 1e-5f);
+        const Vector3 knuckles = r.wrist + Vector3(KnucklesAlong * turned, -KnucklesThick, 0);
+        for (const float t : {Slap, Time})
+        {
+            CHECK(Hand(r.hold, r.wrist, r.up, grip, at, t).FastTransform(knuckles).Distance(at) < 0.001f);
+        }
+        const Matrix4 beside = Hand(r.hold, r.wrist, r.up, grip, at, Beside);
+        CHECK(beside.FastTransform(knuckles).Distance(at) == Approx(Clear).margin(1e-3));
+        // off to the side his hand is on, away from the gun
+        const float side = (grip.FastTransform(r.wrist) - r.magazine).DotProduct(r.left);
+        CHECK((beside.FastTransform(knuckles) - at).DotProduct(r.left) * side > 0);
+    }
+}

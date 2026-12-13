@@ -719,6 +719,11 @@ struct CampaignState
     const Unit* GarrisonOf(int siteId) const;
 };
 
+// The date the campaign clock starts on, the nearest there is to the one given
+// (31 February: the 28th or 29th).
+constexpr int FirstStartYear = 1980, LastStartYear = 2030;
+void SetStartDate(CampaignState& state, int year, int month, int day);
+
 // A date and time on the campaign clock.
 struct DateTime
 {
@@ -731,7 +736,9 @@ std::string ClockText(const CampaignState& state, int64_t minutes);
 // When a mission planned at `ready` actually goes in: assaults wait for
 // first light rather than go in between 22:00 and 04:30; recons wait for
 // dark (20:30) rather than go in between 06:00 and 19:00.
-int64_t StartTime(MissionType type, int64_t ready);
+// (`firstLight`: minutes after midnight, by the time of year: FirstLight)
+int64_t StartTime(MissionType type, int64_t ready, int firstLight = 4 * 60 + 30);
+int FirstLight(const CampaignState& state, int64_t minutes);
 
 // The weather on the campaign clock: not random from mission to mission, but
 // fronts passing over the island (one every two or three days, the sky

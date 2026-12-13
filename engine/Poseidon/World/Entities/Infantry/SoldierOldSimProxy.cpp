@@ -1958,6 +1958,9 @@ bool Man::StartGesture(int action, int stance, ActionContextBase* context)
     _gestureTime = 0;
     _gestureElapsed = 0;
     _gestureContext = context;
+    _boltCatchTime =
+        action == ManActReloadMagazine && context && context->function == MFReload && BoltHeldBack(_currentWeapon) ? 0.0f
+                                                                                                                  : -1.0f;
     LOG_DEBUG(Physics, "{}: gesture {} (stance {}) over {}", (const char*)GetDebugName(), action, stance,
               (const char*)Type()->GetMoveName(_primaryMove.id));
     return true;
@@ -1976,7 +1979,8 @@ void Man::SimulateGesture(float deltaT)
     // (a reload with a crew-served weapon's assistant beside him: faster)
     const bool reload = _gestureContext && _gestureContext->function == MFReload;
     const float speed = gesture->Speed(_gestureStance);
-    _gestureTime += deltaT * speed * (reload ? CrewServed::ReloadSpeed(this) : 1.0f);
+    const float faster = reload ? CrewServed::ReloadSpeed(this) : 1.0f;
+    _gestureTime += StrikeBoltCatch(deltaT, speed * faster) * speed * faster;
     _gestureElapsed += deltaT;
     // the binoculars nearly up: into their own moves, under the end of it
     if (_switchPending != MoveIdNone && (1 - _gestureTime) / speed <= gesture->blendOut + 0.1f)

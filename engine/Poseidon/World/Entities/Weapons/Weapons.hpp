@@ -364,6 +364,11 @@ public:
 	mutable Ref<LODShapeWithShadow> _model;
 	// forward of where the soldier's hand proxy puts it (m): the Russian pistols
 	float _handForward = 0;
+	// its bolt catch (memory point "bolt_catch", the M4's and M16's): struck with
+	// the left hand after an empty magazine's change (Man::SimulateGesture)
+	mutable bool _hasBoltCatch = false;
+	mutable Vector3 _boltCatch = VZero;
+	SoundPars _boltCatchSound;
 	// a launcher carried collapsed until it is first in his hands (Man::LauncherModel)
 	mutable Ref<LODShapeWithShadow> _modelCollapsed;
 	mutable AnimationAnimatedTexture _animFire;

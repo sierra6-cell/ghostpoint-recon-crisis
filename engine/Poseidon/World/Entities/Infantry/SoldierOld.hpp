@@ -759,6 +759,9 @@ class Man : public Person
     int _gestureStance;
     float _gestureTime; // 0..1
     float _gestureElapsed = 0; // seconds since it (or the one it follows) began
+    // the bolt catch to strike once the new magazine is in (the old one was
+    // empty): seconds since it is in, 0 until then; below 0: not this time
+    float _boltCatchTime = -1;
     // the magazine as his left hand has it, on the gun's bone (LeftArmReload)
     mutable Matrix4 _magazineHeld = MIdentity;
     // the move to go to as the gesture ends (binoculars: he walks until they are up)
@@ -1138,6 +1141,12 @@ class Man : public Person
     // (matrix: the bones, the reload's in them), and how far the hand has it out
     // of its place, in the weapon model's frame.
     const WeaponType* MagazineHandled() const;
+    // whether the weapon's bolt is back on an empty magazine, to be let go with
+    // its bolt catch; the gesture held while he does (`deltaT` of it used up);
+    // and the left hand on its way to it, from where it has the magazine
+    bool BoltHeldBack(int slot) const;
+    float StrikeBoltCatch(float deltaT, float speed);
+    Matrix4 HandOnBoltCatch(const LeftArmRig& arm, const WeaponType* weapon, const Matrix4& grip) const;
     void LeftArmReload(Matrix4Array& matrix) const;
     Matrix4 MagazineInHand(const WeaponType* weapon) const;
     // the weapon model's frame to the gun's bone's
