@@ -16,7 +16,9 @@ namespace Poseidon::LauncherReload
 using Foundation::Matrix4;
 using Foundation::Vector3;
 
-constexpr float Travel = 0.23f; // metres the barrel slides
+// metres the barrel slides: a round (6.5 cm) and the fingers get in behind it
+// (23 cm was far too much: Yev 12-13)
+constexpr float Travel = 0.15f;
 constexpr float Clear = 0.05f;  // metres it has slid as it is clear of the spent case, which falls
 
 // The hand on the barrel, the barrel open, the hand on the animation's way to
@@ -36,8 +38,9 @@ constexpr Times Of[3] = {{0.10f, 0.23f, 0.33f, 0.45f, 0.54f, 0.61f, 0.69f, 0.80f
 constexpr float HoldAlong = 0.085f, HoldThick = 0.035f;
 constexpr float RoundAlong = 0.115f, RoundThick = 0.030f, RoundHalf = 0.020f;
 constexpr float Behind = 0.10f;  // metres behind the open breech the round comes to
-constexpr float Lowered = 0.06f; // the weapon lowered for it, and drawn back at most
-constexpr float MostBack = 0.26f;
+constexpr float Lowered = 0.02f; // the weapon lowered for it, and drawn back at most
+constexpr float MostBack = 0.16f;
+constexpr float Reached = 0.98f; // of the arm's length, at its farthest
 
 // The launcher on the gun's bone: where its barrel is held, its round's middle
 // (the barrel shut), the way back along the bore and the gun's upright.
@@ -151,7 +154,7 @@ inline Vector3 Drawn(const Arm& arm, const Place& at, const Times& when, const V
     const Vector3 from = shoulder - OnBarrel(arm, at, Travel).FastTransform(arm.wrist);
     const float along = from.DotProduct(at.back), over = from.DotProduct(at.up) + Lowered;
     const float side = from.DotProduct(at.up.CrossProduct(at.back));
-    const float left = 0.96f * 0.96f * reach * reach - over * over - side * side;
+    const float left = Reached * Reached * reach * reach - over * over - side * side;
     const float back = std::clamp(along - std::sqrt(std::max(left, 0.0f)), 0.0f, MostBack);
     const float share = Smooth(0, when.open - 0.02f, t) * (1 - Smooth(when.again + 0.03f, when.done, t));
     return (at.back * back - at.up * Lowered) * share;

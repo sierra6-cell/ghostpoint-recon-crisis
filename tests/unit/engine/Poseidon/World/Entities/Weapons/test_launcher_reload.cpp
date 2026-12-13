@@ -29,7 +29,7 @@ Setup Standing(float turned)
     s.arm.hold.SetDirection(v(0.0519f, -0.0715f, 0.9961f) * turned);
     s.arm.rest = s.arm.hold;
     s.arm.wrist = v(0.6382f, 1.4202f, -0.0711f);
-    s.at.barrel = v(-1.041f, 1.411f, -0.091f);
+    s.at.barrel = v(-1.011f, 1.411f, -0.091f);
     s.at.round = v(-1.027f, 1.411f, -0.116f);
     s.at.back = v(1, 0, 0);
     s.at.up = v(0, 0, -1);
@@ -93,7 +93,7 @@ TEST_CASE("the weapon is drawn back until the arm reaches the open barrel", "[la
         const Setup s = Standing(turned);
         const Times& when = Of[0];
         const Vector3 drawn = Drawn(s.arm, s.at, when, s.shoulder, s.reach, when.open);
-        CHECK(drawn.DotProduct(s.at.back) > 0.02f);
+        CHECK(drawn.DotProduct(s.at.back) > 0.005f);
         CHECK(drawn.DotProduct(s.at.back) <= MostBack + 1e-4f);
         CHECK(drawn.DotProduct(s.at.up) == Approx(-Lowered));
         const Vector3 wrist = OnBarrel(s.arm, s.at, Travel).FastTransform(s.arm.wrist) + drawn;

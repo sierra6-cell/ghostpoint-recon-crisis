@@ -1360,8 +1360,8 @@ void WeaponType::FindLauncher() const
     _hasLauncher = true;
     const float across = (low[2] + high[2]) / 2, height = (low[1] + high[1]) / 2;
     _launchRear = point(high[0], height, across);
-    // (held a fifth of the way from the breech: as far as his arm goes)
-    _launchHold = point(high[0] - (high[0] - low[0]) * 0.2f, low[1], across);
+    // (held near the breech: as far as his arm goes)
+    _launchHold = point(high[0] - (high[0] - low[0]) * 0.1f, low[1], across);
     _launchRound = point(high[0] - 0.033f, height, across);
     if (reachOf(PartLaunchRound, low, high))
     {
