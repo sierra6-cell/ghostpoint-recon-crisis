@@ -1381,11 +1381,12 @@ void WeaponType::MoveLauncher(const PartState& state) const
         return;
     }
     const Matrix4 slid(MTranslation, -_boltHandleBack * state.launchSlid);
-    DoubleMagazine::Move fold; // (its top back towards him)
+    DoubleMagazine::Move fold; // (its top forward, down onto its base)
     fold.turns = true;
-    fold.from = fold.to = _launchHinge;
+    fold.from = _launchHinge;
+    fold.to = _launchHinge + VUp * 0.008f; // (the base's floor is above the hinge)
     fold.axis = VUp.CrossProduct(_boltHandleBack);
-    fold.angle = H_PI / 2;
+    fold.angle = -H_PI / 2;
     const Matrix4 sight = fold.At(1 - state.launchSight);
     for (int i = 0; i < _parts.Size(); i++)
     {
