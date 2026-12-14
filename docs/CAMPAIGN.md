@@ -90,10 +90,11 @@ Missions.
      and AT or a rifleman), sized by what intel expects: none against 5 or
      fewer, one up to 9, two above that. Once out of its helicopter each
      team moves on foot (in legs under 150 m, every man ordered), holding its
-     fire, to its own position: the nearest woods within 500 m of the
-     objective round on the flank (45 to 160 degrees off your line of
-     approach; the second team on the other flank; a spot 250 m out if there
-     are no woods), goes prone there and reports in. Radio Alpha (on the
+     fire, to its own position: 300 to 700 m from the objective, 250 m or more
+     from every one of his men and out of their sight where the ground
+     allows it, in woods rather than in the open, round on the flank (45 to
+     160 degrees off your line of approach; the second team on the other
+     flank), goes prone there and reports in. Radio Alpha (on the
      map's radio too, and in the action menu) sends them in. They go in by
      themselves when you open the assault (a defender down, or the garrison
      makes your team out), or when one of them is made out by the enemy or
@@ -108,7 +109,7 @@ Missions.
      two nearest neighbours within 3.5 km (at most 10), and checkpoints of 3
      or 4 behind sandbags at crossroads out of town (read from the road net,
      at most 10); none known to intel at the start. Round the objective a
-     pair walks a 150 m loop (by day for a garrison of 6 or more, at night
+     pair walks a 150 m loop (90 m on the landing; by day for a garrison of 6 or more, at night
      of 4 or more), and two men sit on the ground watching an outpost's TV
      (its chairs by the command tent). A town garrison of 6 or more has, half
      the time, an observation post of 3 on the nearest hill 300 m to 1.5 km
@@ -117,7 +118,9 @@ Missions.
      post makes the team out before the assault, the garrison goes on
      alert, the nearest other group within 1.2 km comes to reinforce it, and
      the mission pays 25 less requisition. On a recon the garrison making
-     the team out counts the same.
+     the team out counts the same. On the landing there is no observation
+     post or treeline line, and one other post of his near by at most, of 4
+     men, in the open.
    - Commotion: after an assault (won or lost) the patrols whose road comes
      within 3 km of the objective are 2 stronger, after a mission where the
      team was seen 1 stronger, up to 8; with fewer than 2 there, a new one

@@ -846,6 +846,96 @@ bool Sees(const Ground& ground, Pos from, Pos to, float eye, float target)
     return true;
 }
 
+std::optional<StepOff> FindStepOff(const Ground& ground, Pos objective, Pos approach, int side,
+                                   const std::vector<Pos>& taken, const std::vector<Pos>& enemy)
+{
+    const float bearing = std::atan2(approach.x - objective.x, approach.z - objective.z);
+    auto level = [&](Pos p)
+    {
+        const float h = ground.Height(p);
+        return std::fabs(ground.Height({p.x + 10, p.z}) - h) < 5 && std::fabs(ground.Height({p.x - 10, p.z}) - h) < 5 &&
+               std::fabs(ground.Height({p.x, p.z + 10}) - h) < 5 && std::fabs(ground.Height({p.x, p.z - 10}) - h) < 5;
+    };
+    struct Spot
+    {
+        Pos at;
+        float cost = 0;
+        bool woods = false;
+        int side = 1;
+    };
+    // (then either side, then any way round but the team's own)
+    for (int pass = side == 0 ? 1 : 0; pass < 3; pass++)
+    {
+        std::vector<Spot> spots;
+        for (float dz = -StepOffFar; dz <= StepOffFar; dz += 25)
+        {
+            for (float dx = -StepOffFar; dx <= StepOffFar; dx += 25)
+            {
+                const Pos p{objective.x + dx, objective.z + dz};
+                const float d = std::sqrt(dx * dx + dz * dz);
+                if (d < StepOffNear || d > StepOffFar || p.x < 50 || p.z < 50 || p.x > ground.Size() - 50 || p.z > ground.Size() - 50)
+                {
+                    continue;
+                }
+                const float off = std::remainder(std::atan2(dx, dz) - bearing, 6.2831853f), deg = std::fabs(off) * 57.29578f;
+                const int at = off > 0 ? 1 : -1;
+                if ((pass < 2 ? deg < 45 || deg > 160 : deg < 30) || (pass == 0 && at != side))
+                {
+                    continue;
+                }
+                auto within = [&](const std::vector<Pos>& of, float m)
+                { return std::any_of(of.begin(), of.end(), [&](Pos q) { return Distance(p, q) < m; }); };
+                if (within(taken, 150) || within(enemy, StepOffClear) || !ground.Dry(p) || !level(p))
+                {
+                    continue;
+                }
+                // near rather than far, square to the approach rather than not; in
+                // the woods, off the roads
+                const bool woods = ground.Woods(p);
+                spots.push_back({p, (d - StepOffNear) * 0.35f + std::fabs(deg - 90) * 0.4f + (woods ? 0.f : 70.f) +
+                                        (ground.Road(p) ? 60.f : 0.f),
+                                 woods, at});
+            }
+        }
+        std::stable_sort(spots.begin(), spots.end(), [](const Spot& a, const Spot& b) { return a.cost < b.cost; });
+        std::optional<StepOff> best;
+        float bestCost = 1e9f;
+        for (const Spot& spot : spots)
+        {
+            if (spot.cost >= bestCost)
+            {
+                break;
+            }
+            float cost = spot.cost, nearest = 1e9f;
+            int seen = 0;
+            for (const Pos& e : enemy)
+            {
+                // (a man standing, as they come; the woods' trees by him do not hide him)
+                if (cost < bestCost && Sees(ground, e, spot.at, 1.7f, 1.7f))
+                {
+                    cost += (seen++ == 0 ? 120.f : 15.f);
+                    nearest = std::min(nearest, Distance(e, spot.at));
+                }
+            }
+            if (seen > 0 && !spot.woods && nearest < StepOffSeen)
+            {
+                cost += 400; // (nothing better: there all the same)
+            }
+            if (cost < bestCost && ground.Clear(spot.at, 2))
+            {
+                best = StepOff{spot.at, spot.woods, spot.side, seen};
+                bestCost = cost;
+            }
+        }
+        // (in sight and in the open: the next pass may do better, but is the last)
+        if (best && (bestCost < 400 || pass == 2))
+        {
+            return best;
+        }
+    }
+    return std::nullopt;
+}
+
 std::optional<Position> PlacePosition(const Ground& ground, PositionKind kind, Pos at, float turn)
 {
     const Template& t = TemplateOf(kind);

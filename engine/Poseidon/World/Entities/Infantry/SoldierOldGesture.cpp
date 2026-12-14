@@ -515,6 +515,13 @@ bool Man::HoldsCartridge(int weapon) const
     return weapon == _currentWeapon && BoltWeapon();
 }
 
+// (a rifle without a reloadSound has its bolt in its shot's recording)
+bool Man::BoltHeard(int weapon) const
+{
+    return HoldsCartridge(weapon) && BoltWeapon()->_boltOpenSound.name.GetLength() > 0 &&
+           GetMagazineSlot(weapon)._muzzle->_reloadSound.name.GetLength() > 0;
+}
+
 bool Man::BoltReloading() const
 {
     return _gestureAction == ManActReloadMagazine && _gestureContext && _gestureContext->function == MFReload &&
@@ -553,8 +560,9 @@ void Man::SimulateBolt(float deltaT)
         const float was = _boltTime;
         _boltTime = loaded && magazine->_reload > 0 ? std::max(_boltTime, BoltAction::Cycle - magazine->_reload)
                                                     : _boltTime + deltaT;
-        // (the last round's: the engine plays no reloadSound then)
-        if (!loaded && GetMagazineSlot(_currentWeapon)._muzzle->_reloadSound.name.GetLength() > 0)
+        // (heard as it moves, whatever rounds are left: BoltHeard keeps the
+        // engine's reloadSound quiet)
+        if (BoltHeard(_currentWeapon))
         {
             if (was < BoltAction::OpenSound && _boltTime >= BoltAction::OpenSound)
             {

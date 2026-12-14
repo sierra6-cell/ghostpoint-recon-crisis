@@ -934,7 +934,7 @@ void EntityAI::SimulateWeaponActivity(float deltaT, SimulationImportance prec)
                 {
                     // make sound when reloaded
                     const SoundPars& pars = muzzle->_reloadSound;
-                    if (pars.name.GetLength() > 0)
+                    if (pars.name.GetLength() > 0 && !BoltHeard(i))
                     {
                         float rndFreq = GRandGen.RandomValue() * 0.1 + 0.95;
                         IWave* wave =
@@ -1879,7 +1879,10 @@ Vector3 EntityAI::GetWeaponPoint(int weapon) const
 
 void EntityAI::ThrowCartridge(int weapon, const AmmoType* type)
 {
-    if (type->_cartridgeType && EnableVisualEffects(SimulateVisibleNear))
+    const WeaponType* thrower =
+        weapon >= 0 && weapon < NMagazineSlots() ? GetMagazineSlot(weapon)._weapon.GetRef() : nullptr;
+    VehicleType* spent = thrower && thrower->_cartridgeType ? thrower->_cartridgeType.GetRef() : type->_cartridgeType.GetRef();
+    if (spent && EnableVisualEffects(SimulateVisibleNear))
     {
         Vector3 viewerPos = GScene->GetCamera()->Position();
 
@@ -1895,7 +1898,7 @@ void EntityAI::ThrowCartridge(int weapon, const AmmoType* type)
                 pos = Transform() * pos;
                 vel = Transform().Rotate(vel);
 
-                Entity* fx = CreateThing(type->_cartridgeType, pos, vel);
+                Entity* fx = CreateThing(spent, pos, vel);
                 if (fx)
                 {
                     // any additional processing

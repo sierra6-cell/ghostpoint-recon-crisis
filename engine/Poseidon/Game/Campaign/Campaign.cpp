@@ -539,6 +539,7 @@ constexpr int PositionMenId = 4000000; // (an enemy one's men: Spawned::unitId, 
 // an outpost's chairs by its TV table, for men off duty
 std::vector<Post> s_seats;
 // a town's observation post: on a hill this far from it, this much higher
+constexpr int LandingOutlyers = 4; // men at his other post near the landing
 constexpr float ObservationPostNear = 300;
 constexpr float ObservationPostFar = 1500;
 constexpr float ObservationPostAbove = 25;
@@ -3222,90 +3223,6 @@ bool KnownEnemyNear(Pos p, Pos objective, float radius)
     return false;
 }
 
-// Where a fire team waits to go in: the nearest woods within 500 m of the
-// objective (at least 120 m off), round on the flank from the team's line
-// of approach (45 to 160 degrees from it), on `side` when that is given
-// (+1 or -1), and 150 m or more from the positions `taken`; with none, a
-// spot out on the flank 250 m off.
-Flank FlankPosition(Pos objective, Pos approach, int side = 0, const std::vector<Pos>& taken = {})
-{
-    const float approachBearing = std::atan2(approach.x - objective.x, approach.z - objective.z);
-    auto sideOf = [&](Pos p)
-    {
-        float d = std::atan2(p.x - objective.x, p.z - objective.z) - approachBearing;
-        while (d > 3.14159265f)
-        {
-            d -= 6.2831853f;
-        }
-        while (d < -3.14159265f)
-        {
-            d += 6.2831853f;
-        }
-        return d;
-    };
-    auto offAxis = [&](Pos p)
-    {
-        const float d = sideOf(p);
-        const float deg = std::fabs(d) * 57.29578f;
-        if (deg < 45 || deg > 160 || (side != 0 && (d > 0 ? 1 : -1) != side))
-        {
-            return false;
-        }
-        // never in (or by) woods intel knows the enemy holds: a defence line
-        // or any other enemy seen or reported there, the objective's own aside
-        if (KnownEnemyNear(p, objective, 300))
-        {
-            return false;
-        }
-        return std::none_of(taken.begin(), taken.end(), [&](Pos q) { return Distance(p, q) < 150; });
-    };
-    if (GLandscape)
-    {
-        const float grid = LandGrid;
-        const int range = LandRange;
-        Pos best;
-        float bestD = 1e9f;
-        for (int cz = std::max(0, int((objective.z - 500) / grid)); cz <= std::min(range - 1, int((objective.z + 500) / grid));
-             cz++)
-        {
-            for (int cx = std::max(0, int((objective.x - 500) / grid));
-                 cx <= std::min(range - 1, int((objective.x + 500) / grid)); cx++)
-            {
-                const GeographyInfo g = GLandscape->GetGeography(cx, cz);
-                if (!g.u.forestInner && !g.u.forestOuter)
-                {
-                    continue;
-                }
-                const Pos p{(cx + 0.5f) * grid, (cz + 0.5f) * grid};
-                const float d = Distance(p, objective);
-                if (d >= 120 && d <= 500 && d < bestD && offAxis(p) && StandingGround(p))
-                {
-                    best = p;
-                    bestD = d;
-                }
-            }
-        }
-        if (bestD < 1e9f)
-        {
-            return {best, true, sideOf(best) > 0 ? 1 : -1};
-        }
-    }
-    for (const int s : {side == 0 ? 1 : side, side == 0 ? -1 : side})
-    {
-        const float a = approachBearing + s * 1.5707963f;
-        const Pos p{objective.x + 250 * std::sin(a), objective.z + 250 * std::cos(a)};
-        if (StandingGround(p) && std::none_of(taken.begin(), taken.end(), [&](Pos q) { return Distance(p, q) < 150; }))
-        {
-            return {p, false, s};
-        }
-    }
-    const int s = side == 0 ? 1 : side;
-    return {Nearest({objective.x + 250 * std::sin(approachBearing + s * 1.5707963f),
-                     objective.z + 250 * std::cos(approachBearing + s * 1.5707963f)},
-                    100, StandingGround),
-            false, s};
-}
-
 // Binoculars for a group's leader; at night NVGs for every man in it.
 // The point on the road from `a` to `b` nearest `p`.
 Pos ClosestOnSegment(Pos a, Pos b, Pos p)
@@ -3835,6 +3752,62 @@ class IslandGround : public Ground
         return GLandscape->GetGeography(std::clamp(int(p.x / LandGrid), 0, range - 1), std::clamp(int(p.z / LandGrid), 0, range - 1));
     }
 };
+
+// How far out the pair walking round an objective goes: on the landing, close in
+// (further out it walked through the woods the fire teams came by; Yev 12-14).
+float SentryRound()
+{
+    return s_mission.landing ? 90.f : 150.f;
+}
+
+// The enemy a fire team waiting near `objective` must be out of sight of: every man
+// of his within 1.5 km of it as he stands, and the rounds the objective's sentries
+// walk (SpawnObjectiveGarrison).
+std::vector<Pos> EnemyRound(Pos objective)
+{
+    std::vector<Pos> enemy = Circle(objective, SentryRound(), 8);
+    for (const Spawned& s : s_spawned)
+    {
+        AIGroup* group = s.group;
+        if (!group || !group->GetCenter() || group->GetCenter()->GetSide() != TEast)
+        {
+            continue;
+        }
+        for (const auto& man : s.soldiers)
+        {
+            const Pos at = Alive(man) ? ToPos(man->Position()) : objective;
+            if (Distance(at, objective) < 1500 &&
+                std::none_of(enemy.begin(), enemy.end(), [&](Pos q) { return Distance(q, at) < 15; }))
+            {
+                enemy.push_back(at);
+            }
+        }
+    }
+    return enemy;
+}
+
+// Where a fire team waits to go in (FindStepOff), and nowhere intel puts one of his
+// within StepOffClear of; none at all: out on the flank StepOffSeen off.
+Flank FlankPosition(Pos objective, Pos approach, int side = 0, const std::vector<Pos>& taken = {})
+{
+    std::vector<Pos> enemy = EnemyRound(objective);
+    for (const Intel& i : s_state.intel)
+    {
+        const Unit* u = s_state.FindUnit(i.unitId);
+        if (u && u->side == Side::East && u->strength > 0 && Distance(i.pos, objective) > 200 && Distance(i.pos, objective) < 1200)
+        {
+            enemy.push_back(i.pos);
+        }
+    }
+    if (const auto spot = FindStepOff(IslandGround(), objective, approach, side, taken, enemy))
+    {
+        LOG_INFO(Mission, "Campaign: a step-off point in sight of {} of {} of theirs", spot->seenBy, enemy.size());
+        return {spot->at, spot->woods, spot->side};
+    }
+    const int s = side == 0 ? 1 : side;
+    const float a = std::atan2(approach.x - objective.x, approach.z - objective.z) + s * 1.5707963f;
+    return {Nearest({objective.x + StepOffSeen * std::sin(a), objective.z + StepOffSeen * std::cos(a)}, 150, StandingGround), false, s};
+}
 
 // The turn's positions, once a turn; the lines for the log.
 std::vector<std::string> TurnPositions()
@@ -5268,7 +5241,8 @@ void SpawnObjectiveGarrison(int& budget, bool night)
         // (half the time, the same for a town on the same turn) when there is
         // one, 3 of the garrison prone behind sandbags watching the way in;
         // if they make the team out, the garrison is warned
-        if (site && site->kind != SiteKind::Hill)
+        // (not on the landing: fewer of his out in the woods and hills; Yev 12-14)
+        if (site && site->kind != SiteKind::Hill && !s_mission.landing)
         {
             const Pos* hill = nullptr;
             const float townY = GLandscape->SurfaceY(s_mission.objective.x, s_mission.objective.z);
@@ -5315,14 +5289,14 @@ void SpawnObjectiveGarrison(int& budget, bool night)
             const bool big = site->kind == SiteKind::City || site->kind == SiteKind::Capital || site->features;
             left -= BuildStrongpoints(*garrison, big ? 3 : 2, std::min(left - 4, big ? 6 : 4));
         }
-        // a pair further out round the objective, 150 m: by day for a
+        // a pair further out round the objective (SentryRound): by day for a
         // garrison of 6 or more, at night for one of 4 or more
         if (left >= (night ? 4 : 6))
         {
-            Spawned patrol = SpawnGroup(TEast, garrison->id, 2, Away(s_mission.objective, s_mission.insertion, -150), 4,
-                                        0.5f);
+            Spawned patrol = SpawnGroup(TEast, garrison->id, 2, Away(s_mission.objective, s_mission.insertion, -SentryRound()),
+                                        4, 0.5f);
             patrol.atObjective = true;
-            Walk(patrol, Circle(s_mission.objective, 150, 8));
+            Walk(patrol, Circle(s_mission.objective, SentryRound(), 8));
             s_spawned.push_back(std::move(patrol));
             left -= 2;
         }
@@ -5760,6 +5734,7 @@ void BuildMission()
     int joined = 0; // patrols with the garrison
     // (the position the mission is about: its men kept back)
     int kept = 0;
+    int outlying = 0; // his other garrisons and posts in the area
     if (const FieldPosition* p = FindFieldPosition(s_state, s_mission.positionId); p && p->side == Side::East)
     {
         kept = std::min(budget, p->strength);
@@ -5798,12 +5773,24 @@ void BuildMission()
         {
             continue;
         }
+        // the landing (Yev 12-14): one other post of his at most, of LandingOutlyers
+        // men, and none dug in at a treeline; any in the woods stands in the open
+        // ground by them, where it can be seen
+        if (s_mission.landing && !road)
+        {
+            if (u.kind == UnitKind::DefenceLine || outlying > 0)
+            {
+                continue;
+            }
+            outlying++;
+            at = Nearest(at, 200, [](Pos q) { return StandingGround(q) && !Woods(q); });
+        }
         if (u.kind == UnitKind::DefenceLine)
         {
             SpawnDefenceLine(u, budget);
             continue;
         }
-        const int n = std::min({u.strength, MaxGroupSize, budget});
+        const int n = std::min({u.strength, s_mission.landing && !road ? LandingOutlyers : MaxGroupSize, budget});
         budget -= n;
         const float spread = u.kind == UnitKind::Patrol ? 10.f : u.kind == UnitKind::Checkpoint ? 5.f : 40.f;
         Spawned spawned = SpawnGroup(TEast, u.id, n, at, spread, 0.45f);
@@ -6757,6 +6744,13 @@ void PlanFlank(Squad& squad, Pos at)
     const Pos to = squad.position;
     const std::vector<Pos> threats = FlankThreats(squad);
     const float out = std::max(1.f, Distance(to, objective));
+    // (the last stretch straight in: going round one it knows of further on, it
+    // wandered to and fro short of it)
+    if (Distance(at, to) < 250)
+    {
+        squad.flankTarget = to;
+        return;
+    }
     if (!squad.pastGate && out < FlankStandoff && Distance(at, objective) >= FlankStandoff)
     {
         const float k = FlankStandoff * 1.1f / out;
