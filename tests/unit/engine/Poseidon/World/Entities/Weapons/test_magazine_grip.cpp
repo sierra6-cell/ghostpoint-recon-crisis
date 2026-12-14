@@ -1,5 +1,6 @@
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
+#include <Poseidon/World/Entities/Infantry/GloveCuff.hpp>
 #include <Poseidon/World/Entities/Weapons/MagazineGrip.hpp>
 
 using namespace Poseidon;
@@ -52,6 +53,63 @@ TEST_CASE("the hand's wrist is behind the magazine it holds, to its left", "[mag
         // and under it: on the magazine
         const Vector3 closed = r.wrist + Vector3(0.135f * turned, -0.051f, 0);
         CHECK(hand.FastTransform(closed).Distance(r.magazine) < 0.001f);
+    }
+}
+
+TEST_CASE("a glove's cuff lies along the forearm and turns with the hand", "[magazinegrip][glovecuff]")
+{
+    CHECK(GloveCuff::Share(-0.05f) > 0.9f);
+    CHECK(GloveCuff::Share(0) == Approx(0.5f));
+    CHECK(GloveCuff::Share(0.06f) == 0.0f);
+
+    const Vector3 elbow(0.4f, 1.4f, 0), wrist(0.65f, 1.4f, 0), out(1, 0, 0);
+    const Matrix4 forearm(MIdentity);
+    // the hand bent up 40 degrees, then turned 130 about the arm: about the wrist
+    const float bend = 0.7f, roll = 2.27f;
+    const Matrix4 turned = Matrix4(MRotationZ, bend) * Matrix4(MRotationX, roll);
+    Matrix4 hand = turned;
+    hand.SetPosition(wrist - turned.Rotate(wrist));
+    const Matrix4 cuff = GloveCuff::Bone(hand, forearm, elbow, wrist);
+    CHECK(cuff.FastTransform(wrist).Distance(wrist) < 1e-4f);
+    CHECK(cuff.Rotate(out).Distance(out) < 1e-3f); // along the forearm
+    // not wrung: half way between the cuff and the hand the glove keeps its width
+    const Vector3 side(0, 0.04f, 0);
+    const Vector3 half = (cuff.Rotate(side) + hand.Rotate(side)) * 0.5f;
+    CHECK(half.Size() > 0.037f);
+    // the hand in line with the arm: the cuff is the hand's
+    Matrix4 straight = Matrix4(MRotationX, roll);
+    straight.SetPosition(wrist - straight.Rotate(wrist));
+    CHECK(GloveCuff::Bone(straight, forearm, elbow, wrist).Rotate(side).Distance(straight.Rotate(side)) < 1e-4f);
+}
+
+TEST_CASE("the hand is round a foregrip, in line with the forearm", "[magazinegrip][weapon]")
+{
+    for (const float turned : {1.0f, -1.0f})
+    {
+        const Reload r = Loaded(turned);
+        const Vector3 wristOn = r.wrist, front = -r.back, right = -r.left, spot(0, 0, 0);
+        for (const float far_ : {0.30f, 0.42f, 0.60f})
+        {
+            // (his shoulder behind it, to the left and a little lower)
+            MagazineGripping::Wrist::Arm arm{spot + r.back * far_ + r.left * 0.12f - r.up * 0.06f, Vector3(0, 0, 0), 0.25f, 0.25f};
+            arm.elbow = arm.shoulder + front * 0.2f - r.up * 0.15f;
+            const Matrix4 hand = MagazineGripping::Foregrip::Hand(r.hold, wristOn, arm, spot, r.up, front, right);
+            const Vector3 wrist = hand.FastTransform(wristOn), fingers = MagazineGripping::Wrist::Fingers(hand, wristOn);
+            INFO("turned " << turned << " far " << far_);
+            // the grip in the hollow of the hand, the palm on its left
+            const Vector3 hollow = wristOn + Vector3(0.114f * turned, -0.021f, 0);
+            CHECK(hand.FastTransform(hollow).Distance(spot) < 0.001f);
+            CHECK(-hand.DirectionUp().DotProduct(right) > 0.5f);
+            CHECK(wrist.DotProduct(r.back) > 0.05f);
+            CHECK(fingers.DotProduct(front) > 0.5f);
+            CHECK(std::fabs(fingers.DotProduct(r.up)) < std::sin(MagazineGripping::Foregrip::Lean) + 0.01f);
+            // not turned inside out
+            const auto way = [](const Matrix4& m) { return m.DirectionAside().DotProduct(m.DirectionUp().CrossProduct(m.Direction())); };
+            CHECK(way(hand) * way(r.hold) > 0.9f);
+            const Vector3 ahead = MagazineGripping::Foregrip::Shoulder(arm, wrist);
+            CHECK(ahead.Size() <= MagazineGripping::Foregrip::ShoulderAhead + 1e-5f);
+            CHECK((arm.shoulder + ahead).Distance(wrist) <= std::max(0.5f, arm.shoulder.Distance(wrist) - ahead.Size() + 1e-4f));
+        }
     }
 }
 

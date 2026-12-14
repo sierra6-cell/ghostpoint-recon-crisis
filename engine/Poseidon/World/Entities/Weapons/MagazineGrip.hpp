@@ -412,4 +412,63 @@ inline float Weight(const Vector3& wrist, const Vector3& back)
                                  wrist.Distance(back * RestBack + up * RestUp + right * RestRight));
 }
 } // namespace ShortFront
+
+// A vertical foregrip under the fore-end (Yev 12-14): the left hand round it as
+// a fist round a post, the palm against its left side, the thumb up, the fingers
+// ahead of it and closing on its right; in line with the forearm, as far as it
+// may lean on the grip.
+namespace Foregrip
+{
+constexpr float Along = 0.114f, Thick = 0.021f; // the hollow of the hand, as Grip's: the grip's middle
+constexpr float Height = 0.045f;                // metres over the grip's foot: the fist's middle
+constexpr float Column = 0.06f;                 // what of it is the grip, over the foot (its clamp is above)
+constexpr float Lean = 15 * 3.14159265f / 180;
+constexpr float ShoulderAhead = 0.06f; // the most the shoulder comes forward for one out of reach (prone)
+
+// The hand, turned the way round as `rest` is (it on the gun), with its wrist at
+// `wrist`; `spot` the grip's middle, `up`, `front` and `right` the weapon's; all
+// where `arm` is.
+inline Matrix4 Hand(const Matrix4& rest, const Vector3& wrist, const Wrist::Arm& arm, const Vector3& spot,
+                    const Vector3& up, const Vector3& front, const Vector3& right)
+{
+    const float out = wrist.X() < 0 ? -1.0f : 1.0f;
+    const float way = rest.DirectionAside().DotProduct(rest.DirectionUp().CrossProduct(rest.Direction())) < 0 ? -1.0f : 1.0f;
+    const float most = std::sin(Lean);
+    Vector3 fingers = front;
+    Matrix4 hand = rest;
+    // (the forearm comes round with the wrist: a few steps)
+    for (int i = 0; i < 12; i++)
+    {
+        const Vector3 thumb = (up - fingers * up.DotProduct(fingers)).Normalized();
+        Vector3 palm = thumb.CrossProduct(fingers);
+        if (palm.DotProduct(right) < 0)
+        {
+            palm = -palm;
+        }
+        hand.SetDirectionAside(fingers * out);
+        hand.SetDirectionUp(-palm);
+        hand.SetDirection((fingers * out).CrossProduct(-palm) * way);
+        hand.SetPosition(Vector3(0, 0, 0));
+        hand.SetPosition(spot - fingers * Along - palm * Thick - hand.Rotate(wrist));
+        const Vector3 forearm = Wrist::Forearm(arm, hand.FastTransform(wrist));
+        const Vector3 flat = forearm - up * forearm.DotProduct(up);
+        if (flat.SquareSize() < 1e-4f || flat.DotProduct(front) < 0)
+        {
+            break;
+        }
+        const float lean = std::clamp(forearm.DotProduct(up), -most, most);
+        const Vector3 along = flat.Normalized() * std::sqrt(1 - lean * lean) + up * lean;
+        fingers = (fingers * 0.4f + along * 0.6f).Normalized();
+    }
+    return hand;
+}
+
+// How far the shoulder comes forward so that the wrist is at `at`.
+inline Vector3 Shoulder(const Wrist::Arm& arm, const Vector3& at)
+{
+    const Vector3 reach = at - arm.shoulder;
+    const float length = reach.Size(), shy = length - (arm.upper + arm.lower) * 0.985f;
+    return shy <= 0 ? Vector3(0, 0, 0) : reach * (std::min(shy, ShoulderAhead) / length);
+}
+} // namespace Foregrip
 } // namespace Poseidon::MagazineGripping

@@ -578,6 +578,20 @@ class ManType : public EntityAIType, public MotionType
     void DeinitShape() override;
 
     WeightInfo& GetWeights() const { return _moveType->GetWeights(); }
+    // the points of a level that are a glove's end, and how much so (GloveCuff)
+    struct CuffPoint
+    {
+        int point;
+        float share;
+        bool right;
+    };
+    struct LevelCuffs
+    {
+        bool found = false;
+        std::vector<CuffPoint> points;
+    };
+    mutable std::vector<LevelCuffs> _cuffs;
+    const std::vector<CuffPoint>& CuffPoints(int level) const;
     AnimationRT* GetAnimation(MoveId move) const { return _moveType->GetAnimation(move); }
     ActionMap* GetActionMap(MoveId move) const;
     const MoveInfo* GetMoveInfo(MoveId move) const { return _moveType->GetMoveInfo(move); }
@@ -1190,7 +1204,8 @@ class Man : public Person
     float BoltHandlePulled(const WeaponType* weapon) const;
     void LeftArmCock(Matrix4Array& matrix) const;
     void CantWeapon(Matrix4Array& matrix) const; // (to the left hand, for a handle over the top)
-    void LeftArmShortFront(Matrix4Array& matrix) const; // (a short weapon: ShortFront)
+    void LeftArmShortFront(Matrix4Array& matrix) const; // (a short weapon: ShortFront; a foregrip: Foregrip)
+    void LeftArmForegrip(Matrix4Array& matrix) const;
     bool SimulateCocking(float deltaT); // (true while the reload waits)
     const WeaponType* CockingWeapon() const; // the one he reloads so (null: none)
     // a bolt action: his weapon if he has one in his hands and is loading it;
@@ -1218,6 +1233,7 @@ class Man : public Person
     bool CanLowerWeapon() const;
     void SimulateLowering(float deltaT);
     void LowerArms(Matrix4Array& matrix) const;
+    void BendCuffs(int level, const Matrix4Array& matrix) const;
     // (what PrepareMoveMatrices does with the moves' own matrices)
     void LayerGesture(Matrix4Array& matrix) const;
     bool PoseLayered() const { return ActiveGesture() || _lowering > 0; }

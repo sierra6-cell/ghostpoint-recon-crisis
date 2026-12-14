@@ -1817,6 +1817,7 @@ void Man::Animate(int level)
         }
 
         AnimationRT::ApplyMatrices(type->GetWeights(), _shape, level, matrix);
+        BendCuffs(level, matrix);
     }
 
     BasicAnimation(level);
@@ -2686,6 +2687,7 @@ void ManType::InitShape()
     name.shape = _shape;
     name.motionType = this;
     _moveType = MovesTypes.New(name);
+    _cuffs.clear();
     if (_isMan && _moveType->GetSkeleton())
     {
         ComputeSnowBody(_shape, _moveType->GetSkeleton(), _moveType->GetWeights()); // (his knees, elbows, hips)
