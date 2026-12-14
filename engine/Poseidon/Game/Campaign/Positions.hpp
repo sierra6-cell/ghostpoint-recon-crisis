@@ -139,4 +139,22 @@ std::optional<Position> FindPosition(const Ground& ground, const PositionRequest
 constexpr float PatrolCampFromRoads = 200; // a patrol camp: no main road nearer
 bool Sees(const Ground& ground, Pos from, Pos to, float eye = 1.7f, float target = 1.5f);
 
+// Where a fire team waits to go in (Yev 12-14: they waited so close that they were
+// seen): StepOffNear m from the objective at least, StepOffClear from every one of
+// `enemy` (the garrison where it stands, where its sentries walk, his others near
+// by), out of sight of all of them if there is such a place, in woods rather than
+// in the open, round on the flank from `approach` (45 to 160 degrees off it), on
+// `side` when that is given (+1 or -1), and 150 m or more from those `taken`.
+constexpr float StepOffNear = 300, StepOffFar = 700, StepOffClear = 250;
+constexpr float StepOffSeen = 450; // in the open and in sight: this far from him at least
+struct StepOff
+{
+    Pos at;
+    bool woods = false;
+    int side = 1;
+    int seenBy = 0; // of `enemy`, with a line of sight to it
+};
+std::optional<StepOff> FindStepOff(const Ground& ground, Pos objective, Pos approach, int side,
+                                   const std::vector<Pos>& taken, const std::vector<Pos>& enemy);
+
 } // namespace Poseidon::Campaign

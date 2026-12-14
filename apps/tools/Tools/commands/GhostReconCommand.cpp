@@ -1,3 +1,4 @@
+#include "PistolCase.hpp"
 #include "GhostReconCommand.hpp"
 #include "ConfigCommand.hpp"
 #include "PboCommand.hpp"
@@ -21751,6 +21752,34 @@ bool WriteBoltSound(const fs::path& cwaDir, const fs::path& work, const fs::path
     return true;
 }
 
+// The hunting rifle's shot alone, off the same recording: its bolt is heard as it is
+// worked (the engine's, from WriteBoltReloadSounds; Yev 12-14).
+bool WriteHuntingShot(const fs::path& work, const fs::path& out)
+{
+    for (const auto& e : fs::recursive_directory_iterator(work))
+    {
+        if (!e.is_regular_file() || Lower(e.path().filename().string()) != "snip_reload.wav")
+        {
+            continue;
+        }
+        int rate = 0;
+        std::vector<float> s = ReadMonoWav(e.path(), rate);
+        const size_t end = static_cast<size_t>(0.82f * rate), fade = static_cast<size_t>(0.12f * rate);
+        if (rate <= 0 || s.size() < end)
+        {
+            return false;
+        }
+        s.resize(end);
+        for (size_t i = 0; i < fade; i++)
+        {
+            s[end - 1 - i] *= static_cast<float>(i) / fade;
+        }
+        WriteMonoWav(out, rate, s);
+        return true;
+    }
+    return false;
+}
+
 std::vector<float> BoltHomeSound(const fs::path& cwaDir, const fs::path& work, int& rate);
 
 // The MP5's cocking handle drawn back into its notch (the bolt drawn back of
@@ -26203,6 +26232,15 @@ void BuildM203Case(const MLODW::WriterLod& weapon, const fs::path& staging)
                 "\t\tdisplayName=\"40 mm case\";\n\t\ttimeToLive=30;\n\t\tdisappearAtContact=0;\n\t};\n";
 }
 
+// The pistols' and submachine guns' spent case (PistolCase.hpp) and its class.
+std::string BuildPistolCase(const fs::path& staging)
+{
+    const auto bytes = Poseidon::PistolCase::Model();
+    std::ofstream(staging / "w" / "pistol_case.p3d", std::ios::binary)
+        .write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+    return "\tclass GR_PistolCase: FxCartridge\n\t{\n\t\tmodel=\"\\gr\\w\\pistol_case\";\n\t};\n";
+}
+
 // The M203's round and its case ("M203_Round", "M203_Round_Casing"), modelled
 // beside the weapon: put in the shut barrel's breech, their rear at its rear.
 void ChamberM203Round(GR::Model& weapon)
@@ -27449,6 +27487,21 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
                     << "\t\tboltRoundSound[]={\"\\gr\\s\\bolt_round.wav\",0.5,1};\n"
                     << "\t\tboltCloseSound[]={\"\\gr\\s\\bolt_close.wav\",0.5,1};\n"
                     << "\t\treloadMagazineSound[]={\"\",1,1};\n";
+                // (the hunting rifle's own recording has the bolt in it)
+                if (std::string(plan.className) == "GR_HuntingRifle" &&
+                    WriteHuntingShot(staging.parent_path() / "stocksounds", staging / "s" / "hunting_shot.wav"))
+                {
+                    cfg << "\t\tsound[]={\"\\gr\\s\\hunting_shot.wav\",1,1};\n"
+                        << "\t\treloadSound[]={\"\\gr\\s\\bolt.wav\",0.5,1};\n";
+                }
+            }
+        }
+        // a pistol round's case, not a rifle's (Yev 12-14; the 9x39s keep theirs)
+        {
+            static const std::set<std::string> submachineGuns = {"GR_MP5", "GR_MP5SD", "GR_Uzi", "GR_UziSD"};
+            if (std::string(plan.base) == PistolBase || submachineGuns.count(plan.className))
+            {
+                cfg << "\t\tcartridge=\"GR_PistolCase\";\n";
             }
         }
         // a weapon with attachments: its parts, and those its own combination hides
@@ -31803,7 +31856,7 @@ void SetupMod(CLI::App& gr)
                                 ? "\tclass Thing: All\n\t{\n\t};\n\tclass ThingEffect: Thing\n\t{\n\t};\n"
                                   "\tclass FxCartridge: ThingEffect\n\t{\n\t};\n"
                                 : "")
-                        << GM203Case;
+                        << GM203Case << BuildPistolCase(staging);
                     // the wrecks' parts thrown off (BuildWreckParts; Thing given above)
                     if (!GWreckThings.empty())
                     {

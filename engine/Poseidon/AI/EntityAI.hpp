@@ -1178,6 +1178,8 @@ public:
 	// whose bolt is worked by hand
 	void ThrowCartridge(int weapon, const AmmoType *type);
 	virtual bool HoldsCartridge(int weapon) const {return false;}
+	// its bolt, worked by hand, is heard as it moves: no reloadSound of its own
+	virtual bool BoltHeard(int weapon) const {return false;}
 
 	//! Check if weapon is loaded
 	virtual bool GetWeaponLoaded( int weapon ) const;

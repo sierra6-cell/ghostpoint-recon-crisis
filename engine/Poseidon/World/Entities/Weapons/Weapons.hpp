@@ -400,6 +400,9 @@ public:
 	mutable bool _launcherFound = false, _hasLauncher = false;
 	mutable Vector3 _launchRear = VZero, _launchHold = VZero, _launchRound = VZero, _launchHinge = VZero;
 	mutable Ref<VehicleType> _launchCasing;
+	// the spent case it throws out, not its ammunition's (CfgWeapons cartridge: a
+	// pistol's; the ammunition is shared with rifles)
+	mutable Ref<VehicleType> _cartridgeType;
 	void FindLauncher() const;
 	bool HasLauncher() const {FindLauncher(); return _hasLauncher;}
 	// a launcher carried collapsed until it is first in his hands (Man::LauncherModel)

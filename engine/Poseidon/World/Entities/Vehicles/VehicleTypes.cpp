@@ -9,6 +9,7 @@
 #include <Poseidon/Network/Network.hpp>
 
 #include <Poseidon/World/Entities/Vehicles/AllVehicles.hpp>
+#include <Poseidon/Core/Global.hpp>
 #include <Poseidon/World/World.hpp>
 #include <Random/randomGen.hpp>
 #if __has_include(<Poseidon/World/Season.hpp>)
@@ -556,6 +557,28 @@ static bool LightlyDressed(const EntityAIType* variant)
     return base.rfind("rs_", 0) == 0 || (base.size() > 3 && base.compare(base.size() - 3, 3, "_it") == 0);
 }
 
+// At night the US soldiers, who then have night vision goggles on a helmet's mount,
+// wear a helmet: those in a boonie hat or a cap are left out of a class's variants
+// (Yev 12-14). (The snipers, in their hoods, have no other.)
+static bool HelmetsWorn()
+{
+    const float hour = Glob.clock.GetTimeOfDay() * 24.0f;
+    return hour >= 20 || hour < 6 || (GScene && GScene->MainLight() && GScene->MainLight()->NightEffect() > 0.5f);
+}
+
+static bool NoHelmet(const EntityAIType* variant)
+{
+    const std::string base = ModelBase(variant);
+    return base == "bo_ibrahim" || base == "bo_stone" || base == "us_gordon" ||
+           (base.rfind("us_", 0) == 0 && base.size() > 3 && base.compare(base.size() - 3, 3, "_it") == 0);
+}
+
+// The model is one of those to leave out, as the time of year and of day are.
+static bool Unsuited(const EntityAIType* variant)
+{
+    return (LightlyDressed(variant) && ColdMonths()) || (NoHelmet(variant) && HelmetsWorn());
+}
+
 // A class that only inherits a variants[] list and its model (a subclass of
 // the class listing them: SoldierESaboteurPipe, the Bizon addon's
 // SoldierESaboteurBizon) stands in as its own subclass with the variant's
@@ -599,6 +622,21 @@ static EntityAIType* InheritedVariant(EntityAIType* type, EntityAIType* variant)
     return dynamic_cast<EntityAIType*>(VehicleTypes.New(ownName));
 }
 
+static EntityAIType* HelmetedGordon()
+{
+    const EntityAIType* ops = dynamic_cast<EntityAIType*>(VehicleTypes.New("SoldierWSaboteur"));
+    const ParamEntry* variants = ops ? ops->GetParamEntry().FindEntry("variants") : nullptr;
+    for (int i = 0; variants && variants->IsArray() && i < variants->GetSize(); i++)
+    {
+        EntityAIType* variant = dynamic_cast<EntityAIType*>(VehicleTypes.New(RString((*variants)[i])));
+        if (ModelBase(variant) == "bo_gordon")
+        {
+            return variant;
+        }
+    }
+    return nullptr;
+}
+
 EntityAI* NewVehicle(EntityAIType* type, RString shapeName, bool fullCreate)
 {
     // check if type can be accessed
@@ -623,7 +661,7 @@ EntityAI* NewVehicle(EntityAIType* type, RString shapeName, bool fullCreate)
         LOG_INFO(World, "Officer '{}': variantOf {}, cold {}", (const char*)type->GetName(),
                  type->GetParamEntry().FindEntry("variantOf") ? 1 : 0, ColdMonths() ? 1 : 0);
     }
-    if (!type->GetParamEntry().FindEntry("variantOf") && ModelBase(type) == "us_gordon" && ColdMonths())
+    if (!type->GetParamEntry().FindEntry("variantOf") && ModelBase(type) == "us_gordon" && ColdMonths() && !HelmetsWorn())
     {
         EntityAIType* ibrahim = dynamic_cast<EntityAIType*>(VehicleTypes.New("SoldierWSaboteur"));
         EntityAIType* own = ibrahim && ModelBase(ibrahim) == "bo_ibrahim" ? InheritedVariant(type, ibrahim) : nullptr;
@@ -632,6 +670,18 @@ EntityAI* NewVehicle(EntityAIType* type, RString shapeName, bool fullCreate)
         if (own)
         {
             return NewVehicle(own, shapeName, fullCreate);
+        }
+    }
+
+    // ... and at night Gordon himself in his helmet (the Black Ops' bo_gordon)
+    if (!type->GetParamEntry().FindEntry("variantOf") && ModelBase(type) == "us_gordon" && HelmetsWorn())
+    {
+        if (EntityAIType* helmeted = HelmetedGordon())
+        {
+            if (EntityAIType* own = InheritedVariant(type, helmeted))
+            {
+                return NewVehicle(own, shapeName, fullCreate);
+            }
         }
     }
 
@@ -656,15 +706,15 @@ EntityAI* NewVehicle(EntityAIType* type, RString shapeName, bool fullCreate)
             it->second = (pick + 1) % n;
             RString name = (*variants)[pick];
             EntityAIType* variant = dynamic_cast<EntityAIType*>(VehicleTypes.New(name));
-            // (in the cold months the next warmly dressed one; all of them if
-            // the class has none)
-            if (n > 1 && LightlyDressed(variant) && ColdMonths())
+            // (in the cold months the next warmly dressed one, at night the next with
+            // a helmet; all of them if the class has none)
+            if (n > 1 && Unsuited(variant))
             {
                 for (int k = 1; k < n; k++)
                 {
                     const int alt = (pick + k) % n;
                     EntityAIType* other = dynamic_cast<EntityAIType*>(VehicleTypes.New(RString((*variants)[alt])));
-                    if (other && !LightlyDressed(other))
+                    if (other && !Unsuited(other))
                     {
                         pick = alt;
                         variant = other;

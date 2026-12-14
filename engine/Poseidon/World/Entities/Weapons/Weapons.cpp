@@ -851,6 +851,14 @@ void WeaponType::InitShape() const
                 }
             }
             _launcherFound = _hasLauncher = false;
+            if (const ParamEntry* spent = _parClass->FindEntry("cartridge"); spent && !_cartridgeType)
+            {
+                if (VehicleType* type = dynamic_cast<VehicleType*>(VehicleTypes.New(RStringB(*spent))))
+                {
+                    _cartridgeType = type;
+                    _cartridgeType->VehicleAddRef();
+                }
+            }
             if (const ParamEntry* casing = _parClass->FindEntry("launchCasing"); casing && !_launchCasing)
             {
                 if (VehicleType* type = dynamic_cast<VehicleType*>(VehicleTypes.New(RStringB(*casing))))
@@ -1083,6 +1091,11 @@ void WeaponType::DeinitShape() const
     {
         _loadCasing->VehicleRelease();
         _loadCasing.Free();
+    }
+    if (_cartridgeType)
+    {
+        _cartridgeType->VehicleRelease();
+        _cartridgeType.Free();
     }
     if (_launchCasing)
     {

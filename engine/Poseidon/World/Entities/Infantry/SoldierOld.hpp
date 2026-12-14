@@ -1202,6 +1202,7 @@ class Man : public Person
     void SimulateBolt(float deltaT);
     void PlayBoltSound(const SoundPars& pars);
     bool HoldsCartridge(int weapon) const override;
+    bool BoltHeard(int weapon) const override;
     void LeftArmReload(Matrix4Array& matrix) const;
     // The launcher under his rifle (LauncherReload.hpp): the weapon whose launcher
     // he is loading (null: none); his arms and the weapon as he does; its sounds

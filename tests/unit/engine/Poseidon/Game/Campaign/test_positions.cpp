@@ -113,6 +113,28 @@ TEST_CASE("Positions: a patrol camp looks away from the town", "[campaign][posit
     CHECK(Apart(p->facing, town) > 80);
 }
 
+TEST_CASE("Positions: a fire team waits well off, out of the enemy's sight", "[campaign][positions]")
+{
+    const Island island;
+    const Pos objective{5000, 5000}, approach{6500, 5000};
+    const std::vector<Pos> enemy = {{5000, 5000}, {5000, 5090}, {5090, 5000}, {5000, 4910}, {4910, 5000}};
+    const auto first = FindStepOff(island, objective, approach, 0, {}, enemy);
+    REQUIRE(first);
+    CHECK(first->woods);
+    CHECK(Distance(first->at, objective) >= StepOffNear);
+    CHECK(first->seenBy == 0);
+    for (const Pos& e : enemy)
+    {
+        CHECK(Distance(first->at, e) >= StepOffClear);
+        CHECK_FALSE(Sees(island, e, first->at, 1.7f, 1.7f));
+    }
+    // the other flank is open ground in sight: there, but further off
+    const auto second = FindStepOff(island, objective, approach, -first->side, {first->at}, enemy);
+    REQUIRE(second);
+    CHECK(Distance(second->at, first->at) >= 150);
+    CHECK((second->seenBy == 0 || second->woods || Distance(second->at, objective) >= StepOffSeen));
+}
+
 TEST_CASE("Positions: an outpost holds the hilltop", "[campaign][positions]")
 {
     Island island;

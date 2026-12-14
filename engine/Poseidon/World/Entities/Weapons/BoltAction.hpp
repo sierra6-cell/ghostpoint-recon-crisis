@@ -15,15 +15,17 @@ namespace Poseidon::BoltAction
 using Foundation::Matrix4;
 using Foundation::Vector3;
 
-// Seconds from the shot, as the bolt's sound has it (the gr mod's
-// WriteBoltSound: heard from 0.37 s on): the time between shots, when the bolt
-// is all the way back, and until when a reload can go on from it.
+// Seconds from the shot: the time between shots, when the bolt is all the way
+// back, and until when a reload can go on from it.
 constexpr float Cycle = 1.6f, Eject = 0.68f, Join = 0.69f;
 // A reload's, whatever its gesture's length: these many seconds of it
 constexpr float ReloadTime = 5.0f;
 constexpr int Rounds = 5;
 constexpr float FirstRound = 1.75f, RoundTime = 0.37f;
-constexpr float OpenSound = 0.36f, CloseSound = 4.02f, ShotCloseSound = 1.12f;
+// When the bolt's own sounds start (Yev 12-14: they came after the movement). Each
+// recording is heard some way in: the opening's knob from 0.10 s and its slide
+// 0.28 to 0.43 s, the closing's slide home 0.17 to 0.24 s and knob 0.27 to 0.34 s.
+constexpr float OpenSound = 0.25f, CloseSound = 3.99f, ShotCloseSound = 1.05f;
 constexpr float Travel = 0.105f;  // metres the bolt comes back
 constexpr float Quarter = 1.5707963f; // it turns up
 
