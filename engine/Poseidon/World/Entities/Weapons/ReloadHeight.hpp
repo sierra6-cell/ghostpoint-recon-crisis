@@ -21,6 +21,7 @@ constexpr float Keep = 0.9f;
 
 constexpr float Up = 0.08f, Ahead = 0.12f;         // metres, from where it is aiming
 constexpr float GripUp = 0.13f, GripAhead = 0.24f; // with the magazine in the pistol grip (the Uzi's): nearer to him
+constexpr float ProneAhead = 0.05f, GripProneAhead = 0.12f; // prone, as far as his left arm reaches the magazine
 constexpr float Muzzle = 0.314f;                   // radians up
 constexpr float Turned = 0.6f;                     // of the way to that from the animation's turn
 constexpr float Rise = 0.35f, Lower = 0.40f;       // seconds, at the reload's ends
