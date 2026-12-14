@@ -2,6 +2,7 @@
 
 #include <Poseidon/World/Terrain/Landscape.hpp>
 #include <Poseidon/World/Entities/Weapons/Weapons.hpp>
+#include <Poseidon/World/Entities/Weapons/MagazineGrip.hpp>
 
 #include <algorithm>
 #include <vector>
@@ -1601,6 +1602,36 @@ void WeaponType::FindMagazines() const
         holdOf(all, _partMagazineHold[i]);
     }
     _doubleMagazineMove = DoubleMagazine::Find(points[0], points[1]);
+    _hasForegrip = false;
+    for (int i = 0; i < _parts.Size() && !_hasForegrip; i++)
+    {
+        const int at = _parts[i].GetSelection(0);
+        if (_partHidden[i] || at < 0 || strnicmp(_model->Level(0)->NamedSel(at).Name(), "att_ub_foregrip", 15) != 0)
+        {
+            continue;
+        }
+        Shape* shape = _model->Level(0);
+        shape->SaveOriginalPos();
+        const NamedSelection& sel = shape->NamedSel(at);
+        float foot = 1e6f;
+        for (int k = 0; k < sel.Size(); k++)
+        {
+            foot = std::min(foot, shape->OrigPos(sel[k]).Y());
+        }
+        Vector3 low(1e6f, 0, 1e6f), high(-1e6f, 0, -1e6f);
+        for (int k = 0; k < sel.Size(); k++)
+        {
+            const Vector3 p = shape->OrigPos(sel[k]);
+            if (p.Y() < foot + MagazineGripping::Foregrip::Column)
+            {
+                low[0] = std::min(low[0], p[0]), high[0] = std::max(high[0], p[0]);
+                low[2] = std::min(low[2], p[2]), high[2] = std::max(high[2], p[2]);
+                _hasForegrip = true;
+            }
+        }
+        _foregrip = (low + high) * 0.5f;
+        _foregrip[1] = foot + MagazineGripping::Foregrip::Height;
+    }
 }
 
 const DoubleMagazine::Move& WeaponType::DoubleMagazineMove() const

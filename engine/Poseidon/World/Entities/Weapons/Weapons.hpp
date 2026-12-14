@@ -445,6 +445,10 @@ public:
 	mutable bool _magazinesFound = false; // FindMagazines
 	mutable DoubleMagazine::Move _doubleMagazineMove;
 	mutable MagazineHold _magazineHold[2];
+	// a vertical foregrip's middle where the hand is round it (model space)
+	mutable bool _hasForegrip = false;
+	mutable Vector3 _foregrip = VZero;
+	bool HasForegrip() const {FindMagazines(); return _hasForegrip;}
 	mutable AutoArray<MagazineHold> _partMagazineHold; // each magazine part's own (half < 0: no magazine)
 	RString ShownMagazine(const RString &loaded) const; // ";class;" whose part shows with that one loaded
 	mutable bool _magazineShifted = false; // (ShiftMagazine has it out of its place)

@@ -4,6 +4,7 @@
 // SoldierOldSimProxy.cpp.
 
 #include <Poseidon/World/Entities/Infantry/SoldierOldCommon.hpp>
+#include <Poseidon/World/Entities/Infantry/GloveCuff.hpp>
 #include <Poseidon/World/Entities/Weapons/MagazineGrip.hpp>
 #include <Poseidon/World/Entities/Weapons/ReloadHeight.hpp>
 #include <Poseidon/World/World.hpp>
@@ -124,23 +125,7 @@ bool JointOf(const std::vector<std::pair<Matrix4, Matrix4>>& poses, Vector3& joi
     return true;
 }
 
-// `bone` moved and turned so that the point at `from` is at `to`, and what lay
-// along `was` from there lies along `is` (unit vectors).
-Matrix4 Swing(const Matrix4& bone, const Vector3& from, const Vector3& to, const Vector3& was, const Vector3& is)
-{
-    const Vector3 axis = was.CrossProduct(is);
-    const float c = was.DotProduct(is);
-    auto turn = [&](const Vector3& v)
-    {
-        return c < -0.999f ? v : v * c + axis.CrossProduct(v) + axis * (axis.DotProduct(v) / (1 + c));
-    };
-    Matrix4 out = bone;
-    out.SetDirectionAside(turn(bone.DirectionAside()));
-    out.SetDirectionUp(turn(bone.DirectionUp()));
-    out.SetDirection(turn(bone.Direction()));
-    out.SetPosition(turn(bone.Position() - from) + to);
-    return out;
-}
+using GloveCuff::Swing;
 
 float SmoothStep(float from, float to, float t)
 {
@@ -198,6 +183,84 @@ const LeftArmRig& MovesType::SolveArm(LeftArmRig& arm, const char* bicep, const 
               bicep, arm.valid ? "found" : "not found", arm.shoulder.X(), arm.shoulder.Y(), arm.shoulder.Z(), arm.elbow.X(),
               arm.elbow.Y(), arm.elbow.Z(), arm.wrist.X(), arm.wrist.Y(), arm.wrist.Z());
     return arm;
+}
+
+const std::vector<ManType::CuffPoint>& ManType::CuffPoints(int level) const
+{
+    if (static_cast<int>(_cuffs.size()) <= level)
+    {
+        _cuffs.resize(level + 1);
+    }
+    LevelCuffs& cuffs = _cuffs[level];
+    if (cuffs.found)
+    {
+        return cuffs.points;
+    }
+    cuffs.found = true;
+    Shape* shape = _shape->Level(level);
+    const AnimationRTWeights& weights = GetWeights()[level];
+    // (what is seen, his own view of himself too; not what is shot at or stands on the ground)
+    if (!shape || (_shape->Resolution(level) >= 1000 && level != _insideView))
+    {
+        return cuffs.points;
+    }
+    shape->SaveOriginalPos();
+    for (const bool right : {false, true})
+    {
+        const LeftArmRig& arm = right ? _moveType->GetRightArm() : _moveType->GetLeftArm();
+        if (!arm.valid)
+        {
+            continue;
+        }
+        const Vector3 along = (arm.wrist - arm.elbow).Normalized();
+        for (int i = 0; i < shape->NPos(); i++)
+        {
+            float share = GloveCuff::Share((shape->OrigPos(i) - arm.wrist).DotProduct(along)), hand = 0;
+            for (int k = 0; k < weights[i].Size(); k++)
+            {
+                hand += weights[i][k].GetSel() == arm.hand ? weights[i][k].GetWeight() : 0;
+            }
+            if (share * hand > 0.004f)
+            {
+                cuffs.points.push_back({i, share * hand, right});
+            }
+        }
+    }
+    return cuffs.points;
+}
+
+// The gloves' ends brought from the hand's bone to the cuff's (GloveCuff), the
+// level's points already where the bones have them.
+void Man::BendCuffs(int level, const Matrix4Array& matrix) const
+{
+    const std::vector<ManType::CuffPoint>& points = Type()->CuffPoints(level);
+    if (points.empty())
+    {
+        return;
+    }
+    Shape* shape = _shape->Level(level);
+    Matrix4 hands[2], cuffs[2];
+    for (const bool right : {false, true})
+    {
+        const LeftArmRig& arm = right ? Type()->_moveType->GetRightArm() : Type()->_moveType->GetLeftArm();
+        if (arm.valid && matrix.Size() > std::max(arm.hand, arm.forearm))
+        {
+            hands[right] = matrix[arm.hand];
+            cuffs[right] = GloveCuff::Bone(matrix[arm.hand], matrix[arm.forearm], arm.elbow, arm.wrist);
+        }
+        else
+        {
+            hands[right] = cuffs[right] = MIdentity;
+        }
+    }
+    for (const ManType::CuffPoint& p : points)
+    {
+        const Vector3 at = shape->OrigPos(p.point), normal = shape->OrigNorm(p.point);
+        const Vector3 moved = cuffs[p.right].FastTransform(at) - hands[p.right].FastTransform(at);
+        const Vector3 turned = cuffs[p.right].Rotate(normal) - hands[p.right].Rotate(normal);
+        shape->SetPos(p.point) = shape->Pos(p.point) + moved * p.share;
+        shape->SetNorm(p.point) = shape->Norm(p.point) + turned * p.share;
+    }
 }
 
 // Where the pair of magazines is as it is turned over (model space): down out of
@@ -626,6 +689,11 @@ void Man::LeftArmShortFront(Matrix4Array& matrix) const
     }
     const WeaponType* weapon = GetMagazineSlot(_currentWeapon)._weapon;
     const LeftArmRig& arm = Type()->_moveType->GetLeftArm();
+    if (weapon && weapon->_model && weapon->HasForegrip())
+    {
+        LeftArmForegrip(matrix);
+        return;
+    }
     if (!weapon || !weapon->_model || weapon->_leftHandBack <= 0 || weapon->_boltHandleBack.SquareSize() < 0.5f ||
         !arm.valid || !IsPrimaryWeaponInMove() ||
         matrix.Size() <= std::max({arm.bicep, arm.forearm, arm.hand, arm.gun}))
@@ -641,6 +709,44 @@ void Man::LeftArmShortFront(Matrix4Array& matrix) const
     }
     Matrix4 hand = matrix[arm.hand];
     hand.SetPosition(hand.Position() + on.Rotate(weapon->_boltHandleBack * weapon->_leftHandBack));
+    ReachLeftArm(arm, matrix, hand, weight);
+}
+
+// The left hand round the foregrip wherever the animation has it at the
+// fore-end; off to the magazine, the pouch or the vest it goes as animated.
+void Man::LeftArmForegrip(Matrix4Array& matrix) const
+{
+    using namespace MagazineGripping;
+    const WeaponType* weapon = GetMagazineSlot(_currentWeapon)._weapon;
+    const LeftArmRig& arm = Type()->_moveType->GetLeftArm();
+    if (weapon->_boltHandleBack.SquareSize() < 0.5f || !arm.valid || !IsPrimaryWeaponInMove() ||
+        matrix.Size() <= std::max({arm.bicep, arm.forearm, arm.hand, arm.gun}))
+    {
+        return;
+    }
+    const Matrix4 on = matrix[arm.gun] * WeaponOnGun(weapon);
+    const Vector3 at = on.InverseGeneral().FastTransform(matrix[arm.hand].FastTransform(arm.wrist));
+    const float weight = ShortFront::Weight(at, weapon->_boltHandleBack);
+    if (weight <= 0.001f)
+    {
+        return;
+    }
+    const Vector3 spot = on.FastTransform(weapon->_foregrip), up = on.Rotate(VUp).Normalized(),
+                  front = -on.Rotate(weapon->_boltHandleBack).Normalized(),
+                  right = on.Rotate(weapon->_boltHandleBack.CrossProduct(VUp)).Normalized();
+    Wrist::Arm now{matrix[arm.bicep].FastTransform(arm.shoulder), matrix[arm.bicep].FastTransform(arm.elbow),
+                   arm.shoulder.Distance(arm.elbow), arm.elbow.Distance(arm.wrist)};
+    Matrix4 hand = Foregrip::Hand(matrix[arm.hand], arm.wrist, now, spot, up, front, right);
+    // (too far for his arm: the shoulder forward, the whole arm with it)
+    const Vector3 ahead = Foregrip::Shoulder(now, hand.FastTransform(arm.wrist)) * weight;
+    if (ahead.SquareSize() > 1e-8f)
+    {
+        matrix[arm.bicep].SetPosition(matrix[arm.bicep].Position() + ahead);
+        matrix[arm.forearm].SetPosition(matrix[arm.forearm].Position() + ahead);
+        now.shoulder += ahead;
+        now.elbow += ahead;
+        hand = Foregrip::Hand(matrix[arm.hand], arm.wrist, now, spot, up, front, right);
+    }
     ReachLeftArm(arm, matrix, hand, weight);
 }
 
