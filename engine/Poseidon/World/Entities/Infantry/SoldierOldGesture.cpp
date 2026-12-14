@@ -267,7 +267,9 @@ void Man::LeftArmFlip(Matrix4Array& matrix) const
     if (!move.turns)
     {
         ReachLeftArm(arm, matrix,
-                     matrix[arm.gun] * HandOnBoltCatch(arm, weapon, MagazineGrip(arm, weapon, hold, pair.Position())),
+                     EasedHand(arm, matrix, weapon,
+                               matrix[arm.gun] *
+                                   HandOnBoltCatch(arm, weapon, MagazineGrip(arm, weapon, hold, pair.Position()))),
                      weight);
         return;
     }
@@ -286,7 +288,8 @@ void Man::LeftArmFlip(Matrix4Array& matrix) const
     wrist.angle = roll;
     wrist.from = wrist.to = centre;
     grip = wrist.At(1) * grip;
-    ReachLeftArm(arm, matrix, matrix[arm.gun] * HandOnBoltCatch(arm, weapon, grip), weight);
+    ReachLeftArm(arm, matrix, EasedHand(arm, matrix, weapon, matrix[arm.gun] * HandOnBoltCatch(arm, weapon, grip)),
+                 weight);
 }
 
 Matrix4 Man::WeaponOnGun(const WeaponType* weapon) const
@@ -386,6 +389,22 @@ float Man::StrikeBoltCatch(float deltaT, float speed)
     return std::max(left, 0.0f);
 }
 
+Matrix4 Man::EasedHand(const LeftArmRig& arm, const Matrix4Array& matrix, const WeaponType* weapon,
+                       const Matrix4& hand) const
+{
+    using namespace MagazineGripping;
+    // (the hand's own way round an optic to the handle is left to it)
+    float most = Wrist::Bend;
+    if (weapon->_boltHandleOver && weapon->_opticFitted && _boltCatchTime > 0)
+    {
+        most += SmoothStep(0, OverTop::Round::Canted, _boltCatchTime) * (H_PI - most);
+    }
+    return Wrist::Eased(hand, arm.wrist,
+                        {matrix[arm.bicep].FastTransform(arm.shoulder), matrix[arm.bicep].FastTransform(arm.elbow),
+                         arm.shoulder.Distance(arm.elbow), arm.elbow.Distance(arm.wrist)},
+                        most);
+}
+
 Matrix4 Man::HandOnBoltCatch(const LeftArmRig& arm, const WeaponType* weapon, const Matrix4& grip) const
 {
     if (_boltCatchTime <= 0 || (!weapon->_hasBoltCatch && !weapon->_boltHandleOver))
@@ -456,13 +475,12 @@ void Man::LeftArmCock(Matrix4Array& matrix) const
         return;
     }
     const Matrix4 on = WeaponOnGun(weapon);
-    ReachLeftArm(arm, matrix,
-                 matrix[arm.gun] * CockingHandle::Draw(arm.hold, arm.wrist, on.Rotate(VUp),
-                                                       {on.FastTransform(weapon->_cockingFront),
-                                                        on.FastTransform(weapon->_cockingRear),
-                                                        on.Rotate(weapon->_boltHandleBack)},
-                                                       _cockTime),
-                 weight);
+    const Matrix4 hand = matrix[arm.gun] * CockingHandle::Draw(arm.hold, arm.wrist, on.Rotate(VUp),
+                                                               {on.FastTransform(weapon->_cockingFront),
+                                                                on.FastTransform(weapon->_cockingRear),
+                                                                on.Rotate(weapon->_boltHandleBack)},
+                                                               _cockTime);
+    ReachLeftArm(arm, matrix, EasedHand(arm, matrix, weapon, hand), weight);
 }
 
 void Man::PlayBoltSound(const SoundPars& pars)
@@ -715,15 +733,20 @@ void Man::LeftArmReload(Matrix4Array& matrix) const
     const float out = old ? SmoothStep(at.grab, at.grab + Straight, t) : 1 - SmoothStep(at.in - Straight, at.in, t);
     // (a double magazine's second one in: from where that is)
     const WeaponType::MagazineHold& hold = weapon->HoldOfMagazine(old && _doubleMagFlipped, LoadedMagazineName(weapon));
+    const Matrix4 gun = matrix[arm.gun];
+    const Vector3 down(0, -Drop * out, 0);
+    const Matrix4 eased =
+        EasedHand(arm, matrix, weapon, gun * HandOnBoltCatch(arm, weapon, MagazineGrip(arm, weapon, hold, down)));
     if (weight > 0.001f)
     {
-        const Matrix4 grip = MagazineGrip(arm, weapon, hold, Vector3(0, -Drop * out, 0));
-        ReachLeftArm(arm, matrix, matrix[arm.gun] * HandOnBoltCatch(arm, weapon, grip), weight);
+        ReachLeftArm(arm, matrix, eased, weight);
     }
     if (t >= at.grab && t < at.in)
     {
-        _magazineHeld = matrix[arm.gun].InverseGeneral() * matrix[arm.hand] *
-                        MagazineGrip(arm, weapon, hold, VZero).InverseGeneral();
+        // (turned in the hand as the hand is about it)
+        Matrix4 grip = gun.InverseGeneral() * eased;
+        grip.SetPosition(grip.Position() - WeaponOnGun(weapon).Rotate(down));
+        _magazineHeld = gun.InverseGeneral() * matrix[arm.hand] * grip.InverseGeneral();
     }
 }
 
@@ -768,7 +791,10 @@ void Man::RaiseReload(Matrix4Array& matrix, const GestureInfo& gesture) const
     const Matrix4 gun = matrix[left.gun];
     const bool inGrip = weapon->_leftHandBack > 0;
     // (a launcher's: drawn back under his arm after this, so not ahead)
-    const float ahead = LauncherHandled() ? 0 : inGrip ? GripAhead : Ahead;
+    const bool prone = _gestureStance == 2;
+    const float ahead = LauncherHandled() ? 0
+                        : inGrip          ? (prone ? GripProneAhead : GripAhead)
+                                          : (prone ? ProneAhead : Ahead);
     const Matrix4 raised = Raised({gun, matrix[head].FastTransform(pilot)}, aiming, WeaponOnGun(weapon).Position(),
                                   inGrip ? GripUp : Up, ahead, by);
     const Matrix4 toGun = gun.InverseGeneral();

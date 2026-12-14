@@ -1203,6 +1203,10 @@ class Man : public Person
     // and the left hand on its way to it, from where it has the magazine
     bool BoltHeldBack(int slot) const;
     float StrikeBoltCatch(float deltaT, float speed);
+    // `hand` (the left one's, in the world), its wrist bent no further than
+    // a wrist goes, with the arm as `matrix` has it
+    Matrix4 EasedHand(const LeftArmRig& arm, const Matrix4Array& matrix, const WeaponType* weapon,
+                      const Matrix4& hand) const;
     Matrix4 HandOnBoltCatch(const LeftArmRig& arm, const WeaponType* weapon, const Matrix4& grip) const;
     // or racked by its handle with the right hand; how far back that is
     void RightArmRack(Matrix4Array& matrix) const;

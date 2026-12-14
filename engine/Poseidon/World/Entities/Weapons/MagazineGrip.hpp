@@ -42,6 +42,77 @@ inline Matrix4 Grip(const Matrix4& hold, const Vector3& wrist, const Vector3& up
     return hand;
 }
 
+// A wrist bends only so far (Yev 12-14: the hands lay flat across a forearm that
+// came straight up, now that the weapon is kept up in a reload).
+namespace Wrist
+{
+constexpr float Bend = 30 * 3.14159265f / 180; // the most of it, between the forearm and the fingers
+constexpr float Along = 0.12f, Thick = 0.035f; // what it is turned about, as Grip's: where the fingers close
+
+// An arm as it is now: where its shoulder and elbow are, the length of its parts.
+struct Arm
+{
+    Vector3 shoulder, elbow;
+    float upper, lower;
+};
+
+// Which way the forearm points with the wrist brought to `at`, the elbow kept to
+// the side it is on now (as Man::ReachLeftArm bends it).
+inline Vector3 Forearm(const Arm& arm, const Vector3& at)
+{
+    Vector3 reach = at - arm.shoulder;
+    const float length =
+        std::clamp(reach.Size(), std::fabs(arm.upper - arm.lower) + 0.01f, (arm.upper + arm.lower) * 0.999f);
+    reach.Normalize();
+    const float along = (arm.upper * arm.upper - arm.lower * arm.lower + length * length) / (2 * length);
+    Vector3 side = arm.elbow - arm.shoulder;
+    side = side - reach * side.DotProduct(reach);
+    if (side.SquareSize() < 1e-6f)
+    {
+        side = Vector3(0, -1, 0) + reach * reach.Y();
+    }
+    side.Normalize();
+    const Vector3 elbow =
+        arm.shoulder + reach * along + side * std::sqrt(std::max(arm.upper * arm.upper - along * along, 0.0f));
+    return (arm.shoulder + reach * length - elbow).Normalized();
+}
+
+inline Vector3 Fingers(const Matrix4& hand, const Vector3& wrist)
+{
+    return (hand.DirectionAside() * (wrist.X() < 0 ? -1.0f : 1.0f)).Normalized();
+}
+
+// `hand` turned about what it holds until its wrist (at `wrist` on it) bends no
+// more than `most`.
+inline Matrix4 Eased(const Matrix4& hand, const Vector3& wrist, const Arm& arm, float most = Bend)
+{
+    const Vector3 hold = wrist + Vector3(wrist.X() < 0 ? -Along : Along, -Thick, 0);
+    const Vector3 held = hand.FastTransform(hold);
+    Matrix4 eased = hand;
+    // (the forearm comes round with the wrist: a few steps)
+    for (int i = 0; i < 12; i++)
+    {
+        const Vector3 fingers = Fingers(eased, wrist), forearm = Forearm(arm, eased.FastTransform(wrist));
+        const float bend = std::acos(std::clamp(fingers.DotProduct(forearm), -1.0f, 1.0f));
+        const Vector3 axis = forearm.CrossProduct(fingers);
+        if (bend <= most + 0.01f || axis.SquareSize() < 1e-8f)
+        {
+            break;
+        }
+        const Vector3 a = axis.Normalized();
+        const float angle = (most - bend) * 0.7f, c = std::cos(angle), s = std::sin(angle);
+        const auto turned = [&](const Vector3& v)
+        { return v * c + a.CrossProduct(v) * s + a * (a.DotProduct(v) * (1 - c)); };
+        eased.SetDirectionAside(turned(eased.DirectionAside()));
+        eased.SetDirectionUp(turned(eased.DirectionUp()));
+        eased.SetDirection(turned(eased.Direction()));
+        eased.SetPosition(Vector3(0, 0, 0));
+        eased.SetPosition(held - eased.Rotate(hold));
+    }
+    return eased;
+}
+} // namespace Wrist
+
 // The bolt let go with the bolt catch after an empty magazine's change (Yev
 // 12-12): seconds from the new magazine's being in until his hand is beside the
 // catch, has struck it, and goes back to the rifle.
@@ -86,7 +157,7 @@ constexpr float Sound = 0.36f;
 // the fingers' hold of it, as Grip's
 constexpr float Along = 0.115f, Thick = 0.042f;
 // the slap: the hand's lower edge comes down on it from Rise over it, Low past it
-constexpr float SlapAlong = 0.105f, SlapThick = 0.030f, Edge = 0.040f, Rise = 0.09f, Low = 0.03f, Out = 0.042f;
+constexpr float SlapAlong = 0.105f, SlapThick = 0.030f, Edge = 0.040f, Rise = 0.05f, Low = 0.03f, Out = 0.042f;
 
 struct Place
 {

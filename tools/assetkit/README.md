@@ -52,6 +52,8 @@ An object is one of:
     Shading is `stock`, `back` (the same, turned round), `flat` or `smooth`.
   - `uvs`: for faces marked `own`, the texture coordinates the project gave them instead
 - `missing`: how many faces the recipe couldn't describe (a stock part reshaped by hand)
+- `withheld`: the part is left out, because it's made from somebody else's (`derived`) or nobody has
+  confirmed it yet (`own?`)
 
 A material names a `game` texture (taken from your install), an `own` one, or one that is
 `withheld` or `undecided`. Those two get a plain picture of the average `colour`.
@@ -68,9 +70,10 @@ blender -b --python tools/assetkit/assetkit.py -- record --models <models folder
 blender -b --python tools/assetkit/assetkit.py -- check --models <models folder> --built <built folder>
 ```
 
-`reports/<model>.txt` lists every part as `own`, `own?` (confirm it), `rebuilt`, `partly` or
-`unclear`. **Read it before sharing anything.** `unclear` parts look like game meshes but couldn't
+`reports/<model>.txt` lists every part as `own`, `own?` (confirm it; left out until then),
+`derived`, `rebuilt`, `partly` or `unclear`. **Read it before sharing anything.** `unclear` parts look like game meshes but couldn't
 be traced; they are left out. To confirm a part as original, add `"<model>/<part>"` in lower case
-(a regular expression) to `own_parts` in `sheets.json`.
+(a regular expression) to `own_parts` in `sheets.json`. Parts made by changing somebody else's go in
+`derived_parts` the same way: they are never put in the kit.
 
 Objects hidden from the render are skipped, as `gr mod` skips them too.

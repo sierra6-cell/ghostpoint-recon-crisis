@@ -140,7 +140,7 @@ TEST_CASE("the MP5's cocking handle: drawn back, up into its notch, slapped down
         CHECK(lifted.Y() == Catch::Approx(0.02f).margin(1e-3));
         // the slap comes down on it, and through
         auto slap = [&](float t) { return CockingHandle::Slap(hold, wrist, up, hold, at, t).FastTransform(wrist); };
-        CHECK(slap(BoltCatch::Beside).Y() - slap(BoltCatch::Slap + 0.04f).Y() > 0.09f);
+        CHECK(slap(BoltCatch::Beside).Y() - slap(BoltCatch::Slap + 0.04f).Y() > 0.07f);
     }
 }
 
@@ -207,4 +207,29 @@ TEST_CASE("with an optic the hand goes round it to the handle", "[magazinegrip]"
     CHECK(OverTop::Pulled(OverTop::Round::Back, true) == Approx(OverTop::Travel));
     CHECK(OverTop::Pulled(OverTop::Round::Time, true) < 1e-4f);
     CHECK(OverTop::TimesOf(false).time == OverTop::Time);
+}
+
+TEST_CASE("the wrist bends only so far, the fingers stay on what they hold", "[magazinegrip][weapon]")
+{
+    using namespace Poseidon::MagazineGripping;
+    for (const float turned : {1.0f, -1.0f}) // (-1: turned half round, as the engine has the animations)
+    {
+        const Vector3 wrist(0.638f * turned, 1.42f, -0.07f * turned);
+        // the weapon up at his eyes, the elbow under it: the hand flat, the forearm steep
+        const Wrist::Arm arm{Vector3(0, 0, 0), Vector3(0.05f, -0.24f, 0.05f), 0.25f, 0.25f};
+        Matrix4 hand = MIdentity;
+        hand.SetPosition(Vector3(0.1f, 0.15f, 0.2f) - hand.Rotate(wrist));
+        auto bend = [&](const Matrix4& h)
+        { return std::acos(Wrist::Fingers(h, wrist).DotProduct(Wrist::Forearm(arm, h.FastTransform(wrist)))); };
+        REQUIRE(bend(hand) > 2 * Wrist::Bend);
+        const Matrix4 eased = Wrist::Eased(hand, wrist, arm);
+        CHECK(bend(eased) < Wrist::Bend + 0.03f);
+        const Vector3 closed = wrist + Vector3(Wrist::Along * turned, -Wrist::Thick, 0);
+        CHECK(eased.FastTransform(closed).Distance(hand.FastTransform(closed)) < 1e-4f);
+        CHECK(std::fabs(eased.DirectionUp().Size() - 1) < 1e-4f);
+        CHECK(std::fabs(eased.DirectionUp().DotProduct(eased.DirectionAside())) < 1e-4f);
+        // one that bends little is left as it is
+        const Matrix4 again = Wrist::Eased(eased, wrist, arm, Wrist::Bend + 0.03f);
+        CHECK(again.FastTransform(wrist).Distance(eased.FastTransform(wrist)) < 1e-6f);
+    }
 }

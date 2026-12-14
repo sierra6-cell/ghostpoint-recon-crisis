@@ -103,13 +103,14 @@ def record(a):
     sheets_file = os.path.join(a.kit, "sheets.json")
     sheets = json.load(open(sheets_file, encoding="utf8")) if os.path.exists(sheets_file) else {}
     confirmed = {s.lower() for s in sheets.get("own_parts", [])}
+    derived = {s.lower() for s in sheets.get("derived_parts", [])}
     own_sheets, blocked = {s.lower() for s in sheets.get("own", [])}, {k.lower(): v for k, v in
                                                                       sheets.get("blocked", {}).items()}
     for d in ("recipes", "parts", "reports"):
         os.makedirs(os.path.join(a.kit, d), exist_ok=True)
     for path in sorted(glob.glob(os.path.join(a.models, "*.blend"))):
         if wanted(path, a.only):
-            record_model(a, work, index, path, own_sheets, blocked, confirmed)
+            record_model(a, work, index, path, own_sheets, blocked, confirmed, derived)
 
 
 def texture_entry(work, image, own_sheets, blocked):
@@ -133,7 +134,7 @@ def hidden(ob):
     return False
 
 
-def record_model(a, work, index, path, own_sheets, blocked, confirmed):
+def record_model(a, work, index, path, own_sheets, blocked, confirmed, derived):
     bpy.ops.wm.open_mainfile(filepath=path, load_ui=False, use_scripts=False)
     stem = os.path.splitext(os.path.basename(path))[0]
     recipe = dict(format=FORMAT, model=stem, materials={}, collections={}, objects=[], empties=[])
@@ -177,11 +178,18 @@ def record_model(a, work, index, path, own_sheets, blocked, confirmed):
         total, found = len(mesh.faces), int(done.sum())
         shape, edge = index.likeness(mesh.points * scale, mesh.faces, mesh.uvs)
         helper = not any(len(set(map(tuple, np.round(u, 4).tolist()))) > 2 for u in mesh.uvs)
-        named = any(re.fullmatch(c, (stem + "/" + ob.name).lower()) for c in confirmed)
-        if named or (found < OWN_FACES * total and edge < OWN_TEXTURE and shape < OWN_SHAPE):
+        named, modified = (any(re.fullmatch(c, (stem + "/" + ob.name).lower()) for c in names)
+                           for names in (confirmed, derived))
+        new = found < OWN_FACES * total and edge < OWN_TEXTURE and shape < OWN_SHAPE
+        if modified or (new and not named and shape >= SURE_SHAPE):
+            # (made from somebody else's, or nobody has said: kept out)
+            state = "derived" if modified else "own?"
+            entry["pieces"], entry["missing"], pieces = [], total, []
+            entry["withheld"] = state
+        elif named or new:
             entry["part"] = ob.name
             parts[ob.name] = part(mesh)
-            state = "own" if named or shape < SURE_SHAPE else "own?"
+            state = "own"
         else:
             entry["pieces"] = [piece(index, p, mesh, scale) for p in pieces]
             state = "rebuilt" if found == total else "partly" if found else "unclear"
@@ -205,10 +213,12 @@ def record_model(a, work, index, path, own_sheets, blocked, confirmed):
                 "  (no texture layout)" if helper else "", "  sheets: " + ", ".join(sheets) if sheets else ""))
     c = collections.Counter()
     for x in report:
-        c[x[0]] += x[2] if x[0][:3] == "own" else 0
-        c["stock"] += x[2] if x[0][:3] != "own" else 0
-        c["found"] += x[3] if x[0][:3] != "own" else 0
-    print("%s: own %d faces, stock %d, of them rebuilt %d" % (stem, c["own"], c["stock"], c["found"]), flush=True)
+        kept = x[0] in ("own?", "derived")
+        c[x[0]] += x[2]
+        c["stock"] += x[2] if x[0] != "own" and not kept else 0
+        c["found"] += x[3] if x[0] != "own" and not kept else 0
+    print("%s: own %d faces, stock %d, of them rebuilt %d, to confirm %d, derived %d" % (
+        stem, c["own"], c["stock"], c["found"], c["own?"], c["derived"]), flush=True)
 
 
 def write(path, data):
@@ -327,7 +337,7 @@ def build_model(a, work, path):
         if geometry:
             fill(mesh, *geometry)
         else:
-            notes.append("%s: empty" % entry["name"])
+            notes.append("%s: %s" % (entry["name"], "not in the kit" if "withheld" in entry else "empty"))
         missing += lost
         total += len(mesh.polygons) + lost
         for n in entry["materials"]:
@@ -473,7 +483,7 @@ def check(a):
             bpy.ops.wm.open_mainfile(filepath=f, load_ui=False, use_scripts=False)
             out = {}
             for ob in bpy.context.scene.objects:
-                if ob.type != "MESH" or not ob.data.polygons:
+                if ob.type != "MESH" or not ob.data.polygons or hidden(ob):
                     continue
                 m = Read(ob)
                 w = np.array(ob.matrix_world)
