@@ -31162,7 +31162,21 @@ void SetupMod(CLI::App& gr)
                                                    weapons);
                         if (!set.empty())
                         {
-                            animSets[set].push_back({animName, rtm});
+                            // (the export always without the forearm twist, as the
+                            // user's copies were: with it, every second build took
+                            // the untouched ones for edited and left their hands
+                            // turned outward)
+                            if (weapons.forearmTwist)
+                            {
+                                weapons.forearmTwist = false;
+                                animSets[set].push_back({animName, GR::RetargetRtm(skeleton, GR::CharacterScale,
+                                                                                   ReadStockAnimation(stockDir / file), rig,
+                                                                                   weapons)});
+                            }
+                            else
+                            {
+                                animSets[set].push_back({animName, rtm});
+                            }
                         }
                         applyEdits(animName, rtm);
                         WidenShoulders(animName, rtm);
