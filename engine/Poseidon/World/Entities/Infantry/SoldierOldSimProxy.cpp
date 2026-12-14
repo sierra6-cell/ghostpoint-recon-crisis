@@ -2153,6 +2153,12 @@ void Man::PrepareMoveMatrices(Matrix4Array& matrix) const
         }
     }
 
+    LayerGesture(matrix);
+    LowerArms(matrix);
+}
+
+void Man::LayerGesture(Matrix4Array& matrix) const
+{
     const GestureInfo* gesture = ActiveGesture();
     // a bolt worked, after a shot or to load it: the right arm alone, the rifle
     // held as it is in the left hand

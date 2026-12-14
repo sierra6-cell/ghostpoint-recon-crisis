@@ -5,6 +5,7 @@
 #include <Poseidon/UI/InGame/InGameUI.hpp>
 #include <Poseidon/UI/OptionsUI.hpp>
 #include <Poseidon/Input/InputContext.hpp>
+#include <Poseidon/Input/TapHold.hpp>
 
 namespace Poseidon
 {
@@ -348,6 +349,8 @@ class World
     float _camMaxDist[MaxCameraType]; // smooth camera distance
 
     CameraType _camTypeMain;
+    Foundation::UITime _zoomKeyTime = UITIME_MIN;
+    TapHold _zoomKey; // on foot: tapped, the sights; held, the zoom
     CameraType _camType;
 
     Link<RadioChannel> _channelVehicle;

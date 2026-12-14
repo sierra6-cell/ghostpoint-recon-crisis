@@ -16,6 +16,7 @@
 #include <Poseidon/World/Entities/Infantry/Wounds.hpp>
 #include <Poseidon/World/Entities/Infantry/HitDecals.hpp>
 #include <Poseidon/World/Entities/Weapons/WeaponHandling.hpp>
+#include <Poseidon/World/Entities/Weapons/WeaponLowering.hpp>
 #include <Poseidon/Graphics/Rendering/Effects/Smokes.hpp>
 #include <Poseidon/Graphics/Rendering/Lighting/Lights.hpp>
 
@@ -674,6 +675,8 @@ class Man : public Person
     mutable float _loadTotal = 0;
     mutable float _loadFrom = 0;
     bool _loadCaseThrown = false; // (its spent case thrown out in this reload: ThrowLoadedCase)
+    bool _weaponLowered = false;  // held low (WeaponLowering), and how far it is down
+    float _lowering = 0;
     bool _stanceKeyHeld = false;  // up or down held (a launcher's or binoculars' one change a press)
     Vector3 _areaFireAt = VZero; // SetAreaFire
     float _areaFireUntil = -1;
@@ -1206,6 +1209,16 @@ class Man : public Person
     // (`gesture` over this pose: ReloadHeight).
     void RaiseReload(Matrix4Array& matrix, const GestureInfo& gesture) const;
     void SimulateLaunch(float was);
+    // The weapon held low, and raised: the player's (double Ctrl).
+    bool CanLowerWeapon() const;
+    void SimulateLowering(float deltaT);
+    void LowerArms(Matrix4Array& matrix) const;
+    // (what PrepareMoveMatrices does with the moves' own matrices)
+    void LayerGesture(Matrix4Array& matrix) const;
+    bool PoseLayered() const { return ActiveGesture() || _lowering > 0; }
+    void ToggleWeaponLowered();
+    void RaiseWeapon() { _weaponLowered = false; }
+    bool WeaponLowered() const { return _weaponLowered || _lowering > WeaponLowering::Ready; }
     void SimulateLaunchSight(float deltaT);
     Matrix4 MagazineInHand(const WeaponType* weapon) const;
     // the weapon model's frame to the gun's bone's

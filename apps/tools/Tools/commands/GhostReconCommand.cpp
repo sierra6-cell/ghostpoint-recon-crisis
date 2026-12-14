@@ -31689,7 +31689,8 @@ void SetupMod(CLI::App& gr)
                                "STR_USRACT_SIGHT_RANGE_UP,Sight range up (100 m)\n"
                                "STR_USRACT_SIGHT_RANGE_DOWN,Sight range down (100 m)\n"
                                "STR_USRACT_LEAN_LEFT,Lean left\n"
-                               "STR_USRACT_LEAN_RIGHT,Lean right\n";
+                               "STR_USRACT_LEAN_RIGHT,Lean right\n"
+                               "STR_USRACT_LOWER_WEAPON,Lower or raise weapon\n";
                 }
 
                 // Weapons.

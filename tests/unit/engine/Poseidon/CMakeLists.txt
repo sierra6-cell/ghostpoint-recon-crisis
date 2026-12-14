@@ -358,6 +358,7 @@ list(APPEND POSEIDON_TEST_SOURCES
     Input/test_controller_ui_layout.cpp
     Input/test_response_curve.cpp
     Input/test_combo_detector.cpp
+    Input/test_tap_hold.cpp
     Input/test_viewer_controller.cpp
     Input/test_viewer_controls_apply.cpp
     Input/test_pilot_controller.cpp
@@ -421,6 +422,7 @@ list(APPEND POSEIDON_TEST_SOURCES
     World/Entities/Infantry/test_leg_wounds.cpp
     World/Entities/Weapons/test_magazine_grip.cpp
     World/Entities/Weapons/test_reload_height.cpp
+    World/Entities/Weapons/test_weapon_lowering.cpp
     World/Entities/Weapons/test_launcher_reload.cpp
     World/Entities/Weapons/test_bolt_action.cpp
     World/Entities/Weapons/test_weapon_handling.cpp

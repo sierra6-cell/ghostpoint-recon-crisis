@@ -29,6 +29,7 @@ UAMoveForward, UAMoveBack, UATurnLeft, UATurnRight, UAMoveUp, UAMoveDown, UAMove
     UASightRangeUp, UASightRangeDown,
     // leaning out (Ghost Recon's peeks), on foot
     UALeanLeft, UALeanRight,
+    UALowerWeapon, // the weapon held low, or up again, on foot
 #if _ENABLE_CHEATS
     UACheat1, UACheat2,
 #endif

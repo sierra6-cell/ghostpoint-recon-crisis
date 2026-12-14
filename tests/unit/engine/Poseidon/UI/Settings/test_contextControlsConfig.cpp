@@ -1,3 +1,4 @@
+#include <Poseidon/Input/InputDeviceConstants.hpp>
 #include <Poseidon/UI/Settings/ContextControlsConfig.hpp>
 
 #include <Poseidon/Input/InputBinding.hpp>
@@ -127,6 +128,11 @@ TEST_CASE("ContextControlsConfig: an older config keeps its bindings and default
     const auto& chat = copy[(int)InputContext::Chat].GetBindingEntries(UAChat);
     REQUIRE(chat.size() == 1);
     CHECK(chat[0].code.toLegacy() == 56);
+
+    // So was the lowered weapon: Ctrl twice, on foot only.
+    const InputCode ctrlTwice = InputCode::FromLegacy(InputBindingDoubleTapCode(SDL_SCANCODE_LCTRL));
+    CHECK(copy[(int)InputContext::Infantry].HasBinding(UALowerWeapon, ctrlTwice));
+    CHECK(copy[(int)InputContext::CarDriver].GetBindingEntries(UALowerWeapon).empty());
 
     // Push-to-talk was absent from the file; migration seeds its CapsLock default.
     CHECK(

@@ -24,7 +24,8 @@ const UserAction kOnFoot[] = {// Movement
                               UALookAround, UALookAroundToggle, UALookCenter, UALookLeft, UALookRight, UALookUp,
                               UALookDown, UALookLeftUp, UALookRightUp, UALookLeftDown, UALookRightDown,
                               // HUD
-                              UABinocular, UANightVision, UASightRangeUp, UASightRangeDown, UALeanLeft, UALeanRight, UAN};
+                              UABinocular, UANightVision, UASightRangeUp, UASightRangeDown, UALeanLeft, UALeanRight,
+                              UALowerWeapon, UAN};
 
 const UserAction kVehicles[] = {UAMoveForward,     UAMoveBack,     UAMoveFastForward,
                                 UAMoveSlowForward, UATurbo,        UATurnLeft,

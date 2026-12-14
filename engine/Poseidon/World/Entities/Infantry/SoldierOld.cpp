@@ -754,7 +754,7 @@ void Man::BlendMatrix(Matrix4& mat, const Matrix4& trans, float factor) const
 void Man::AnimateMatrix(Matrix4& mat, const AnimationRTWeight& wgt) const
 {
     const ManType* type = Type();
-    if (ActiveGesture())
+    if (PoseLayered())
     {
         // with a gesture layered on, go through the combined bone matrices
         MATRIX_4_ARRAY(matrix, 128);
@@ -873,7 +873,7 @@ Vector3 Man::AnimatePoint(int level, int index) const
     Vector3 res = VZero;
     const WeightInfo& rtw = type->GetWeights();
     bool layered = false;
-    if (ActiveGesture() && index >= 0)
+    if (PoseLayered() && index >= 0)
     {
         // with a gesture layered on, go through the combined bone matrices
         MATRIX_4_ARRAY(matrix, 128);

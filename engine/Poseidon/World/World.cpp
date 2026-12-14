@@ -1660,6 +1660,26 @@ void World::Simulate(float deltaT, bool& enableDraw)
     {
         _nvSightOnly = false;
     }
+    // On foot the zoom button tapped puts him on his sights or off them, and held
+    // zooms (Yev 12-14). Not with the binoculars, nor a launcher that locks on:
+    // there it is as it was.
+    bool zoomTapped = false, zoomTaps = false;
+    if (const Man* man = FocusOn() ? dynamic_cast<const Man*>(FocusOn()->GetVehicle()) : nullptr)
+    {
+        const int slot = man->SelectedWeapon();
+        const MuzzleType* muzzle = slot >= 0 && slot < man->NMagazineSlots() ? man->GetMagazineSlot(slot)._muzzle : nullptr;
+        const bool locks = muzzle && (muzzle->_canBeLocked == 2 ||
+                                      (muzzle->_canBeLocked == 1 && USER_CONFIG.IsEnabled(DTAutoGuideAT)));
+        zoomTaps = muzzle && !locks && !man->BinocularSelected();
+    }
+    {
+        const bool allowed = zoomTaps && !_cameraEffect && IsSimulationEnabled() && !HasMap();
+        zoomTapped = _zoomKey.Update(input.GetAction(UALockTarget) > 0, input.GetActionToDo(UALockTarget, false), allowed,
+                                     Glob.uiTime - _zoomKeyTime);
+        _zoomKeyTime = Glob.uiTime;
+    }
+    const bool zoomHeld = zoomTaps ? _zoomKey.Held() : input.GetAction(UALockTarget) > 0;
+
     if (!_cameraEffect && IsSimulationEnabled())
     {
         // Ghost Recon squad keys: take over another soldier, select a fire team
@@ -1740,7 +1760,7 @@ void World::Simulate(float deltaT, bool& enableDraw)
                     jet->PilotSightLock();
                 }
             }
-            else if (input.GetActionToDo(UAOptics))
+            else if (input.GetActionToDo(UAOptics) || zoomTapped)
             {
                 if (_camTypeMain == CamGunner && !_showMap)
                 {
@@ -1880,7 +1900,7 @@ void World::Simulate(float deltaT, bool& enableDraw)
         {
             _camType = CamGunner;
         }
-        if (input.GetAction(UALockTarget) && (_camType == CamInternal || _camType == CamExternal))
+        if (zoomHeld && (_camType == CamInternal || _camType == CamExternal))
         {
             EntityAI* veh = FocusOn()->GetVehicle();
             PoseidonAssert(veh);
@@ -2635,8 +2655,7 @@ void World::Simulate(float deltaT, bool& enableDraw)
                                                     : nullptr;
                 if (sightMuzzle && sightMuzzle->_opticsZoomMin > WeaponHandling::ScopeZoomMax && !sighting->BinocularSelected())
                 {
-                    _camFOVWanted[_camType] = input.GetAction(UALockTarget) > 0 ? WeaponHandling::IronSightZoomCap
-                                                                                 : sightMuzzle->_opticsZoomMax;
+                    _camFOVWanted[_camType] = zoomHeld ? WeaponHandling::IronSightZoomCap : sightMuzzle->_opticsZoomMax;
                     cameraVehicle->LimitVirtual(_camType, _camHeadingWanted[_camType], _camDiveWanted[_camType],
                                                 _camFOVWanted[_camType]);
                 }
