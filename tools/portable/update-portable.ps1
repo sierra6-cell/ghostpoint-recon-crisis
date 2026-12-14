@@ -10,6 +10,11 @@ param(
     [string[]]$Extra = @()
 )
 $ErrorActionPreference = 'Stop'
+# (from a .bat with -File, "-Extra a,b,c" arrives as one string)
+$Extra = @($Extra | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+foreach ($part in $Extra) {
+    if (-not (Test-Path -LiteralPath "$Mod\$part")) { throw "Not found: $Mod\$part" }
+}
 
 if (Get-Process PoseidonTools -ErrorAction SilentlyContinue) { throw 'A mod build may be running. Wait until it has finished.' }
 foreach ($need in "$Build\PoseidonGame.exe", "$Mod\AddOns\gr.pbo", "$Mod\bin\config.bin") {
