@@ -1,6 +1,7 @@
 #include <Poseidon/UI/Settings/ContextControlsConfig.hpp>
 
 #include <Poseidon/Input/InputBinding.hpp>
+#include <Poseidon/Input/InputDeviceConstants.hpp>
 #include <Poseidon/Input/InputSubsystem.hpp>
 #include <Poseidon/Input/UserActionDesc.hpp>
 #include <Poseidon/IO/ParamFile/ParamFile.hpp>
@@ -215,6 +216,13 @@ void ApplyInfantryKeyDefaults(InputProfile& profile)
     profile.Bind(UALeanRight, InputCode::Key(SDL_SCANCODE_E));
 }
 
+// The weapon lowered and raised: Ctrl pressed twice (Yev 12-14). (A saved file
+// without the action gets it as a default.)
+void ApplyLowerWeaponDefault(InputProfile& profile)
+{
+    profile.Bind(UALowerWeapon, InputCode::FromLegacy(InputBindingDoubleTapCode(SDL_SCANCODE_LCTRL)));
+}
+
 void ApplyContextDefaults(InputContext ctx, InputProfile& profile)
 {
     ApplyCommonGamepadDefaults(profile);
@@ -225,6 +233,7 @@ void ApplyContextDefaults(InputContext ctx, InputProfile& profile)
             ApplyInfantryGamepadDefaults(profile);
             ApplyFreelookDefaults(profile);
             ApplyInfantryKeyDefaults(profile);
+            ApplyLowerWeaponDefault(profile);
             break;
         case InputContext::CarDriver:
             ApplyDriverGamepadDefaults(profile);

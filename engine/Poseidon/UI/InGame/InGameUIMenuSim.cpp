@@ -1469,6 +1469,12 @@ void InGameUI::SimulateHUD(const Camera& camera, EntityAI* vehicle, CameraType c
                 {
                     fire = input.GetMouseL() && !GWorld->HasMap();
                 }
+                // (held low: the trigger brings it up first)
+                if (Man* man = dyn_cast<Man>(vehicle); fire && man && man->WeaponLowered())
+                {
+                    man->RaiseWeapon();
+                    fire = false;
+                }
                 if (fire)
                 {
                     // a seeker's lock: the missile at what it locked on

@@ -316,6 +316,11 @@ void Soldier::KeyboardPilot(float deltaT, SimulationImportance prec)
         StepSightRange(-1);
     }
 
+    if (input.GetActionToDo(UALowerWeapon))
+    {
+        ToggleWeaponLowered();
+    }
+
     if (input.GetActionToDo(UAReloadMagazine))
     {
         if (DisableWeaponsLong())

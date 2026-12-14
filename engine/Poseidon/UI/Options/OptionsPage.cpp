@@ -16,6 +16,9 @@ const char* ControlActionLabel(UserAction action)
 {
     if (action < 0 || action >= UAN)
         return "";
+    // (its name is in no string table yet)
+    if (action == UALowerWeapon)
+        return "Lower or raise weapon";
     UserActionDesc* descs = InputSubsystem::GetUserActionDesc();
     return LocalizeString(descs[action].desc);
 }

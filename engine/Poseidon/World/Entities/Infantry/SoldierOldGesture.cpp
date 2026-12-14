@@ -5,6 +5,8 @@
 
 #include <Poseidon/World/Entities/Infantry/SoldierOldCommon.hpp>
 #include <Poseidon/World/Entities/Weapons/MagazineGrip.hpp>
+#include <Poseidon/World/Entities/Weapons/ReloadHeight.hpp>
+#include <Poseidon/World/World.hpp>
 #include <Poseidon/World/Scene/Thing.hpp>
 #include <Poseidon/Foundation/Containers/StaticArray.hpp>
 #include <Poseidon/Foundation/Framework/Log.hpp>
@@ -723,6 +725,137 @@ void Man::LeftArmReload(Matrix4Array& matrix) const
         _magazineHeld = matrix[arm.gun].InverseGeneral() * matrix[arm.hand] *
                         MagazineGrip(arm, weapon, hold, VZero).InverseGeneral();
     }
+}
+
+void Man::RaiseReload(Matrix4Array& matrix, const GestureInfo& gesture) const
+{
+    const LeftArmRig& left = Type()->_moveType->GetLeftArm();
+    const LeftArmRig& right = Type()->_moveType->GetRightArm();
+    if (!_gestureContext || _gestureContext->function != MFReload || !left.valid || !right.valid ||
+        Type()->_priWeaponIndex < 0 || Type()->_pilotPoint < 0 || _currentWeapon < 0 ||
+        _currentWeapon >= NMagazineSlots() || !IsPrimaryWeaponInMove())
+    {
+        return;
+    }
+    const WeaponType* weapon = GetMagazineSlot(_currentWeapon)._weapon;
+    const int head = Type()->_moveType->GetSkeleton()->FindBone("hlava");
+    const int barrel = Type()->_moveType->GetSkeleton()->FindBone("roura");
+    if (!weapon || !weapon->_model || head < 0 || matrix.Size() <= std::max({left.bicep, left.forearm, left.hand, left.gun,
+                                                                            right.bicep, right.forearm, right.hand, head}))
+    {
+        return;
+    }
+    using namespace ReloadHeight;
+    const float speed = gesture.Speed(_gestureStance);
+    const float by = SmoothStep(0, Rise, _gestureElapsed) *
+                     SmoothStep(0, Lower, speed > 0 ? (1 - _gestureTime) / speed : 1.0f);
+    if (by <= 0.001f)
+    {
+        return;
+    }
+    // how it is held as the animation begins, on the hips as they are now
+    MATRIX_4_ARRAY(first, 128);
+    gesture.anim[_gestureStance]->PrepareMatrices(first, 0, 1);
+    if (first.Size() <= std::max({left.gun, head, gesture.attach}))
+    {
+        return;
+    }
+    const Matrix4 rebase = matrix[gesture.attach] * first[gesture.attach].InverseGeneral();
+    Shape* points = _shape->LevelOpaque(_shape->FindMemoryLevel());
+    points->SaveOriginalPos();
+    const Vector3 pilot = points->OrigPos(points->NamedSel(Type()->_pilotPoint)[0]);
+    const Place aiming{rebase * first[left.gun], (rebase * first[head]).FastTransform(pilot)};
+    const Matrix4 gun = matrix[left.gun];
+    const bool inGrip = weapon->_leftHandBack > 0;
+    // (a launcher's: drawn back under his arm after this, so not ahead)
+    const float ahead = LauncherHandled() ? 0 : inGrip ? GripAhead : Ahead;
+    const Matrix4 raised = Raised({gun, matrix[head].FastTransform(pilot)}, aiming, WeaponOnGun(weapon).Position(),
+                                  inGrip ? GripUp : Up, ahead, by);
+    const Matrix4 toGun = gun.InverseGeneral();
+    const Matrix4 moved = raised * toGun;
+    matrix[left.gun] = raised;
+    if (barrel >= 0 && barrel < matrix.Size())
+    {
+        matrix[barrel] = moved * matrix[barrel];
+    }
+    ReachLeftArm(right, matrix, moved * matrix[right.hand], 1);
+    // the left hand with it while it is at the weapon, not at the pouches
+    const Vector3 wrist = (toGun * matrix[left.hand]).FastTransform(left.wrist);
+    const float goes = HandGoes(std::min(wrist.Distance(left.hold.FastTransform(left.wrist)),
+                                         wrist.Distance(left.rest.FastTransform(left.wrist))));
+    if (goes > 0.001f)
+    {
+        ReachLeftArm(left, matrix, moved * matrix[left.hand], goes);
+    }
+}
+
+bool Man::CanLowerWeapon() const
+{
+    return !_isDead && QIsManual() && !IsDown() && (IsPrimaryWeaponInMove() || IsHandGunInMove()) && !LauncherSelected() &&
+           !BinocularSelected() && Type()->_moveType->GetLeftArm().valid && Type()->_moveType->GetRightArm().valid;
+}
+
+void Man::ToggleWeaponLowered()
+{
+    // (slung on his back: into his hands)
+    if (GetActUpDegree() == ManPosStand)
+    {
+        PlayAction(IsHandGunSelected() ? ManActHandGunOn : ManActCombat);
+        return;
+    }
+    _weaponLowered = !_weaponLowered && CanLowerWeapon();
+}
+
+void Man::SimulateLowering(float deltaT)
+{
+    // up again for his sights, prone, with another kind of weapon, or no longer the player
+    if (_weaponLowered && (!CanLowerWeapon() || (GWorld->CameraOn() == this && GWorld->GetCameraTypeWanted() == CamGunner)))
+    {
+        _weaponLowered = false;
+    }
+    // (up for a reload or a throw, and down again after it)
+    const bool down = _weaponLowered && !ActiveGesture();
+    _lowering = std::clamp(_lowering + (down ? deltaT : -deltaT) / WeaponLowering::Time, 0.0f, 1.0f);
+}
+
+void Man::LowerArms(Matrix4Array& matrix) const
+{
+    if (_lowering <= 0)
+    {
+        return;
+    }
+    const LeftArmRig& left = Type()->_moveType->GetLeftArm();
+    const LeftArmRig& right = Type()->_moveType->GetRightArm();
+    if (!left.valid || !right.valid || matrix.Size() <= std::max({left.bicep, left.forearm, left.hand, left.gun,
+                                                                  right.bicep, right.forearm, right.hand}))
+    {
+        return;
+    }
+    const Vector3 shoulder = matrix[right.bicep].FastTransform(right.shoulder);
+    const Vector3 hands = matrix[left.hand].FastTransform(left.wrist) + matrix[right.hand].FastTransform(right.wrist);
+    const Vector3 leftShoulder = matrix[left.bicep].FastTransform(left.shoulder);
+    const Vector3 front = hands - shoulder - leftShoulder;
+    const float angle = WeaponLowering::Angle(_gunXRot) * SmoothStep(0, 1, _lowering);
+    const Matrix4 turn = WeaponLowering::Turn(shoulder, front, angle);
+    matrix[left.gun] = turn * matrix[left.gun];
+    const int barrel = Type()->_moveType->GetSkeleton()->FindBone("roura");
+    if (barrel >= 0 && barrel < matrix.Size())
+    {
+        matrix[barrel] = turn * matrix[barrel];
+    }
+    for (const int bone : {right.bicep, right.forearm, right.hand})
+    {
+        matrix[bone] = turn * matrix[bone];
+    }
+    // the left arm down about its own shoulder (the elbow would stay up), and
+    // its hand where it holds the weapon
+    const Matrix4 hold = turn * matrix[left.hand];
+    const Matrix4 leftTurn = WeaponLowering::Turn(leftShoulder, front, angle);
+    for (const int bone : {left.bicep, left.forearm, left.hand})
+    {
+        matrix[bone] = leftTurn * matrix[bone];
+    }
+    ReachLeftArm(left, matrix, hold, 1);
 }
 
 const WeaponType* Man::LauncherHandled() const
