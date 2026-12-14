@@ -4,7 +4,10 @@
 param(
     [Parameter(Mandatory)] [string]$Build,
     [Parameter(Mandatory)] [string]$Mod,
-    [Parameter(Mandatory)] [string]$Out
+    [Parameter(Mandatory)] [string]$Out,
+    # more mod folders the game reads (the graphics build's loose relief maps and
+    # water: data, o, eden, water, ...)
+    [string[]]$Extra = @()
 )
 $ErrorActionPreference = 'Stop'
 
@@ -35,7 +38,7 @@ if (-not $vs) { throw 'No Visual C++ runtime found to copy.' }
 Copy-Folder $vs.FullName "$Out\game" $runtime
 
 # What the game reads. The rest of the mod folder (models, sights, textures...) is only for building it.
-$parts = 'AddOns', 'bin', 'Dta', 'gr', 'icons', 'islands', 'missions', 'Sounds'
+$parts = @('AddOns', 'bin', 'Dta', 'gr', 'icons', 'islands', 'missions', 'Sounds') + $Extra
 foreach ($part in $parts) {
     if (Test-Path -LiteralPath "$Mod\$part") { Copy-Folder "$Mod\$part" "$Out\mods\GhostRecon\$part" @('/MIR', '/XF', '*.before-*', '*.new') }
 }
