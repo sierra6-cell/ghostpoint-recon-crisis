@@ -2212,6 +2212,7 @@ void Man::PrepareMoveMatrices(Matrix4Array& matrix) const
     LeftArmShortFront(matrix);
     if (_gestureAction == ManActReloadMagazine)
     {
+        RaiseReload(matrix, *gesture);
         CantWeapon(matrix);
         LeftArmReload(matrix);
         LeftArmLaunch(matrix);

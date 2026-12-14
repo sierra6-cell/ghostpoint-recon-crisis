@@ -1202,6 +1202,9 @@ class Man : public Person
     const WeaponType* LauncherHandled() const;
     LauncherReload::Place LauncherPlace(const WeaponType* weapon) const;
     void LeftArmLaunch(Matrix4Array& matrix) const;
+    // The weapon and the arms up from where the reload's animation has them
+    // (`gesture` over this pose: ReloadHeight).
+    void RaiseReload(Matrix4Array& matrix, const GestureInfo& gesture) const;
     void SimulateLaunch(float was);
     void SimulateLaunchSight(float deltaT);
     Matrix4 MagazineInHand(const WeaponType* weapon) const;
