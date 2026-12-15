@@ -1162,6 +1162,7 @@ class Man : public Person
     float _scopeHalfHeight = 0.1f;
     float _scopeAt[2] = {0, 0};  // (off the middle of the screen, screen heights)
     float _scopeLag[2] = {0, 0}; // (of it, what a turn leaves behind)
+    float _scopeTurn[2] = {0, 0}; // (the view's turn, smoothed)
     Vector3 _scopeSeenDir = VForward;
     Foundation::UITime _scopeSeenAt = UITIME_MIN;
     void GetFloatZone(float& minTurn, float& maxTurn) const;

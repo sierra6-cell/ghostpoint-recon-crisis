@@ -740,12 +740,15 @@ bool Man::AimScopeWeapon(const Matrix4& camera)
     if (dt > 0 && dt < 0.25f)
     {
         const Vector3 turned = camera.Direction() - _scopeSeenDir;
-        _scopeLag[0] = ScopeEyepiece::Lag(_scopeLag[0], turned * camera.DirectionAside() / dt, dt);
-        _scopeLag[1] = ScopeEyepiece::Lag(_scopeLag[1], turned * camera.DirectionUp() / dt, dt);
+        _scopeTurn[0] = ScopeEyepiece::TurnRate(_scopeTurn[0], turned * camera.DirectionAside(), dt);
+        _scopeTurn[1] = ScopeEyepiece::TurnRate(_scopeTurn[1], turned * camera.DirectionUp(), dt);
+        _scopeLag[0] = ScopeEyepiece::Lag(_scopeLag[0], _scopeTurn[0], dt);
+        _scopeLag[1] = ScopeEyepiece::Lag(_scopeLag[1], _scopeTurn[1], dt);
     }
     else if (dt != 0)
     {
         _scopeLag[0] = _scopeLag[1] = 0;
+        _scopeTurn[0] = _scopeTurn[1] = 0;
     }
     _scopeSeenAt = Glob.uiTime;
     _scopeSeenDir = camera.Direction();

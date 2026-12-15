@@ -123,6 +123,13 @@ inline Vector3 ViewCorrection(const Matrix4& body, const Vector3& at, const Vect
     return off.SquareSize() < 0.004f * 0.004f ? off : Vector3(0, 0, 0); // (more: not that view)
 }
 
+// How fast the view turns (rad/s), from its turn this frame, smoothed: the
+// mouse's own steps differ from frame to frame, and the scope shook with them.
+inline float TurnRate(float rate, float turned, float dt)
+{
+    return rate + (turned / dt - rate) * (1 - std::exp(-12.0f * dt));
+}
+
 // A scope left behind as the weapon turns at `rate` (rad/s), `dt` later.
 inline float Lag(float lag, float rate, float dt)
 {
