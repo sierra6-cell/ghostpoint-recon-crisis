@@ -1422,7 +1422,8 @@ struct OverlayNotWarm
     ~OverlayNotWarm() { GEngine->OverrideHeat(false); }
 };
 
-void Object::Draw2D(LODShape* lShape, int lod, PackedColor cColor, bool preserveAspect4x3, bool selfLit, float scale)
+void Object::Draw2D(LODShape* lShape, int lod, PackedColor cColor, bool preserveAspect4x3, bool selfLit, float scale,
+                    float right, float down)
 {
     const OverlayNotWarm notWarm;
     GEngine->ThermalNotWarm();
@@ -1567,8 +1568,8 @@ void Object::Draw2D(LODShape* lShape, int lod, PackedColor cColor, bool preserve
         rect.y = (yAvg - trPos.Y()) * coef * (4.0 / 3) * h;
         rect.w = (trPos.X() - xAvg) * coef * effW - rect.x;
         rect.h = (yAvg - blPos.Y()) * coef * (4.0 / 3) * h - rect.y;
-        rect.x += w * 0.5;
-        rect.y += h * 0.5;
+        rect.x += w * 0.5 + right;
+        rect.y += h * 0.5 + down;
         GEngine->Draw2D(pars, rect);
     }
 }

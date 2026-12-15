@@ -1098,16 +1098,25 @@ class Engine : public IGraphicsEngine
     /// The weapon round a scope's eyepiece: `PaintScopeBackground` puts the
     /// blurred copy back as the frame, for the weapon to be drawn over it;
     /// `CaptureScopeRifle` keeps that and clears the frame for the zoomed pass;
-    /// `DrawScopeEyepiece` then draws it round the zoomed view, which goes in a
+    /// `DrawScopeEyepiece` then draws it round the zoomed view, which is in a
     /// circle of radius `glass` about the centre (what was in the middle of the
     /// screen in its middle), a dark rim out to `rim` (fractions of the screen
-    /// height). False: not drawn (no such copy this frame).
+    /// height).
     virtual bool PaintScopeBackground() { return false; }
     virtual void CaptureScopeRifle() {}
-    virtual bool DrawScopeEyepiece(float /*centreX*/, float /*centreY*/, float /*glass*/, float /*rim*/,
-                                   float /*lensWarp*/ = -1, float /*edgeBlur*/ = 0)
+    /// Before it, and before the reticle is drawn (moved with the centre):
+    /// `BeginScopeEyepiece` puts the zoomed view in that circle, as its lens bends it.
+    virtual bool BeginScopeEyepiece(float /*centreX*/, float /*centreY*/, float /*glass*/, float /*lensWarp*/ = -1,
+                                    float /*edgeBlur*/ = 0)
     {
         return false;
+    }
+    virtual void DrawScopeEyepiece(float /*centreX*/, float /*centreY*/, float /*glass*/, float /*rim*/) {}
+    /// Added to where the next meshes are drawn (metres; ScopeEyepiece::ViewCorrection).
+    float _meshCorrection[3] = {0, 0, 0};
+    void SetMeshCorrection(float x, float y, float z)
+    {
+        _meshCorrection[0] = x, _meshCorrection[1] = y, _meshCorrection[2] = z;
     }
     /// A cockpit screen's picture (the OH-58's gunner screen): the frame drawn
     /// so far (the gunner's sight) kept as a texture and the frame cleared; the

@@ -87,3 +87,29 @@ TEST_CASE("a scope left behind by a turn stays near the middle and comes back", 
     }
     CHECK(std::abs(lag) < 1e-3f);
 }
+
+TEST_CASE("the gun before the eye holds still far out in the world", "[weapons][scope]")
+{
+    // a man 9 km out, his view and his gun swaying together by less than the
+    // world's places are kept to: the gun stays where it is before his eye
+    float most = 0, uncorrected = 0;
+    for (int i = 0; i < 400; i++)
+    {
+        Matrix4 body;
+        body.SetIdentity();
+        body.SetDirectionAndUp(Vector3(0.6f, 0, 0.8f), Vector3(0, 1, 0));
+        body.SetPosition(Vector3(9123.37f, 41.2f, 8877.71f));
+        const Vector3 sway(0.002f * std::sin(i * 0.05f), 0.0015f * std::cos(i * 0.031f), 0);
+        const Vector3 eye = Vector3(0.03f, 1.62f, 0.05f) + sway, gun = Vector3(0.05f, 1.45f, 0.35f) + sway;
+        const Vector3 placed = body.FastTransform(gun), camera = body.FastTransform(eye);
+        const Vector3 truly = body.Rotate(Vector3(0.02f, -0.17f, 0.30f));
+        const Vector3 off = ScopeEyepiece::ViewCorrection(body, gun, eye, placed, camera);
+        most = std::max(most, ((placed - camera) + off).Distance(truly));
+        uncorrected = std::max(uncorrected, (placed - camera).Distance(truly));
+    }
+    CHECK(uncorrected > 0.0003f);
+    CHECK(most < 0.00001f);
+    // another view than his: left alone
+    CHECK(ScopeEyepiece::ViewCorrection(Matrix4(MIdentity), Vector3(0, 1, 0), Vector3(0, 0, 0),
+                                        Vector3(5, 5, 5), Vector3(0, 0, 0)).Size() == 0);
+}

@@ -527,12 +527,12 @@ void EngineGL33::CaptureScopeRifle()
     InvalidatePipelineCache();
 }
 
-bool EngineGL33::DrawScopeEyepiece(float centreX, float centreY, float glass, float rim, float lensWarp, float edgeBlur)
+bool EngineGL33::BeginScopeEyepiece(float centreX, float centreY, float glass, float lensWarp, float edgeBlur)
 {
     if (!_glContext || !_rifleTaken)
         return false;
-    _rifleTaken = false;
     BeginScreenPass();
+    FlushQueues();
     int w, h;
     RenderTargetSize(w, h);
     const GLuint frame = SSAAActive() ? _ssaaFbo : 0;
@@ -543,10 +543,34 @@ bool EngineGL33::DrawScopeEyepiece(float centreX, float centreY, float glass, fl
     _warpShift[0] = centreX * h - 0.5f * w;
     _warpShift[1] = (0.5f - centreY) * h;
     _warpRelief = 0.6f;
-    WarpFrame(centreX, centreY, glass, -1, lensWarp, edgeBlur, w, h, frame);
+    // (a little past the glass: the weapon's edge over it is soft)
+    WarpFrame(centreX, centreY, glass * 1.012f, -1, lensWarp, edgeBlur, w, h, frame);
     _warpShift[0] = _warpShift[1] = 0;
     _warpRelief = 0;
 
+    glBindFramebuffer(GL_FRAMEBUFFER, frame);
+    glViewport(0, 0, w, h);
+    _pixelShaderSel = PSNone;
+    GL33Bind::Invalidate();
+    InvalidatePipelineCache();
+    return true;
+}
+
+void EngineGL33::DrawScopeEyepiece(float centreX, float centreY, float glass, float rim)
+{
+    if (!_glContext || !_rifleTaken)
+        return;
+    _rifleTaken = false;
+    BeginScreenPass();
+    // (the reticle's picture still waiting to be drawn: else it came over the
+    // weapon, with its own painted ring and all, and stayed as the scope moved)
+    FlushQueues();
+    int w, h;
+    RenderTargetSize(w, h);
+    const GLuint frame = SSAAActive() ? _ssaaFbo : 0;
+    Poseidon::render::depthstencil::Disabled(/*hasStencil*/ false);
+    glDisable(GL_CULL_FACE);
+    glDisable(GL_SCISSOR_TEST);
     glBindFramebuffer(GL_FRAMEBUFFER, frame);
     glViewport(0, 0, w, h);
     glEnable(GL_BLEND);
@@ -563,7 +587,6 @@ bool EngineGL33::DrawScopeEyepiece(float centreX, float centreY, float glass, fl
     _pixelShaderSel = PSNone;
     GL33Bind::Invalidate();
     InvalidatePipelineCache();
-    return true;
 }
 
 // The lens over the frame drawn so far (DrawScopeBackground's, and a vehicle's

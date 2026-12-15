@@ -986,6 +986,10 @@ Matrix4 Man::InsideCamera(CameraType camType) const
         // normalize transform
         transform.Orthogonalize();
     }
+    if (camType == CamInternal)
+    {
+        _viewFrom = transform.Position();
+    }
     return transform;
 }
 

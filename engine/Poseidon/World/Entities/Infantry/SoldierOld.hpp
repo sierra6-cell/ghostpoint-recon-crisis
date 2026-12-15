@@ -1157,6 +1157,8 @@ class Man : public Person
                     const AnimationAnimatedTexture* animFire) const;
     bool _scopeAimed = false;
     Matrix4 _scopeFrame = MIdentity;
+    Vector3 _scopeOff = VZero;        // (what its place lost to rounding)
+    mutable Vector3 _viewFrom = VZero; // (his own view, in his frame: InsideCamera)
     float _scopeHalfHeight = 0.1f;
     float _scopeAt[2] = {0, 0};  // (off the middle of the screen, screen heights)
     float _scopeLag[2] = {0, 0}; // (of it, what a turn leaves behind)
