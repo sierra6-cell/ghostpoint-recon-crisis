@@ -126,6 +126,17 @@ TEST_CASE("the left hand goes round the belt gun without a jump", "[beltreload][
     }
 }
 
+TEST_CASE("the left hand waits for the right one to be back on the grip", "[beltreload][weapon]")
+{
+    const Setup s = Gun(1);
+    CHECK(Start > Grip + 0.1f);
+    for (float t = 0; t <= Start; t += 0.05f)
+    {
+        CHECK(LeftHand(s.at, true, s.rest, s.vest, s.wrist, t).Position().Distance(s.rest.Position()) < 1e-4f);
+    }
+    CHECK(LeftHand(s.at, true, s.rest, s.vest, s.wrist, Open.cover).Position().Distance(s.rest.Position()) > 0.05f);
+}
+
 TEST_CASE("half round, the belt gun's hands are the same", "[beltreload][weapon]")
 {
     const Setup a = Gun(1), b = Gun(-1);

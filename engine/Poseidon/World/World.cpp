@@ -313,6 +313,26 @@ void World::DrawWeaponLasers()
     GEngine->ResetLine3DWidth();
 }
 
+// The rifle round the scope the player aims through, as the eye behind it sees
+// it, over the blurred view: Man::Draw sets the magnified picture in its eyepiece.
+void World::DrawScopeRifle()
+{
+    Man* man = dyn_cast<Man>(CameraOn());
+    Camera& camera = *_scene.GetCamera();
+    if (!man || !man->AimScopeWeapon(camera.Transform()) || !GEngine->PaintScopeBackground())
+    {
+        return;
+    }
+    Poseidon::AspectSettings aspect;
+    GEngine->GetAspectSettings(aspect);
+    const float half = man->ScopeHalfHeight();
+    camera.SetPerspective(0.05f, 50.0f, half * aspect.leftFOV / aspect.topFOV, half);
+    camera.Adjust(GEngine);
+    man->DrawScopeWeapon();
+    GEngine->FlushQueues();
+    GEngine->CaptureScopeRifle();
+}
+
 void World::DrawScopeSurroundings(Object* camInsideVehicle, bool nightVision, bool noGain)
 {
     // What the other eye sees around the scope: the unmagnified view, the same
@@ -346,6 +366,10 @@ void World::DrawScopeSurroundings(Object* camInsideVehicle, bool nightVision, bo
     _scene.ObjectsDrawn(); // the scope overlay is skipped in this pass (Man::Draw)
     GEngine->FlushQueues();
     GEngine->CaptureScopeBackground();
+    if (!nightVision)
+    {
+        DrawScopeRifle();
+    }
     if (nightVision || noGain)
     {
         GEngine->SetNightVision(true);

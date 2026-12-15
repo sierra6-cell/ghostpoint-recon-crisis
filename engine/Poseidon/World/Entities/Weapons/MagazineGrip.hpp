@@ -77,6 +77,23 @@ inline Vector3 Forearm(const Arm& arm, const Vector3& at)
     return (arm.shoulder + reach * length - elbow).Normalized();
 }
 
+// Which way off the line from the shoulder to the wrist (`reach`, unit) the elbow
+// goes: `side` as it is, by `weight` hung down and `out` (level, away from his
+// body) instead. An arm reaching straight down has it out; never in or up, where
+// it turned over as the hand crossed his body (Yev 12-15).
+inline Vector3 Hung(const Vector3& side, const Vector3& reach, const Vector3& out, float weight)
+{
+    const Vector3 down(0, -1.5f * (1 - reach.Y() * reach.Y()), 0);
+    const auto across = [&](const Vector3& v) { return v - reach * v.DotProduct(reach); };
+    const Vector3 hung = across(down + out);
+    if (weight <= 0 || hung.SquareSize() < 1e-6f)
+    {
+        return side;
+    }
+    const Vector3 to = across(side * (1 - weight) + hung.Normalized() * weight);
+    return to.SquareSize() < 1e-6f ? hung.Normalized() : to.Normalized();
+}
+
 inline Vector3 Fingers(const Matrix4& hand, const Vector3& wrist)
 {
     return (hand.DirectionAside() * (wrist.X() < 0 ? -1.0f : 1.0f)).Normalized();
@@ -269,7 +286,7 @@ constexpr float Cant = 0.30f, Canted = 0.30f;
 // optic before it goes to the weapon.
 namespace Round
 {
-constexpr float Grab = 0.55f, Pull = 0.60f, Back = 0.74f, Release = 0.78f, Time = 1.05f;
+constexpr float Grab = 0.55f, Pull = 0.60f, Back = 0.74f, Release = 0.78f, Time = 1.25f;
 constexpr float Sound = 0.62f;
 constexpr float Cant = 1.309f, Canted = 0.36f;
 constexpr float Along = 0.120f, Thick = 0.045f;

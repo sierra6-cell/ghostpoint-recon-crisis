@@ -470,6 +470,18 @@ class EngineGL33 : public Engine
 
     // Scope picture-in-picture (EngineGL33_Scope.cpp).
     void CaptureScopeBackground() override;
+    bool PaintScopeBackground() override;
+    void CaptureScopeRifle() override;
+    bool DrawScopeEyepiece(float centreX, float centreY, float glass, float rim, float lensWarp = -1,
+                           float edgeBlur = 0) override;
+    unsigned int _rifleTex[2] = {0, 0}; // (the weapon round the scope, half size)
+    unsigned int _rifleFbo[2] = {0, 0};
+    int _rifleW = 0, _rifleH = 0;
+    bool _rifleTaken = false; // (this frame)
+    unsigned int _scopeEyepieceProgram = 0;
+    // (WarpFrame: where the circle's middle is off the view's, pixels, and how dark the eye relief's edge)
+    float _warpShift[2] = {0, 0};
+    float _warpRelief = 0;
     void DrawScopeBackground(float centreX, float centreY, float innerRadius, float outerRadius,
                              float tubeNoise = -1, float lensWarp = -1, float edgeBlur = 0) override;
     bool PrepareScopeTargets(int w, int h);

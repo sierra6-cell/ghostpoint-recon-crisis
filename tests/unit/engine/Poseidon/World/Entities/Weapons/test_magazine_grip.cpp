@@ -363,3 +363,31 @@ TEST_CASE("the belt-fed gun's hand is further right and lower", "[magazinegrip][
     CHECK(by.Y() < -0.01f);
     CHECK(by.Z() > 0.01f);
 }
+
+TEST_CASE("a hung elbow stays down and out wherever the hand goes", "[magazinegrip]")
+{
+    using namespace MagazineGripping;
+    const Vector3 out(1, 0, 0);
+    // the hand from ahead down to the vest, across the body and up over the weapon
+    const Vector3 way[] = {{0, 0, 1}, {0.1f, -0.9f, 0.3f}, {-0.4f, -0.8f, 0.2f}, {-0.7f, -0.2f, 0.5f}, {-0.5f, 0.5f, 0.6f}, {0.1f, 0.1f, 1}};
+    Vector3 was(0, 0, 0);
+    for (int leg = 0; leg + 1 < 6; leg++)
+    {
+        for (float f = 0; f < 1; f += 0.02f)
+        {
+            const Vector3 reach = (way[leg] * (1 - f) + way[leg + 1] * f).Normalized();
+            const Vector3 side = Wrist::Hung(Vector3(0, 0, 0), reach, out, 1);
+            INFO("leg " << leg << " at " << f);
+            CHECK(side.Size() == Approx(1).margin(1e-3));
+            CHECK(std::fabs(side.DotProduct(reach)) < 1e-3f);
+            CHECK(side.DotProduct(out) - side.Y() > 0.3f);
+            if (leg + f > 0)
+            {
+                CHECK(side.DotProduct(was) > 0.97f); // (no more than 14 degrees in a step)
+            }
+            was = side;
+        }
+    }
+    const Vector3 up(0, 1, 0);
+    CHECK(Wrist::Hung(up, Vector3(0, 0, 1), out, 0).Distance(up) < 1e-6f);
+}

@@ -1125,6 +1125,20 @@ class Man : public Person
     WeaponType::PartState PartStateOf(const WeaponType* weapon) const;
     // The current weapon has a magnifying scope (scope picture-in-picture).
     bool HasMagnifiedScope() const;
+    // the scope's eyepiece before his eye at `camera` (false: none), and the
+    // weapon drawn round it, half the view's height as ScopeHalfHeight
+    bool AimScopeWeapon(const Matrix4& camera);
+    void DrawScopeWeapon();
+    float ScopeHalfHeight() const { return _scopeHalfHeight; }
+    void PoseWeapon(const WeaponType* weapon, LODShapeWithShadow* pshape, int pLevel,
+                    const AnimationAnimatedTexture* animFire) const;
+    bool _scopeAimed = false;
+    Matrix4 _scopeFrame = MIdentity;
+    float _scopeHalfHeight = 0.1f;
+    float _scopeAt[2] = {0, 0};  // (off the middle of the screen, screen heights)
+    float _scopeLag[2] = {0, 0}; // (of it, what a turn leaves behind)
+    Vector3 _scopeSeenDir = VForward;
+    Foundation::UITime _scopeSeenAt = UITIME_MIN;
     void GetFloatZone(float& minTurn, float& maxTurn) const;
     bool LauncherReady() const;
     bool LauncherSelected() const;
@@ -1202,7 +1216,7 @@ class Man : public Person
     // `hand` (the left one's, in the world), its wrist bent no further than
     // a wrist goes, with the arm as `matrix` has it
     Matrix4 EasedHand(const LeftArmRig& arm, const Matrix4Array& matrix, const WeaponType* weapon,
-                      const Matrix4& hand) const;
+                      const Matrix4& hand, float hang = 0) const;
     Matrix4 HandOnBoltCatch(const LeftArmRig& arm, const WeaponType* weapon, const Matrix4& grip) const;
     // or racked by its handle with the right hand; how far back that is
     void RightArmRack(Matrix4Array& matrix) const;
@@ -1264,8 +1278,14 @@ class Man : public Person
     Matrix4 MagazineGrip(const LeftArmRig& arm, const WeaponType* weapon, const WeaponType::MagazineHold& hold,
                          const Vector3& moved) const;
     // the hand brought `weight` of the way to `hold`, the arm bent to it
-    // (`sag`: how far the elbow hangs down instead of staying out as it is, 0..1)
-    void ReachLeftArm(const LeftArmRig& arm, Matrix4Array& matrix, const Matrix4& hold, float weight, float sag = 0) const;
+    // (`sag`: how far the elbow hangs down instead of staying out as it is, 0..1;
+    // `hang`, the left one's: how far down and out, MagazineGripping::Wrist::Hung)
+    void ReachLeftArm(const LeftArmRig& arm, Matrix4Array& matrix, const Matrix4& hold, float weight, float sag = 0,
+                      float hang = 0) const;
+    // out to his left, level, across the way the weapon points
+    Vector3 LeftOut(const Matrix4Array& matrix) const;
+    // the left elbow down and out for a reload round an optic, the hand where it is
+    void HangReloadElbow(Matrix4Array& matrix) const;
     void SimulateGesture(float deltaT);
     const GestureInfo* ActiveGesture() const;
     // Bone matrices of the current move (primary/secondary blend) with the

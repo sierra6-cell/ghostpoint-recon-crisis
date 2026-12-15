@@ -570,6 +570,7 @@ class World
     // `nightVision`: around night vision goggles, the same field of view with
     // the goggles off (the naked eye at night), instead of a scope's wide view.
     // `noGain`: night vision off for the surroundings (a night sight's, not goggles')
+    void DrawScopeRifle();
     void DrawScopeSurroundings(Object* camInsideVehicle, bool nightVision = false, bool noGain = false);
     // A cockpit screen (config pipScreen, its face's texture: the OH-58's
     // gunner screen) showing what the gunner's sight sees, day or thermal (the
