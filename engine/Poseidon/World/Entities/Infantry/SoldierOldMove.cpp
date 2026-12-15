@@ -660,7 +660,8 @@ bool Man::ReloadMagazine(int slotIndex, int iMagazine)
             if (reloadOk)
             {
                 // (an empty MP5's: once its handle is back, SimulateCocking)
-                if (!CockingWeapon())
+                // (a belt gun's has its own, SimulateBelt)
+                if (!CockingWeapon() && !BeltWeapon())
                 {
                     PlayReloadMagazineSound(slotIndex, muzzle);
                 }

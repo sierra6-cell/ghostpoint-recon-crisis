@@ -332,8 +332,34 @@ TEST_CASE("a glove's cuff stays over the sleeve, the sleeve's end in under it", 
         for (const int s : {s1, s2})
         {
             const Vector3 in = pos[s + k] + out[s + k];
-            CHECK(std::hypot(in.Y(), in.Z()) <= 0.05f - Over + 1e-4f);
-            CHECK(in.X() > -0.05f);
+            // (inside its flat sides too: an eighth of the way round between two corners)
+            CHECK(std::hypot(in.Y(), in.Z()) <= (s == s2 ? (0.05f + Over) * std::cos(0.3927f) : 0.05f) + 1e-4f);
+            CHECK((s == s1 || in.X() > -0.05f));
         }
     }
+    // the sleeve's end: drawn back to just inside the glove's
+    CHECK((pos[s2] + out[s2]).X() < -0.04f);
+
+    // a glove that ends inside the sleeve stays in there
+    for (int k = 0; k < 8; k++)
+    {
+        pos[g0 + k] = Vector3(-0.05f, 0.035f * std::cos(k * 0.785398f), 0.035f * std::sin(k * 0.785398f));
+        pos[g1 + k] = Vector3(-0.035f, 0.048f * std::cos(k * 0.785398f), 0.048f * std::sin(k * 0.785398f));
+    }
+    const std::vector<Vector3> under = Overlap(pos, hand, arm, faces, Vector3(0, 0, 0), Vector3(1, 0, 0));
+    for (int k = 0; k < 8; k++)
+    {
+        const Vector3 in = pos[g1 + k] + under[g1 + k];
+        CHECK(std::hypot(in.Y(), in.Z()) < 0.045f);
+        CHECK(under[s2 + k].Size() == 0);
+    }
+}
+
+TEST_CASE("the belt-fed gun's hand is further right and lower", "[magazinegrip][beltreload]")
+{
+    // the model's axes: back +x, up +y, right +z
+    const Vector3 by = MagazineGripping::BeltFront::Aside(Vector3(1, 0, 0));
+    CHECK(by.X() == Approx(0).margin(1e-6));
+    CHECK(by.Y() < -0.01f);
+    CHECK(by.Z() > 0.01f);
 }

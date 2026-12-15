@@ -1,5 +1,6 @@
 #pragma once
 
+#include <Poseidon/World/Entities/Weapons/BeltReload.hpp>
 #include <Poseidon/World/Entities/Weapons/DoubleMagazine.hpp>
 #include <Poseidon/IO/ParamFileExt.hpp>
 #include <Poseidon/IO/ParamFile/LocalizedString.hpp>
@@ -404,6 +405,15 @@ public:
 	// pistol's; the ammunition is shared with rifles)
 	mutable Ref<VehicleType> _cartridgeType;
 	void FindLauncher() const;
+	// or a belt gun with a feed cover that opens (BeltReload.hpp; Yev 12-15, the
+	// M240): the part "feedcover" about the memory point "feedcover_hinge", its
+	// sight ("att_optic...") with it, its box ("ammo_pouch...") and rounds in his
+	// hand; and the sounds of it
+	mutable bool _beltFound = false, _hasFeedCover = false, _beltMoved = false;
+	mutable BeltReload::Place _beltPlace;
+	SoundPars _beltCockSound, _coverOpenSound, _coverShutSound, _beltBoxSound, _beltLinkSound;
+	void FindFeedCover() const;
+	bool HasFeedCover() const {FindFeedCover(); return _hasFeedCover;}
 	bool HasLauncher() const {FindLauncher(); return _hasLauncher;}
 	// a launcher carried collapsed until it is first in his hands (Man::LauncherModel)
 	mutable Ref<LODShapeWithShadow> _modelCollapsed;
@@ -438,7 +448,9 @@ public:
 	// the second of the pair in the well ("..._position1", "..._position2"):
 	// PartMagazineFirst and PartMagazineSecond, a PartMagazine each, the one shown
 	// as the pair was last turned (magazineFlipped)
-	enum {PartPlain, PartBipodFolded, PartBipodOpen, PartPouch, PartAmmoBox, PartSpareMagazine, PartModeSwitch, PartMagazine, PartVenturiClosed, PartVenturiOpen, PartCasing, PartChargingForward, PartChargingRear, PartMagazineFirst, PartMagazineSecond, PartBoltHandle, PartBolt, PartLaunchBarrel, PartLaunchSight, PartLaunchRound, PartLaunchCase, PartRound};
+	// (PartFeedCover a belt gun's feed cover, "feedcover", and PartCoverSight the
+	// sights on it, "att_optic...": MoveBelt)
+	enum {PartPlain, PartFeedCover, PartCoverSight, PartBipodFolded, PartBipodOpen, PartPouch, PartAmmoBox, PartSpareMagazine, PartModeSwitch, PartMagazine, PartVenturiClosed, PartVenturiOpen, PartCasing, PartChargingForward, PartChargingRear, PartMagazineFirst, PartMagazineSecond, PartBoltHandle, PartBolt, PartLaunchBarrel, PartLaunchSight, PartLaunchRound, PartLaunchCase, PartRound};
 	mutable AutoArray<int> _partKind;
 	// where a magazine is held (model space) and half its thickness there
 	struct MagazineHold {Vector3 spot = VZero; float half = 0.01f;};
@@ -534,10 +546,17 @@ public:
 		float launchSlid = 0, launchSight = 0;
 		bool launchRound = false, launchCase = false;
 		Matrix4 launchRoundMoved = MIdentity;
+		// a belt gun reloaded by hand (HasFeedCover): its cover's angle, how its box
+		// is moved, and its rounds
+		bool beltByHand = false, boxShown = true;
+		float coverAngle = 0;
+		Matrix4 boxMoved = MIdentity;
+		BeltReload::Round rounds[BeltReload::Rounds + 1];
 		bool magazineFlipped = false; // its double magazine the other way round (the second one in)
 	};
 	// Shows this weapon's parts in its model and hides the others (every LOD).
 	void ShowParts(const PartState &state) const;
+	void MoveBelt(const PartState &state) const; // (its cover, box and rounds, of it)
 	void MoveLauncher(const PartState &state) const; // (its launcher's parts, of it)
 	// The barrel moved as it is `sinceShot` seconds after a shot (in `level`).
 	void KickBarrel(LODShape *shape, int level, float sinceShot) const;

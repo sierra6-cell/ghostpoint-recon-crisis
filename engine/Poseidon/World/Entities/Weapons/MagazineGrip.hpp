@@ -413,6 +413,19 @@ inline float Weight(const Vector3& wrist, const Vector3& back)
 }
 } // namespace ShortFront
 
+// A belt-fed gun with its box on the left, where the rifles' animations have the
+// left wrist (the M240's): the hand further right and lower, under the receiver,
+// so that less of it is in the box (Yev 12-15). In the model's axes.
+namespace BeltFront
+{
+constexpr float Right = 0.035f, Down = 0.025f;
+inline Vector3 Aside(const Vector3& back)
+{
+    const Vector3 up(0, 1, 0);
+    return back.CrossProduct(up) * Right - up * Down;
+}
+} // namespace BeltFront
+
 // A vertical foregrip under the fore-end (Yev 12-14): the left hand round it as
 // a fist round a post, the palm against its left side, the thumb up, the fingers
 // ahead of it and closing on its right; in line with the forearm, as far as it
@@ -467,7 +480,7 @@ inline Matrix4 Hand(const Matrix4& rest, const Vector3& wrist, const Wrist::Arm&
 inline Vector3 Shoulder(const Wrist::Arm& arm, const Vector3& at)
 {
     const Vector3 reach = at - arm.shoulder;
-    const float length = reach.Size(), shy = length - (arm.upper + arm.lower) * 0.985f;
+    const float length = reach.Size(), shy = length - (arm.upper + arm.lower) * 0.955f;
     return shy <= 0 ? Vector3(0, 0, 0) : reach * (std::min(shy, ShoulderAhead) / length);
 }
 } // namespace Foregrip

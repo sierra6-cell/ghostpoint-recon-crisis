@@ -807,6 +807,7 @@ TEST_CASE("Campaign: requisition buys from the armory, as the sites held allow",
     CHECK_FALSE(OptionAllowed(s, "AN/PVS-4"));
     CHECK_FALSE(OptionAllowed(s, "Suppressed"));
     CHECK_FALSE(WeaponAllowed(s, "GR_M4CCO"));
+    CHECK_FALSE(WeaponAllowed(s, "GR_M4_c"));
     CHECK(OptionAllowed(s, "Reflex")); // (from the start)
     CHECK_FALSE(OptionAllowed(s, "Aimpoint"));
     CHECK_FALSE(OptionAllowed(s, "ACOG"));
@@ -1025,6 +1026,12 @@ TEST_CASE("Campaign: a saved loadout's removed weapons become what replaced them
     CHECK(CurrentWeaponClass("GR_M9") == "GR_M92FS");
     CHECK(CurrentWeaponClass("GR_M92FS") == "GR_M92FS");
     CHECK(CurrentWeaponClass("GR_AN94_i") == "GR_AK74");
+    // (Ghost Recon's own grenadiers' rifles and Aimpoint M4: the user's)
+    CHECK(CurrentWeaponClass("GR_M16GL") == "GR_M16_ig");
+    CHECK(CurrentWeaponClass("GR_OICWGL") == "GR_M16_ig");
+    CHECK(CurrentWeaponClass("GR_AK74GL") == "GR_AK74_ig");
+    CHECK(CurrentWeaponClass("GR_M4CCO") == "GR_M4_c");
+    CHECK(CurrentWeaponClass("GR_M16_igl") == "GR_M16_igl");
     CHECK(CurrentWeaponClass("GR_M16_rg") == "GR_M16_rg");
     CHECK(CurrentWeaponClass("GR_VSS") == "GR_VSS");
     CHECK(CurrentWeaponClass("GR_VSS_rx") == "GR_ASVal_r");

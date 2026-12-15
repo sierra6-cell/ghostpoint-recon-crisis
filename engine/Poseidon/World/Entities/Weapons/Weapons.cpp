@@ -852,6 +852,7 @@ void WeaponType::InitShape() const
                 }
             }
             _launcherFound = _hasLauncher = false;
+            _beltFound = _hasFeedCover = _beltMoved = false;
             if (const ParamEntry* spent = _parClass->FindEntry("cartridge"); spent && !_cartridgeType)
             {
                 if (VehicleType* type = dynamic_cast<VehicleType*>(VehicleTypes.New(RStringB(*spent))))
@@ -900,13 +901,22 @@ void WeaponType::InitShape() const
                     lower.Lower();
                     const char* s = lower;
                     int round = 0;
-                    if (strstr(s, "bipod") && !strstr(s, "base"))
+                    // (a bipod's base stays, unless it is one of two: "..._base_open")
+                    if (strstr(s, "bipod") && (!strstr(s, "base") || strstr(s, "open") || strstr(s, "closed")))
                     {
                         _partKind[i] = strstr(s, "open") ? PartBipodOpen : PartBipodFolded;
                     }
                     else if (strncmp(s, "ammo_pouch", 10) == 0)
                     {
                         _partKind[i] = PartPouch;
+                    }
+                    else if (strcmp(s, "feedcover") == 0)
+                    {
+                        _partKind[i] = PartFeedCover;
+                    }
+                    else if (strncmp(s, "att_optic", 9) == 0)
+                    {
+                        _partKind[i] = PartCoverSight;
                     }
                     else if (strncmp(s, "ammobox", 7) == 0)
                     {
@@ -1255,7 +1265,8 @@ void WeaponType::ShowParts(const PartState& state) const
         {
             const int kind = _partKind[i];
             const bool off = (kind == PartBipodFolded && state.bipodOpen) ||
-                             (kind == PartBipodOpen && !state.bipodOpen) || (kind == PartPouch && state.reloading) ||
+                             (kind == PartBipodOpen && !state.bipodOpen) ||
+                             (kind == PartPouch && (state.beltByHand ? !state.boxShown : state.reloading)) ||
                              (kind == PartAmmoBox && (state.foreignMagazine || state.reloading)) ||
                              (kind == PartSpareMagazine && (!state.foreignMagazine || state.reloading)) ||
                              ((kind == PartMagazine || kind == PartMagazineFirst || kind == PartMagazineSecond) &&
@@ -1267,7 +1278,10 @@ void WeaponType::ShowParts(const PartState& state) const
                              (kind == PartModeSwitch && state.mode.GetLength() > 0 && stricmp(state.mode, _partMode[i]) != 0) ||
                              (kind == PartLaunchRound && !state.launchRound) ||
                              (kind == PartLaunchCase && !state.launchCase) ||
-                             (kind > PartRound && (state.foreignMagazine || (state.ammo >= 0 && state.ammo < kind - PartRound)));
+                             (kind > PartRound && state.beltByHand && kind <= PartRound + BeltReload::Rounds &&
+                              !state.rounds[kind - PartRound].shown) ||
+                             (kind > PartRound && !state.beltByHand &&
+                              (state.foreignMagazine || (state.ammo >= 0 && state.ammo < kind - PartRound)));
             if (_loadSequence)
             {
                 // a loaded weapon's reload's stages (LoadStage)
@@ -1319,10 +1333,109 @@ void WeaponType::ShowParts(const PartState& state) const
         }
     }
     MoveLauncher(state);
+    MoveBelt(state);
     // a loaded weapon's venturi and spent case, as far as its reload is
     for (int level = 0; _loadSequence && level < _model->NLevels(); level++)
     {
         AnimateLoad(_model, level, state.loadProgress);
+    }
+}
+
+void WeaponType::FindFeedCover() const
+{
+    if (_beltFound || !_model)
+    {
+        return;
+    }
+    _beltFound = true;
+    _hasFeedCover = false;
+    if (_boltHandleBack.SquareSize() < 0.5f || !_hasBoltHandle || !_model->MemoryPointExists("feedcover_hinge"))
+    {
+        return;
+    }
+    BeltReload::Place place;
+    place.back = _boltHandleBack;
+    place.tip = _boltHandleTip;
+    place.hinge = _model->MemoryPoint("feedcover_hinge");
+    const Vector3 right = place.back.CrossProduct(VUp);
+    // a part's reach: forward to back, down to up, left to right
+    auto reachOf = [&](int kind, Vector3& low, Vector3& high)
+    {
+        low = Vector3(1e6f, 1e6f, 1e6f), high = -low;
+        for (int i = 0; i < _parts.Size(); i++)
+        {
+            if (_partKind[i] != kind || _parts[i].GetSelection(0) < 0)
+            {
+                continue;
+            }
+            Shape* shape = _model->Level(0);
+            shape->SaveOriginalPos();
+            const NamedSelection& sel = shape->NamedSel(_parts[i].GetSelection(0));
+            for (int k = 0; k < sel.Size(); k++)
+            {
+                const Vector3 p = shape->OrigPos(sel[k]);
+                const float at[3] = {p.DotProduct(place.back), p.Y(), p.DotProduct(right)};
+                for (int a = 0; a < 3; a++)
+                {
+                    low[a] = std::min(low[a], at[a]), high[a] = std::max(high[a], at[a]);
+                }
+            }
+        }
+        return high[0] >= low[0];
+    };
+    Vector3 low, high;
+    if (!reachOf(PartPouch, low, high))
+    {
+        return;
+    }
+    Vector3 middle = (low + high) * 0.5f;
+    place.box = place.To(middle[0], middle[1], middle[2]);
+    place.boxHalf = (high[2] - low[2]) / 2;
+    if (!reachOf(PartFeedCover, low, high))
+    {
+        return;
+    }
+    // (taken by its left rear corner)
+    place.cover = place.To(high[0] - 0.028f, (low[1] + high[1]) / 2 - 0.006f, low[2] + 0.011f);
+    for (int n = 1; n <= BeltReload::Rounds; n++)
+    {
+        if (!reachOf(PartRound + n, low, high))
+        {
+            return;
+        }
+        middle = (low + high) * 0.5f;
+        place.round[n] = place.To(middle[0], middle[1], middle[2]);
+    }
+    _beltPlace = place;
+    _hasFeedCover = true;
+    _model->AllowAnimation();
+}
+
+// (every level, as the launcher's; left alone while nothing of it has moved)
+void WeaponType::MoveBelt(const PartState& state) const
+{
+    if ((!state.beltByHand && !_beltMoved) || !HasFeedCover())
+    {
+        return;
+    }
+    _beltMoved = state.beltByHand;
+    const Matrix4 cover = BeltReload::Turned(_beltPlace, state.coverAngle);
+    for (int i = 0; i < _parts.Size(); i++)
+    {
+        const int kind = _partKind[i], round = kind - PartRound;
+        const bool belt = round > 0 && round <= BeltReload::Rounds;
+        if (!belt && kind != PartFeedCover && kind != PartCoverSight && kind != PartPouch)
+        {
+            continue;
+        }
+        const Matrix4& moved = belt ? state.rounds[round].moved : kind == PartPouch ? state.boxMoved : cover;
+        for (int level = 0; level < _model->NLevels(); level++)
+        {
+            if (_parts[i].GetSelection(level) >= 0)
+            {
+                _parts[i].Transform(_model, moved, level);
+            }
+        }
     }
 }
 
@@ -1794,7 +1907,9 @@ void WeaponType::Init(const char* name)
         GetValue(_boltCatchSound, *sound);
     }
     for (auto [name, pars] : {std::pair{"boltOpenSound", &_boltOpenSound}, std::pair{"boltCloseSound", &_boltCloseSound},
-                              std::pair{"boltRoundSound", &_boltRoundSound}})
+                              std::pair{"boltRoundSound", &_boltRoundSound}, std::pair{"beltCockSound", &_beltCockSound},
+                              std::pair{"coverOpenSound", &_coverOpenSound}, std::pair{"coverShutSound", &_coverShutSound},
+                              std::pair{"beltBoxSound", &_beltBoxSound}, std::pair{"beltLinkSound", &_beltLinkSound}})
     {
         if (const ParamEntry* sound = cls.FindEntry(name))
         {
