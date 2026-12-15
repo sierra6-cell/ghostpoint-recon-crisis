@@ -1156,7 +1156,7 @@ def test_vegcheck_finds_and_fixes_forest_gaps_and_leaning_trees():
     cls = Classifier()
     c = vegcheck.check(isl, cls, 50.0)
     s = c.forest[0]
-    assert max(s.floats, s.sinks) > 1.0
+    assert s.floats > 0.9 and s.sinks > 0.9
     assert max(s.after_float, s.after_sink) < 0.01
     assert len(c.tilted) == 1
     assert vegcheck.refit_forests(isl, cls, 50.0) == 1
