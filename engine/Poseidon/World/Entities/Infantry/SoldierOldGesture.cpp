@@ -213,16 +213,34 @@ const std::vector<ManType::CuffPoint>& ManType::CuffPoints(int level) const
             continue;
         }
         const Vector3 along = (arm.wrist - arm.elbow).Normalized();
+        std::vector<Vector3> pos(shape->NPos());
+        std::vector<float> hands(shape->NPos(), 0), forearms(shape->NPos(), 0);
         for (int i = 0; i < shape->NPos(); i++)
         {
-            float share = GloveCuff::Share((shape->OrigPos(i) - arm.wrist).DotProduct(along)), hand = 0;
+            pos[i] = shape->OrigPos(i);
             for (int k = 0; k < weights[i].Size(); k++)
             {
-                hand += weights[i][k].GetSel() == arm.hand ? weights[i][k].GetWeight() : 0;
+                hands[i] += weights[i][k].GetSel() == arm.hand ? weights[i][k].GetWeight() : 0;
+                forearms[i] += weights[i][k].GetSel() == arm.forearm ? weights[i][k].GetWeight() : 0;
             }
-            if (share * hand > 0.004f)
+        }
+        std::vector<std::vector<int>> faces;
+        for (Offset o = shape->BeginFaces(); o < shape->EndFaces(); shape->NextFace(o))
+        {
+            const Poly& face = shape->Face(o);
+            std::vector<int>& f = faces.emplace_back();
+            for (int k = 0; k < face.N(); k++)
             {
-                cuffs.points.push_back({i, share * hand, right});
+                f.push_back(face.GetVertex(k));
+            }
+        }
+        const std::vector<Vector3> over = GloveCuff::Overlap(pos, hands, forearms, faces, arm.wrist, along);
+        for (int i = 0; i < shape->NPos(); i++)
+        {
+            const float share = GloveCuff::Share((pos[i] - arm.wrist).DotProduct(along)) * hands[i];
+            if (share > 0.004f || over[i].SquareSize() > 0)
+            {
+                cuffs.points.push_back({i, share > 0.004f ? share : 0, right, over[i]});
             }
         }
     }
@@ -239,6 +257,7 @@ void Man::BendCuffs(int level, const Matrix4Array& matrix) const
         return;
     }
     Shape* shape = _shape->Level(level);
+    const AnimationRTWeights& weights = Type()->GetWeights()[level];
     Matrix4 hands[2], cuffs[2];
     for (const bool right : {false, true})
     {
@@ -258,7 +277,13 @@ void Man::BendCuffs(int level, const Matrix4Array& matrix) const
         const Vector3 at = shape->OrigPos(p.point), normal = shape->OrigNorm(p.point);
         const Vector3 moved = cuffs[p.right].FastTransform(at) - hands[p.right].FastTransform(at);
         const Vector3 turned = cuffs[p.right].Rotate(normal) - hands[p.right].Rotate(normal);
-        shape->SetPos(p.point) = shape->Pos(p.point) + moved * p.share;
+        // (the offset turned as its bones are, the hand's share of it as the cuff)
+        Vector3 offset = (cuffs[p.right].Rotate(p.offset) - hands[p.right].Rotate(p.offset)) * p.share;
+        for (int k = 0; k < weights[p.point].Size(); k++)
+        {
+            offset += matrix[weights[p.point][k].GetSel()].Rotate(p.offset) * weights[p.point][k].GetWeight();
+        }
+        shape->SetPos(p.point) = shape->Pos(p.point) + moved * p.share + offset;
         shape->SetNorm(p.point) = shape->Norm(p.point) + turned * p.share;
     }
 }

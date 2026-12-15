@@ -584,6 +584,7 @@ class ManType : public EntityAIType, public MotionType
         int point;
         float share;
         bool right;
+        Vector3 offset = Vector3(0, 0, 0); // GloveCuff::Overlap, as modelled
     };
     struct LevelCuffs
     {

@@ -291,3 +291,49 @@ TEST_CASE("the wrist bends only so far, the fingers stay on what they hold", "[m
         CHECK(again.FastTransform(wrist).Distance(eased.FastTransform(wrist)) < 1e-6f);
     }
 }
+
+TEST_CASE("a glove's cuff stays over the sleeve, the sleeve's end in under it", "[glovecuff]")
+{
+    using Poseidon::GloveCuff::Overlap;
+    using Poseidon::GloveCuff::Over;
+    // along +x, the wrist at 0: a sleeve tube r 5 cm from -0.15 to -0.02, the
+    // glove from 0.08 up to its end at -0.05, r 4.5 cm there (inside the sleeve)
+    std::vector<Vector3> pos;
+    std::vector<float> hand, arm;
+    std::vector<std::vector<int>> faces;
+    const auto ring = [&](float x, float r, float h, float f)
+    {
+        const int at = static_cast<int>(pos.size());
+        for (int k = 0; k < 8; k++)
+        {
+            const float a = k * 0.785398f;
+            pos.emplace_back(x, r * std::cos(a), r * std::sin(a));
+            hand.push_back(h);
+            arm.push_back(f);
+        }
+        return at;
+    };
+    const int s0 = ring(-0.15f, 0.05f, 0, 1), s1 = ring(-0.08f, 0.05f, 0, 1), s2 = ring(-0.03f, 0.05f, 0, 1);
+    const int g0 = ring(-0.05f, 0.045f, 1, 0), g1 = ring(0.08f, 0.04f, 1, 0);
+    for (const auto& [a, b] : {std::pair{s0, s1}, std::pair{s1, s2}, std::pair{g0, g1}})
+    {
+        for (int k = 0; k < 8; k++)
+        {
+            faces.push_back({a + k, a + (k + 1) % 8, b + (k + 1) % 8, b + k});
+        }
+    }
+    const std::vector<Vector3> out = Overlap(pos, hand, arm, faces, Vector3(0, 0, 0), Vector3(1, 0, 0));
+    for (int k = 0; k < 8; k++)
+    {
+        const Vector3 cuff = pos[g0 + k] + out[g0 + k];
+        CHECK(std::hypot(cuff.Y(), cuff.Z()) == Approx(0.05f + Over).margin(1e-4));
+        CHECK(out[g1 + k].Size() == 0);
+        CHECK(out[s0 + k].Size() == 0);
+        for (const int s : {s1, s2})
+        {
+            const Vector3 in = pos[s + k] + out[s + k];
+            CHECK(std::hypot(in.Y(), in.Z()) <= 0.05f - Over + 1e-4f);
+            CHECK(in.X() > -0.05f);
+        }
+    }
+}
