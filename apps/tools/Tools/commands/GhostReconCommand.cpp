@@ -6393,6 +6393,17 @@ const EastSoldier AddonSoldiers[] = {
      R"("HuntingRifleMag","HuntingRifleMag","HuntingRifleMag","HuntingRifleMag","HuntingRifleMag","HandGrenade","HandGrenade","HandGrenade","HandGrenade","HandGrenade","IngramMag","IngramMag","IngramMag","IngramMag")"},
     {"Civilian11", "Civilian", nullptr, R"("GR_CZ75","Binocular","Throw","Put")",
      R"("GR_CZ75","GR_CZ75","GR_CZ75","GR_CZ75")"},
+    // (the missions' disguised ones)
+    {"SoldierWFakeE", "SoldierEB", nullptr, R"("GR_AK74","Throw","Put")",
+     R"("GR_AK74","GR_AK74","GR_AK74","GR_AK74","HandGrenade","HandGrenade","HandGrenade","HandGrenade","HandGrenade","HandGrenade")"},
+    {"SoldierGFakeE", "SoldierEB", nullptr, R"("GR_AK74","Throw","Put")",
+     R"("GR_AK74","GR_AK74","GR_AK74","GR_AK74","HandGrenade","HandGrenade","HandGrenade","HandGrenade","HandGrenade","HandGrenade")"},
+    {"SoldierGFakeC", "Civilian", nullptr, R"("GR_AK74","Throw","Put")",
+     R"("GR_AK74","GR_AK74","GR_AK74","GR_AK74","HandGrenade","HandGrenade")"},
+    {"SoldierGFakeC2", "Civilian2", nullptr, R"("GR_AK74","Throw","Put")",
+     R"("GR_AK74","GR_AK74","GR_AK74","GR_AK74","HandGrenade","HandGrenade")"},
+    {"SoldierEFakeW", "SoldierWB", nullptr, R"("GR_M16","Throw","Put")",
+     R"("GR_M16","GR_M16","GR_M16","GR_M16","HandGrenade","HandGrenade","HandGrenade","HandGrenade","HandGrenade","HandGrenade")"},
 };
 
 // Cold War Assault's Resistance, replaced: each class keeps its role, kit and
