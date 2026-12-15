@@ -541,13 +541,16 @@ void Man::DrawProxies(int level, ClipFlags clipFlags, const Matrix4& transform, 
         Matrix4 animTransform = AnimateProxyMatrix(level, proxy);
 
         Matrix4 pTransform = transform * animTransform;
+        Matrix4 onBody = animTransform;
 
         if (pshape->Remarks() & REM_REVERSED)
         {
             Matrix4 swapM(MScale, -1, +1, -1);
             pTransform = pTransform * swapM;
+            onBody = onBody * swapM;
         }
         pTransform = pTransform * HandForward(pshape);
+        onBody = onBody * HandForward(pshape);
         Matrix4Val invPTransform = pTransform.InverseScaled();
 
         int pLevel = -1;
@@ -584,7 +587,15 @@ void Man::DrawProxies(int level, ClipFlags clipFlags, const Matrix4& transform, 
             GEngine->SetPassKindHint(render::PassKindHint::Cockpit);
         }
         shape->PrepareTextures(z2, shapeSpec);
+        // (his own gun before his eyes: exactly where it is, then the body's again)
+        const bool own = isCockpitProxy && GWorld->CameraOn() == this && GWorld->GetCameraType() == CamInternal;
+        const Vector3 off = own ? ScopeEyepiece::ViewCorrection(transform, onBody.Position(), _viewFrom,
+                                                                pTransform.Position(), GScene->GetCamera()->Position())
+                                : VZero;
+        const float body[3] = {GEngine->_meshCorrection[0], GEngine->_meshCorrection[1], GEngine->_meshCorrection[2]};
+        GEngine->SetMeshCorrection(off.X(), off.Y(), off.Z());
         shape->Draw(this, lights, ClipAll, shapeSpec, pTransform, invPTransform);
+        GEngine->SetMeshCorrection(body[0], body[1], body[2]);
         GEngine->SetPassKindHint(savedHint);
     }
 
@@ -718,8 +729,14 @@ bool Man::AimScopeWeapon(const Matrix4& camera)
     }
     _scopeAt[0] = right;
     _scopeAt[1] = up;
-    _scopeFrame = ScopeEyepiece::Frame(camera, {weapon->_scopeEyepiece, weapon->_scopeRadius}, weapon->_scopeBack,
-                                       right, up);
+    // (worked out about the eye, its place in the world only added then: so far
+    // out that is rounded, _scopeOff what it lost)
+    Matrix4 eye = camera;
+    eye.SetPosition(VZero);
+    _scopeFrame = ScopeEyepiece::Frame(eye, {weapon->_scopeEyepiece, weapon->_scopeRadius}, weapon->_scopeBack, right, up);
+    const Vector3 exact = _scopeFrame.Position();
+    _scopeFrame.SetPosition(camera.Position() + exact);
+    _scopeOff = exact - (_scopeFrame.Position() - camera.Position());
     _scopeHalfHeight = ScopeEyepiece::ViewHalfHeight(weapon->_scopeRadius);
     _scopeAimed = true;
     return true;
@@ -746,7 +763,9 @@ void Man::DrawScopeWeapon()
     GEngine->SetPassKindHint(render::PassKindHint::Cockpit);
     GScene->SetConstantFog(0);
     shape->PrepareTextures(0, spec);
+    GEngine->SetMeshCorrection(_scopeOff.X(), _scopeOff.Y(), _scopeOff.Z());
     shape->Draw(this, GScene->ActiveLights(), ClipAll, spec, _scopeFrame, _scopeFrame.InverseScaled());
+    GEngine->SetMeshCorrection(0, 0, 0);
     GEngine->SetPassKindHint(savedHint);
 }
 
@@ -1409,7 +1428,25 @@ void Man::Draw(int level, ClipFlags clipFlags, const FrameBase& pos)
                     {
                         pictureScale = std::max(muzzle->_opticsZoomMax / GWorld->GetOpticsFov(), 1.0f);
                     }
-                    Draw2D(oShape, 0, opticsColor, /*preserveAspect4x3*/ preserve4x3, glowing, pictureScale);
+                    // a sight's own glass (opticsLens[]: warp at the rim, softness)
+                    float lensWarp = -1, edgeBlur = 0;
+                    const WeaponType* sight = GetCurrentWeaponType();
+                    const ParamEntry* lens = sight ? sight->_parClass->FindEntry("opticsLens") : nullptr;
+                    if (lens && lens->IsArray() && lens->GetSize() >= 2)
+                    {
+                        lensWarp = (*lens)[0];
+                        edgeBlur = (*lens)[1];
+                    }
+                    const float aspect = GEngine->Width() / static_cast<float>(GEngine->Height());
+                    // (in the eyepiece of the scope's model: the zoomed view moved
+                    // there first, the picture's reticle over it as far)
+                    const bool inEyepiece =
+                        pip && _scopeAimed &&
+                        GEngine->BeginScopeEyepiece(0.5f * aspect + _scopeAt[0], 0.5f - _scopeAt[1],
+                                                    ScopeEyepiece::Glass, lensWarp, edgeBlur);
+                    const float down = inEyepiece ? -_scopeAt[1] * GEngine->Height() : 0.0f;
+                    const float right = inEyepiece ? _scopeAt[0] * GEngine->Height() : 0.0f;
+                    Draw2D(oShape, 0, opticsColor, /*preserveAspect4x3*/ preserve4x3, glowing, pictureScale, right, down);
                     // (its own reticle as it shows through the goggles, the gr tool's
                     // <picture>_nv: the OKP-7's chevron and bars, the Aimpoint's dot;
                     // found by the picture's name, once)
@@ -1444,7 +1481,8 @@ void Man::Draw(int level, ClipFlags clipFlags, const FrameBase& pos)
                     }
                     if (nightReticle)
                     {
-                        Draw2D(nightReticle, 0, PackedWhite, /*preserveAspect4x3*/ preserve4x3, true, pictureScale);
+                        Draw2D(nightReticle, 0, PackedWhite, /*preserveAspect4x3*/ preserve4x3, true, pictureScale,
+                               right, down);
                     }
                     else if (dotInTube)
                     {
@@ -1455,7 +1493,7 @@ void Man::Draw(int level, ClipFlags clipFlags, const FrameBase& pos)
                         Draw2DPars pars;
                         pars.mip = GEngine->TextBank()->UseMipmap(white, 0, 0);
                         pars.spec = NoZBuf | IsAlpha | IsAlphaFog | ClampU | ClampV;
-                        const float cx = 0.5f * GEngine->Width(), cy = 0.5f * GEngine->Height();
+                        const float cx = 0.5f * GEngine->Width() + right, cy = 0.5f * GEngine->Height() + down;
                         const float core = std::max(2.0f, 0.0045f * GEngine->Height() * pictureScale);
                         auto blob = [&](float d, float alpha)
                         {
@@ -1472,22 +1510,15 @@ void Man::Draw(int level, ClipFlags clipFlags, const FrameBase& pos)
                     }
                     if (pip)
                     {
-                        const float aspect = GEngine->Width() / static_cast<float>(GEngine->Height());
-                        // a sight's own glass (opticsLens[]: warp at the rim, softness)
-                        float lensWarp = -1, edgeBlur = 0;
-                        const WeaponType* sight = GetCurrentWeaponType();
-                        const ParamEntry* lens = sight ? sight->_parClass->FindEntry("opticsLens") : nullptr;
-                        if (lens && lens->IsArray() && lens->GetSize() >= 2)
-                        {
-                            lensWarp = (*lens)[0];
-                            edgeBlur = (*lens)[1];
-                        }
                         // in the eyepiece of the scope's model, the rifle round it
                         // (World::DrawScopeRifle), or where it has none, in a
                         // circle in the blurred view
-                        if (!_scopeAimed ||
-                            !GEngine->DrawScopeEyepiece(0.5f * aspect + _scopeAt[0], 0.5f - _scopeAt[1],
-                                                        ScopeEyepiece::Glass, ScopeEyepiece::Rim, lensWarp, edgeBlur))
+                        if (inEyepiece)
+                        {
+                            GEngine->DrawScopeEyepiece(0.5f * aspect + _scopeAt[0], 0.5f - _scopeAt[1],
+                                                       ScopeEyepiece::Glass, ScopeEyepiece::Rim);
+                        }
+                        else
                         {
                             GEngine->DrawScopeBackground(0.5f * aspect, 0.5f, ScopeApertureRadius,
                                                          ScopeApertureRadius + ScopeApertureFade, -1, lensWarp,
@@ -1502,6 +1533,16 @@ void Man::Draw(int level, ClipFlags clipFlags, const FrameBase& pos)
         return;
     }
 
+    // (his own body before his eyes: exactly where it is, as DrawProxies' gun)
+    if (GWorld->CameraOn() == this && GWorld->GetCameraType() == CamInternal)
+    {
+        const Vector3 off = ScopeEyepiece::ViewCorrection(pos.Transform(), VZero, _viewFrom, pos.Position(),
+                                                          GScene->GetCamera()->Position());
+        GEngine->SetMeshCorrection(off.X(), off.Y(), off.Z());
+        base::Draw(level, clipFlags, pos);
+        GEngine->SetMeshCorrection(0, 0, 0);
+        return;
+    }
     base::Draw(level, clipFlags, pos);
 }
 

@@ -111,6 +111,18 @@ inline Matrix4 Frame(const Matrix4& camera, const Eyepiece& eyepiece, const Vect
     return frame;
 }
 
+// What to add to where a mesh is drawn (its place less the camera's) for it to be
+// where it truly is from the eye: out in the world a place is only kept to a
+// quarter of a millimetre or so, and the gun before the eye shook by that much
+// as either moved. `body`: the man's transform, `at` and `eye` in his own frame;
+// `placed` and `camera`: the two places, rounded, in the world.
+inline Vector3 ViewCorrection(const Matrix4& body, const Vector3& at, const Vector3& eye, const Vector3& placed,
+                              const Vector3& camera)
+{
+    const Vector3 off = body.Rotate(at - eye) - (placed - camera);
+    return off.SquareSize() < 0.004f * 0.004f ? off : Vector3(0, 0, 0); // (more: not that view)
+}
+
 // A scope left behind as the weapon turns at `rate` (rad/s), `dt` later.
 inline float Lag(float lag, float rate, float dt)
 {

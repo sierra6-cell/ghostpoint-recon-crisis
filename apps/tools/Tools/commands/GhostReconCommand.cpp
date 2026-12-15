@@ -6479,7 +6479,7 @@ const char* KitClass(const std::string& soldierClass)
     {
         return "Sniper";
     }
-    if (soldierClass == "SoldierESaboteur")
+    if (soldierClass.rfind("SoldierESaboteur", 0) == 0) // (the one with satchels too)
     {
         return "Spetsnaz"; // (their own weapons and attachments: the AKMS)
     }

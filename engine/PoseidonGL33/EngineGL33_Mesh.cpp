@@ -77,6 +77,9 @@ void EngineGL33::PrepareMeshTLImpl(const FrameState& frame, const Matrix4& model
     worldMatrix._41 -= frame.cameraPos[0];
     worldMatrix._42 -= frame.cameraPos[1];
     worldMatrix._43 -= frame.cameraPos[2];
+    worldMatrix._41 += _meshCorrection[0];
+    worldMatrix._42 += _meshCorrection[1];
+    worldMatrix._43 += _meshCorrection[2];
 
     _currentDrawItem = DrawItem{};
     _currentDrawItem.worldMatrix = worldMatrix;
