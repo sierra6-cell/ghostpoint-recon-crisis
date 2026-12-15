@@ -273,7 +273,7 @@ HRESULT WINAPI ReceiveMessage(void* context, DWORD type, void* message);
 #endif
 void InitMsgFormats();
 unsigned int IntegrityCheckAnswer(IntegrityQuestionType type, const IntegrityQuestion& q, bool server = false);
-const char* FormatVal(float val, char* buffer);
+const char* FormatVal(float val, char* buffer, size_t size);
 
 RString CreateMPMissionBank(RString filename, RString island);
 void RemoveBank(const char* prefix);

@@ -33,7 +33,7 @@ constexpr float Ahead = 0.07f, Down = 0.15f, Muzzle = 12 * 3.14159265f / 180; //
 constexpr float Handle = 0.42f, Draw = 0.50f, Drawn = 0.78f, Push = 0.86f, Forward = 1.10f, Grip = 1.55f;
 
 // The left hand, once the right one is back on the grip and has settled there
-//: `box` on the old box, `off` it away, `vest` there, `out` with the
+// Times: `box` on the old box, `off` it away, `vest` there, `out` with the
 // new one, `under` the gun, `in` it on, `rest` back where it holds the gun.
 struct Times
 {

@@ -2320,15 +2320,15 @@ int CmpLocalObjects(const UpdateLocalObjectInfo* info1, const UpdateLocalObjectI
 }
 
 // Format value of error for output
-const char* FormatVal(float val, char* buffer)
+const char* FormatVal(float val, char* buffer, size_t size)
 {
     if (val == FLT_MAX)
     {
-        snprintf(buffer, sizeof(buffer), "%s", (const char*)"MAX");
+        snprintf(buffer, size, "%s", (const char*)"MAX");
     }
     else
     {
-        snprintf(buffer, sizeof(buffer), "%.0f", val);
+        snprintf(buffer, size, "%.0f", val);
     }
     return buffer;
 }
@@ -2480,8 +2480,8 @@ void NetworkClient::CreateObjectsList(AutoArray<UpdateLocalObjectInfo, MemAllocS
         (
           output + strlen(output),
           "Err %s / %s",
-          FormatVal(maxError, buf1),
-          FormatVal(sumError, buf2)
+          FormatVal(maxError, buf1, sizeof(buf1)),
+          FormatVal(sumError, buf2, sizeof(buf2))
         );
         GlobalShowMessage(1000, output);
       }
