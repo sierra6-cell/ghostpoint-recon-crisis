@@ -331,6 +331,20 @@ def cmd_preview(args) -> int:
     return 0
 
 
+def cmd_vegcheck(args) -> int:
+    from . import vegcheck
+
+    isl = wrp.read(args.input, args.grid)
+    places = []
+    if args.config:
+        root = config.parse(Path(args.config).read_text(encoding="latin-1"))
+        world_cls = world_config.find_world(root, args.world)
+        places = [(a.name, a.x, a.z) for a in world_config.anchors_from_names(world_cls)]
+    c = vegcheck.check(isl, _classifier(args), args.grid, args.tilt)
+    print(c.text(places, args.limit, args.tilt, args.top))
+    return 0
+
+
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(prog="gpisland", description="Build bigger islands for Ghostpoint Recon Crisis")
     p.add_argument("--grid", type=float, default=50.0, help="cell size in metres (CfgWorlds LandGrid, default 50)")
@@ -466,6 +480,16 @@ def main(argv=None) -> int:
     s.add_argument("--size", type=int, default=1024)
     s.add_argument("--rules")
     s.set_defaults(func=cmd_preview)
+
+    s = sub.add_parser("vegcheck", help="find forest blocks floating or sunk and trees leaning")
+    s.add_argument("input")
+    s.add_argument("--config", help="a CfgWorlds config, to name the nearest town")
+    s.add_argument("--world", default="EdenXL")
+    s.add_argument("--limit", type=float, default=0.5, help="metres of float to count")
+    s.add_argument("--tilt", type=float, default=3.0, help="degrees of lean to count")
+    s.add_argument("--top", type=int, default=40)
+    s.add_argument("--rules")
+    s.set_defaults(func=cmd_vegcheck)
 
     args = p.parse_args(argv)
     return args.func(args)
