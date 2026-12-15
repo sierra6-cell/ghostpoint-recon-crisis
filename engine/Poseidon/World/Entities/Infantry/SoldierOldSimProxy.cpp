@@ -118,6 +118,10 @@ WeaponType::PartState Man::PartStateOf(const WeaponType* weapon) const
                 state.cockingBack = _cockTime >= CockingHandle::Swap && _boltCatchTime < BoltCatch::Slap;
             }
         }
+        if (ownMuzzle && BeltWeapon() == weapon)
+        {
+            BeltParts(state, weapon);
+        }
         // another weapon's magazine in it (the weapon's own is its muzzle's first)
         state.foreignMagazine = slot._magazine && slot._muzzle->_magazines.Size() > 0 &&
                                 slot._magazine->_type != slot._muzzle->_magazines[0];
@@ -639,7 +643,10 @@ void Man::DrawProxies(int level, ClipFlags clipFlags, const Matrix4& transform, 
                                                   BoltNow(weapon)));
             }
             // (and a belt pulled into it)
-            weapon->ShiftBelt(pshape, pLevel, sinceShot);
+            if (BeltWeapon() != weapon)
+            {
+                weapon->ShiftBelt(pshape, pLevel, sinceShot);
+            }
         }
 
         Shape* shape = pshape->LevelOpaque(pLevel);
@@ -2036,6 +2043,14 @@ bool Man::StartGesture(int action, int stance, ActionContextBase* context)
     _boltCatchTime =
         action == ManActReloadMagazine && context && context->function == MFReload && BoltHeldBack(_currentWeapon) ? 0.0f
                                                                                                                   : -1.0f;
+    if (BeltWeapon())
+    {
+        // (its own drill, the handle first)
+        const Magazine* magazine = GetMagazineSlot(_currentWeapon)._magazine;
+        _beltOpen = !magazine || magazine->_ammo < BeltReload::Few;
+        _beltBox = MIdentity;
+        _boltCatchTime = -1;
+    }
     _cockTime = _boltCatchTime >= 0 && GetMagazineSlot(_currentWeapon)._weapon->_hasCocking ? 0.0f : -1.0f;
     // (a bolt action's, right after a shot: on from the bolt as it is)
     if (BoltReloading() && _boltTime >= 0 && _boltTime < BoltAction::Join)
@@ -2066,7 +2081,11 @@ void Man::SimulateGesture(float deltaT)
     }
     const float speed = gesture->Speed(_gestureStance);
     const float faster = reload ? CrewServed::ReloadSpeed(this) : 1.0f;
-    if (BoltReloading())
+    if (BeltWeapon())
+    {
+        SimulateBelt(deltaT * faster);
+    }
+    else if (BoltReloading())
     {
         // (its own length in every stance; the bolt still being worked after a
         // shot: closed first)
@@ -2183,6 +2202,11 @@ void Man::LayerGesture(Matrix4Array& matrix) const
         CantWeapon(matrix);
         LeftArmFlip(matrix);
         RightArmRack(matrix);
+        return;
+    }
+    if (BeltWeapon())
+    {
+        PoseBelt(matrix, *gesture);
         return;
     }
     const float weight = gesture->Weight(_gestureTime, _gestureElapsed, _gestureStance);

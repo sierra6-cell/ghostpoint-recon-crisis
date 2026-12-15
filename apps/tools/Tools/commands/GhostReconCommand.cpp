@@ -5997,7 +5997,8 @@ const WeaponPlan WeaponPlans[] = {
 // (one model; its stock, sights and magazine its own).
 std::string BlendFileOf(const std::string& file)
 {
-    return file == "asval" ? "vss" : file;
+    // (the M240 with its night sight: Yev's one model has it, 12-15)
+    return file == "asval" ? "vss" : file == "m240nv" ? "m240" : file;
 }
 
 // Ghost Recon's weapons taken out of the mod (Yev 12-12: those he has not
@@ -20345,7 +20346,7 @@ AttachmentFamily AttachmentFamilies[] = { // (OfferDoubleMagazine adds to them)
     {"GR_M82", "o", "scene root", {ScopeOptics, M82Bipod}, {}, {}, false},
     {"GR_M240",
      "o",
-     "scene root.001",
+     "receiver",
      {{"Optic",
        {{"o", "Iron sights", {}, SightRange1000},
         {"a", "ACOG", {"att_optic_acog"}, NoSightRange},
@@ -21835,6 +21836,84 @@ bool WriteCockingSounds(const fs::path& cwaDir, const fs::path& work, const fs::
         s[i] = std::clamp(s[i], -1.0f, 1.0f);
     }
     WriteMonoWav(slapped, rate, s);
+    return true;
+}
+
+// A belt gun's reload by hand (the engine's BeltReload; Yev 12-15, the M240): its
+// cocking handle drawn and pushed forward again, its feed cover's latch and the
+// cover up, the cover down, the box on or off, and the belt linked or laid in. All
+// from the two recordings above.
+bool WriteBeltSounds(const fs::path& cwaDir, const fs::path& work, const fs::path& folder)
+{
+    int rate = 0, stockRate = 0;
+    const std::vector<float> home = BoltHomeSound(cwaDir, work, rate);
+    PboCommand::Extract((cwaDir / "AddOns" / "O_WP.PBO").string(), work.string(), "snip_reload.wav");
+    std::vector<float> stock;
+    for (const auto& e : fs::recursive_directory_iterator(work))
+    {
+        if (e.is_regular_file() && Lower(e.path().filename().string()) == "snip_reload.wav")
+        {
+            stock = ReadMonoWav(e.path(), stockRate);
+        }
+    }
+    if (home.empty() || stockRate <= 0 || stock.size() < static_cast<size_t>(1.4f * stockRate))
+    {
+        std::cerr << "  warning: no sounds for the M240's reload" << std::endl;
+        return false;
+    }
+    const std::vector<float> slide(stock.begin() + static_cast<size_t>(1.09f * stockRate),
+                                   stock.begin() + static_cast<size_t>(1.36f * stockRate));
+    const auto peakOf = [](const std::vector<float>& s)
+    {
+        float peak = 1e-3f;
+        for (float v : s)
+        {
+            peak = std::max(peak, std::fabs(v));
+        }
+        return peak;
+    };
+    const float homePeak = peakOf(home), slidePeak = peakOf(slide);
+    struct Piece
+    {
+        bool slid;   // of the bolt's slide, or of its going home
+        float at;    // seconds in
+        float pitch; // played this fast
+        float level; // of the bolt's going home
+        float longest;
+    };
+    const auto write = [&](const char* name, const std::vector<Piece>& pieces)
+    {
+        std::vector<float> s;
+        for (const Piece& p : pieces)
+        {
+            const std::vector<float>& from = p.slid ? slide : home;
+            const float step = p.pitch * (p.slid ? stockRate : rate) / rate;
+            const float level = p.level * (p.slid ? homePeak / slidePeak : 1);
+            const size_t start = static_cast<size_t>(p.at * rate),
+                         length = std::min(static_cast<size_t>((from.size() - 1) / step), static_cast<size_t>(p.longest * rate));
+            s.resize(std::max(s.size(), start + length), 0.0f);
+            for (size_t i = 0; i < length; i++)
+            {
+                const float at = i * step, t = static_cast<float>(i) / rate, left = static_cast<float>(length - i) / rate;
+                const size_t a = static_cast<size_t>(at);
+                const float f = at - a;
+                s[start + i] += (from[a] * (1 - f) + from[std::min(a + 1, from.size() - 1)] * f) * level *
+                                std::min({1.0f, t / 0.003f, left / 0.03f});
+            }
+        }
+        for (float& v : s)
+        {
+            v = std::clamp(v, -1.0f, 1.0f);
+        }
+        WriteMonoWav(folder / name, rate, s);
+    };
+    // (back against its stop, and 0.36 s on forward to its own: BeltReload's Draw and Push)
+    write("belt_cock.wav", {{true, 0, 0.85f, 0.8f, 0.3f}, {false, 0.22f, 0.9f, 0.55f, 0.14f},
+                            {true, 0.36f, 1.0f, 0.7f, 0.25f}, {false, 0.56f, 1.1f, 0.5f, 0.2f}});
+    write("cover_open.wav", {{false, 0, 1.7f, 0.45f, 0.1f}, {true, 0.08f, 0.7f, 0.25f, 0.3f}, {false, 0.42f, 1.3f, 0.2f, 0.12f}});
+    write("cover_shut.wav", {{false, 0, 0.75f, 0.9f, 0.4f}, {false, 0.035f, 1.5f, 0.4f, 0.12f}});
+    write("belt_box.wav", {{false, 0, 0.6f, 0.45f, 0.25f}, {false, 0.05f, 1.2f, 0.2f, 0.1f}});
+    write("belt_link.wav", {{false, 0, 2.0f, 0.4f, 0.06f}, {false, 0.07f, 2.3f, 0.3f, 0.06f}});
     return true;
 }
 
@@ -26355,8 +26434,13 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
     };
 
     int converted = 0;
+    const char* only = std::getenv("GR_WEAPON_TEST");
     for (const auto& plan : WeaponPlans)
     {
+        if (only && ("," + std::string(only) + ",").find("," + std::string(plan.className) + ",") == std::string::npos)
+        {
+            continue;
+        }
         fs::path gunPath = FindInInstall(grDir, "Equip", plan.gun);
         if (gunPath.empty())
         {
@@ -27473,6 +27557,22 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
             {
                 cfg << "\t\tboltOpenSound[]={\"\\gr\\s\\hk_pull.wav\",0.001,1};\n"
                     << "\t\tboltCatchSound[]={\"\\gr\\s\\hk_slap.wav\",0.002,1};\n";
+            }
+        }
+        // a belt gun's with a feed cover that opens (the engine's BeltReload)
+        if (const auto parts = GBlendParts.find(plan.className);
+            parts != GBlendParts.end() &&
+            std::find(parts->second.begin(), parts->second.end(), "feedcover") != parts->second.end())
+        {
+            static const bool sounds =
+                WriteBeltSounds(cwaDir, staging.parent_path() / "stocksounds", staging / "s");
+            if (sounds)
+            {
+                cfg << "\t\tbeltCockSound[]={\"\\gr\\s\\belt_cock.wav\",0.001,1};\n"
+                    << "\t\tcoverOpenSound[]={\"\\gr\\s\\cover_open.wav\",0.001,1};\n"
+                    << "\t\tcoverShutSound[]={\"\\gr\\s\\cover_shut.wav\",0.001,1};\n"
+                    << "\t\tbeltBoxSound[]={\"\\gr\\s\\belt_box.wav\",0.001,1};\n"
+                    << "\t\tbeltLinkSound[]={\"\\gr\\s\\belt_link.wav\",0.001,1};\n";
             }
         }
         // a bolt action's: worked by hand, its rounds too (no magazine's sound)
@@ -30688,6 +30788,26 @@ void WidenShoulders(const std::string& animName, GR::RtmAnimation& rtm)
     std::cout << "  animation " << animName << ": shoulders widened" << std::endl;
 }
 
+// The game's config as text, its lines (written to `text` too).
+std::vector<std::string> GameConfigLines(const fs::path& cwaDir, const fs::path& text)
+{
+    if (ConfigCommand::Debin((cwaDir / "BIN" / "CONFIG.BIN").string(), text.string()) != 0)
+    {
+        throw std::runtime_error("cannot read the game config");
+    }
+    std::vector<std::string> lines;
+    std::ifstream in(text);
+    for (std::string line; std::getline(in, line);)
+    {
+        if (!line.empty() && line.back() == '\r')
+        {
+            line.pop_back();
+        }
+        lines.push_back(line);
+    }
+    return lines;
+}
+
 void SetupMod(CLI::App& gr)
 {
     auto* cmd =
@@ -30793,6 +30913,15 @@ void SetupMod(CLI::App& gr)
                     BuildStockWreckParts(cwaDir, out, out / "wreckparts");
                     return;
                 }
+                // (tests: GR_WEAPON_TEST=<class,class...>, those weapons alone, their models,
+                // sounds and config left in the staging folder)
+                if (std::getenv("GR_WEAPON_TEST"))
+                {
+                    std::ofstream(staging / "weapons.cpp")
+                        << BuildWeapons(grDir, cwaDir, staging, GameConfigLines(cwaDir, stagingRoot / "config_cwa.cpp"));
+                    std::cout << "Weapon test built in " << staging.string() << std::endl;
+                    return;
+                }
                 fs::path chr = fs::path(grDir) / character;
 
                 // Soldier models and textures: the Ghost Recon US kits, and the
@@ -30847,22 +30976,7 @@ void SetupMod(CLI::App& gr)
 
                 // Moves: plan every state of the game's CfgMovesMC.
                 fs::path configText = stagingRoot / "config_cwa.cpp";
-                if (ConfigCommand::Debin((fs::path(cwaDir) / "BIN" / "CONFIG.BIN").string(), configText.string()) != 0)
-                {
-                    throw std::runtime_error("cannot read the game config");
-                }
-                std::vector<std::string> lines;
-                {
-                    std::ifstream in(configText);
-                    for (std::string line; std::getline(in, line);)
-                    {
-                        if (!line.empty() && line.back() == '\r')
-                        {
-                            line.pop_back();
-                        }
-                        lines.push_back(line);
-                    }
-                }
+                std::vector<std::string> lines = GameConfigLines(cwaDir, configText);
                 AddHandGunMoves(lines);
                 AddIdleMoves(lines);
                 AddLeanMoves(lines);

@@ -806,6 +806,10 @@ class Man : public Person
     // a launcher's round likewise (LeftArmLaunch), and how far up its sight is
     mutable Matrix4 _launchHeld = MIdentity;
     float _launchSight = 0;
+    // a belt gun's reload by hand (BeltReload): its cover opened this time, and how
+    // his hand has its box, in the weapon model's frame (LeftArmBelt)
+    bool _beltOpen = false;
+    mutable Matrix4 _beltBox = MIdentity;
     // the move to go to as the gesture ends (binoculars: he walks until they are up)
     MoveId _switchPending = MoveIdNone;
     Ref<ActionContextBase> _gestureContext;
@@ -1230,6 +1234,13 @@ class Man : public Person
     // (`gesture` over this pose: ReloadHeight).
     void RaiseReload(Matrix4Array& matrix, const GestureInfo& gesture) const;
     void SimulateLaunch(float was);
+    // A belt gun reloaded by hand: the weapon while he does (null: none), seconds
+    // of it, his arms and the gun, and its parts and sounds as it goes on
+    const WeaponType* BeltWeapon() const;
+    float BeltTime() const { return _gestureTime * BeltReload::Of(_beltOpen).rest; }
+    void PoseBelt(Matrix4Array& matrix, const GestureInfo& gesture) const;
+    void BeltParts(WeaponType::PartState& state, const WeaponType* weapon) const;
+    void SimulateBelt(float deltaT);
     // The weapon held low, and raised: the player's (double Ctrl).
     bool CanLowerWeapon() const;
     void SimulateLowering(float deltaT);
