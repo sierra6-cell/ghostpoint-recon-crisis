@@ -368,6 +368,11 @@ public:
 	// its bolt catch (memory point "bolt_catch", the M4's and M16's): struck with
 	// the left hand after an empty magazine's change (Man::SimulateGesture)
 	mutable bool _hasBoltCatch = false;
+	// its magnified scope's eyepiece (ScopeEyepiece), and the way back along the bore
+	// (_scopeRadius 0: it has none)
+	mutable Vector3 _scopeEyepiece = VZero, _scopeBack = VZero;
+	mutable float _scopeRadius = 0;
+	void FindScopeEyepiece() const;
 	mutable Vector3 _boltCatch = VZero;
 	SoundPars _boltCatchSound; // (or the handle's, racked)
 	// or its bolt handle, racked with the right hand: the tip of it (memory point

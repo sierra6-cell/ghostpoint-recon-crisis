@@ -1,6 +1,7 @@
 #include <Poseidon/World/Entities/Infantry/Ragdoll.hpp>
 #include <Poseidon/World/Entities/Infantry/SoldierOldCommon.hpp>
 #include <Poseidon/AI/CrewServed.hpp>
+#include <Poseidon/World/Entities/Weapons/ScopeEyepiece.hpp>
 #include <Poseidon/Core/Application.hpp>
 #include <Poseidon/Input/InputSubsystem.hpp>
 #include <Poseidon/Graphics/Rendering/Effects/EffectTuning.hpp>
@@ -600,86 +601,7 @@ void Man::DrawProxies(int level, ClipFlags clipFlags, const Matrix4& transform, 
             continue;
         }
 
-        if (weapon && pshape == weapon->_model)
-        {
-            weapon->ShowParts(PartStateOf(weapon)); // the attachments it is fitted with, the bipod as it is
-        }
-        if (animFire)
-        {
-            if (weapon == _mGunFireWeapon && (_mGunFireFrames > 0 || Glob.uiTime < _mGunFireTime + 0.05f))
-            {
-                animFire->Unhide(pshape, pLevel);
-                animFire->SetPhase(pshape, pLevel, _mGunFirePhase);
-            }
-            else
-            {
-                animFire->Hide(pshape, pLevel);
-            }
-        }
-
-        if (weapon && weapon->_revolving.GetSelection(pLevel) >= 0)
-        {
-            const MagazineSlot* slot = nullptr;
-            for (int i = 0; i < NMagazineSlots(); i++)
-            {
-                const MagazineSlot& s = GetMagazineSlot(i);
-                if (s._weapon == weapon)
-                {
-                    slot = &s;
-                    break;
-                }
-            }
-
-            if (slot)
-            {
-                const Magazine* magazine = slot->_magazine;
-                if (magazine)
-                {
-                    const MagazineType* type = magazine->_type;
-                    if (type->_modes.Size() > 0)
-                    {
-                        float reload = magazine->_reload / type->_modes[0]->_reloadTime;
-                        saturate(reload, 0, 1);
-                        float coef = (magazine->_ammo + reload) / type->_maxAmmo;
-                        weapon->_revolving.Rotate(pshape, -2.0f * H_PI * coef, pLevel);
-                        // LOG_DEBUG(Physics, "reload {:.2f}, ammo {}, coef {:.2f}", reload, magazine->_ammo, coef);
-                    }
-                }
-            }
-        }
-
-        // a barrel that recoils, as it is since his last shot from it
-        if (weapon && pshape == weapon->_model)
-        {
-            const float sinceShot = weapon == _lastBulletWeapon ? Glob.uiTime - _lastBulletTime : -1.0f;
-            weapon->KickBarrel(pshape, pLevel, sinceShot);
-            // (its magazine in his hand: being changed, or a double one turned over)
-            weapon->ShiftMagazine(pshape, pLevel, MagazineInHand(weapon));
-            // (its bolt handle in his right one)
-            weapon->ShiftBoltHandle(pshape, pLevel, BoltHandlePulled(weapon));
-            if (weapon->_hasCocking)
-            {
-                using namespace MagazineGripping;
-                const bool drawn = CockingWeapon() == weapon && _cockTime < CockingHandle::Swap;
-                weapon->DrawCocking(pshape, pLevel,
-                                    drawn ? CockingHandle::Drawn({weapon->_cockingFront, weapon->_cockingRear,
-                                                                  weapon->_boltHandleBack},
-                                                                 _cockTime)
-                                          : 0);
-            }
-            // (or its bolt worked)
-            if (weapon->_hasBolt)
-            {
-                weapon->TurnBolt(pshape, pLevel,
-                                 BoltAction::Bolt({weapon->_boltAxis, weapon->_boltKnob, weapon->_boltHandleBack},
-                                                  BoltNow(weapon)));
-            }
-            // (and a belt pulled into it)
-            if (BeltWeapon() != weapon)
-            {
-                weapon->ShiftBelt(pshape, pLevel, sinceShot);
-            }
-        }
+        PoseWeapon(weapon, pshape, pLevel, animFire);
 
         Shape* shape = pshape->LevelOpaque(pLevel);
         int shapeSpec = shape->Special();
@@ -699,6 +621,165 @@ void Man::DrawProxies(int level, ClipFlags clipFlags, const Matrix4& transform, 
     }
 
     _mGunFireFrames--;
+}
+
+// A weapon's model as it is now: its attachments, its muzzle flash, its barrel,
+// magazine, bolt and belt.
+void Man::PoseWeapon(const WeaponType* weapon, LODShapeWithShadow* pshape, int pLevel,
+                     const AnimationAnimatedTexture* animFire) const
+{
+    if (weapon && pshape == weapon->_model)
+    {
+        weapon->ShowParts(PartStateOf(weapon)); // the attachments it is fitted with, the bipod as it is
+    }
+    if (animFire)
+    {
+        if (weapon == _mGunFireWeapon && (_mGunFireFrames > 0 || Glob.uiTime < _mGunFireTime + 0.05f))
+        {
+            animFire->Unhide(pshape, pLevel);
+            animFire->SetPhase(pshape, pLevel, _mGunFirePhase);
+        }
+        else
+        {
+            animFire->Hide(pshape, pLevel);
+        }
+    }
+
+    if (weapon && weapon->_revolving.GetSelection(pLevel) >= 0)
+    {
+        const MagazineSlot* slot = nullptr;
+        for (int i = 0; i < NMagazineSlots(); i++)
+        {
+            const MagazineSlot& s = GetMagazineSlot(i);
+            if (s._weapon == weapon)
+            {
+                slot = &s;
+                break;
+            }
+        }
+
+        if (slot)
+        {
+            const Magazine* magazine = slot->_magazine;
+            if (magazine)
+            {
+                const MagazineType* type = magazine->_type;
+                if (type->_modes.Size() > 0)
+                {
+                    float reload = magazine->_reload / type->_modes[0]->_reloadTime;
+                    saturate(reload, 0, 1);
+                    float coef = (magazine->_ammo + reload) / type->_maxAmmo;
+                    weapon->_revolving.Rotate(pshape, -2.0f * H_PI * coef, pLevel);
+                    // LOG_DEBUG(Physics, "reload {:.2f}, ammo {}, coef {:.2f}", reload, magazine->_ammo, coef);
+                }
+            }
+        }
+    }
+
+    // a barrel that recoils, as it is since his last shot from it
+    if (weapon && pshape == weapon->_model)
+    {
+        const float sinceShot = weapon == _lastBulletWeapon ? Glob.uiTime - _lastBulletTime : -1.0f;
+        weapon->KickBarrel(pshape, pLevel, sinceShot);
+        // (its magazine in his hand: being changed, or a double one turned over)
+        weapon->ShiftMagazine(pshape, pLevel, MagazineInHand(weapon));
+        // (its bolt handle in his right one)
+        weapon->ShiftBoltHandle(pshape, pLevel, BoltHandlePulled(weapon));
+        if (weapon->_hasCocking)
+        {
+            using namespace MagazineGripping;
+            const bool drawn = CockingWeapon() == weapon && _cockTime < CockingHandle::Swap;
+            weapon->DrawCocking(pshape, pLevel,
+                                drawn ? CockingHandle::Drawn({weapon->_cockingFront, weapon->_cockingRear,
+                                                              weapon->_boltHandleBack},
+                                                             _cockTime)
+                                      : 0);
+        }
+        // (or its bolt worked)
+        if (weapon->_hasBolt)
+        {
+            weapon->TurnBolt(pshape, pLevel,
+                             BoltAction::Bolt({weapon->_boltAxis, weapon->_boltKnob, weapon->_boltHandleBack},
+                                              BoltNow(weapon)));
+        }
+        // (and a belt pulled into it)
+        if (BeltWeapon() != weapon)
+        {
+            weapon->ShiftBelt(pshape, pLevel, sinceShot);
+        }
+    }
+}
+
+// Where the weapon is as he aims through its magnified scope: the scope's
+// eyepiece before his eye, moved a little by a shot's kick and left behind by a
+// fast turn. False: no eyepiece to show the picture in (or no such scope).
+bool Man::AimScopeWeapon(const Matrix4& camera)
+{
+    _scopeAimed = false;
+    if (!HasMagnifiedScope() || BinocularSelected() || !GetOpticsModel(this))
+    {
+        return false;
+    }
+    const WeaponType* weapon = GetMagazineSlot(_currentWeapon)._weapon;
+    if (!weapon || !weapon->_model || weapon->_scopeRadius <= 0)
+    {
+        return false;
+    }
+    const float dt = Glob.uiTime - _scopeSeenAt;
+    if (dt > 0 && dt < 0.25f)
+    {
+        const Vector3 turned = camera.Direction() - _scopeSeenDir;
+        _scopeLag[0] = ScopeEyepiece::Lag(_scopeLag[0], turned * camera.DirectionAside() / dt, dt);
+        _scopeLag[1] = ScopeEyepiece::Lag(_scopeLag[1], turned * camera.DirectionUp() / dt, dt);
+    }
+    else if (dt != 0)
+    {
+        _scopeLag[0] = _scopeLag[1] = 0;
+    }
+    _scopeSeenAt = Glob.uiTime;
+    _scopeSeenDir = camera.Direction();
+    float right = _scopeLag[0], up = _scopeLag[1];
+    if (_recoil)
+    {
+        Matrix4 kick = MIdentity;
+        _recoil->ApplyRecoil(_recoilTime, kick, _recoilFactor);
+        using ScopeEyepiece::KickMost;
+        const float pitch = std::atan2(kick.Direction().Y(), kick.Direction().Z());
+        up += std::clamp(1.5f * pitch + 2 * kick.Position().Y(), -KickMost, KickMost);
+        right += std::clamp(2 * kick.Position().X(), -0.5f * KickMost, 0.5f * KickMost);
+    }
+    _scopeAt[0] = right;
+    _scopeAt[1] = up;
+    _scopeFrame = ScopeEyepiece::Frame(camera, {weapon->_scopeEyepiece, weapon->_scopeRadius}, weapon->_scopeBack,
+                                       right, up);
+    _scopeHalfHeight = ScopeEyepiece::ViewHalfHeight(weapon->_scopeRadius);
+    _scopeAimed = true;
+    return true;
+}
+
+// The weapon round the scope he aims through, where AimScopeWeapon put it.
+void Man::DrawScopeWeapon()
+{
+    if (!_scopeAimed)
+    {
+        return;
+    }
+    const WeaponType* weapon = GetMagazineSlot(_currentWeapon)._weapon;
+    LODShapeWithShadow* pshape = weapon->_model;
+    int level = pshape->FindSpecLevel(VIEW_PILOT);
+    if (level < 0)
+    {
+        level = 0;
+    }
+    PoseWeapon(weapon, pshape, level, &weapon->_animFire);
+    Shape* shape = pshape->LevelOpaque(level);
+    const int spec = shape->Special() | NoDropdown | FogDisabled;
+    const render::PassKindHint savedHint = GEngine->GetPassKindHint();
+    GEngine->SetPassKindHint(render::PassKindHint::Cockpit);
+    GScene->SetConstantFog(0);
+    shape->PrepareTextures(0, spec);
+    shape->Draw(this, GScene->ActiveLights(), ClipAll, spec, _scopeFrame, _scopeFrame.InverseScaled());
+    GEngine->SetPassKindHint(savedHint);
 }
 
 // Wounds where bullets struck: after the body (drawn first, the stains' soft
@@ -1440,8 +1521,17 @@ void Man::Draw(int level, ClipFlags clipFlags, const FrameBase& pos)
                             lensWarp = (*lens)[0];
                             edgeBlur = (*lens)[1];
                         }
-                        GEngine->DrawScopeBackground(0.5f * aspect, 0.5f, ScopeApertureRadius,
-                                                     ScopeApertureRadius + ScopeApertureFade, -1, lensWarp, edgeBlur);
+                        // in the eyepiece of the scope's model, the rifle round it
+                        // (World::DrawScopeRifle), or where it has none, in a
+                        // circle in the blurred view
+                        if (!_scopeAimed ||
+                            !GEngine->DrawScopeEyepiece(0.5f * aspect + _scopeAt[0], 0.5f - _scopeAt[1],
+                                                        ScopeEyepiece::Glass, ScopeEyepiece::Rim, lensWarp, edgeBlur))
+                        {
+                            GEngine->DrawScopeBackground(0.5f * aspect, 0.5f, ScopeApertureRadius,
+                                                         ScopeApertureRadius + ScopeApertureFade, -1, lensWarp,
+                                                         edgeBlur);
+                        }
                     }
                     if (isBinocular)
                         Object::DrawWidescreenPillarbox();
@@ -2299,6 +2389,7 @@ void Man::LayerGesture(Matrix4Array& matrix) const
         RaiseReload(matrix, *gesture, onForegrip);
         CantWeapon(matrix);
         LeftArmReload(matrix);
+        HangReloadElbow(matrix);
         LeftArmLaunch(matrix);
         RightArmRack(matrix);
         LeftArmCock(matrix);

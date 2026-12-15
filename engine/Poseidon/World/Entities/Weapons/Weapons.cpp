@@ -3,6 +3,7 @@
 #include <Poseidon/World/Terrain/Landscape.hpp>
 #include <Poseidon/World/Entities/Weapons/Weapons.hpp>
 #include <Poseidon/World/Entities/Weapons/MagazineGrip.hpp>
+#include <Poseidon/World/Entities/Weapons/ScopeEyepiece.hpp>
 
 #include <algorithm>
 #include <vector>
@@ -1073,11 +1074,61 @@ void WeaponType::InitShape() const
                     _model->AllowAnimation();
                 }
             }
+            FindScopeEyepiece();
         }
     }
     else
     {
         _model = nullptr;
+    }
+}
+
+// The eyepiece of the magnified scope it is fitted with: the rear end of the
+// scope's part, its middle the model's memory point "eyepiece" where it has one.
+void WeaponType::FindScopeEyepiece() const
+{
+    _scopeRadius = 0;
+    Shape* mem = _model->MemoryLevel();
+    if (!mem || _model->NLevels() <= 0 || mem->PointIndex("usti hlavne") < 0 || mem->PointIndex("konec hlavne") < 0)
+    {
+        return;
+    }
+    Vector3 back = mem->NamedPosition("konec hlavne") - mem->NamedPosition("usti hlavne");
+    back = Vector3(back.X(), 0, back.Z());
+    if (back.SquareSize() < 1e-6f)
+    {
+        return;
+    }
+    _scopeBack = back.Normalized();
+    const ParamEntry* parts = _parClass->FindEntry("partSelections");
+    const Shape* shape = _model->LevelOpaque(0);
+    for (int i = 0; i < shape->NNamedSel() && _scopeRadius <= 0; i++)
+    {
+        const NamedSelection& sel = shape->NamedSel(i);
+        RString name = sel.Name();
+        name.Lower();
+        bool fitted = ScopeEyepiece::IsScope(name);
+        for (int p = 0; fitted && parts && p < parts->GetSize() && p < _partHidden.Size(); p++)
+        {
+            fitted = stricmp(RStringB((*parts)[p]), name) != 0 || !_partHidden[p];
+        }
+        if (!fitted)
+        {
+            continue;
+        }
+        std::vector<Vector3> points;
+        for (int p = 0; p < sel.Size(); p++)
+        {
+            points.push_back(shape->Pos(sel[p]));
+        }
+        const ScopeEyepiece::Eyepiece found =
+            ScopeEyepiece::Find(points.data(), static_cast<int>(points.size()), _scopeBack);
+        _scopeRadius = found.radius;
+        _scopeEyepiece = found.centre;
+    }
+    if (_scopeRadius > 0 && mem->PointIndex("eyepiece") >= 0)
+    {
+        _scopeEyepiece = mem->NamedPosition("eyepiece");
     }
 }
 

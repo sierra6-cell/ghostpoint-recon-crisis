@@ -478,7 +478,7 @@ float Man::StrikeBoltCatch(float deltaT, float speed)
 }
 
 Matrix4 Man::EasedHand(const LeftArmRig& arm, const Matrix4Array& matrix, const WeaponType* weapon,
-                       const Matrix4& hand) const
+                       const Matrix4& hand, float hang) const
 {
     using namespace MagazineGripping;
     // (the hand's own way round an optic to the handle is left to it)
@@ -487,10 +487,18 @@ Matrix4 Man::EasedHand(const LeftArmRig& arm, const Matrix4Array& matrix, const 
     {
         most += SmoothStep(0, OverTop::Round::Canted, _boltCatchTime) * (H_PI - most);
     }
+    const Vector3 shoulder = matrix[arm.bicep].FastTransform(arm.shoulder);
+    Vector3 elbow = matrix[arm.bicep].FastTransform(arm.elbow);
+    if (hang > 0)
+    {
+        const Vector3 reach = (hand.FastTransform(arm.wrist) - shoulder).Normalized();
+        Vector3 side = elbow - shoulder;
+        side = side - reach * side.DotProduct(reach);
+        side = side.SquareSize() < 1e-6f ? Vector3(0, 0, 0) : side.Normalized();
+        elbow = shoulder + Wrist::Hung(side, reach, LeftOut(matrix), hang);
+    }
     return Wrist::Eased(hand, arm.wrist,
-                        {matrix[arm.bicep].FastTransform(arm.shoulder), matrix[arm.bicep].FastTransform(arm.elbow),
-                         arm.shoulder.Distance(arm.elbow), arm.elbow.Distance(arm.wrist)},
-                        most);
+                        {shoulder, elbow, arm.shoulder.Distance(arm.elbow), arm.elbow.Distance(arm.wrist)}, most);
 }
 
 Matrix4 Man::HandOnBoltCatch(const LeftArmRig& arm, const WeaponType* weapon, const Matrix4& grip) const
@@ -1205,6 +1213,17 @@ void Man::PoseBelt(Matrix4Array& matrix, const GestureInfo& gesture) const
             matrix[barrel] = moved * matrix[barrel];
         }
         hands[0] = moved * hands[0], hands[1] = moved * hands[1];
+        // (no further ahead than leaves his left arm bent, as ReloadHeight::Back)
+        const float back = ReloadHeight::Back(hands[0].FastTransform(left.wrist) - matrix[left.bicep].FastTransform(left.shoulder),
+                                              front, left.shoulder.Distance(left.elbow) + left.elbow.Distance(left.wrist)) *
+                           by;
+        for (Matrix4* m : {&matrix[left.gun], barrel >= 0 && barrel < matrix.Size() ? &matrix[barrel] : nullptr, &hands[0], &hands[1]})
+        {
+            if (m)
+            {
+                m->SetPosition(m->Position() - front * back);
+            }
+        }
     }
     const Matrix4 on = matrix[left.gun] * WeaponOnGun(weapon), toGun = on.InverseGeneral();
     const BeltReload::Place& at = weapon->_beltPlace;
@@ -1213,9 +1232,11 @@ void Man::PoseBelt(Matrix4Array& matrix, const GestureInfo& gesture) const
     // (at the ends as he holds the gun, whatever his wrist does there)
     const float share = SmoothStep(0, 0.25f, t) * (1 - SmoothStep(BeltReload::Of(_beltOpen).rest - 0.25f,
                                                                   BeltReload::Of(_beltOpen).rest, t));
-    const Matrix4 eased = EasedHand(left, matrix, weapon, hand);
-    const Matrix4 grip = toGun * EasedHand(left, matrix, weapon, on * BeltReload::OnBox(at, rest, left.wrist));
-    ReachLeftArm(left, matrix, BeltReload::Between(hand, eased, left.wrist, share, VZero), 1);
+    // (prone he lies on it: the elbow as it was)
+    const float hang = stance == 2 ? 0 : share;
+    const Matrix4 eased = EasedHand(left, matrix, weapon, hand, hang);
+    const Matrix4 grip = toGun * EasedHand(left, matrix, weapon, on * BeltReload::OnBox(at, rest, left.wrist), hang);
+    ReachLeftArm(left, matrix, BeltReload::Between(hand, eased, left.wrist, share, VZero), 1, 0, hang);
     ReachLeftArm(right, matrix, on * BeltReload::RightHand(at, _beltOpen, toGun * hands[1], t), 1);
     // (the box as the hand is about it: turned with it)
     _beltBox = BeltReload::BoxInHand(_beltOpen, t) ? toGun * matrix[left.hand] * grip.InverseGeneral()
@@ -1304,8 +1325,51 @@ Matrix4 Man::MagazineInHand(const WeaponType* weapon) const
 // (a hand's breadth of an elbow's bend left: never locked straight)
 constexpr float ReachAtMost = 0.975f;
 
-void Man::ReachLeftArm(const LeftArmRig& arm, Matrix4Array& matrix, const Matrix4& hold, float weight,
-                       float sag) const
+Vector3 Man::LeftOut(const Matrix4Array& matrix) const
+{
+    const LeftArmRig& left = Type()->_moveType->GetLeftArm();
+    const LeftArmRig& right = Type()->_moveType->GetRightArm();
+    if (!right.valid || matrix.Size() <= std::max({left.bicep, left.gun, right.bicep}))
+    {
+        return VZero;
+    }
+    const auto level = [](const Vector3& v) { return Vector3(v.X(), 0, v.Z()); };
+    Vector3 out = level(matrix[left.bicep].FastTransform(left.shoulder) - matrix[right.bicep].FastTransform(right.shoulder));
+    const WeaponType* weapon = _currentWeapon >= 0 && _currentWeapon < NMagazineSlots() ? GetMagazineSlot(_currentWeapon)._weapon : nullptr;
+    if (weapon && weapon->_model && Type()->_priWeaponIndex >= 0)
+    {
+        const Vector3 along = level(matrix[left.gun].Rotate(WeaponOnGun(weapon).Rotate(weapon->_boltHandleBack)));
+        if (along.SquareSize() > 0.04f)
+        {
+            const Vector3 back = along.Normalized();
+            out = out - back * out.DotProduct(back);
+        }
+    }
+    return out.SquareSize() < 1e-6f ? VZero : out.Normalized();
+}
+
+void Man::HangReloadElbow(Matrix4Array& matrix) const
+{
+    const WeaponType* weapon = MagazineHandled();
+    const LeftArmRig& arm = Type()->_moveType->GetLeftArm();
+    if (!weapon || !weapon->_boltHandleOver || !weapon->_opticFitted || !arm.valid ||
+        matrix.Size() <= std::max({arm.bicep, arm.forearm, arm.hand, arm.gun}))
+    {
+        return;
+    }
+    // (prone only from the new magazine on: at the vest he lies on that side)
+    const int stance = std::clamp(_gestureStance, 0, 2);
+    const float from = stance == 2 ? MagReload::Of[stance].in - 0.07f : 0.02f;
+    const float hang = SmoothStep(from, from + (stance == 2 ? 0.06f : 0.10f), _gestureTime) *
+                       (1 - SmoothStep(0.88f, 0.98f, _gestureTime));
+    if (hang > 0.001f)
+    {
+        ReachLeftArm(arm, matrix, Matrix4(matrix[arm.hand]), 1, 0, hang);
+    }
+}
+
+void Man::ReachLeftArm(const LeftArmRig& arm, Matrix4Array& matrix, const Matrix4& hold, float weight, float sag,
+                       float hang) const
 {
     const Matrix4 held = matrix[arm.hand];
     Matrix4 hand = held;
@@ -1336,6 +1400,10 @@ void Man::ReachLeftArm(const LeftArmRig& arm, Matrix4Array& matrix, const Matrix
         side = side * (1 - sag) + down * sag;
         side = side - reach * side.DotProduct(reach);
         side.Normalize();
+    }
+    if (hang > 0)
+    {
+        side = MagazineGripping::Wrist::Hung(side, reach, LeftOut(matrix), hang);
     }
     const float out = std::sqrt(std::max(upper * upper - along * along, 0.0f));
     const Vector3 elbow = shoulder + reach * along + side * out;

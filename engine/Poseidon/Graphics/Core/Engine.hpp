@@ -1095,6 +1095,20 @@ class Engine : public IGraphicsEngine
     /// into the copy DrawScopeBackground draws outside the circle. The frame
     /// itself is left as it is.
     virtual void CaptureNightBackgroundFromFrame(float /*scale*/) {}
+    /// The weapon round a scope's eyepiece: `PaintScopeBackground` puts the
+    /// blurred copy back as the frame, for the weapon to be drawn over it;
+    /// `CaptureScopeRifle` keeps that and clears the frame for the zoomed pass;
+    /// `DrawScopeEyepiece` then draws it round the zoomed view, which goes in a
+    /// circle of radius `glass` about the centre (what was in the middle of the
+    /// screen in its middle), a dark rim out to `rim` (fractions of the screen
+    /// height). False: not drawn (no such copy this frame).
+    virtual bool PaintScopeBackground() { return false; }
+    virtual void CaptureScopeRifle() {}
+    virtual bool DrawScopeEyepiece(float /*centreX*/, float /*centreY*/, float /*glass*/, float /*rim*/,
+                                   float /*lensWarp*/ = -1, float /*edgeBlur*/ = 0)
+    {
+        return false;
+    }
     /// A cockpit screen's picture (the OH-58's gunner screen): the frame drawn
     /// so far (the gunner's sight) kept as a texture and the frame cleared; the
     /// faces textured `screen` draw it instead of their own texture this frame.

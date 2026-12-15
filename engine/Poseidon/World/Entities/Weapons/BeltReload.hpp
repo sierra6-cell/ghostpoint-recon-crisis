@@ -32,7 +32,8 @@ constexpr float Ahead = 0.07f, Down = 0.15f, Muzzle = 12 * 3.14159265f / 180; //
 // The right hand at the handle, drawing, back, pushing, forward, at the grip.
 constexpr float Handle = 0.42f, Draw = 0.50f, Drawn = 0.78f, Push = 0.86f, Forward = 1.10f, Grip = 1.55f;
 
-// The left hand: `box` on the old box, `off` it away, `vest` there, `out` with the
+// The left hand, once the right one is back on the grip and has settled there
+//: `box` on the old box, `off` it away, `vest` there, `out` with the
 // new one, `under` the gun, `in` it on, `rest` back where it holds the gun.
 struct Times
 {
@@ -46,11 +47,12 @@ struct Times
     float again, linked;     // on the two belts, they one
     float rest;
 };
-constexpr Times Open = {1.65f, 2.20f, 0, 0, 2.75f, 3.05f, 3.50f, 4.05f, 4.50f, 5.15f,
-                        5.65f, 5.90f, 6.30f, 6.85f, 7.30f, 7.65f, 0, 0, 8.20f};
+constexpr float Start = Grip + 0.15f;
+constexpr Times Open = {2.15f, 2.70f, 0, 0, 3.25f, 3.55f, 4.00f, 4.75f, 5.20f, 6.05f,
+                        6.55f, 6.80f, 7.20f, 7.75f, 8.20f, 8.55f, 0, 0, 9.10f};
 constexpr Times Quick = {0, 0, 0.50f, 0.65f, 1.00f, 1.30f, 1.75f, 0, 0, 1.95f,
                          2.50f, 2.75f, 0, 0, 0, 0, 3.20f, 3.40f, 3.95f};
-constexpr float Vest = 4.95f; // (the open one's: at the vest after the sweep)
+constexpr float Vest = 5.85f; // (the open one's: at the vest after the sweep)
 
 inline const Times& Of(bool open)
 {
@@ -187,15 +189,16 @@ inline Matrix4 LeftHand(const Place& at, bool open, const Matrix4& rest, const M
     const auto flat = [&](const Vector3& spot)
     { return Pose(rest, wrist, spot, at.To(-0.35f, -0.1f, 0.9f), at.To(0, -1, 0), 0.135f, 0.028f); };
     const Matrix4 box = OnBox(at, rest, wrist);
-    const Vector3 none(0, 0, 0);
+    // to the vest and back, ahead round his side: the elbow stays down and out
+    const Vector3 round = at.To(-0.12f, -0.08f, 0), roundTray = at.To(-0.28f, -0.18f, 0.03f);
     // the box's part, the same in both
     const auto boxes = [&](const Matrix4& before, float from, const Matrix4& after, float to, const Vector3& over)
     {
         return t < k.box     ? way(from, k.box, before, box, over)
                : t < k.off   ? Moved(box, away * Smooth(k.box + 0.05f, k.off, t))
-               : t < k.gone  ? way(k.off, k.gone, Moved(box, away), vest, none)
+               : t < k.gone  ? way(k.off, k.gone, Moved(box, away), vest, round)
                : t < k.out   ? vest
-               : t < k.under ? way(k.out, k.under, vest, Moved(box, away), none)
+               : t < k.under ? way(k.out, k.under, vest, Moved(box, away), round)
                : t < k.in    ? Moved(box, away * (1 - Smooth(k.under, k.in, t)))
                              : way(k.in, to, box, after, over);
     };
@@ -213,7 +216,7 @@ inline Matrix4 LeftHand(const Place& at, bool open, const Matrix4& rest, const M
     const Vector3 tray = at.round[1] + at.To(0.01f, 0.012f, 0.005f), clear = left * (Swept - 0.01f);
     if (t < k.cover)
     {
-        return way(Grip - 0.35f, k.cover, rest, cover(0), left * 0.04f + up * 0.02f);
+        return way(Start, k.cover, rest, cover(0), left * 0.04f + up * 0.02f);
     }
     if (t < k.opened)
     {
@@ -221,9 +224,9 @@ inline Matrix4 LeftHand(const Place& at, bool open, const Matrix4& rest, const M
     }
     if (t >= k.gone && t < k.out)
     {
-        return t < k.sweep   ? way(k.gone, k.sweep, vest, flat(tray), left * 0.06f + up * 0.05f)
+        return t < k.sweep   ? way(k.gone, k.sweep, vest, flat(tray), roundTray)
                : t < k.swept ? flat(tray + clear * Smooth(k.sweep, k.swept, t))
-                             : way(k.swept, Vest, flat(tray + clear), vest, none);
+                             : way(k.swept, Vest, flat(tray + clear), vest, roundTray);
     }
     const auto belt = [&](float u)
     {
