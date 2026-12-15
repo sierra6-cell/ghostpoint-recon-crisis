@@ -621,7 +621,7 @@ void PutUpFlare(EntityAI* owner, Vector3Par from, Vector3Par over)
     GLOB_WORLD->AddFastVehicle(shot);
     if (GSoundScene)
     {
-        GSoundScene->OpenAndPlayOnce("weapons\M16GrenadeLaunch", from, VZero, 1.0f, 1.0f);
+        GSoundScene->OpenAndPlayOnce("weapons\\M16GrenadeLaunch", from, VZero, 0.1f, 1.0f);
     }
 }
 

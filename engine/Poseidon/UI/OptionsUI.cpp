@@ -80,22 +80,22 @@ extern bool AutoTest; // Synced from AppConfig in appConfig.cpp (global)
 namespace Poseidon
 {
 
-void FormatCurrency(char* buffer, float res)
+void FormatCurrency(char* buffer, size_t size, float res)
 {
     if (res <= 0)
     {
-        snprintf(buffer, sizeof(buffer), "%s", (const char*)LocalizeString(IDS_CURRENCY_NONE));
+        snprintf(buffer, size, "%s", (const char*)LocalizeString(IDS_CURRENCY_NONE));
     }
     else
     {
         if (res >= 9.9e9)
         {
-            snprintf(buffer, sizeof(buffer), "%s", (const char*)LocalizeString(IDS_CURRENCY_LOT));
+            snprintf(buffer, size, "%s", (const char*)LocalizeString(IDS_CURRENCY_LOT));
         }
         else
         {
             char temp[128];
-            snprintf(buffer, sizeof(buffer), "%.0f", res);
+            snprintf(buffer, size, "%.0f", res);
             int digits = strlen(buffer);
             int i = 0;
             int j = 0;
@@ -113,7 +113,7 @@ void FormatCurrency(char* buffer, float res)
             temp[i++] = buffer[j++];
             digits--;
             temp[i++] = 0;
-            snprintf(buffer, sizeof(buffer), (const char*)LocalizeString(IDS_CURRENCY_FORMAT), temp);
+            snprintf(buffer, size, (const char*)LocalizeString(IDS_CURRENCY_FORMAT), temp);
         }
     }
 }
