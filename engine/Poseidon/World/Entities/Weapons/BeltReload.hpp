@@ -33,7 +33,7 @@ constexpr float Ahead = 0.07f, Down = 0.15f, Muzzle = 12 * 3.14159265f / 180; //
 constexpr float Handle = 0.42f, Draw = 0.50f, Drawn = 0.78f, Push = 0.86f, Forward = 1.10f, Grip = 1.55f;
 
 // The left hand, once the right one is back on the grip and has settled there
-// (Yev 12-15): `box` on the old box, `off` it away, `vest` there, `out` with the
+//: `box` on the old box, `off` it away, `vest` there, `out` with the
 // new one, `under` the gun, `in` it on, `rest` back where it holds the gun.
 struct Times
 {
@@ -189,7 +189,7 @@ inline Matrix4 LeftHand(const Place& at, bool open, const Matrix4& rest, const M
     const auto flat = [&](const Vector3& spot)
     { return Pose(rest, wrist, spot, at.To(-0.35f, -0.1f, 0.9f), at.To(0, -1, 0), 0.135f, 0.028f); };
     const Matrix4 box = OnBox(at, rest, wrist);
-    // to the vest and back, ahead round his side: the elbow stays down and out (Yev 12-15)
+    // to the vest and back, ahead round his side: the elbow stays down and out
     const Vector3 round = at.To(-0.12f, -0.08f, 0), roundTray = at.To(-0.28f, -0.18f, 0.03f);
     // the box's part, the same in both
     const auto boxes = [&](const Matrix4& before, float from, const Matrix4& after, float to, const Vector3& over)

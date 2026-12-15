@@ -80,7 +80,7 @@ inline Vector3 Forearm(const Arm& arm, const Vector3& at)
 // Which way off the line from the shoulder to the wrist (`reach`, unit) the elbow
 // goes: `side` as it is, by `weight` hung down and `out` (level, away from his
 // body) instead. An arm reaching straight down has it out; never in or up, where
-// it turned over as the hand crossed his body (Yev 12-15).
+// it turned over as the hand crossed his body.
 inline Vector3 Hung(const Vector3& side, const Vector3& reach, const Vector3& out, float weight)
 {
     const Vector3 down(0, -1.5f * (1 - reach.Y() * reach.Y()), 0);
@@ -432,7 +432,7 @@ inline float Weight(const Vector3& wrist, const Vector3& back)
 
 // A belt-fed gun with its box on the left, where the rifles' animations have the
 // left wrist (the M240's): the hand further right and lower, under the receiver,
-// so that less of it is in the box (Yev 12-15). In the model's axes.
+// so that less of it is in the box. In the model's axes.
 namespace BeltFront
 {
 constexpr float Right = 0.035f, Down = 0.025f;
