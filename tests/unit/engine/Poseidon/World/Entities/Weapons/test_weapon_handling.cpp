@@ -467,3 +467,30 @@ TEST_CASE("Rounds fired from under the sights meet the line of sight at the zero
     CHECK(std::fabs(p[1]) < 0.02f); // on the line at the zero, within 2 cm
     CHECK(heightAt100 > 0);         // above it on the way (crossed it near the muzzle)
 }
+
+TEST_CASE("A gun on a swaying aim stays on it, whatever its weight", "[weapons][handling]")
+{
+    // standing still, the breathing sway alone, frames of uneven length: the gun
+    // used to drop off the aim and snap back onto it
+    for (const HandlingClass handling : {HandlingClass::Rifle, HandlingClass::RifleAttached, HandlingClass::LightLauncher,
+                                         HandlingClass::MachineGun, HandlingClass::Launcher})
+    {
+        for (const int fps : {40, 60, 90, 144})
+        {
+            float pos = 0, speed = 0, aimSpeed = 0, last = 0, phase = 0, most = 0;
+            for (int i = 0; i < fps * 20; i++)
+            {
+                const float dt = (1 + 0.2f * std::sin(i * 2.3f)) / fps;
+                phase = std::fmod(phase + dt / 4.5f, 1.0f);
+                const float aim = BreathingSway(handling, Stance::Standing, false, false, 0, phase).elevation;
+                aimSpeed += ((aim - last) / dt - aimSpeed) * std::min(dt * 20, 1.0f);
+                last = aim;
+                StepFollow(pos, speed, aim, aimSpeed, Follow(handling), dt);
+                if (i > 2 * fps) // (the heaviest takes over a second to catch it first)
+                    most = std::max(most, std::fabs(aim - pos));
+            }
+            INFO(HandlingClassName(handling) << " at " << fps);
+            CHECK(most < 1e-5f);
+        }
+    }
+}

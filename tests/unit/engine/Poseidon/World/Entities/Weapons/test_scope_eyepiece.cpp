@@ -113,3 +113,26 @@ TEST_CASE("the gun before the eye holds still far out in the world", "[weapons][
     CHECK(ScopeEyepiece::ViewCorrection(Matrix4(MIdentity), Vector3(0, 1, 0), Vector3(0, 0, 0),
                                         Vector3(5, 5, 5), Vector3(0, 0, 0)).Size() == 0);
 }
+
+TEST_CASE("the scope does not shake with the mouse's uneven steps", "[weapons][scope]")
+{
+    // a steady turn, the mouse's step each frame half as much again or half
+    auto shake = [](bool smoothed)
+    {
+        const float dt = 1 / 60.0f;
+        float lag = 0, rate = 0, last = 0, most = 0;
+        for (int i = 0; i < 240; i++)
+        {
+            const float turned = 0.6f * dt * (i % 2 ? 1.5f : 0.5f);
+            rate = ScopeEyepiece::TurnRate(rate, turned, dt);
+            lag = ScopeEyepiece::Lag(lag, smoothed ? rate : turned / dt, dt);
+            if (i > 120)
+                most = std::max(most, std::abs(lag - last));
+            last = lag;
+        }
+        CHECK(std::abs(lag + 0.012f) < 0.001f);
+        return most;
+    };
+    CHECK(shake(true) < 0.2f * shake(false));
+    CHECK(shake(true) < 0.0002f); // (a fifth of a pixel of 1080)
+}

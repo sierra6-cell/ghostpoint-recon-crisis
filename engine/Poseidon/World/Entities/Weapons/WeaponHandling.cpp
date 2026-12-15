@@ -505,6 +505,17 @@ void StepFollow(float& pos, float& speed, float target, float targetSpeed, const
         float aim = target - targetSpeed * dt * (steps - 1 - i);
         float error = aim - pos;
         float absError = std::fabs(error);
+        // On the aim, and the aim moving no harder than the gun can: it stays on
+        // it. (Easing in as below it fell behind a slowly swaying aim, caught up,
+        // stopped on it and fell behind again, over and over: the heavier guns
+        // and all with a magnified scope shook, standing still.)
+        const float needed = error / dt;
+        if (std::fabs(needed) <= limits.maxSpeed && std::fabs(needed - speed) <= limits.accel * dt)
+        {
+            pos = aim;
+            speed = needed;
+            continue;
+        }
         // Full acceleration far from the aim, less (down to MinRampAccel of it)
         // as the gun closes in, so it eases onto the aim rather than arriving hard.
         float accel = limits.accel;
