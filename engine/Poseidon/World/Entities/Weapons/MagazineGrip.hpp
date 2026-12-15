@@ -135,7 +135,7 @@ inline Matrix4 Eased(const Matrix4& hand, const Vector3& wrist, const Arm& arm, 
 // catch, has struck it, and goes back to the rifle.
 namespace BoltCatch
 {
-constexpr float Beside = 0.30f, Slap = 0.39f, Time = 0.52f;
+constexpr float Beside = 0.30f, Slap = 0.39f, Time = 0.46f;
 constexpr float Clear = 0.045f; // metres off the receiver on his way to it
 // the knuckles of the half closed hand strike it
 constexpr float KnucklesAlong = 0.125f, KnucklesThick = 0.055f;
@@ -221,7 +221,7 @@ inline Matrix4 Slap(const Matrix4& hold, const Vector3& wrist, const Vector3& up
 // it go, is off, and has the pistol grip again.
 namespace BoltHandle
 {
-constexpr float Grab = 0.32f, Pull = 0.38f, Back = 0.52f, Release = 0.56f, Time = 0.92f;
+constexpr float Grab = 0.32f, Pull = 0.38f, Back = 0.52f, Release = 0.56f, Time = 0.80f;
 constexpr float Sound = 0.40f;   // (the pull's; the bolt goes home in it at the release)
 constexpr float Home = 0.04f;    // the bolt forward again, after the release
 constexpr float Travel = 0.09f;  // metres it comes back
@@ -235,6 +235,21 @@ inline float Pulled(float since)
 {
     return since < Release ? Travel * BoltCatch::Smooth(Pull, Back, since)
                            : Travel * std::clamp(1 - (since - Release) / Home, 0.0f, 1.0f);
+}
+
+// How far back it goes by itself with each shot, where it is a part of the bolt
+// carrier: `sinceShot` seconds after it (below 0: none), `interval` seconds from
+// one shot to the next. Back at once and forward again, home before the next.
+constexpr float ShotBack = 0.018f, ShotHeld = 0.034f; // all the way back, from and until
+constexpr float ShotLeast = 0.055f, ShotMost = 0.085f; // the whole of it
+inline float Cycled(float sinceShot, float interval)
+{
+    const float whole = std::clamp(interval * 0.85f, ShotLeast, ShotMost);
+    if (sinceShot <= 0 || sinceShot >= whole)
+    {
+        return 0;
+    }
+    return Travel * std::min({1.0f, sinceShot / ShotBack, (whole - sinceShot) / (whole - ShotHeld)});
 }
 
 // The right hand, in the weapon model's frame, from `rest` (as it has the pistol
@@ -286,7 +301,7 @@ constexpr float Cant = 0.30f, Canted = 0.30f;
 // optic before it goes to the weapon.
 namespace Round
 {
-constexpr float Grab = 0.55f, Pull = 0.60f, Back = 0.74f, Release = 0.78f, Time = 1.25f;
+constexpr float Grab = 0.55f, Pull = 0.60f, Back = 0.74f, Release = 0.78f, Time = 1.12f;
 constexpr float Sound = 0.62f;
 constexpr float Cant = 1.309f, Canted = 0.36f;
 constexpr float Along = 0.120f, Thick = 0.045f;

@@ -427,7 +427,7 @@ bool Man::BoltHeldBack(int slot) const
            s._muzzle == weapon->_muzzles[0] && (!s._magazine || s._magazine->_ammo <= 0);
 }
 
-float Man::StrikeBoltCatch(float deltaT, float speed)
+float Man::StrikeBoltCatch(float deltaT, float speed, const ReloadPace::Pace& pace)
 {
     using namespace MagazineGripping;
     const bool flip = _gestureAction == GestureMagFlip;
@@ -454,7 +454,7 @@ float Man::StrikeBoltCatch(float deltaT, float speed)
     const float in = rack   ? (flip ? MagFlip::Home : at.back)
                      : flip ? (weapon->DoubleMagazineMove().turns ? MagFlip::TurnIn : MagFlip::In)
                             : at.in;
-    const float until = (in - _gestureTime) / speed;
+    const float until = ReloadPace::Between(pace, speed, _gestureTime, in);
     if (until >= deltaT)
     {
         return deltaT;
@@ -471,7 +471,7 @@ float Man::StrikeBoltCatch(float deltaT, float speed)
     if (rack)
     {
         // (the left hand goes on back to the rifle; only the end of it waits)
-        return std::min(deltaT, std::max((BoltHandle::Until - _gestureTime) / speed, 0.0f));
+        return std::min(deltaT, ReloadPace::Between(pace, speed, _gestureTime, BoltHandle::Until));
     }
     _gestureTime = std::max(_gestureTime, in);
     return std::max(left, 0.0f);
@@ -718,6 +718,157 @@ float Man::BoltHandlePulled(const WeaponType* weapon) const
                                    : MagazineGripping::BoltHandle::Pulled(_boltCatchTime);
 }
 
+float Man::BoltHandleCycled(const WeaponType* weapon, float sinceShot) const
+{
+    if (sinceShot < 0 || sinceShot >= MagazineGripping::BoltHandle::ShotMost || !weapon->HandleReciprocates())
+    {
+        return 0;
+    }
+    float interval = 0.1f;
+    for (int i = 0; i < NMagazineSlots(); i++)
+    {
+        const MagazineSlot& slot = GetMagazineSlot(i);
+        if (slot._weapon != weapon || slot._muzzle != weapon->_muzzles[0])
+        {
+            continue;
+        }
+        if (slot._magazine && slot._magazine->_uncycled)
+        {
+            return 0; // (too little gas to move it)
+        }
+        if (const WeaponModeType* mode = GetWeaponMode(i))
+        {
+            interval = std::min(interval, mode->_reloadTime);
+        }
+    }
+    return MagazineGripping::BoltHandle::Cycled(sinceShot, interval);
+}
+
+bool Man::ReloadInParts(int weapon) const
+{
+    if (weapon < 0 || weapon != _currentWeapon || weapon >= NMagazineSlots())
+    {
+        return false;
+    }
+    const MagazineSlot& slot = GetMagazineSlot(weapon);
+    if (!slot._weapon || !slot._muzzle || slot._muzzle->_magInSound.name.GetLength() == 0 ||
+        slot._weapon->LoadSequence())
+    {
+        return false;
+    }
+    // (a double magazine turned over: the time it is given can outlast the gesture a little)
+    return _gestureAction == GestureMagFlip ||
+           (_gestureAction < 0 && _doubleMagFlipped && slot._magazine && slot._magazine->_reloadMagazine > 0 &&
+            slot._magazine->_reloadMagazine < 0.5f) ||
+           ((_gestureAction == ManActReloadMagazine || _gestureAction == GestureHandGunReload) && _gestureContext &&
+            _gestureContext->function == MFReload);
+}
+
+ReloadPace::Pace Man::GesturePace() const
+{
+    using namespace ReloadPace;
+    if (!_gestureContext || _gestureContext->function != MFReload || _currentWeapon < 0 ||
+        _currentWeapon >= NMagazineSlots())
+    {
+        return {};
+    }
+    const int stance = std::clamp(_gestureStance, 0, 2);
+    const WeaponType* weapon = GetMagazineSlot(_currentWeapon)._weapon;
+    if (_gestureAction == GestureHandGunReload)
+    {
+        const PistolReload::Times& at = PistolReload::Of[stance];
+        return {at.slide, at.back, PistolHome, PistolRest};
+    }
+    // (a rocket's or a missile's is longer than his own animation: as it is)
+    if (_gestureAction != ManActReloadMagazine || !weapon || weapon->LoadSequence() || BeltWeapon() || BoltReloading())
+    {
+        return {};
+    }
+    if (LauncherHandled())
+    {
+        const LauncherReload::Times& at = LauncherReload::Of[stance];
+        return {at.shut, at.done, LauncherHome, Rest};
+    }
+    const MagReload::Times& at = MagReload::Of[stance];
+    return {at.in, at.back, Home[stance], Rest};
+}
+
+float Man::GestureLeft(const GestureInfo& gesture) const
+{
+    const float speed = gesture.Speed(_gestureStance);
+    if (speed <= 0)
+    {
+        return 1;
+    }
+    if (BoltReloading())
+    {
+        return (1 - _gestureTime) * BoltAction::ReloadTime;
+    }
+    const ReloadPace::Pace pace = GesturePace();
+    float left = ReloadPace::Between(pace, speed, _gestureTime, 1);
+    // (the bolt still to be racked by its handle: the end waits for it)
+    if (_gestureAction == ManActReloadMagazine && _boltCatchTime >= 0 && _currentWeapon >= 0 &&
+        _currentWeapon < NMagazineSlots())
+    {
+        const WeaponType* weapon = GetMagazineSlot(_currentWeapon)._weapon;
+        if (weapon && weapon->_hasBoltHandle && !weapon->_boltHandleOver)
+        {
+            const float back = MagReload::Of[std::clamp(_gestureStance, 0, 2)].back;
+            left = std::max(left, ReloadPace::Between(pace, speed, _gestureTime, back) +
+                                      MagazineGripping::BoltHandle::Time - _boltCatchTime);
+        }
+    }
+    return left;
+}
+
+void Man::SimulateMagazineSounds(float was, float speed)
+{
+    if (!ReloadInParts(_currentWeapon) || _gestureAction < 0)
+    {
+        return;
+    }
+    const MagazineSlot& slot = GetMagazineSlot(_currentWeapon);
+    const MuzzleType* muzzle = slot._muzzle;
+    const int stance = std::clamp(_gestureStance, 0, 2);
+    // (how far into each recording the click is that goes with the movement, seconds)
+    constexpr float OutClick = 0.08f, InClick = 0.24f;
+    const auto at = [&](float when, float click, const SoundPars& sound)
+    {
+        const float start = std::max(when - click * speed, 0.001f);
+        if (was < start && _gestureTime >= start)
+        {
+            PlayBoltSound(sound);
+        }
+    };
+    if (_gestureAction == GestureMagFlip)
+    {
+        at(MagFlip::Reach, 0, muzzle->_magOutSound);
+        at(slot._weapon->DoubleMagazineMove().turns ? MagFlip::TurnIn : MagFlip::In, InClick, muzzle->_magInSound);
+    }
+    else if (_gestureAction == GestureHandGunReload)
+    {
+        const PistolReload::Times& when = PistolReload::Of[stance];
+        at(when.out, OutClick, muzzle->_magOutSound);
+        at(when.in, InClick, muzzle->_magInSound);
+        if (!slot._magazine || slot._magazine->_ammo <= 0)
+        {
+            at(when.slide, 0.03f, slot._weapon->_boltCatchSound);
+        }
+    }
+    else if (LauncherHandled())
+    {
+        const LauncherReload::Times& when = LauncherReload::Of[stance];
+        at(when.grip, 0, muzzle->_magOutSound);
+        at(when.in, 0.03f, muzzle->_magInSound);
+    }
+    else
+    {
+        const MagReload::Times& when = MagReload::Of[stance];
+        at(when.grab, OutClick, muzzle->_magOutSound);
+        at(when.in, InClick, muzzle->_magInSound);
+    }
+}
+
 float Man::LeftArmShortFront(Matrix4Array& matrix) const
 {
     if (_currentWeapon < 0 || _currentWeapon >= NMagazineSlots() || Type()->_priWeaponIndex < 0)
@@ -819,7 +970,7 @@ void Man::CantWeapon(Matrix4Array& matrix) const
     const float in = !flip ? at.in : weapon->DoubleMagazineMove().turns ? MagFlip::TurnIn : MagFlip::In;
     const OverTop::Times over = OverTop::TimesOf(weapon->_opticFitted);
     const float cant = SmoothStep(0, over.canted, _boltCatchTime) *
-                       (1 - SmoothStep(in, flip ? MagFlip::Home : std::min(at.back, in + 0.14f), _gestureTime));
+                       (1 - SmoothStep(in, flip ? MagFlip::Home : at.back, _gestureTime));
     if (cant <= 0.001f)
     {
         return;
@@ -884,14 +1035,17 @@ void Man::LeftArmReload(Matrix4Array& matrix) const
         return;
     }
     using namespace MagReload;
-    const Times& at = Of[std::clamp(_gestureStance, 0, 2)];
+    const int stance = std::clamp(_gestureStance, 0, 2);
+    const Times& at = Of[stance];
     const float t = _gestureTime;
+    const float letGo = at.in + ReloadPace::LetGo[stance] * (at.back - at.in);
     const bool inGrip = weapon->_leftHandBack > 0;
     const float Straight = inGrip ? GripStraight : MagReload::Straight, Drop = inGrip ? GripDrop : MagReload::Drop;
     const bool old = t < (at.away + at.out) / 2;
     const float weight =
         old ? SmoothStep(at.grab - Lead, at.grab, t) * (1 - SmoothStep(at.grab + Straight, at.grab + Straight + Let, t))
-            : SmoothStep(at.in - Straight - Lead, at.in - Straight, t) * (1 - SmoothStep(at.in, at.in + Let, t));
+            : SmoothStep(at.in - Straight - Lead, at.in - Straight, t) * (1 - SmoothStep(letGo, at.back, t));
+    // (the new one in, the hand goes home from it all the way: GesturePace)
     const float out = old ? SmoothStep(at.grab, at.grab + Straight, t) : 1 - SmoothStep(at.in - Straight, at.in, t);
     // (a double magazine's second one in: from where that is)
     const WeaponType::MagazineHold& hold = weapon->HoldOfMagazine(old && _doubleMagFlipped, LoadedMagazineName(weapon));
@@ -932,9 +1086,7 @@ void Man::RaiseReload(Matrix4Array& matrix, const GestureInfo& gesture, float on
         return;
     }
     using namespace ReloadHeight;
-    const float speed = gesture.Speed(_gestureStance);
-    const float by = SmoothStep(0, Rise, _gestureElapsed) *
-                     SmoothStep(0, Lower, speed > 0 ? (1 - _gestureTime) / speed : 1.0f);
+    const float by = SmoothStep(0, Rise, _gestureElapsed) * SmoothStep(0, Lower, GestureLeft(gesture));
     if (by <= 0.001f)
     {
         return;
@@ -1385,7 +1537,7 @@ void Man::HangReloadElbow(Matrix4Array& matrix) const
     const int stance = std::clamp(_gestureStance, 0, 2);
     const float from = stance == 2 ? MagReload::Of[stance].in - 0.07f : 0.02f;
     const float hang = SmoothStep(from, from + (stance == 2 ? 0.06f : 0.10f), _gestureTime) *
-                       (1 - SmoothStep(0.88f, 0.98f, _gestureTime));
+                       (1 - SmoothStep(std::min(0.88f, MagReload::Of[stance].back), 0.98f, _gestureTime));
     if (hang > 0.001f)
     {
         ReachLeftArm(arm, matrix, Matrix4(matrix[arm.hand]), 1, 0, hang);
@@ -1448,9 +1600,10 @@ bool Man::FlipDoubleMagazine(int slot, int magazine)
     {
         return false;
     }
-    PlayReloadMagazineSound(slot, muzzle);
-    if (slot == _currentWeapon && IsPrimaryWeaponInMove() && _gestureAction < 0 &&
-        StartGesture(GestureMagFlip, 0, nullptr) && held)
+    const bool turned = slot == _currentWeapon && IsPrimaryWeaponInMove() && _gestureAction < 0 &&
+                        StartGesture(GestureMagFlip, 0, nullptr);
+    PlayReloadMagazineSound(slot, muzzle); // (none where it is heard in parts)
+    if (turned && held)
     {
         _boltCatchTime = 0;
         if (Magazine* loaded = GetMagazineSlot(slot)._magazine)

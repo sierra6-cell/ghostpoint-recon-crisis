@@ -493,6 +493,13 @@ void MuzzleType::Init(const ParamEntry& cls, const WeaponType* weapon)
     _soundContinuous = cls >> "soundContinuous";
     GetValue(_reloadSound, cls >> "reloadSound");
     GetValue(_reloadMagazineSound, cls >> "reloadMagazineSound");
+    for (auto [name, pars] : {std::pair{"magOutSound", &_magOutSound}, std::pair{"magInSound", &_magInSound}})
+    {
+        if (const ParamEntry* sound = cls.FindEntry(name))
+        {
+            GetValue(*pars, *sound);
+        }
+    }
     _reloadSoundDuration = _reloadMagazineSoundDuration = 0;
     if (_reloadSound.name.GetLength() > 0 && GSoundsys)
     {
@@ -1965,6 +1972,8 @@ void WeaponType::Init(const char* name)
 
     entry = cls.FindEntry("suppressed");
     _suppressed = entry && static_cast<int>(*entry) != 0;
+    entry = cls.FindEntry("autoFirst");
+    _autoFirst = entry && static_cast<int>(*entry) != 0;
     entry = cls.FindEntry("recoilAutoCoef");
     _recoilAutoCoef = entry ? static_cast<float>(*entry) : 1.0f;
     entry = cls.FindEntry("handheldSwayCoef");

@@ -748,6 +748,10 @@ bool EntityAI::ReloadMagazine(int slotIndex, int iMagazine)
 */
 void EntityAI::PlayReloadMagazineSound(int weapon, const MuzzleType* muzzle)
 {
+    if (ReloadInParts(weapon))
+    {
+        return;
+    }
     // make sound when reloaded
     const SoundPars& pars = muzzle->_reloadMagazineSound;
     if (pars.name.GetLength() > 0)

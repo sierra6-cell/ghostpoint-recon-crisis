@@ -19,7 +19,7 @@ using Foundation::Vector3;
 // back, and until when a reload can go on from it.
 constexpr float Cycle = 1.6f, Eject = 0.68f, Join = 0.69f;
 // A reload's, whatever its gesture's length: these many seconds of it
-constexpr float ReloadTime = 5.0f;
+constexpr float ReloadTime = 4.78f;
 constexpr int Rounds = 5;
 constexpr float FirstRound = 1.75f, RoundTime = 0.37f;
 // When the bolt's own sounds start (Yev 12-14: they came after the movement). Each

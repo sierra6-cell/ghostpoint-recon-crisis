@@ -24,7 +24,7 @@ constexpr float GripUp = 0.13f, GripAhead = 0.24f; // with the magazine in the p
 constexpr float ProneAhead = 0.05f, GripProneAhead = 0.12f; // prone, as far as his left arm reaches the magazine
 constexpr float Muzzle = 0.314f;                   // radians up
 constexpr float Turned = 0.6f;                     // of the way to that from the animation's turn
-constexpr float Rise = 0.35f, Lower = 0.40f;       // seconds, at the reload's ends
+constexpr float Rise = 0.35f, Lower = 0.32f;       // seconds, at the reload's ends
 constexpr float At = 0.16f, Away = 0.40f;          // metres: the left hand goes with the weapon within, not beyond
 
 struct Place

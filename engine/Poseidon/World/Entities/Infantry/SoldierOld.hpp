@@ -6,6 +6,7 @@
 #include <Poseidon/World/Entities/Weapons/BoltAction.hpp>
 #include <Poseidon/World/Entities/Weapons/HandlingMotion.hpp>
 #include <Poseidon/World/Entities/Weapons/LauncherReload.hpp>
+#include <Poseidon/World/Entities/Weapons/ReloadPace.hpp>
 #include <Poseidon/World/Simulation/Animation/Animation.hpp>
 #include <Poseidon/AI/AI.hpp>
 #include <Poseidon/World/Entities/Infantry/Head.hpp>
@@ -351,9 +352,10 @@ struct GestureInfo
 
     float Speed(int stance) const { return stanceSpeed[stance] > 0 ? stanceSpeed[stance] : speed; }
     bool IsValid() const { return anim[0] != nullptr && mask != nullptr && attach >= 0; }
-    // Layer weight at normalised time t: fades in and out.
+    // Layer weight now: fades in and out.
     // (`elapsed`: seconds since it, or the gesture before it, began)
-    float Weight(float t, float elapsed, int stance) const;
+    // (`left`: seconds until it ends)
+    float Weight(float left, float elapsed) const;
 };
 
 // Gestures that are no ManAction's, after those in MovesType's list: made at
@@ -410,6 +412,17 @@ constexpr float Lead = 0.07f, Let = 0.08f, Straight = 0.04f, Drop = 0.09f;
 // one in the pistol grip (the Uzi's): down the length of it before it is clear
 constexpr float GripStraight = 0.07f, GripDrop = 0.16f;
 } // namespace MagReload
+
+// And a pistol's, read off its animations: the old magazine out, the new one in,
+// the slide let go, his hand round the grip again.
+namespace PistolReload
+{
+struct Times
+{
+    float out, in, slide, back;
+};
+constexpr Times Of[3] = {{0.12f, 0.66f, 0.72f, 0.80f}, {0.16f, 0.55f, 0.66f, 0.76f}, {0.18f, 0.60f, 0.72f, 0.82f}};
+} // namespace PistolReload
 
 // The left arm's bones and joints (the model as made), and how the hand is
 // turned as it puts a magazine in, on the gun's bone: for the double magazine's
@@ -1243,7 +1256,7 @@ class Man : public Person
     // its bolt catch; the gesture held while he does (`deltaT` of it used up);
     // and the left hand on its way to it, from where it has the magazine
     bool BoltHeldBack(int slot) const;
-    float StrikeBoltCatch(float deltaT, float speed);
+    float StrikeBoltCatch(float deltaT, float speed, const ReloadPace::Pace& pace);
     // `hand` (the left one's, in the world), its wrist bent no further than
     // a wrist goes, with the arm as `matrix` has it
     Matrix4 EasedHand(const LeftArmRig& arm, const Matrix4Array& matrix, const WeaponType* weapon,
@@ -1252,6 +1265,8 @@ class Man : public Person
     // or racked by its handle with the right hand; how far back that is
     void RightArmRack(Matrix4Array& matrix) const;
     float BoltHandlePulled(const WeaponType* weapon) const;
+    // or by itself, as the weapon fires (`sinceShot` seconds after the last one)
+    float BoltHandleCycled(const WeaponType* weapon, float sinceShot) const;
     void LeftArmCock(Matrix4Array& matrix) const;
     void CantWeapon(Matrix4Array& matrix) const; // (to the left hand, for a handle over the top)
     // (a short weapon: ShortFront; a belt-fed one's box: BeltFront; a foregrip:
@@ -1271,6 +1286,12 @@ class Man : public Person
     void PlayBoltSound(const SoundPars& pars);
     bool HoldsCartridge(int weapon) const override;
     bool BoltHeard(int weapon) const override;
+    bool ReloadInParts(int weapon) const override;
+    // the reload's own pace (ReloadPace) and the seconds left of the gesture; and
+    // its magazine's sounds as it goes on from `was`
+    ReloadPace::Pace GesturePace() const;
+    float GestureLeft(const GestureInfo& gesture) const;
+    void SimulateMagazineSounds(float was, float speed);
     void LeftArmReload(Matrix4Array& matrix) const;
     // The launcher under his rifle (LauncherReload.hpp): the weapon whose launcher
     // he is loading (null: none); his arms and the weapon as he does; its sounds

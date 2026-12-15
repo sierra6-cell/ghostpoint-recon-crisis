@@ -1310,6 +1310,25 @@ bool EntityAI::EmptySlot(const MagazineSlot& slot) const
     return true;
 }
 
+int EntityAI::FirstMode(int slot) const
+{
+    const MagazineSlot& first = GetMagazineSlot(slot);
+    if (!first._weapon || !first._weapon->_autoFirst)
+    {
+        return slot;
+    }
+    for (int i = slot; i < NMagazineSlots() && GetMagazineSlot(i)._muzzle == first._muzzle; i++)
+    {
+        // (the modes are the magazine's)
+        const WeaponModeType* mode = GetWeaponMode(i);
+        if (mode && mode->_autoFire)
+        {
+            return i;
+        }
+    }
+    return slot;
+}
+
 int EntityAI::FirstWeapon() const
 {
     int maxPrimary = MaxPrimaryLevel();
@@ -1337,7 +1356,7 @@ int EntityAI::FirstWeapon() const
         {
             if (slot._weapon->_weaponType & MaskSlotPrimary)
             {
-                return i;
+                return FirstMode(i);
             }
         }
     }
