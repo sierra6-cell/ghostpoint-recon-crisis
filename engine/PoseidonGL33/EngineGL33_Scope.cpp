@@ -3,7 +3,8 @@
 //
 // The frame is rendered twice when aiming through a scope: first the wide
 // view (shorter draw distance), which CaptureScopeBackground shrinks into a
-// small texture, blurs and clears away; then the zoomed view as usual. The
+// small texture, blurs (the nearer the more, by the frame's depth) and clears
+// away; then the zoomed view as usual. The
 // scope overlay is drawn round, and DrawScopeBackground paints the blurred
 // wide view over everything outside the scope's circle.
 
@@ -24,6 +25,12 @@ namespace
 constexpr int ScopeDownscale = 4;
 // Blur passes (horizontal + vertical each) over the small copy.
 constexpr int ScopeBlurPasses = 2;
+// The depth-aware blur's step over that copy, and the near things' over half of it,
+// in texels of a 1080 line frame's copies: about 14 and 34 pixels of it (the
+// Gaussian's sigma) far off and near; the weapon's round the scope, about 9.
+constexpr float FarBlurStep = 1.45f, NearBlurStep = 1.6f, RifleBlurStep = 1.3f;
+// Blurred the most up to this near (m), then less as the distance grows.
+constexpr float NearDistance = 4.0f;
 
 const char* s_vsScopeGLSL = R"(#version 330 core
 out vec2 vUV;
@@ -44,13 +51,51 @@ out vec4 fragColor;
 void main()
 {
     const float w[5] = float[](0.227027, 0.1945946, 0.1216216, 0.054054, 0.016216);
-    vec3 c = texture(image, vUV).rgb * w[0];
+    vec4 c = texture(image, vUV) * w[0];
     for (int i = 1; i < 5; i++)
     {
-        c += texture(image, vUV + step * float(i)).rgb * w[i];
-        c += texture(image, vUV - step * float(i)).rgb * w[i];
+        c += texture(image, vUV + step * float(i)) * w[i];
+        c += texture(image, vUV - step * float(i)) * w[i];
     }
-    fragColor = vec4(c, 1.0);
+    fragColor = c;
+}
+)";
+
+// How near what a small copy's pixel shows is (1: near, blurred the most), into its
+// alpha: from the frame's depth, `near` its near plane (the far one so far off that
+// it makes no odds).
+const char* s_psScopeNearGLSL = R"(#version 330 core
+in vec2 vUV;
+uniform sampler2D image;
+uniform vec2 texel;   // of the depth
+uniform float near;
+uniform float within; // metres
+out vec4 fragColor;
+float Near(vec2 at)
+{
+    float distance = near / max(1.0 - texture(image, at).r, 1e-6);
+    return min(within / distance, 1.0);
+}
+void main()
+{
+    float n = Near(vUV + texel * vec2(-1.0, -1.0)) + Near(vUV + texel * vec2(1.0, -1.0)) +
+              Near(vUV + texel * vec2(-1.0, 1.0)) + Near(vUV + texel * vec2(1.0, 1.0));
+    fragColor = vec4(0.0, 0.0, 0.0, 0.25 * n);
+}
+)";
+
+// The scope's shadow in binoculars: dark where neither eye's disc is.
+const char* s_psEyeShadowGLSL = R"(#version 330 core
+uniform vec2 centre;  // pixels
+uniform float apart;  // pixels, either way
+uniform vec2 radii;   // pixels, across and up
+uniform vec2 dark;    // of the radii: from, by
+out vec4 fragColor;
+void main()
+{
+    vec2 d = gl_FragCoord.xy - centre;
+    float t = min(length((d - vec2(apart, 0.0)) / radii), length((d + vec2(apart, 0.0)) / radii));
+    fragColor = vec4(0.0, 0.0, 0.0, smoothstep(dark.x, dark.y, t));
 }
 )";
 
@@ -59,6 +104,8 @@ void main()
 const char* s_psScopeCompositeGLSL = R"(#version 330 core
 in vec2 vUV;
 uniform sampler2D image;
+uniform sampler2D nearImage; // the same, blurred more
+uniform float byDepth;       // 1: that one where the image's alpha says near
 uniform vec2 centre;     // pixels
 uniform vec2 radii;      // inner, outer, pixels
 out vec4 fragColor;
@@ -67,23 +114,30 @@ void main()
     float d = distance(gl_FragCoord.xy, centre);
     float a = smoothstep(radii.x, radii.y, d);
     float shade = mix(0.35, 1.0, smoothstep(radii.y, radii.y * 1.6, d));
-    fragColor = vec4(texture(image, vUV).rgb * shade, a);
+    vec4 c = texture(image, vUV);
+    c.rgb = mix(c.rgb, texture(nearImage, vUV).rgb, byDepth * c.a);
+    fragColor = vec4(c.rgb * shade, a);
 }
 )";
 
-// The weapon round the scope's eyepiece, a dark rim round the glass.
+// The weapon round the scope's eyepiece, a thin dark edge round the glass, and in the
+// glass the scope's shadow.
 const char* s_psScopeEyepieceGLSL = R"(#version 330 core
 in vec2 vUV;
 uniform sampler2D image;
 uniform vec2 centre; // pixels
-uniform vec2 radii;  // the glass, the rim's outer edge, pixels
+uniform vec2 radii;  // the glass, the dark edge's outer one, pixels
+uniform vec4 lit;    // the disc the eye sees: its centre, dark from and by, pixels
 out vec4 fragColor;
 void main()
 {
     float d = distance(gl_FragCoord.xy, centre);
     float a = smoothstep(radii.x - 1.5, radii.x + 1.5, d);
-    float rim = 1.0 - smoothstep(mix(radii.x, radii.y, 0.6), radii.y, d);
-    fragColor = vec4(mix(texture(image, vUV).rgb, vec3(0.015), rim), a);
+    float rim = 1.0 - smoothstep(radii.x, radii.y, d);
+    vec3 c = mix(texture(image, vUV).rgb, vec3(0.015), rim);
+    float shadow = smoothstep(lit.z, lit.w, distance(gl_FragCoord.xy, lit.xy)) * (1.0 - a);
+    float whole = a + shadow;
+    fragColor = vec4(c * a / max(whole, 1e-4), whole);
 }
 )";
 
@@ -219,6 +273,29 @@ GLuint Build(const char* fsSource, const char* name)
     }
     return program;
 }
+
+// A colour target of this size (made, or made anew when the size changes).
+bool MakeTarget(GLuint& tex, GLuint& fbo, int w, int h)
+{
+    if (!tex)
+    {
+        glGenTextures(1, &tex);
+        glGenFramebuffers(1, &fbo);
+    }
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, tex);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, tex, 0);
+    if (glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE)
+        return true;
+    LOG_ERROR(Graphics, "GL33: scope target {}x{} incomplete", w, h);
+    return false;
+}
 } // namespace
 
 bool EngineGL33::PrepareScopeTargets(int w, int h)
@@ -231,11 +308,15 @@ bool EngineGL33::PrepareScopeTargets(int w, int h)
         _scopeCompositeProgram = Build(s_psScopeCompositeGLSL, "scopeComposite");
         _scopeWarpProgram = Build(s_psScopeWarpGLSL, "scopeWarp"); // optional
         _scopeEyepieceProgram = Build(s_psScopeEyepieceGLSL, "scopeEyepiece"); // optional
+        _scopeNearProgram = Build(s_psScopeNearGLSL, "scopeNear");             // optional
+        _eyeShadowProgram = Build(s_psEyeShadowGLSL, "eyeShadow");             // optional
         if (!_scopeBlurProgram || !_scopeCompositeProgram)
         {
             _scopeUnavailable = true;
             return false;
         }
+        glUseProgram(_scopeCompositeProgram);
+        glUniform1i(glGetUniformLocation(_scopeCompositeProgram, "nearImage"), 1);
         glGenVertexArrays(1, &_scopeVao);
         glGenTextures(2, _scopeTex);
         glGenFramebuffers(2, _scopeFbo);
@@ -266,51 +347,182 @@ bool EngineGL33::PrepareScopeTargets(int w, int h)
     return true;
 }
 
-void EngineGL33::CaptureScopeBackground()
+// The frame so far (resolved, if it is multisampled) made small into `target`: by
+// halves, so that nothing thin flickers in it.
+void EngineGL33::ShrinkFrame(int w, int h, unsigned int target, int sw, int sh)
+{
+    GLuint source = SSAAActive() ? _ssaaFbo : 0;
+    if (SSAAActive() && _msaaSamples > 1)
+    {
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, _ssaaFbo);
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, _ssaaResolveFbo);
+        glBlitFramebuffer(0, 0, w, h, 0, 0, w, h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+        source = _ssaaResolveFbo;
+    }
+    const int hw = std::max(1, w / 2), hh = std::max(1, h / 2);
+    if (hw != _halfW || hh != _halfH)
+    {
+        const bool ready = MakeTarget(_halfTex, _halfFbo, hw, hh);
+        _halfW = ready ? hw : 0;
+        _halfH = ready ? hh : 0;
+    }
+    if (_halfW)
+    {
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, source);
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, _halfFbo);
+        glBlitFramebuffer(0, 0, w, h, 0, 0, hw, hh, GL_COLOR_BUFFER_BIT, GL_LINEAR);
+        source = _halfFbo;
+        w = hw, h = hh;
+    }
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, source);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, target);
+    glBlitFramebuffer(0, 0, w, h, 0, 0, sw, sh, GL_COLOR_BUFFER_BIT, GL_LINEAR);
+}
+
+// The picture in the first of two like targets blurred, across into the other and
+// down back into it, the samples `step` texels apart.
+void EngineGL33::BlurScope(const unsigned int tex[2], const unsigned int fbo[2], int w, int h, float step)
+{
+    Poseidon::render::depthstencil::Disabled(/*hasStencil*/ false);
+    glDisable(GL_BLEND);
+    glDisable(GL_CULL_FACE);
+    glDisable(GL_SCISSOR_TEST);
+    glViewport(0, 0, w, h);
+    glUseProgram(_scopeBlurProgram);
+    const GLint stepLoc = glGetUniformLocation(_scopeBlurProgram, "step");
+    glActiveTexture(GL_TEXTURE0);
+    glBindSampler(0, 0);
+    glBindVertexArray(_scopeVao);
+    for (int i = 0; i < 2; i++)
+    {
+        glBindFramebuffer(GL_FRAMEBUFFER, fbo[1 - i]);
+        glBindTexture(GL_TEXTURE_2D, tex[i]);
+        glUniform2f(stepLoc, i ? 0.0f : step / w, i ? step / h : 0.0f);
+        glDrawArrays(GL_TRIANGLES, 0, 3);
+    }
+}
+
+// The frame's depth so far as a texture (false: it has none to be had, the frame
+// drawn straight to the window).
+bool EngineGL33::CopyScopeDepth(int w, int h)
+{
+    if (!SSAAActive() || !_scopeNearProgram)
+        return false;
+    if (w != _scopeDepthW || h != _scopeDepthH)
+    {
+        if (!_scopeDepthTex)
+        {
+            glGenTextures(1, &_scopeDepthTex);
+            glGenFramebuffers(1, &_scopeDepthFbo);
+        }
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, _scopeDepthTex);
+        // (the frame's own format: a multisampled one is only resolved into the same)
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH24_STENCIL8, w, h, 0, GL_DEPTH_STENCIL, GL_UNSIGNED_INT_24_8, nullptr);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_COMPARE_MODE, GL_NONE);
+        glBindFramebuffer(GL_FRAMEBUFFER, _scopeDepthFbo);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_TEXTURE_2D, _scopeDepthTex, 0);
+        glDrawBuffer(GL_NONE);
+        glReadBuffer(GL_NONE);
+        _scopeDepthW = w;
+        _scopeDepthH = h;
+        if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
+        {
+            LOG_ERROR(Graphics, "GL33: scope depth target {}x{} incomplete; the same blur near and far", w, h);
+            glDeleteProgram(_scopeNearProgram);
+            _scopeNearProgram = 0;
+            return false;
+        }
+    }
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, _ssaaFbo);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, _scopeDepthFbo);
+    glBlitFramebuffer(0, 0, w, h, 0, 0, w, h, GL_DEPTH_BUFFER_BIT, GL_NEAREST);
+    return true;
+}
+
+// The blurred wide view ready to be drawn outside a circle (pixels).
+void EngineGL33::UseScopeComposite(float centreX, float centreY, float inner, float outer)
+{
+    glUseProgram(_scopeCompositeProgram);
+    glUniform2f(glGetUniformLocation(_scopeCompositeProgram, "centre"), centreX, centreY);
+    glUniform2f(glGetUniformLocation(_scopeCompositeProgram, "radii"), inner, outer);
+    glUniform1f(glGetUniformLocation(_scopeCompositeProgram, "byDepth"), _nearTaken ? 1.0f : 0.0f);
+    glActiveTexture(GL_TEXTURE1);
+    glBindTexture(GL_TEXTURE_2D, _nearTaken ? _nearTex[0] : _scopeTex[0]);
+    glBindSampler(1, 0);
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, _scopeTex[0]);
+    glBindSampler(0, 0);
+    glBindVertexArray(_scopeVao);
+}
+
+void EngineGL33::CaptureScopeBackground(float depthNear)
 {
     if (!_glContext)
         return;
     BeginScreenPass(); // flush the wide pass's queues
     _rifleTaken = false;
+    _nearTaken = false;
     int w, h;
     RenderTargetSize(w, h);
     const int sw = std::max(1, w / ScopeDownscale), sh = std::max(1, h / ScopeDownscale);
     if (PrepareScopeTargets(sw, sh))
     {
-        // the frame target, resolved if it is multisampled, shrunk into texture 0
-        GLuint source = SSAAActive() ? _ssaaFbo : 0;
-        if (SSAAActive() && _msaaSamples > 1)
+        if (depthNear <= 0)
         {
-            glBindFramebuffer(GL_READ_FRAMEBUFFER, _ssaaFbo);
-            glBindFramebuffer(GL_DRAW_FRAMEBUFFER, _ssaaResolveFbo);
-            glBlitFramebuffer(0, 0, w, h, 0, 0, w, h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
-            source = _ssaaResolveFbo;
+            // (the goggles': the same at any distance)
+            ShrinkFrame(w, h, _scopeFbo[0], sw, sh);
+            for (int pass = 0; pass < ScopeBlurPasses; pass++)
+                BlurScope(_scopeTex, _scopeFbo, sw, sh, 1);
         }
-        glBindFramebuffer(GL_READ_FRAMEBUFFER, source);
-        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, _scopeFbo[0]);
-        glBlitFramebuffer(0, 0, w, h, 0, 0, sw, sh, GL_COLOR_BUFFER_BIT, GL_LINEAR);
-
-        // blur: 0 -> 1 across, 1 -> 0 down
-        Poseidon::render::depthstencil::Disabled(/*hasStencil*/ false);
-        glDisable(GL_BLEND);
-        glDisable(GL_CULL_FACE);
-        glDisable(GL_SCISSOR_TEST);
-        glViewport(0, 0, sw, sh);
-        glUseProgram(_scopeBlurProgram);
-        const GLint stepLoc = glGetUniformLocation(_scopeBlurProgram, "step");
-        glActiveTexture(GL_TEXTURE0);
-        glBindSampler(0, 0);
-        glBindVertexArray(_scopeVao);
-        for (int pass = 0; pass < ScopeBlurPasses; pass++)
+        else
         {
-            glBindFramebuffer(GL_FRAMEBUFFER, _scopeFbo[1]);
-            glBindTexture(GL_TEXTURE_2D, _scopeTex[0]);
-            glUniform2f(stepLoc, 1.0f / sw, 0.0f);
-            glDrawArrays(GL_TRIANGLES, 0, 3);
-            glBindFramebuffer(GL_FRAMEBUFFER, _scopeFbo[0]);
-            glBindTexture(GL_TEXTURE_2D, _scopeTex[1]);
-            glUniform2f(stepLoc, 0.0f, 1.0f / sh);
-            glDrawArrays(GL_TRIANGLES, 0, 3);
+            const float scale = sh / 270.0f; // (as large on any screen)
+            const bool depth = CopyScopeDepth(w, h);
+            ShrinkFrame(w, h, _scopeFbo[0], sw, sh);
+            if (depth)
+            {
+                // how near into its alpha, blurred along with it: soft edges
+                Poseidon::render::depthstencil::Disabled(/*hasStencil*/ false);
+                glDisable(GL_BLEND);
+                glDisable(GL_CULL_FACE);
+                glDisable(GL_SCISSOR_TEST);
+                glBindFramebuffer(GL_FRAMEBUFFER, _scopeFbo[0]);
+                glViewport(0, 0, sw, sh);
+                glUseProgram(_scopeNearProgram);
+                glUniform2f(glGetUniformLocation(_scopeNearProgram, "texel"), 1.0f / w, 1.0f / h);
+                glUniform1f(glGetUniformLocation(_scopeNearProgram, "near"), depthNear);
+                glUniform1f(glGetUniformLocation(_scopeNearProgram, "within"), NearDistance);
+                glActiveTexture(GL_TEXTURE0);
+                glBindTexture(GL_TEXTURE_2D, _scopeDepthTex);
+                glBindSampler(0, 0);
+                glBindVertexArray(_scopeVao);
+                glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_TRUE);
+                glDrawArrays(GL_TRIANGLES, 0, 3);
+                glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+            }
+            BlurScope(_scopeTex, _scopeFbo, sw, sh, 0.8f * FarBlurStep * scale);
+            BlurScope(_scopeTex, _scopeFbo, sw, sh, 1.2f * FarBlurStep * scale);
+            const int nw = std::max(1, sw / 2), nh = std::max(1, sh / 2);
+            if (depth && (nw != _nearW || nh != _nearH))
+            {
+                const bool ready = MakeTarget(_nearTex[0], _nearFbo[0], nw, nh) && MakeTarget(_nearTex[1], _nearFbo[1], nw, nh);
+                _nearW = ready ? nw : 0;
+                _nearH = ready ? nh : 0;
+            }
+            if (depth && _nearW)
+            {
+                glBindFramebuffer(GL_READ_FRAMEBUFFER, _scopeFbo[0]);
+                glBindFramebuffer(GL_DRAW_FRAMEBUFFER, _nearFbo[0]);
+                glBlitFramebuffer(0, 0, sw, sh, 0, 0, nw, nh, GL_COLOR_BUFFER_BIT, GL_LINEAR);
+                BlurScope(_nearTex, _nearFbo, nw, nh, 0.8f * NearBlurStep * scale);
+                BlurScope(_nearTex, _nearFbo, nw, nh, 1.2f * NearBlurStep * scale);
+                _nearTaken = true;
+            }
         }
     }
 
@@ -336,13 +548,7 @@ bool EngineGL33::PaintScopeBackground()
     glDisable(GL_BLEND);
     glViewport(0, 0, w, h);
     // (the composite's far outside: the picture alone)
-    glUseProgram(_scopeCompositeProgram);
-    glUniform2f(glGetUniformLocation(_scopeCompositeProgram, "centre"), -100.0f, -100.0f);
-    glUniform2f(glGetUniformLocation(_scopeCompositeProgram, "radii"), 1.0f, 2.0f);
-    glActiveTexture(GL_TEXTURE0);
-    glBindTexture(GL_TEXTURE_2D, _scopeTex[0]);
-    glBindSampler(0, 0);
-    glBindVertexArray(_scopeVao);
+    UseScopeComposite(-100.0f, -100.0f, 1.0f, 2.0f);
     glDrawArrays(GL_TRIANGLES, 0, 3);
     _pixelShaderSel = PSNone;
     GL33Bind::Invalidate();
@@ -357,65 +563,19 @@ void EngineGL33::CaptureScopeRifle()
     BeginScreenPass();
     int w, h;
     RenderTargetSize(w, h);
-    const int rw = std::max(1, w / 2), rh = std::max(1, h / 2);
-    if (!_rifleTex[0])
-    {
-        glGenTextures(2, _rifleTex);
-        glGenFramebuffers(2, _rifleFbo);
-    }
+    const int rw = std::max(1, w / ScopeDownscale), rh = std::max(1, h / ScopeDownscale);
     bool ready = true;
     if (rw != _rifleW || rh != _rifleH)
     {
-        for (int i = 0; i < 2; i++)
-        {
-            glActiveTexture(GL_TEXTURE0);
-            glBindTexture(GL_TEXTURE_2D, _rifleTex[i]);
-            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, rw, rh, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-            glBindFramebuffer(GL_FRAMEBUFFER, _rifleFbo[i]);
-            glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, _rifleTex[i], 0);
-            ready = ready && glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
-        }
+        ready = MakeTarget(_rifleTex[0], _rifleFbo[0], rw, rh) && MakeTarget(_rifleTex[1], _rifleFbo[1], rw, rh);
         _rifleW = ready ? rw : 0;
         _rifleH = ready ? rh : 0;
-        if (!ready)
-            LOG_ERROR(Graphics, "GL33: scope rifle target {}x{} incomplete", rw, rh);
     }
     if (ready)
     {
-        GLuint source = SSAAActive() ? _ssaaFbo : 0;
-        if (SSAAActive() && _msaaSamples > 1)
-        {
-            glBindFramebuffer(GL_READ_FRAMEBUFFER, _ssaaFbo);
-            glBindFramebuffer(GL_DRAW_FRAMEBUFFER, _ssaaResolveFbo);
-            glBlitFramebuffer(0, 0, w, h, 0, 0, w, h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
-            source = _ssaaResolveFbo;
-        }
-        glBindFramebuffer(GL_READ_FRAMEBUFFER, source);
-        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, _rifleFbo[0]);
-        glBlitFramebuffer(0, 0, w, h, 0, 0, rw, rh, GL_COLOR_BUFFER_BIT, GL_LINEAR);
-
-        // a little out of focus, so near the eye
-        Poseidon::render::depthstencil::Disabled(/*hasStencil*/ false);
-        glDisable(GL_BLEND);
-        glDisable(GL_CULL_FACE);
-        glDisable(GL_SCISSOR_TEST);
-        glViewport(0, 0, rw, rh);
-        glUseProgram(_scopeBlurProgram);
-        const GLint stepLoc = glGetUniformLocation(_scopeBlurProgram, "step");
-        glActiveTexture(GL_TEXTURE0);
-        glBindSampler(0, 0);
-        glBindVertexArray(_scopeVao);
-        for (int i = 0; i < 2; i++)
-        {
-            glBindFramebuffer(GL_FRAMEBUFFER, _rifleFbo[1 - i]);
-            glBindTexture(GL_TEXTURE_2D, _rifleTex[i]);
-            glUniform2f(stepLoc, i ? 0.0f : 1.0f / rw, i ? 1.0f / rh : 0.0f);
-            glDrawArrays(GL_TRIANGLES, 0, 3);
-        }
+        // out of focus, so near the eye
+        ShrinkFrame(w, h, _rifleFbo[0], rw, rh);
+        BlurScope(_rifleTex, _rifleFbo, rw, rh, RifleBlurStep * rh / 270.0f);
         _rifleTaken = true;
     }
     BindFrameRenderTarget();
@@ -454,7 +614,36 @@ bool EngineGL33::BeginScopeEyepiece(float centreX, float centreY, float glass, f
     return true;
 }
 
-void EngineGL33::DrawScopeEyepiece(float centreX, float centreY, float glass, float rim)
+void EngineGL33::DrawEyeShadow(float centreX, float centreY, float apart, float radiusX, float radiusY, float from,
+                               float to)
+{
+    if (!_glContext || !_eyeShadowProgram)
+        return;
+    BeginScreenPass();
+    FlushQueues();
+    int w, h;
+    RenderTargetSize(w, h);
+    BindFrameRenderTarget();
+    Poseidon::render::depthstencil::Disabled(/*hasStencil*/ false);
+    glDisable(GL_CULL_FACE);
+    glDisable(GL_SCISSOR_TEST);
+    glViewport(0, 0, w, h);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    glUseProgram(_eyeShadowProgram);
+    glUniform2f(glGetUniformLocation(_eyeShadowProgram, "centre"), centreX * h, (1.0f - centreY) * h);
+    glUniform1f(glGetUniformLocation(_eyeShadowProgram, "apart"), apart * h);
+    glUniform2f(glGetUniformLocation(_eyeShadowProgram, "radii"), radiusX * h, radiusY * h);
+    glUniform2f(glGetUniformLocation(_eyeShadowProgram, "dark"), from, to);
+    glBindVertexArray(_scopeVao);
+    glDrawArrays(GL_TRIANGLES, 0, 3);
+    _pixelShaderSel = PSNone;
+    GL33Bind::Invalidate();
+    InvalidatePipelineCache();
+}
+
+void EngineGL33::DrawScopeEyepiece(float centreX, float centreY, float glass, float rim,
+                                   const float lit[4])
 {
     if (!_glContext || !_rifleTaken)
         return;
@@ -476,6 +665,8 @@ void EngineGL33::DrawScopeEyepiece(float centreX, float centreY, float glass, fl
     glUseProgram(_scopeEyepieceProgram);
     glUniform2f(glGetUniformLocation(_scopeEyepieceProgram, "centre"), centreX * h, (1.0f - centreY) * h);
     glUniform2f(glGetUniformLocation(_scopeEyepieceProgram, "radii"), glass * h, rim * h);
+    glUniform4f(glGetUniformLocation(_scopeEyepieceProgram, "lit"), lit[0] * h, (1.0f - lit[1]) * h, lit[2] * h,
+                lit[3] * h);
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, _rifleTex[0]);
     glBindSampler(0, 0);
@@ -563,7 +754,7 @@ void EngineGL33::WarpFrame(float centreX, float centreY, float outerRadius, floa
 }
 
 void EngineGL33::ApplySightLens(float centreX, float centreY, float radius, float lensWarp, float edgeBlur,
-                                float tubeNoise, float mono)
+                                float tubeNoise, float mono, bool shifted)
 {
     if (!_glContext || _scopeUnavailable)
         return;
@@ -577,7 +768,13 @@ void EngineGL33::ApplySightLens(float centreX, float centreY, float radius, floa
     glDisable(GL_CULL_FACE);
     glDisable(GL_SCISSOR_TEST);
     _warpMono = mono;
+    if (shifted)
+    {
+        _warpShift[0] = centreX * h - 0.5f * w;
+        _warpShift[1] = (0.5f - centreY) * h;
+    }
     WarpFrame(centreX, centreY, radius, tubeNoise, lensWarp, edgeBlur, w, h, frame);
+    _warpShift[0] = _warpShift[1] = 0;
     _warpMono = 0;
     glBindFramebuffer(GL_FRAMEBUFFER, frame);
     glViewport(0, 0, w, h);
@@ -605,14 +802,8 @@ void EngineGL33::DrawScopeBackground(float centreX, float centreY, float innerRa
     glViewport(0, 0, w, h);
     glEnable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-    glUseProgram(_scopeCompositeProgram);
     // fractions of the screen height -> target pixels (GL's origin is bottom left)
-    glUniform2f(glGetUniformLocation(_scopeCompositeProgram, "centre"), centreX * h, (1.0f - centreY) * h);
-    glUniform2f(glGetUniformLocation(_scopeCompositeProgram, "radii"), innerRadius * h, outerRadius * h);
-    glActiveTexture(GL_TEXTURE0);
-    glBindTexture(GL_TEXTURE_2D, _scopeTex[0]);
-    glBindSampler(0, 0);
-    glBindVertexArray(_scopeVao);
+    UseScopeComposite(centreX * h, (1.0f - centreY) * h, innerRadius * h, outerRadius * h);
     glDrawArrays(GL_TRIANGLES, 0, 3);
 
     _pixelShaderSel = PSNone;

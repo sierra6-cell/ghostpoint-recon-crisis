@@ -6,6 +6,7 @@
 #include <Poseidon/UI/OptionsUI.hpp>
 #include <Poseidon/Input/InputContext.hpp>
 #include <Poseidon/Input/TapHold.hpp>
+#include <Poseidon/World/Entities/Weapons/SightRaise.hpp>
 
 namespace Poseidon
 {
@@ -351,6 +352,8 @@ class World
     CameraType _camTypeMain;
     Foundation::UITime _zoomKeyTime = UITIME_MIN;
     TapHold _zoomKey; // on foot: tapped, the sights; held, the zoom
+    SightRaise _sights; // on foot: his eye to the weapon before the view along its sights
+    const void* _sightsOf = nullptr; // (whose)
     CameraType _camType;
 
     Link<RadioChannel> _channelVehicle;

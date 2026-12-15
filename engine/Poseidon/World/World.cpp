@@ -341,13 +341,14 @@ void World::DrawScopeSurroundings(Object* camInsideVehicle, bool nightVision, bo
     // mod sets scope zooms from it (UnmagnifiedZoom in the gr tool).
     constexpr float WideFov = 0.35f;
     constexpr float WideDrawDistance = 500;
+    constexpr float WideNear = 0.1f;
     Camera& camera = *_scene.GetCamera();
     const float savedObjectsZ = ENGINE_CONFIG.objectsZ;
     _scopeSurroundingsPass = true;
     const float drawDistance = floatMin(_scene.GetFogMaxRange(), WideDrawDistance);
     ENGINE_CONFIG.objectsZ = floatMin(savedObjectsZ, drawDistance);
     _scene.SetFogMaxRangeOverride(drawDistance);
-    camera.SetPerspectiveForView(GEngine, 0.1f, drawDistance, nightVision ? _drawFov : WideFov);
+    camera.SetPerspectiveForView(GEngine, WideNear, drawDistance, nightVision ? _drawFov : WideFov);
     camera.Adjust(GEngine);
     if (nightVision || noGain)
     {
@@ -365,7 +366,7 @@ void World::DrawScopeSurroundings(Object* camInsideVehicle, bool nightVision, bo
     GEngine->FlushQueues();
     _scene.ObjectsDrawn(); // the scope overlay is skipped in this pass (Man::Draw)
     GEngine->FlushQueues();
-    GEngine->CaptureScopeBackground();
+    GEngine->CaptureScopeBackground(nightVision ? 0.0f : WideNear);
     if (!nightVision)
     {
         DrawScopeRifle();
@@ -1924,7 +1925,35 @@ void World::Simulate(float deltaT, bool& enableDraw)
         {
             _camType = CamGunner;
         }
-        if (zoomHeld && (_camType == CamInternal || _camType == CamExternal))
+        // to his sights on foot: his eye part of the way to the weapon first
+        bool raising = false;
+        {
+            Man* onFoot = dynamic_cast<Man*>(FocusOn()->GetVehicle());
+            const bool toSights = _camType == CamGunner;
+            const bool eased = onFoot && onFoot == _sightsOf && onFoot == CameraOn() && !forceOptics && !_cameraExternal &&
+                               !_showMap && !_cameraEffect && (toSights || _camType == CamInternal);
+            _sightsOf = onFoot;
+            raising = !_sights.Update(toSights, eased, noAccDeltaT) && toSights;
+            if (raising)
+            {
+                _camType = CamInternal;
+            }
+            if (onFoot)
+            {
+                onFoot->EaseToSights(_sights.Share());
+            }
+            // (plain sights always unzoomed at first: the field was kept from the
+            // last time he used them, zoomed in if he left them so)
+            const int slot = onFoot ? onFoot->SelectedWeapon() : -1;
+            const MuzzleType* muzzle =
+                slot >= 0 && slot < onFoot->NMagazineSlots() ? onFoot->GetMagazineSlot(slot)._muzzle : nullptr;
+            if (_sights.Entered() && muzzle && muzzle->_opticsZoomMin > WeaponHandling::ScopeZoomMax &&
+                !onFoot->BinocularSelected())
+            {
+                _camFOV[CamGunner] = _camFOVWanted[CamGunner] = muzzle->_opticsZoomMax;
+            }
+        }
+        if (zoomHeld && !raising && (_camType == CamInternal || _camType == CamExternal))
         {
             EntityAI* veh = FocusOn()->GetVehicle();
             PoseidonAssert(veh);
@@ -2679,7 +2708,7 @@ void World::Simulate(float deltaT, bool& enableDraw)
                                                     : nullptr;
                 if (sightMuzzle && sightMuzzle->_opticsZoomMin > WeaponHandling::ScopeZoomMax && !sighting->BinocularSelected())
                 {
-                    _camFOVWanted[_camType] = zoomHeld ? WeaponHandling::IronSightZoomCap : sightMuzzle->_opticsZoomMax;
+                    _camFOVWanted[_camType] = zoomHeld && _sights.MayZoom() ? WeaponHandling::IronSightZoomCap : sightMuzzle->_opticsZoomMax;
                     cameraVehicle->LimitVirtual(_camType, _camHeadingWanted[_camType], _camDiveWanted[_camType],
                                                 _camFOVWanted[_camType]);
                 }

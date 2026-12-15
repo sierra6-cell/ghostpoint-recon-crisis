@@ -689,21 +689,9 @@ void Man::PoseWeapon(const WeaponType* weapon, LODShapeWithShadow* pshape, int p
     }
 }
 
-// Where the weapon is as he aims through its magnified scope: the scope's
-// eyepiece before his eye, moved a little by a shot's kick and left behind by a
-// fast turn. False: no eyepiece to show the picture in (or no such scope).
-bool Man::AimScopeWeapon(const Matrix4& camera)
+// How far the scope (or the binoculars) is left behind as the view turns.
+void Man::FollowScope(const Matrix4& camera)
 {
-    _scopeAimed = false;
-    if (!HasMagnifiedScope() || BinocularSelected() || !GetOpticsModel(this))
-    {
-        return false;
-    }
-    const WeaponType* weapon = GetMagazineSlot(_currentWeapon)._weapon;
-    if (!weapon || !weapon->_model || weapon->_scopeRadius <= 0)
-    {
-        return false;
-    }
     const float dt = Glob.uiTime - _scopeSeenAt;
     if (dt > 0 && dt < 0.25f)
     {
@@ -720,7 +708,26 @@ bool Man::AimScopeWeapon(const Matrix4& camera)
     }
     _scopeSeenAt = Glob.uiTime;
     _scopeSeenDir = camera.Direction();
-    float right = _scopeLag[0], up = _scopeLag[1];
+}
+
+// Where the weapon is as he aims through its magnified scope: the scope's
+// eyepiece before his eye, moved a little by a shot's kick and left behind by a
+// fast turn. False: no eyepiece to show the picture in (or no such scope).
+bool Man::AimScopeWeapon(const Matrix4& camera)
+{
+    _scopeAimed = false;
+    if (!HasMagnifiedScope() || BinocularSelected() || !GetOpticsModel(this))
+    {
+        return false;
+    }
+    const WeaponType* weapon = GetMagazineSlot(_currentWeapon)._weapon;
+    if (!weapon || !weapon->_model || weapon->_scopeRadius <= 0)
+    {
+        return false;
+    }
+    FollowScope(camera);
+    // (and the weapon being worked: the scope pushed off his eye with it)
+    float right = _scopeLag[0] + 0.7f * _handling.At().right, up = _scopeLag[1] + 0.7f * _handling.At().up;
     if (_recoil)
     {
         Matrix4 kick = MIdentity;
@@ -736,11 +743,12 @@ bool Man::AimScopeWeapon(const Matrix4& camera)
     // out that is rounded, _scopeOff what it lost)
     Matrix4 eye = camera;
     eye.SetPosition(VZero);
-    _scopeFrame = ScopeEyepiece::Frame(eye, {weapon->_scopeEyepiece, weapon->_scopeRadius}, weapon->_scopeBack, right, up);
+    _scopeFrame = ScopeEyepiece::Frame(eye, {weapon->_scopeEyepiece, weapon->_scopeRadius}, weapon->_scopeBack, right, up,
+                                        weapon->_scopeRing);
     const Vector3 exact = _scopeFrame.Position();
     _scopeFrame.SetPosition(camera.Position() + exact);
     _scopeOff = exact - (_scopeFrame.Position() - camera.Position());
-    _scopeHalfHeight = ScopeEyepiece::ViewHalfHeight(weapon->_scopeRadius);
+    _scopeHalfHeight = ScopeEyepiece::ViewHalfHeight(weapon->_scopeRadius, weapon->_scopeRing);
     _scopeAimed = true;
     return true;
 }
@@ -1344,6 +1352,47 @@ bool Man::HasMagnifiedScope() const
     return muzzle && muzzle->_opticsModel && muzzle->_opticsZoomMin <= WeaponHandling::ScopeZoomMax;
 }
 
+// The binoculars before his eyes: held by hand, they lag a little as he turns and
+// rise and fall with his breath, what they show and the reticle with them (the
+// reticle's middle is still where they point), their shadow on the side they left.
+void Man::DrawBinoculars(LODShapeWithShadow* picture, PackedColor color, bool preserve4x3)
+{
+    using namespace ScopeEyepiece;
+    constexpr float Breath = 0.004f;
+    // the stock picture's two rounds, of its quarter's width and the screen's height
+    constexpr float Apart = 0.133f, RadiusX = 0.322f, RadiusY = 0.435f, Reach = 0.51f;
+    FollowScope(GScene->GetCamera()->Transform());
+    const float angle = 2 * H_PI * _breathPhase;
+    const float x = _scopeLag[0] + 0.5f * Breath * std::sin(2 * angle), y = _scopeLag[1] + Breath * std::sin(angle);
+    const float w = GEngine->Width(), h = GEngine->Height(), aspect = w / h;
+    const float across = preserve4x3 ? 4.0f / 3 : aspect; // (as Draw2D stretches it)
+    const float lens = std::max(0.62f, (Apart + RadiusX) * across + 0.02f);
+    GEngine->ApplySightLens(0.5f * aspect + x, 0.5f - y, lens, 0.05f, 0.0015f, -1.0f, 0, true);
+    const float right = x * h, down = -y * h;
+    Draw2D(picture, 0, color, preserve4x3, false, 1, right, down);
+    // (black where the picture moved has left the screen's edge)
+    Texture* white = GPreloadedTextures.New(TextureWhite);
+    Draw2DPars pars;
+    pars.mip = GEngine->TextBank()->UseMipmap(white, 0, 0);
+    pars.spec = NoZBuf | IsAlpha | IsAlphaFog | ClampU | ClampV;
+    pars.SetColor(PackedColor(Color(0, 0, 0, 1)));
+    auto black = [&](float x0, float y0, float x1, float y1)
+    {
+        if (x1 > x0 && y1 > y0)
+        {
+            Rect2DAbs rect;
+            rect.x = x0, rect.y = y0, rect.w = x1 - x0, rect.h = y1 - y0;
+            GEngine->Draw2D(pars, rect);
+        }
+    };
+    black(0, 0, 0.5f * w + right - Reach * across * h + 2, h);
+    black(0.5f * w + right + Reach * across * h - 2, 0, w, h);
+    black(0, 0, w, 0.5f * h + down - Reach * h + 2);
+    black(0, 0.5f * h + down + Reach * h - 2, w, h);
+    GEngine->DrawEyeShadow(0.5f * aspect + x * (1 + ShadowShift), 0.5f - y * (1 + ShadowShift), Apart * across,
+                           RadiusX * across, RadiusY, ShadowFrom, ShadowTo);
+}
+
 void Man::Draw(int level, ClipFlags clipFlags, const FrameBase& pos)
 {
     if (level == LOD_INVISIBLE)
@@ -1421,13 +1470,14 @@ void Man::Draw(int level, ClipFlags clipFlags, const FrameBase& pos)
                                            GEngine->GetNightVision() && GWorld->IsNightVisionPictureInPicture();
                     if (isBinocular)
                     {
-                        const float aspect = GEngine->Width() / static_cast<float>(GEngine->Height());
-                        GEngine->ApplySightLens(0.5f * aspect, 0.5f, 0.62f, 0.05f, 0.0015f, -1.0f);
+                        DrawBinoculars(oShape, opticsColor, preserve4x3);
+                        Object::DrawWidescreenPillarbox();
+                        return;
                     }
                     // (an unmagnified sight zoomed in, RMB held: its picture, painted
                     // for the sight's own field, as much larger)
                     float pictureScale = 1;
-                    if (!isBinocular && muzzle->_opticsZoomMin > WeaponHandling::ScopeZoomMax && GWorld->GetOpticsFov() > 0.01f)
+                    if (muzzle->_opticsZoomMin > WeaponHandling::ScopeZoomMax && GWorld->GetOpticsFov() > 0.01f)
                     {
                         pictureScale = std::max(muzzle->_opticsZoomMax / GWorld->GetOpticsFov(), 1.0f);
                     }
@@ -1446,7 +1496,7 @@ void Man::Draw(int level, ClipFlags clipFlags, const FrameBase& pos)
                     const bool inEyepiece =
                         pip && _scopeAimed &&
                         GEngine->BeginScopeEyepiece(0.5f * aspect + _scopeAt[0], 0.5f - _scopeAt[1],
-                                                    ScopeEyepiece::Glass, lensWarp, edgeBlur);
+                                                    weapon->_scopeGlass, lensWarp, edgeBlur);
                     const float down = inEyepiece ? -_scopeAt[1] * GEngine->Height() : 0.0f;
                     const float right = inEyepiece ? _scopeAt[0] * GEngine->Height() : 0.0f;
                     Draw2D(oShape, 0, opticsColor, /*preserveAspect4x3*/ preserve4x3, glowing, pictureScale, right, down);
@@ -1518,8 +1568,15 @@ void Man::Draw(int level, ClipFlags clipFlags, const FrameBase& pos)
                         // circle in the blurred view
                         if (inEyepiece)
                         {
-                            GEngine->DrawScopeEyepiece(0.5f * aspect + _scopeAt[0], 0.5f - _scopeAt[1],
-                                                       ScopeEyepiece::Glass, ScopeEyepiece::Rim);
+                            // (the scope off his eye: its shadow from the side it
+                            // has left, over the reticle too)
+                            using namespace ScopeEyepiece;
+                            const float glass = weapon->_scopeGlass;
+                            const float lit[4] = {0.5f * aspect + _scopeAt[0] * (1 + ShadowShift),
+                                                  0.5f - _scopeAt[1] * (1 + ShadowShift), glass * ShadowFrom,
+                                                  glass * ShadowTo};
+                            GEngine->DrawScopeEyepiece(0.5f * aspect + _scopeAt[0], 0.5f - _scopeAt[1], glass,
+                                                       glass + Edge, lit);
                         }
                         else
                         {
@@ -1528,8 +1585,6 @@ void Man::Draw(int level, ClipFlags clipFlags, const FrameBase& pos)
                                                          edgeBlur);
                         }
                     }
-                    if (isBinocular)
-                        Object::DrawWidescreenPillarbox();
                 }
             }
         }

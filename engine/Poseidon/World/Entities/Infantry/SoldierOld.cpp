@@ -944,7 +944,19 @@ Matrix4 Man::InsideCamera(CameraType camType) const
 
     if (camType == CamGunner)
     {
-        return GetWeaponRelTransform(_currentWeapon);
+        Matrix4 view = GetWeaponRelTransform(_currentWeapon);
+        const HandlingMotion::Push& push = _handling.At();
+        if (!BinocularSelected() && std::fabs(push.right) + std::fabs(push.up) + std::fabs(push.roll) > 1e-5f)
+        {
+            // (as far on the screen whatever the sight's field; the aim stays)
+            Poseidon::AspectSettings aspect;
+            GEngine->GetAspectSettings(aspect);
+            const float height = 2 * GWorld->GetOpticsFov() * aspect.topFOV;
+            const Vector3 aside = view.DirectionAside(), up = view.DirectionUp();
+            view.SetDirectionAndUp(view.Direction() + aside * (push.right * height) + up * (push.up * height),
+                                   up + aside * push.roll);
+        }
+        return view;
     }
 
     int selIndex = Type()->_pilotPoint;
@@ -981,6 +993,23 @@ Matrix4 Man::InsideCamera(CameraType camType) const
     }
     if (camType == CamInternal)
     {
+        // on his way to the sights, part of the way to where his eye will be, most
+        // of it across: never as far forward as to look into the weapon
+        if (_toSights > 0.001f && _currentWeapon >= 0 && _currentWeapon < NMagazineSlots())
+        {
+            constexpr float Part = 0.6f, MostAcross = 0.09f, MostAhead = 0.03f; // (m)
+            const Matrix4 aimed = GetWeaponRelTransform(_currentWeapon);
+            const Vector3 ahead = aimed.Direction().Normalized();
+            const Vector3 way = aimed.Position() - transform.Position();
+            const float forward = way.DotProduct(ahead);
+            Vector3 across = (way - ahead * forward) * Part;
+            if (const float size = across.Size(); size > MostAcross)
+            {
+                across = across * (MostAcross / size);
+            }
+            transform.SetPosition(transform.Position() +
+                                  (across + ahead * std::clamp(forward * Part, -MostAhead, MostAhead)) * _toSights);
+        }
         _viewFrom = transform.Position();
     }
     return transform;
