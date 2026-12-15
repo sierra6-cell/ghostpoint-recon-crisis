@@ -1,13 +1,13 @@
-"""Check (and fix) how forest blocks and trees sit on the ground.
+"""Check how forest blocks and trees sit on the ground.
 
-The game puts every forest block's origin on the ground as it draws it (two flat
-triangles per cell, Landscape::ObjectCreate) and leaves the rest of the block's matrix
-alone: the block's trees stand on the plane its matrix shears it to. Where that plane
-and the ground part, trees float (plane above) or sink (plane below). Trees and bushes
-keep the "up" their matrix gives them, so a tilted one leans.
+How the engine draws a forest block depends on its model (ObjectClasses.cpp, ForestPlain):
+a `_t1` or `_t2` block holds the trees of one of the cell's two ground triangles and
+stands on the plane its matrix slants it to, its origin put on the ground. Any other
+block is bent to the ground tree by tree, and a slant in its matrix comes on top of that.
+Where the result and the ground part, trees float or sink. Trees and bushes keep the "up"
+their matrix gives them, so a tilted one leans; stock islands tilt about a quarter of them.
 
-`check` measures both on an island; `refit_forests` gives every block the slope that
-fits the ground under it best, with the origin where the game puts it.
+It only measures: forest.py sets the blocks right.
 """
 
 from __future__ import annotations
@@ -16,57 +16,40 @@ import math
 from dataclasses import dataclass, field
 
 from .classify import Classifier
+from .forest import CENTRES
 from .wrp import Island, WorldObject
 
 HALF = 25.0  # a forest block is one 50 m cell, its origin in the middle
-TRIANGLE = "trojuhelnik"
-SAMPLES = 9  # per side of a block
+SAMPLES = 11  # per side of a block
 
 
 def grid_ref(x: float, z: float) -> str:
     return f"{int(x // 100):03d}{int(z // 100):03d}"
 
 
-def _samples(o: WorldObject):
-    """Model-space points (px, pz) over a block, and where they land on the map."""
+def block_gap(o: WorldObject, isl: Island, g: float) -> tuple[float, float]:
+    """(most float, most sink) in metres of a block's trees against the ground."""
     m = o.matrix
+    model = o.name.lower()
+    bx, _, bz = CENTRES.get(model, (0.0, 0.0, 0.0))
+    half = 1 if "_t1" in model else -1 if "_t2" in model else 0
+    # the block's origin, from its bounding centre (where the object stands)
+    ox, oz = m[9] - m[0] * bx - m[6] * bz, m[11] - m[2] * bx - m[8] * bz
+    y0 = isl.surface_y(ox, oz, g)
+    hi = lo = 0.0
     for i in range(SAMPLES):
         for j in range(SAMPLES):
             px = -HALF + 2 * HALF * i / (SAMPLES - 1)
             pz = -HALF + 2 * HALF * j / (SAMPLES - 1)
-            yield px, pz, m[0] * px + m[6] * pz + m[9], m[2] * px + m[8] * pz + m[11]
-
-
-def block_gap(o: WorldObject, isl: Island, g: float, slopes: tuple[float, float] | None = None):
-    """(most float, most sink) in metres of a block's plane against the ground, with its
-    origin on the ground as the game puts it. `slopes` = (m1, m7) to try other ones."""
-    m = o.matrix
-    s1, s7 = slopes if slopes else (m[1], m[7])
-    y0 = isl.surface_y(m[9], m[11], g)
-    hi = lo = 0.0
-    for px, pz, wx, wz in _samples(o):
-        d = y0 + s1 * px + s7 * pz - isl.surface_y(wx, wz, g)
-        hi, lo = max(hi, d), min(lo, d)
+            if half * (px + pz) < 0:
+                continue  # the other triangle's trees
+            if half:
+                wx, wz = ox + m[0] * px + m[6] * pz, oz + m[2] * px + m[8] * pz
+                d = y0 + m[1] * px + m[7] * pz - isl.surface_y(wx, wz, g)
+            else:
+                d = m[1] * (px - bx) + m[7] * (pz - bz)
+            hi, lo = max(hi, d), min(lo, d)
     return hi, -lo
-
-
-def best_slopes(o: WorldObject, isl: Island, g: float) -> tuple[float, float]:
-    """The (m1, m7) that fit the ground under a block best (least squares), its origin
-    held on the ground."""
-    m = o.matrix
-    y0 = isl.surface_y(m[9], m[11], g)
-    sxx = szz = sxz = bx = bz = 0.0
-    for px, pz, wx, wz in _samples(o):
-        r = isl.surface_y(wx, wz, g) - y0
-        sxx += px * px
-        szz += pz * pz
-        sxz += px * pz
-        bx += px * r
-        bz += pz * r
-    det = sxx * szz - sxz * sxz
-    if abs(det) < 1e-9:
-        return m[1], m[7]
-    return (bx * szz - bz * sxz) / det, (bz * sxx - bx * sxz) / det
 
 
 def tilt_deg(o: WorldObject) -> float:
@@ -82,8 +65,6 @@ class Spot:
     name: str
     floats: float
     sinks: float
-    after_float: float = 0.0
-    after_sink: float = 0.0
     tilt: float = 0.0
 
 
@@ -102,19 +83,13 @@ class Check:
             return f", {d / 1000:.1f} km from {n}"
 
         out = [f"Forest blocks: {self.blocks}"]
-        for label, key in (("now", lambda s: s.floats), ("after refit", lambda s: s.after_float)):
-            vals = [key(s) for s in self.forest]
-            out.append(f"  trees floating {label}: >{limit} m {sum(v > limit for v in vals)}, >1 m {sum(v > 1 for v in vals)}, "
+        for label, vals in (("floating", [s.floats for s in self.forest]), ("sunk", [s.sinks for s in self.forest])):
+            out.append(f"  trees {label}: >{limit} m {sum(v > limit for v in vals)}, >1 m {sum(v > 1 for v in vals)}, "
                        f">2 m {sum(v > 2 for v in vals)}, most {max(vals, default=0):.1f} m")
-        for label, key in (("now", lambda s: s.sinks), ("after refit", lambda s: s.after_sink)):
-            vals = [key(s) for s in self.forest]
-            out.append(f"  trees sunk {label}: >1 m {sum(v > 1 for v in vals)}, >2 m {sum(v > 2 for v in vals)}, "
-                       f"most {max(vals, default=0):.1f} m")
         out.append(f"Trees and bushes: {self.trees}, leaning more than {tilt_limit} deg: {len(self.tilted)}")
-        out.append(f"Worst floating blocks now (grid ref, model, float/sink now -> after refit):")
+        out.append("Worst floating blocks (grid ref, model, float/sink):")
         for s in sorted(self.forest, key=lambda s: -s.floats)[:top]:
-            out.append(f"  {grid_ref(s.x, s.z)} ({s.x:.0f}, {s.z:.0f}) {s.name}: {s.floats:.1f}/{s.sinks:.1f} m -> "
-                       f"{s.after_float:.1f}/{s.after_sink:.1f} m{near(s)}")
+            out.append(f"  {grid_ref(s.x, s.z)} ({s.x:.0f}, {s.z:.0f}) {s.name}: {s.floats:.1f}/{s.sinks:.1f} m{near(s)}")
         out.append("Most leaning trees/bushes:")
         for s in sorted(self.tilted, key=lambda s: -s.tilt)[:top]:
             out.append(f"  {grid_ref(s.x, s.z)} ({s.x:.0f}, {s.z:.0f}) {s.name}: {s.tilt:.1f} deg{near(s)}")
@@ -124,7 +99,7 @@ class Check:
             if s.floats > limit:
                 k = (int(s.x // 1000), int(s.z // 1000))
                 sq[k] = sq.get(k, 0) + 1
-        out.append("1 km squares with most floating blocks now (grid ref of SW corner: count):")
+        out.append("1 km squares with most floating blocks (grid ref of SW corner: count):")
         out.append("  " + ", ".join(f"{k[0] * 10:03d}{k[1] * 10:03d}: {n}" for k, n in sorted(sq.items(), key=lambda t: -t[1])[:30]))
         return "\n".join(out)
 
@@ -136,29 +111,13 @@ def check(isl: Island, cls: Classifier, g: float, tilt_limit: float = 3.0) -> Ch
         short = o.name.rsplit("\\", 1)[-1]
         if kind == "forest":
             c.blocks += 1
-            f, s = block_gap(o, isl, g)
-            af, as_ = block_gap(o, isl, g, best_slopes(o, isl, g))
-            c.forest.append(Spot(o.x, o.z, short, f, s, af, as_))
+            c.forest.append(Spot(o.x, o.z, short, *block_gap(o, isl, g)))
         elif kind in ("tree", "bush"):
             c.trees += 1
             t = tilt_deg(o)
             if t > tilt_limit:
                 c.tilted.append(Spot(o.x, o.z, short, 0, 0, tilt=t))
     return c
-
-
-def refit_forests(isl: Island, cls: Classifier, g: float) -> int:
-    """Give every forest block the slope of the ground under it as it is now (after all
-    height changes) and its origin on the ground. Returns how many changed noticeably."""
-    changed = 0
-    for o in isl.objects:
-        if cls.kind(o.name) != "forest":
-            continue
-        s1, s7 = best_slopes(o, isl, g)
-        if abs(s1 - o.matrix[1]) > 0.005 or abs(s7 - o.matrix[7]) > 0.005:
-            changed += 1
-        o.matrix[1], o.matrix[7] = s1, s7
-    return changed
 
 
 def upright(isl: Island, cls: Classifier, limit: float = 0.5) -> int:

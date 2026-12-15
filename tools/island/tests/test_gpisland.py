@@ -937,7 +937,7 @@ class InstallTests(unittest.TestCase):
     def test_install(self):
         with tempfile.TemporaryDirectory() as d:
             game, mod, w, cfg = self._folders(d)
-            install.install(str(w), str(cfg), str(mod), "tools", run=self._fake_merge)
+            install.install(str(w), str(cfg), str(mod), "tools", run=self._fake_merge, check_running=lambda: False)
             self.assertEqual((mod / "islands" / "edenxl.wrp").read_bytes(), b"island")
             self.assertEqual(list((game / "Worlds").iterdir()), [])  # the game folder is left alone
             self.assertIn('worldName="\\mod\\islands\\edenxl.wrp"', (mod / "islands" / "EdenXL.cpp").read_text())
@@ -948,7 +948,7 @@ class InstallTests(unittest.TestCase):
             self.assertEqual((mission / "init.sqs").read_text(), "gpCampaign\n")
             # after `gr mod` rewrites the config, a new install merges into the new one
             (mod / "bin" / "config.bin").write_bytes(b"new config")
-            install.install(str(w), str(cfg), str(mod), "tools", run=self._fake_merge)
+            install.install(str(w), str(cfg), str(mod), "tools", run=self._fake_merge, check_running=lambda: False)
             self.assertEqual((mod / "bin" / "config.bin").read_bytes(), b"new config+world edenxl.wrp")
             self.assertEqual((mod / "bin" / "config.bin.before-edenxl").read_bytes(), b"new config")
 
@@ -1184,24 +1184,34 @@ class MilitaryTests(unittest.TestCase):
         self.assertEqual((m[0], m[2], m[6], m[8]), (0.0, 1.0, -1.0, -0.0))
 
 
-def test_vegcheck_finds_and_fixes_forest_gaps_and_leaning_trees():
-    from array import array
+class VegcheckTests(unittest.TestCase):
+    def test_forest_gaps_and_leaning_trees(self):
+        from gpisland import forest, vegcheck
 
-    from gpisland import vegcheck
-    from gpisland.classify import Classifier
-    from gpisland.wrp import Island, WorldObject
+        h = array("f", [2.0 * (i % 4) for i in range(16)])  # ground rising 2 m a cell to the east
+        isl = wrp.Island(4, h, array("H", [0] * 16), [""])
+        flat = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 75.0, 0.0, 75.0]
+        block = wrp.WorldObject(1, forest.T1, list(flat))
+        tree = wrp.WorldObject(2, r"data3d\str_lipa.p3d", [1, 0, 0, 0.1, 1, 0, 0, 0, 1, 20, 0, 20])
+        isl.objects = [block, tree]
+        cls = Classifier()
+        c = vegcheck.check(isl, cls, G)
+        self.assertGreater(max(c.forest[0].floats, c.forest[0].sinks), 0.9)  # a half laid flat on a slope
+        self.assertEqual(len(c.tilted), 1)
+        self.assertEqual(vegcheck.upright(isl, cls), 1)
+        self.assertLess(vegcheck.tilt_deg(tree), 0.01)
+        forest.relay(isl, cls, {}, G)
+        c = vegcheck.check(isl, cls, G)
+        self.assertEqual(c.blocks, 2)
+        self.assertLess(max(max(s.floats, s.sinks) for s in c.forest), 0.01)
 
-    h = array("f", [2.0 * (i % 4) for i in range(16)])  # ground rising 2 m a cell to the east
-    isl = Island(4, h, array("H", [0] * 16), [""])
-    block = WorldObject(1, r"data3d\les ctverec.p3d", [1, 0, 0, 0, 1, 0, 0, 0, 1, 75, 0, 75])
-    tree = WorldObject(2, r"data3d\str_lipa.p3d", [1, 0, 0, 0.1, 1, 0, 0, 0, 1, 20, 0, 20])
-    isl.objects = [block, tree]
-    cls = Classifier()
-    c = vegcheck.check(isl, cls, 50.0)
-    s = c.forest[0]
-    assert s.floats > 0.9 and s.sinks > 0.9
-    assert max(s.after_float, s.after_sink) < 0.01
-    assert len(c.tilted) == 1
-    assert vegcheck.refit_forests(isl, cls, 50.0) == 1
-    assert vegcheck.upright(isl, cls) == 1
-    assert vegcheck.tilt_deg(tree) < 0.01
+    def test_corner_block_must_be_flat(self):
+        from gpisland import forest, vegcheck
+
+        isl = wrp.Island(4, array("f", [2.0 * (i % 4) for i in range(16)]), array("H", [0] * 16), [""])
+        corner = wrp.WorldObject(1, forest.CORNER, [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 75.0, 0.0, 75.0])
+        isl.objects = [corner]
+        self.assertEqual(vegcheck.block_gap(corner, isl, G), (0.0, 0.0))  # the engine bends it to the ground
+        corner.matrix[1] = 0.04  # slanted to that ground as well: the slope counts twice
+        self.assertGreater(vegcheck.block_gap(corner, isl, G)[0], 0.9)
+
