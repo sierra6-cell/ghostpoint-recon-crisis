@@ -848,7 +848,7 @@ void Man::SelectPrimaryWeapon()
         {
             if (GetMagazineSlot(i)._weapon == weapon)
             {
-                SelectWeapon(i);
+                SelectWeapon(FirstMode(i));
                 break;
             }
         }

@@ -662,8 +662,9 @@ void Man::PoseWeapon(const WeaponType* weapon, LODShapeWithShadow* pshape, int p
         weapon->KickBarrel(pshape, pLevel, sinceShot);
         // (its magazine in his hand: being changed, or a double one turned over)
         weapon->ShiftMagazine(pshape, pLevel, MagazineInHand(weapon));
-        // (its bolt handle in his right one)
-        weapon->ShiftBoltHandle(pshape, pLevel, BoltHandlePulled(weapon));
+        // (its bolt handle in his right one, or going with the bolt as it fires)
+        weapon->ShiftBoltHandle(pshape, pLevel,
+                                std::max(BoltHandlePulled(weapon), BoltHandleCycled(weapon, sinceShot)));
         if (weapon->_hasCocking)
         {
             using namespace MagazineGripping;
@@ -2170,13 +2171,11 @@ MovesType::MovesType(const MovesTypeName& name)
     }
 }
 
-float GestureInfo::Weight(float t, float elapsed, int stance) const
+float GestureInfo::Weight(float left, float elapsed) const
 {
-    const float perSecond = Speed(stance);
-    const float duration = perSecond > 0 ? 1 / perSecond : 1;
     const float in = blendIn > 0 ? elapsed / blendIn : 1;
     // (one that goes on into the next stays at full)
-    const float out = blendOut > 0 && next < 0 ? (1 - t) * duration / blendOut : 1;
+    const float out = blendOut > 0 && next < 0 ? left / blendOut : 1;
     return std::clamp(std::min(in, out), 0.0f, 1.0f);
 }
 
@@ -2306,8 +2305,11 @@ void Man::SimulateGesture(float deltaT)
     else
     {
         const float was = _gestureTime;
-        _gestureTime += StrikeBoltCatch(deltaT, speed * faster) * speed * faster;
+        const ReloadPace::Pace pace = GesturePace();
+        const float step = StrikeBoltCatch(deltaT * faster, speed, pace); // (sets the time to the magazine's being in)
+        _gestureTime = ReloadPace::Advance(pace, speed, _gestureTime, step);
         SimulateLaunch(was);
+        SimulateMagazineSounds(was, speed);
     }
     _gestureElapsed += deltaT;
     // the binoculars nearly up: into their own moves, under the end of it
@@ -2399,7 +2401,7 @@ void Man::LayerGesture(Matrix4Array& matrix) const
         PoseBelt(matrix, *gesture);
         return;
     }
-    const float weight = gesture->Weight(_gestureTime, _gestureElapsed, _gestureStance);
+    const float weight = gesture->Weight(GestureLeft(*gesture), _gestureElapsed);
     AnimationRT* anim = gesture->anim[_gestureStance];
     if (weight <= 0.001f || !anim)
     {

@@ -235,6 +235,9 @@ public:
 	SoundPars _sound;
 	SoundPars _reloadSound;
 	SoundPars _reloadMagazineSound;
+	// instead of that one, where the reload is seen (Man::ReloadInParts): the old
+	// magazine out, the new one in (a launcher's barrel opened, its round in)
+	SoundPars _magOutSound, _magInSound;
 	float _reloadSoundDuration;
 	float _reloadMagazineSoundDuration;
 	float _aiDispersionCoefX;
@@ -348,6 +351,7 @@ public:
 	// (and heavier: WeaponHandling::DoubleMagazineSway, DoubleMagazineAccel);
 	// laser=1: an IR laser (PEQ-2), seen only through night vision.
 	bool _suppressed;
+	bool _autoFirst = false; // taken up on full auto (autoFirst=1)
 	float _recoilAutoCoef;
 	// sway and recoil when not resting on its bipod (an attachment's weight or grip)
 	float _handheldSwayCoef = 1, _handheldRecoilCoef = 1;
@@ -419,6 +423,9 @@ public:
 	mutable BeltReload::Place _beltPlace;
 	SoundPars _beltCockSound, _coverOpenSound, _coverShutSound, _beltBoxSound, _beltLinkSound;
 	void FindFeedCover() const;
+	// whether its bolt handle goes with the bolt as it fires (not a belt gun's, nor the
+	// one over the Uzi, whose magazine is in its grip)
+	bool HandleReciprocates() const {return _hasBoltHandle && _leftHandBack <= 0 && !HasFeedCover();}
 	bool HasFeedCover() const {FindFeedCover(); return _hasFeedCover;}
 	bool HasLauncher() const {FindLauncher(); return _hasLauncher;}
 	// a launcher carried collapsed until it is first in his hands (Man::LauncherModel)

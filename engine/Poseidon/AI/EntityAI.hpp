@@ -1180,6 +1180,11 @@ public:
 	virtual bool HoldsCartridge(int weapon) const {return false;}
 	// its bolt, worked by hand, is heard as it moves: no reloadSound of its own
 	virtual bool BoltHeard(int weapon) const {return false;}
+	// whether slot `weapon` is being reloaded with a sound for each thing done, so
+	// without its one reload sound
+	virtual bool ReloadInParts(int weapon) const {return false;}
+	// the slot a weapon is taken up in, `slot` its first: its full auto's (autoFirst)
+	int FirstMode(int slot) const;
 
 	//! Check if weapon is loaded
 	virtual bool GetWeaponLoaded( int weapon ) const;

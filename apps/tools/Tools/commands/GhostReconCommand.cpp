@@ -21994,10 +21994,8 @@ bool WriteBoltReloadSounds(const fs::path& bolt, const fs::path& folder)
     return true;
 }
 
-// The bolt going home when its catch is struck (the M4's and M16's, empty): the
-// last clack of the stock M16's reload (Sound.pbo's weapons\\m16load.wss, from
-// 2.1 s on), alone.
-std::vector<float> BoltHomeSound(const fs::path& cwaDir, const fs::path& work, int& rate)
+// The stock M16's whole reload (Sound.pbo's weapons\\m16load.wss).
+std::vector<float> StockMagazineSound(const fs::path& cwaDir, const fs::path& work, int& rate)
 {
     fs::create_directories(work);
     PboCommand::Extract((cwaDir / "DTA" / "Sound.pbo").string(), work.string(), "m16load.wss");
@@ -22027,17 +22025,26 @@ std::vector<float> BoltHomeSound(const fs::path& cwaDir, const fs::path& work, i
             delete ws;
         }
     }
+    std::vector<float> s;
+    for (const int16_t v : in)
+    {
+        s.push_back(v / 32768.0f);
+    }
+    return s;
+}
+
+// The bolt going home when its catch is struck (the M4's and M16's, empty): the
+// last clack of that one, from 2.1 s on, alone.
+std::vector<float> BoltHomeSound(const fs::path& cwaDir, const fs::path& work, int& rate)
+{
+    const std::vector<float> all = StockMagazineSound(cwaDir, work, rate);
     const size_t from = static_cast<size_t>(2.1f * rate);
-    if (rate <= 0 || from + rate / 10 > in.size())
+    if (rate <= 0 || from + rate / 10 > all.size())
     {
         std::cerr << "  warning: no bolt catch sound (Sound.pbo's m16load.wss)" << std::endl;
         return {};
     }
-    std::vector<float> s;
-    for (size_t i = from; i < in.size(); i++)
-    {
-        s.push_back(in[i] / 32768.0f);
-    }
+    std::vector<float> s(all.begin() + from, all.end());
     const size_t start = static_cast<size_t>(0.002f * rate), end = static_cast<size_t>(0.05f * rate); // (no clicks)
     for (size_t i = 0; i < s.size(); i++)
     {
@@ -22045,6 +22052,44 @@ std::vector<float> BoltHomeSound(const fs::path& cwaDir, const fs::path& work, i
                 std::min(1.0f, static_cast<float>(s.size() - 1 - i) / end);
     }
     return s;
+}
+
+// A magazine drawn out and one put in: the same recording's own, before the bolt
+// (the one at 0.19 to 0.68 s, the other from 1.28 s, its click at 1.52 s).
+bool WriteMagazineSounds(const fs::path& cwaDir, const fs::path& work, const fs::path& folder)
+{
+    int rate = 0;
+    const std::vector<float> all = StockMagazineSound(cwaDir, work, rate);
+    struct Cut
+    {
+        const char* name;
+        float from, to;
+    };
+    for (const Cut& c : {Cut{"mag_out.wav", 0.19f, 0.68f}, Cut{"mag_in.wav", 1.28f, 1.68f}})
+    {
+        const size_t from = static_cast<size_t>(c.from * rate), to = static_cast<size_t>(c.to * rate);
+        if (rate <= 0 || to > all.size())
+        {
+            std::cerr << "  warning: no magazine sounds (Sound.pbo's m16load.wss)" << std::endl;
+            return false;
+        }
+        std::vector<float> s(all.begin() + from, all.begin() + to);
+        const float in = 0.004f * rate, out = 0.06f * rate;
+        for (size_t i = 0; i < s.size(); i++)
+        {
+            s[i] *= std::min({1.0f, i / in, (s.size() - 1 - i) / out});
+        }
+        WriteMonoWav(folder / c.name, rate, s);
+    }
+    return true;
+}
+
+// The two as a weapon class's (the engine's MuzzleType).
+std::string MagazineSounds(const char* out, const char* in, const char* volume, const char* pitch)
+{
+    const auto line = [&](const char* entry, const char* file)
+    { return std::string("\t\t") + entry + "[]={\"\\gr\\s\\" + file + ".wav\"," + volume + "," + pitch + "};\n"; };
+    return line("magOutSound", out) + line("magInSound", in);
 }
 
 bool WriteBoltCatchSound(const fs::path& cwaDir, const fs::path& work, const fs::path& out)
@@ -22124,6 +22169,8 @@ const char* MasterKeyConfig =
     "\tclass GR_MasterKey: Riffle\n\t{\n"
     "\t\tscopeWeapon=0;\n\t\tscopeMagazine=2;\n\t\tdisplayName=\"MasterKey\";\n"
     "\t\tdisplayNameMagazine=\"12 ga 00 buck\";\n\t\tshortNameMagazine=\"12 ga\";\n"
+    // (its shells, pushed into the tube; no magazine comes out)
+    "\t\tmagOutSound[]={\"\",1,1};\n\t\tmagInSound[]={\"\\gr\\s\\belt_link.wav\",0.001,0.8};\n"
     "\t\tmagazines[]={\"GR_MasterKey\"};\n\t\tammo=\"GR_Buckshot\";\n\t\tcount=4;\n\t\tinitSpeed=400;\n"
     "\t\treloadTime=1.1;\n\t\tmagazineReloadTime=6;\n\t\tdispersion=0.004;\n\t\tautoFire=0;\n\t\tburst=1;\n"
     "\t\tmodes[]={\"this\"};\n\t\tsound[]={\"\\gr\\s\\w_dragunov_ss.wav\",1,0.8};\n\t\tsoundContinuous=0;\n"
@@ -26410,6 +26457,7 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
 {
     fs::create_directories(staging / "w");
     fs::create_directories(staging / "s");
+    const bool magazineSounds = WriteMagazineSounds(cwaDir, staging.parent_path() / "stocksounds", staging / "s");
     std::ostringstream cfg;
     cfg << "class CfgWeapons\n{\n";
     for (const auto& b : WeaponBases)
@@ -26429,6 +26477,20 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
             // quadrant sights read
             cfg << "\t\tinitSpeed=76;\n\t\tbulletAirFriction=-0.001;\n";
         }
+        // a reload's sounds, each as it is done (the engine's Man::ReloadInParts):
+        // a rifle's magazine, a machine gun's box, a grenade launcher's barrel and round
+        if (magazineSounds && std::string(b[0]) == "Riffle")
+        {
+            cfg << MagazineSounds("mag_out", "mag_in", "0.0006", "1");
+        }
+        if (magazineSounds && std::string(b[0]) == "MachineGun7_6Manual")
+        {
+            cfg << MagazineSounds("belt_box", "belt_box", "0.001", "1");
+        }
+        if (magazineSounds && std::string(b[0]) == "GrenadeLauncher")
+        {
+            cfg << MagazineSounds("cover_open", "belt_link", "0.001", "1");
+        }
         if (std::string(b[0]) == "AT3Launcher")
         {
             cfg << "\t\tammo=\"GR_MalyutkaAmmo\";\n"; // (the BMP-1's: MCLOS, GuidedMissilesConfig)
@@ -26443,6 +26505,9 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
         << "\t\tmagazineReloadTime=3;\n\t\tdispersion=0.002;\n\t\tautoFire=0;\n\t\tsoundContinuous=0;\n"
         << "\t\toptics=1;\n\t\topticsZoomMin=0.5;\n\t\topticsZoomMax=0.5;\n\t\tmodelOptics=\"\";\n"
         << "\t\trecoil=\"riffleSingle\";\n\t\taiRateOfFire=2;\n\t\taiRateOfFireDistance=50;\n"
+        << (magazineSounds ? MagazineSounds("mag_out", "mag_in", "0.0005", "1.2") +
+                                 "\t\tboltCatchSound[]={\"\\gr\\s\\bolt_catch.wav\",0.0008,1.35};\n"
+                           : std::string())
         << "\t\tuiPicture=\"\";\n\t};\n";
 
     // A weapon's texture names in the mod ("it_": Island Thunder's own versions
@@ -27348,6 +27413,7 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
             if (rpk)
             {
                 cfg << "\t\tloadoutCount=" << RpkMagazines << ";\n";
+                cfg << "\t\tautoFirst=1;\n"; // (a machine gun: taken up on full auto)
             }
             if (plan.velocity > 0)
             {
