@@ -1139,3 +1139,27 @@ class MilitaryTests(unittest.TestCase):
         m = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 5.0, 0.0, 5.0]
         military._turn(m)
         self.assertEqual((m[0], m[2], m[6], m[8]), (0.0, 1.0, -1.0, -0.0))
+
+
+def test_vegcheck_finds_and_fixes_forest_gaps_and_leaning_trees():
+    from array import array
+
+    from gpisland import vegcheck
+    from gpisland.classify import Classifier
+    from gpisland.wrp import Island, WorldObject
+
+    h = array("f", [0.0] * 16)
+    h[1 * 4 + 2] = 4.0  # one grid point raised: the block's ground slopes
+    isl = Island(4, h, array("H", [0] * 16), [""])
+    block = WorldObject(1, r"data3d\les ctverec.p3d", [1, 0, 0, 0, 1, 0, 0, 0, 1, 75, 0, 75])
+    tree = WorldObject(2, r"data3d\str_lipa.p3d", [1, 0, 0, 0.1, 1, 0, 0, 0, 1, 20, 0, 20])
+    isl.objects = [block, tree]
+    cls = Classifier()
+    c = vegcheck.check(isl, cls, 50.0)
+    s = c.forest[0]
+    assert max(s.floats, s.sinks) > 1.0
+    assert max(s.after_float, s.after_sink) < max(s.floats, s.sinks)
+    assert len(c.tilted) == 1
+    assert vegcheck.refit_forests(isl, cls, 50.0) == 1
+    assert vegcheck.upright(isl, cls) == 1
+    assert vegcheck.tilt_deg(tree) < 0.01
