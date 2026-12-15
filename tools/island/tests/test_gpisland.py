@@ -1110,6 +1110,49 @@ class SeaFloorTests(unittest.TestCase):
         self.assertEqual(ground.sea_floor(isl), [])
 
 
+class ForestTests(unittest.TestCase):
+    """Forest blocks as stock islands have them (gpisland/forest.py)."""
+
+    def _island(self, names):
+        from gpisland import forest
+
+        isl = synthetic_island()
+        for i in range(len(isl.heights)):
+            isl.heights[i] = 20.0
+        n = isl.grid
+        isl.heights[4 * n + 5] = 25.0  # the cell (4, 4) falls differently on its two triangles
+        isl.heights[5 * n + 5] = 22.0
+        isl.objects = [wrp.WorldObject(i + 1, m, [1.0, 0.07, 0.0, 0.0, 1.0, 0.0, 0.0, 0.07, 1.0, 226.0, 40.0, 224.0])
+                       for i, m in enumerate(names(forest))]
+        return forest, isl
+
+    def test_each_half_lies_on_its_own_triangle(self):
+        forest, isl = self._island(lambda f: [f.T1, f.T2])
+        self.assertGreater(forest.misfit(isl, G), 1.0)
+        out = forest.relay(isl, Classifier(), {}, G)
+        self.assertEqual((out.pairs, out.halves_added, len(isl.objects)), (2, 0, 2))
+        self.assertAlmostEqual(forest.misfit(isl, G), 0.0, places=6)
+        for o in isl.objects:  # any point of the half's triangle: the block's floor is the ground there
+            b = forest.CENTRES[o.name]
+            for px, pz in ((15.0, 5.0), (20.0, 20.0)) if o.name == forest.T1 else ((-15.0, -5.0), (-20.0, -20.0)):
+                x, y, z = px - b[0], -b[1], pz - b[2]  # a point on the model's floor, about its centre
+                m = o.matrix
+                self.assertAlmostEqual(m[10] + x * m[1] + y * m[4] + z * m[7],
+                                       isl.surface_y(225.0 + px, 225.0 + pz, G), places=3)
+
+    def test_a_half_alone_gets_the_other(self):
+        forest, isl = self._island(lambda f: [f.T2])
+        self.assertEqual(forest.relay(isl, Classifier(), {}, G).halves_added, 1)
+        self.assertEqual(sorted(o.name for o in isl.objects), [forest.T1, forest.T2])
+        forest, isl = self._island(lambda f: [f.T2])  # unless it was taken out by hand
+        self.assertEqual(forest.relay(isl, Classifier(), {}, G, {(4, 4)}).halves_added, 0)
+
+    def test_corner_block_is_flat(self):
+        forest, isl = self._island(lambda f: [f.CORNER])
+        forest.relay(isl, Classifier(), {}, G)
+        self.assertEqual((len(isl.objects), isl.objects[0].matrix[1], isl.objects[0].matrix[7]), (1, 0.0, 0.0))
+
+
 class MilitaryTests(unittest.TestCase):
     def test_stock_ids_repeat(self):
         from gpisland import military
