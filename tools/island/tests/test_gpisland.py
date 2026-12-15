@@ -1148,8 +1148,7 @@ def test_vegcheck_finds_and_fixes_forest_gaps_and_leaning_trees():
     from gpisland.classify import Classifier
     from gpisland.wrp import Island, WorldObject
 
-    h = array("f", [0.0] * 16)
-    h[1 * 4 + 2] = 4.0  # one grid point raised: the block's ground slopes
+    h = array("f", [2.0 * (i % 4) for i in range(16)])  # ground rising 2 m a cell to the east
     isl = Island(4, h, array("H", [0] * 16), [""])
     block = WorldObject(1, r"data3d\les ctverec.p3d", [1, 0, 0, 0, 1, 0, 0, 0, 1, 75, 0, 75])
     tree = WorldObject(2, r"data3d\str_lipa.p3d", [1, 0, 0, 0.1, 1, 0, 0, 0, 1, 20, 0, 20])
@@ -1158,7 +1157,7 @@ def test_vegcheck_finds_and_fixes_forest_gaps_and_leaning_trees():
     c = vegcheck.check(isl, cls, 50.0)
     s = c.forest[0]
     assert max(s.floats, s.sinks) > 1.0
-    assert max(s.after_float, s.after_sink) < max(s.floats, s.sinks)
+    assert max(s.after_float, s.after_sink) < 0.01
     assert len(c.tilted) == 1
     assert vegcheck.refit_forests(isl, cls, 50.0) == 1
     assert vegcheck.upright(isl, cls) == 1
