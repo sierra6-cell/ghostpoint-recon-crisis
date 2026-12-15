@@ -6011,7 +6011,7 @@ struct RemovedWeapon
 };
 const RemovedWeapon RemovedWeapons[] = {
     {"GR_M9", "GR_M92FS"},      {"GR_M9SD", "GR_M92FSSD"},  {"GR_M1911", "GR_M92FS"},  {"GR_HK4", "GR_Makarov"},
-    {"GR_OICW", "GR_M4"},       {"GR_OICWGL", "GR_M16GL"},  {"GR_AN94", "GR_AK74"},    {"GR_AN94GL", "GR_AK74GL"},
+    {"GR_OICW", "GR_M4"},       {"GR_OICWGL", "GR_M16_ig"},  {"GR_AN94", "GR_AK74"},    {"GR_AN94GL", "GR_AK74_ig"},
     {"GR_Groza", "GR_9A91"},    {"GR_Bizon", "GR_AKS74U"},  {"GR_FAL", "GR_M14"},      {"GR_SA25", "GR_Uzi"},
     {"GR_Z84", "GR_Uzi"},       {"GR_VZ58", "GR_AK47"},     {"GR_DP", "GR_PKM"},       {"GR_RP46", "GR_PKM"},
     {"GR_MG3", "GR_M240"},      {"GR_PSG1", "GR_SR25"},     {"GR_L96", "GR_M24"},      {"GR_M98", "GR_M24"},
@@ -6281,7 +6281,7 @@ struct EastSoldier
 const EastSoldier EastSoldiers[] = {
     {"SoldierEB", "Soldier", "ru_rifleman", R"("GR_AK74","Throw","Put")",
      R"("GR_AK74","GR_AK74","GR_AK74","GR_AK74","GR_AK74","GR_AK74","GR_AK74","GR_AK74","HandGrenade","HandGrenade","SmokeShell","SmokeShell")"},
-    {"SoldierEG", "SoldierEB", "ru_grenadier", R"("GR_AK74GL","Throw","Put")",
+    {"SoldierEG", "SoldierEB", "ru_grenadier", R"("GR_AK74_ig","Throw","Put")",
      R"("GR_AK74","GR_AK74","GR_AK74","GR_AK74","GR_AK74","GR_AK74","GrenadeLauncher","GrenadeLauncher","GrenadeLauncher","GrenadeLauncher","GrenadeLauncher","GrenadeLauncher")"},
     {"SoldierEMG", "SoldierEB", "ru_gunner", R"("GR_RPK74","Throw","Put")",
      R"("GR_RPK74","GR_RPK74","GR_RPK74","GR_RPK74","GR_RPK74","GR_RPK74")"},
@@ -6298,10 +6298,12 @@ const EastSoldier EastSoldiers[] = {
      R"("GR_AK74","GR_AK74","GR_AK74","GR_AK74","GR_AK74","GR_AK74","GR_AK74","GR_AK74","MineE","MineE","MineE")"},
     {"OfficerE", "SoldierEB", "ru_radio", R"("GR_AKS74U","Binocular","GR_Makarov","Throw","Put")",
      R"("GR_AKS74U","GR_AKS74U","GR_AKS74U","GR_AKS74U","GR_AKS74U","GR_AKS74U","GR_AKS74U","GR_AKS74U","GR_Makarov","GR_Makarov","HandGrenade","HandGrenade","SmokeShell","SmokeShell")"},
-    {"OfficerENight", "SoldierEB", "ru_radio", R"("GR_AK74GL","Binocular","NVGoggles","Throw","Put")",
+    {"OfficerENight", "SoldierEB", "ru_radio", R"("GR_AK74_ig","Binocular","NVGoggles","Throw","Put")",
      R"("GR_AK74","GR_AK74","GR_AK74","GR_AK74","GR_AK74","GR_AK74","HandGrenade","HandGrenade","Flare","Flare","Flare")"},
     {"SoldierESaboteur", "SoldierEB", "ru_aks", R"("GR_AKS74U","GR_Makarov","Throw","Put")",
      R"("GR_AKS74U","GR_AKS74U","GR_AKS74U","GR_AKS74U","GR_AKS74U","GR_AKS74U","GR_AKS74U","GR_AKS74U","GR_Makarov","GR_Makarov","TimeBomb","TimeBomb","TimeBomb")"},
+    {"SoldierESaboteurPipe", "SoldierESaboteur", "ru_aks", R"("GR_AKS74U","GR_Makarov","NVGoggles","Throw","Put")",
+     R"("GR_AKS74U","GR_AKS74U","GR_AKS74U","GR_AKS74U","GR_AKS74U","GR_AKS74U","GR_AKS74U","GR_AKS74U","GR_Makarov","GR_Makarov","PipeBomb","PipeBomb","PipeBomb")"},
     // (armour crews and pilots: the user's AKS-74U)
     {"SoldierECrew", "SoldierEB", "ru_tanker", R"("GR_AKS74U","NVGoggles","Throw","Put")",
      R"("GR_AKS74U","GR_AKS74U","GR_AKS74U","GR_AKS74U")"},
@@ -6319,8 +6321,9 @@ const EastSoldier EastSoldiers[] = {
 const EastSoldier WestSoldiers[] = {
     {"SoldierWB", "Soldier", "us_rifleman", R"("GR_M16","GR_M92FS","Throw","Put")",
      R"("GR_M16","GR_M16","GR_M16","GR_M16","GR_M16","GR_M16","GR_M16","GR_M16","GR_M92FS","GR_M92FS","HandGrenade","HandGrenade","SmokeShell","SmokeShell")"},
-    {"SoldierWG", "SoldierWB", "us_rifleman", R"("GR_M16GL","Throw","Put")",
-     R"("M16","M16","M16","M16","M16","M16","GrenadeLauncher","GrenadeLauncher","GrenadeLauncher","GrenadeLauncher","GrenadeLauncher","GrenadeLauncher")"},
+    // (the grenadier's: the M16A4 with its iron sights, PEQ-2 and M203, Yev 12-15)
+    {"SoldierWG", "SoldierWB", "us_rifleman", R"("GR_M16_igl","Throw","Put")",
+     R"("GR_M16","GR_M16","GR_M16","GR_M16","GR_M16","GR_M16","GrenadeLauncher","GrenadeLauncher","GrenadeLauncher","GrenadeLauncher","GrenadeLauncher","GrenadeLauncher")"},
     {"SoldierWMedic", "SoldierWB", "us_rifleman", R"("GR_M16","Throw","Put")",
      R"("GR_M16","GR_M16","GR_M16","GR_M16","GR_M16","GR_M16","GR_M16","GR_M16")"},
     {"SoldierWMG", "SoldierWB", "us_support", R"("GR_M249","Throw","Put")", R"("GR_M249","GR_M249","GR_M249","GR_M249")"},
@@ -6362,6 +6365,36 @@ const EastSoldier WestSoldiers[] = {
      R"("GR_MP5SD","GR_MP5SD","GR_MP5SD","GR_MP5SD","GR_MP5SD","GR_MP5SD","GR_MP5SD","GR_MP5SD","GR_M92FSSD","GR_M92FSSD","PipeBomb","PipeBomb","PipeBomb")"},
 };
 
+// The soldiers the stock addons define, with their own old weapons: the user's
+// in their place where there is one (Yev 12-15: every soldier the updated ones).
+// The Revolver, the Ingram and the Skorpion have none; the magazines as many.
+const EastSoldier AddonSoldiers[] = {
+    {"SoldierWXMS", "SoldierWB", nullptr, R"("GR_M4_c","NVGoggles","Throw","Put")",
+     R"("GR_M4","GR_M4","GR_M4","GR_M4","GR_M4","HandGrenade","HandGrenade","HandGrenade","HandGrenade","HandGrenade")"},
+    {"SoldierWSaboteurXMS", "SoldierWSaboteurDay", nullptr, R"("GR_M4_c","Binocular","Throw","Put")",
+     R"("GR_M4","GR_M4","GR_M4","GR_M4","PipeBomb","PipeBomb","PipeBomb")"},
+    {"OfficerWHG", "OfficerW", nullptr, R"("GR_M16","Binocular","Throw","Put","GR_M92FS")",
+     R"("GR_M16","GR_M16","GR_M16","GR_M16","HandGrenade","HandGrenade","HandGrenade","HandGrenade","SmokeShell","SmokeShell","GR_M92FS","GR_M92FS","GR_M92FS","GR_M92FS")"},
+    {"SoldierWPilotHG", "SoldierWPilot", nullptr, R"("GR_M4","NVGoggles","Throw","Put","Revolver")",
+     R"("GR_M4","GR_M4","GR_M4","GR_M4","HandGrenade","HandGrenade","HandGrenade","HandGrenade","HandGrenade","HandGrenade","RevolverMag","RevolverMag","RevolverMag","RevolverMag")"},
+    {"SoldierWSaboteurPipeHG", "SoldierWSaboteurPipe", nullptr, R"("GR_Uzi","NVGoggles","Throw","Put","GR_Glock17")",
+     R"("GR_Uzi","GR_Uzi","GR_Uzi","GR_Uzi","PipeBomb","PipeBomb","PipeBomb","GR_Glock17","GR_Glock17","GR_Glock17","GR_Glock17")"},
+    {"SoldierWSaboteurPipeHGS", "SoldierWSaboteurPipe", nullptr, R"("GR_MP5_s","NVGoggles","Throw","Put","GR_Glock17SD")",
+     R"("GR_MP5SD","GR_MP5SD","GR_MP5SD","GR_MP5SD","PipeBomb","PipeBomb","PipeBomb","GR_Glock17SD","GR_Glock17SD","GR_Glock17SD","GR_Glock17SD")"},
+    {"SoldierWSaboteurLaser", "SoldierWSaboteurPipe", nullptr, R"("GR_MP5_s","Binocular","LaserDesignator","Throw","Put")",
+     R"("GR_MP5SD","GR_MP5SD","GR_MP5SD","GR_MP5SD","LaserDesignator")"},
+    {"OfficerEHG", "OfficerE", nullptr, R"("GR_AK74","Binocular","Throw","Put","GR_TT33")",
+     R"("GR_AK74","GR_AK74","GR_AK74","GR_AK74","HandGrenade","HandGrenade","HandGrenade","HandGrenade","SmokeShell","SmokeShell","GR_TT33","GR_TT33","GR_TT33","GR_TT33")"},
+    {"SoldierESaboteurPipeHG", "SoldierESaboteur", nullptr, R"("GR_AKS74U","NVGoggles","Throw","Put","skorpion")",
+     R"("GR_AKS74U","GR_AKS74U","GR_AKS74U","GR_AKS74U","PipeBomb","PipeBomb","PipeBomb","skorpionmag","skorpionmag","skorpionmag","skorpionmag")"},
+    {"OfficerGHG", "OfficerG", nullptr, R"("GR_AK47","Binocular","Throw","Put","GR_CZ75")",
+     R"("GR_AK47","GR_AK47","GR_AK47","GR_AK47","HandGrenade","HandGrenade","HandGrenade","HandGrenade","SmokeShell","SmokeShell","GR_CZ75","GR_CZ75","GR_CZ75","GR_CZ75")"},
+    {"SoldierGSniper", "SoldierGB", nullptr, R"("GR_HuntingRifle","Ingram","Binocular","Throw","Put")",
+     R"("HuntingRifleMag","HuntingRifleMag","HuntingRifleMag","HuntingRifleMag","HuntingRifleMag","HandGrenade","HandGrenade","HandGrenade","HandGrenade","HandGrenade","IngramMag","IngramMag","IngramMag","IngramMag")"},
+    {"Civilian11", "Civilian", nullptr, R"("GR_CZ75","Binocular","Throw","Put")",
+     R"("GR_CZ75","GR_CZ75","GR_CZ75","GR_CZ75")"},
+};
+
 // Cold War Assault's Resistance, replaced: each class keeps its role, kit and
 // AI, and takes one of Ghost Recon's Georgian rebels (re-camouflaged) and its
 // moves. A null model keeps the stock one (crew and pilots: Ghost Recon has no
@@ -6387,7 +6420,7 @@ const GuerrillaSoldier GuerrillaSoldiers[] = {
     {"SoldierGPilot", "SoldierGB", nullptr, R"("GR_AK47","NVGoggles","Throw","Put")", R"("GR_AK47","GR_AK47","GR_AK47","GR_AK47")"},
     {"SoldierGG", "SoldierGB", "res_rebel3", R"("GR_AK47_ig","Throw","Put")",
      R"("GR_AK47","GR_AK47","GR_AK47","GR_AK47","GR_AK47","GR_AK47","GrenadeLauncher","GrenadeLauncher","GrenadeLauncher","GrenadeLauncher","GrenadeLauncher","GrenadeLauncher")"},
-    {"SoldierGMG", "SoldierGB", "res_rebel4"},
+    {"SoldierGMG", "SoldierGB", "res_rebel4", R"("GR_PKM","Throw","Put")", R"("GR_PKM","GR_PKM","GR_PKM","GR_PKM","GR_PKM")"},
     {"SoldierGLAW", "SoldierGB", "res_rebel5", R"("GR_AK47","RPGLauncher","Throw","Put")",
      R"("GR_AK47","GR_AK47","GR_AK47","GR_AK47","GR_AK47","GR_AK47","RPGLauncher","RPGLauncher","RPGLauncher")"},
     {"SoldierGAT", "SoldierGLAW", "res_rebel6", R"("GR_AK47","AT4Launcher","Throw","Put")",
@@ -6476,18 +6509,18 @@ struct WeaponPool
     R"("GR_TOWTraverse","GR_TOWTripod","GR_TOWSight","GR_TOWMissiles")"
 const WeaponPool WeaponPools[] = {
     {"West", "Rifleman",
-     R"("GR_M16","GR_M4","GR_M4CCO","GR_M16GL","GR_SA80","GR_MP5","GR_MP5SD")", GR_WEST_PISTOLS,
+     R"("GR_M16","GR_M4","GR_M4_c","GR_M16_igl","GR_SA80","GR_MP5","GR_MP5SD")", GR_WEST_PISTOLS,
      GR_WEST_CREW},
     {"West", "Support", R"("GR_M249","GR_M240","GR_M240NV","GR_M60")", GR_WEST_PISTOLS, ""},
-    {"West", "Specialist", R"("GR_M4","GR_M4CCO","GR_M16","GR_MP5","GR_MP5SD")", GR_WEST_PISTOLS,
+    {"West", "Specialist", R"("GR_M4","GR_M4_c","GR_M16","GR_MP5","GR_MP5SD")", GR_WEST_PISTOLS,
      GR_WEST_LAUNCHERS "," GR_WEST_CREW},
     {"West", "Sniper",
-     R"("GR_M24","GR_M14","GR_SR25","GR_M82","GR_M16","GR_M4CCO")",
+     R"("GR_M24","GR_M14","GR_SR25","GR_M82","GR_M16","GR_M4_c")",
      GR_WEST_PISTOLS, ""},
     // (the Black Ops: the suppressed MP5 first, any of its combinations theirs)
-    {"West", "BlackOps", R"("GR_MP5_s","GR_Uzi","GR_M4","GR_M4CCO","GR_M16","GR_SR25")", GR_WEST_PISTOLS,
+    {"West", "BlackOps", R"("GR_MP5_s","GR_Uzi","GR_M4","GR_M4_c","GR_M16","GR_SR25")", GR_WEST_PISTOLS,
      GR_WEST_LAUNCHERS},
-    {"East", "Rifleman", R"("GR_AK74","GR_AK47","GR_AKS74U","GR_AK74GL","GR_9A91")",
+    {"East", "Rifleman", R"("GR_AK74","GR_AK47","GR_AKS74U","GR_AK74_ig","GR_9A91")",
      GR_EAST_PISTOLS, ""},
     // (the Russians' own machine guns)
     {"East", "Support", R"("GR_PKM","GR_RPK74")", GR_EAST_PISTOLS, ""},
@@ -22755,6 +22788,7 @@ std::string BuildAttachmentFamilies(const fs::path& staging, const std::vector<s
               << "\t\tlightLooks[]={\"GR_AK74_iw\",\"GR_AK74_iwx\",\"GR_AK74_iwm\"};\n"
               << "\t\tirLooks[]={\"GR_AK74_ij\",\"GR_AK74_ijx\",\"GR_AK74_ijm\"};\n\t};\n"
               << "\tclass GR_AK74GL\n\t{\n\t\tlooks[]={\"GR_AK74_ig\",\"GR_AK74_igx\",\"GR_AK74_igm\"};\n\t};\n"
+              << "\tclass GR_AK74_ig: GR_AK74GL\n\t{\n\t};\n"
               << "};\n";
     }
     menu = table.str();
@@ -28965,6 +28999,64 @@ std::set<std::string> GArmSources;
 // (the Island Thunder rifleman's bare forearms as found, every LOD, for ArmsOnItLayout)
 std::vector<GhostHeadTri> GItArm;
 
+// Points of a glove wholly the forearm's though every polygon there is the hand's
+// too (the Island Thunder gunner's left one): the glove stretched out from the
+// sleeve as the wrist turns. Given to the hand; how many.
+int KeepGloveOnHand(std::vector<Poseidon::Asset::Formats::MLOD::WriterLod>& lods)
+{
+    int count = 0;
+    for (auto& lod : lods)
+    {
+        for (const auto& [handName, armName] : {std::pair<const char*, const char*>{"lruka", "lforearm"}, {"pruka", "rforearm"}})
+        {
+            Poseidon::Asset::Formats::MLOD::WriterSelection *hand = nullptr, *arm = nullptr;
+            for (auto& s : lod.selections)
+            {
+                if (s.pointWeights.size() == lod.points.size())
+                {
+                    hand = Lower(s.name) == handName ? &s : hand;
+                    arm = Lower(s.name) == armName ? &s : arm;
+                }
+            }
+            if (!hand || !arm)
+            {
+                continue;
+            }
+            // (a point may be there more than once, split for its texture)
+            using Spot = std::array<long, 3>;
+            const auto spot = [&](size_t i)
+            {
+                const auto& p = lod.points[i];
+                return Spot{std::lround(p.x * 1e4f), std::lround(p.y * 1e4f), std::lround(p.z * 1e4f)};
+            };
+            std::set<Spot> used, beyond; // in a polygon; in one without a point of the hand's
+            for (const auto& f : lod.faces)
+            {
+                const bool onHand = std::any_of(f.vertices.begin(), f.vertices.end(),
+                                                [&](const auto& v) { return hand->pointWeights[v.point] >= 0.9f; });
+                for (const auto& v : f.vertices)
+                {
+                    used.insert(spot(v.point));
+                    if (!onHand)
+                    {
+                        beyond.insert(spot(v.point));
+                    }
+                }
+            }
+            for (size_t i = 0; i < lod.points.size(); i++)
+            {
+                if (arm->pointWeights[i] >= 0.9f && used.count(spot(i)) && !beyond.count(spot(i)))
+                {
+                    hand->pointWeights[i] = std::min(hand->pointWeights[i] + arm->pointWeights[i], 1.0f);
+                    arm->pointWeights[i] = 0;
+                    count++;
+                }
+            }
+        }
+    }
+    return count;
+}
+
 // Faces of `lods` textured as the head (`headTextures`) that are forearms:
 // away from the Ghosts' head, every point on an arm's bone. They are retextured
 // <texture>_arm.paa and selected as "gr_arms"; how many.
@@ -29818,6 +29910,10 @@ GR::Model BuildSoldier(const fs::path& chr, const std::string& name, const std::
     // the head on the bones alike on both sides
     SymmetricHeadWeights(lods, faceTextures, name);
     // bare forearms painted with the head's picture: their own (SeparateArms)
+    if (const int stray = KeepGloveOnHand(lods); stray > 0)
+    {
+        std::cout << "  " << name << ": " << stray << " points of the gloves given back to the hands" << std::endl;
+    }
     if (const int arms = SeparateArms(lods, faceTextures, name); arms > 0)
     {
         std::cout << "  " << name << ": " << arms << " forearm faces on their own picture (gr_arms)" << std::endl;
@@ -32114,7 +32210,7 @@ void SetupMod(CLI::App& gr)
                     {
                         // Spetsnaz (the saboteurs) switch weapons the West's way: the
                         // rifle dropped across the chest, not put on the back
-                        const bool spetsnaz = std::string(east.className) == "SoldierESaboteur";
+                        const bool spetsnaz = std::string(east.className).rfind("SoldierESaboteur", 0) == 0;
                         replace(east, RussianVoices, spetsnaz ? "CfgMovesGRW" : "CfgMovesGR");
                     }
                     // US infantry -> Ghost Recon US soldiers.
@@ -33350,11 +33446,18 @@ void SetupMod(CLI::App& gr)
                                      "\t\t\tinitFov=0.175;\n\t\t\tminFov=0.058;\n\t\t\tmaxFov=0.175;\n\t\t\tdiscreteZoom=1;\n\t\t};\n"
                                   << HmmwvViewGunner << "\t};\n";
                         }
-                        // XMS -> the M4 with an Aimpoint (the soldiers keep their M4 magazines)
-                        final << "\tclass SoldierWXMS: SoldierWB\n\t{\n\t\tweapons[]={\"GR_M4CCO\",\"NVGoggles\",\"Throw\","
-                                 "\"Put\"};\n\t};\n"
-                              << "\tclass SoldierWSaboteurXMS: SoldierWSaboteurDay\n\t{\n\t\tweapons[]={\"GR_M4CCO\","
-                                 "\"Binocular\",\"Throw\",\"Put\"};\n\t};\n";
+                        // the addons' soldiers with the user's weapons (AddonSoldiers)
+                        for (const char* base : {"SoldierWPilot: SoldierWB", "OfficerW: SoldierWB", "SoldierEB: Soldier",
+                                                 "OfficerE: SoldierEB", "SoldierESaboteur: SoldierEB", "OfficerG: SoldierGB",
+                                                 "Civilian: Man", "Civilian2: Civilian"})
+                        {
+                            final << "\tclass " << base << "\n\t{\n\t};\n";
+                        }
+                        for (const EastSoldier& soldier : AddonSoldiers)
+                        {
+                            final << "\tclass " << soldier.className << ": " << soldier.base << "\n\t{\n\t\tweapons[]={"
+                                  << soldier.weapons << "};\n\t\tmagazines[]={" << soldier.magazines << "};\n\t};\n";
+                        }
                         // Steyr soldier -> Nigel Tunney, the British specialist, with the L85
                         final << "\tclass SoldierWSteyr: SoldierWB\n\t{\n\t\tmodel=\"\\gr\\uk_tunney\";\n"
                                  "\t\tweapons[]={\"GR_SA80\",\"GR_M92FS\",\"Throw\",\"Put\"};\n"

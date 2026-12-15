@@ -1209,8 +1209,11 @@ class Man : public Person
     float BoltHandlePulled(const WeaponType* weapon) const;
     void LeftArmCock(Matrix4Array& matrix) const;
     void CantWeapon(Matrix4Array& matrix) const; // (to the left hand, for a handle over the top)
-    void LeftArmShortFront(Matrix4Array& matrix) const; // (a short weapon: ShortFront; a foregrip: Foregrip)
-    void LeftArmForegrip(Matrix4Array& matrix) const;
+    // (a short weapon: ShortFront; a belt-fed one's box: BeltFront; a foregrip:
+    // Foregrip, and how much of the hand is on it, 0..1)
+    float LeftArmShortFront(Matrix4Array& matrix) const;
+    float LeftArmForegrip(Matrix4Array& matrix) const;
+    void ShoulderAhead(const LeftArmRig& arm, Matrix4Array& matrix, const Vector3& wrist, float weight) const;
     bool SimulateCocking(float deltaT); // (true while the reload waits)
     const WeaponType* CockingWeapon() const; // the one he reloads so (null: none)
     // a bolt action: his weapon if he has one in his hands and is loading it;
@@ -1232,7 +1235,7 @@ class Man : public Person
     void LeftArmLaunch(Matrix4Array& matrix) const;
     // The weapon and the arms up from where the reload's animation has them
     // (`gesture` over this pose: ReloadHeight).
-    void RaiseReload(Matrix4Array& matrix, const GestureInfo& gesture) const;
+    void RaiseReload(Matrix4Array& matrix, const GestureInfo& gesture, float onForegrip) const;
     void SimulateLaunch(float was);
     // A belt gun reloaded by hand: the weapon while he does (null: none), seconds
     // of it, his arms and the gun, and its parts and sounds as it goes on

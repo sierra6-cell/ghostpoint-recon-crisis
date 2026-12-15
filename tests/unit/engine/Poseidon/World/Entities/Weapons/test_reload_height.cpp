@@ -75,3 +75,18 @@ TEST_CASE("a weapon being reloaded is as animated at the ends, and never lowered
     CHECK(ReloadHeight::HandGoes(0.05f) == Approx(1));
     CHECK(ReloadHeight::HandGoes(0.6f) == Approx(0));
 }
+
+TEST_CASE("a weapon held far out comes back until the left elbow is bent", "[reloadheight][weapon]")
+{
+    const Vector3 front(0, -0.2f, -0.5f), level(0, 0, -1); // (its height does not matter)
+    const float length = 0.5f, most = length * ReloadHeight::BentReach;
+    CHECK(ReloadHeight::Back(Vector3(0.1f, -0.1f, -0.3f), front, length) == 0);
+    for (const float far_ : {0.46f, 0.50f, 0.55f})
+    {
+        const Vector3 reach(0.1f, -0.1f, -far_);
+        const float back = ReloadHeight::Back(reach, front, length);
+        CHECK(back > 0);
+        CHECK((reach - level * back).Size() == Approx(most).margin(1e-4));
+    }
+    CHECK(ReloadHeight::Back(Vector3(0, 0, -2), front, length) <= ReloadHeight::BackMost);
+}

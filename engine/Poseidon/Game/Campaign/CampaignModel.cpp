@@ -7975,7 +7975,7 @@ const std::vector<ArmoryItem>& Armory()
         {"doublemags", "Double magazines", "Two magazines taped together: every other reload is faster. Heavier, with more sway standing.", 100, 0, "",
          {}, {"Double"}, {}},
         {"aimpoint", "Aimpoint", "The Aimpoint sight for the rifles, and the M4 with its CCO.", 150, 1, "",
-         {"GR_M4CCO"}, {"Aimpoint"}, {}},
+         {"GR_M4CCO", "GR_M4_c"}, {"Aimpoint"}, {}},
         // the magnifying and night optics: class by class
         {"acog_rifleman", "ACOG (riflemen)", "The 4x ACOG on the riflemen's rifles.", 250, 2, "", {}, {"ACOG"}, {},
          "Rifleman"},
@@ -8095,11 +8095,13 @@ std::string CurrentWeaponClass(const std::string& weaponClass)
     // (the gr mod's RemovedWeapons: what took each one's place)
     static const std::pair<const char*, const char*> replaced[] = {
         {"GR_M9", "GR_M92FS"},      {"GR_M9SD", "GR_M92FSSD"},  {"GR_M1911", "GR_M92FS"},  {"GR_HK4", "GR_Makarov"},
-        {"GR_OICW", "GR_M4"},       {"GR_OICWGL", "GR_M16GL"},  {"GR_AN94", "GR_AK74"},    {"GR_AN94GL", "GR_AK74GL"},
+        {"GR_OICW", "GR_M4"},       {"GR_OICWGL", "GR_M16_ig"},  {"GR_AN94", "GR_AK74"},    {"GR_AN94GL", "GR_AK74_ig"},
         {"GR_Groza", "GR_9A91"},    {"GR_Bizon", "GR_AKS74U"},  {"GR_FAL", "GR_M14"},      {"GR_SA25", "GR_Uzi"},
         {"GR_Z84", "GR_Uzi"},       {"GR_VZ58", "GR_AK47"},     {"GR_DP", "GR_PKM"},       {"GR_RP46", "GR_PKM"},
         {"GR_MG3", "GR_M240"},      {"GR_PSG1", "GR_SR25"},     {"GR_L96", "GR_M24"},      {"GR_M98", "GR_M24"},
-        {"GR_MM1", "GR_M4"},        {"GR_SVDS", "GR_SVD"}};
+        {"GR_MM1", "GR_M4"},        {"GR_SVDS", "GR_SVD"},
+        // (Ghost Recon's own models: the user's with the same fitted, Yev 12-15)
+        {"GR_M16GL", "GR_M16_ig"},  {"GR_M4CCO", "GR_M4_c"},    {"GR_AK74GL", "GR_AK74_ig"}};
     const size_t bar = weaponClass.find('_', 3);
     const std::string base = weaponClass.substr(0, bar);
     for (const auto& [old, now] : replaced)

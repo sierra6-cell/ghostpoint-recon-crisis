@@ -71,6 +71,23 @@ inline Matrix4 Raised(const Place& now, const Place& aiming, const Vector3& midd
     return gun;
 }
 
+// How far back toward him the weapon comes (metres, level, against `front`) so
+// that the left wrist, `reach` from its shoulder, is no further than BentReach
+// of the arm's `length`: held by the front (a foregrip) and up before him, the
+// arm would be straight, its elbow locked (Yev 12-15).
+constexpr float BentReach = 0.94f, BackMost = 0.16f;
+inline float Back(const Vector3& reach, const Vector3& front, float length)
+{
+    const Vector3 level(front.X(), 0, front.Z());
+    const float most = length * BentReach, over = reach.SquareSize() - most * most;
+    if (over <= 0 || level.SquareSize() < 1e-6f)
+    {
+        return 0;
+    }
+    const float ahead = reach.DotProduct(level.Normalized()), left = ahead * ahead - over;
+    return std::clamp(left > 0 ? ahead - std::sqrt(left) : ahead, 0.0f, BackMost);
+}
+
 // How far the left hand goes with the weapon, its wrist `off` metres from where
 // it holds it.
 inline float HandGoes(float off)

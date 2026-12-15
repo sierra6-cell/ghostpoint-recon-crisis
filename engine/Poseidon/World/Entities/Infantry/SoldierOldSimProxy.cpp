@@ -2206,6 +2206,7 @@ void Man::LayerGesture(Matrix4Array& matrix) const
     }
     if (BeltWeapon())
     {
+        LeftArmShortFront(matrix);
         PoseBelt(matrix, *gesture);
         return;
     }
@@ -2240,10 +2241,10 @@ void Man::LayerGesture(Matrix4Array& matrix) const
         const Matrix4 layered = rebase * layer[bone];
         matrix[bone] = f >= 0.999f ? layered : matrix[bone] * (1 - f) + layered * f;
     }
-    LeftArmShortFront(matrix);
+    const float onForegrip = LeftArmShortFront(matrix);
     if (_gestureAction == ManActReloadMagazine)
     {
-        RaiseReload(matrix, *gesture);
+        RaiseReload(matrix, *gesture, onForegrip);
         CantWeapon(matrix);
         LeftArmReload(matrix);
         LeftArmLaunch(matrix);
