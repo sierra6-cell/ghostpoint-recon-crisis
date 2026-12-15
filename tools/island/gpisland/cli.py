@@ -160,6 +160,14 @@ def cmd_enlarge(args) -> int:
     print(f"Sea floor: {len(sea)} cells more than {-groundlib.SEABED_BELOW} m under the sea given the sea floor texture"
           + (f"; {len(overridden)} of them hand-painted: " + ", ".join(f"{i % big.grid},{i // big.grid}" for i in overridden)
              if overridden else "; no hand-painted squares among them"))
+    from . import forest
+
+    bare = set()  # cells where a hand edit took a forest block out
+    if args.edits:
+        for e in edits.load(args.edits).get("objects", {}).values():
+            if e.get("deleted") and e.get("model", "").lower() in forest.CENTRES and e.get("was"):
+                bare.add((int(e["was"][0] // args.grid), int(e["was"][1] // args.grid)))
+    print(forest.relay(big, _classifier(args), opt.catalogue if args.catalogue else {}, args.grid, bare).text())
     renumbered = big.unique_ids()
     if renumbered:
         print(f"Object ids used twice (as on stock Everon): {renumbered} given new ids")
