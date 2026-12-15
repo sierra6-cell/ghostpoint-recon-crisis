@@ -1102,12 +1102,21 @@ void WeaponType::FindScopeEyepiece() const
     _scopeBack = back.Normalized();
     const ParamEntry* parts = _parClass->FindEntry("partSelections");
     const Shape* shape = _model->LevelOpaque(0);
+    auto take = [this](const ScopeEyepiece::Eyepiece& found, float glass)
+    {
+        _scopeRadius = found.radius;
+        _scopeEyepiece = found.centre;
+        _scopeGlass = glass;
+        _scopeRing = ScopeEyepiece::Ring(glass, found);
+    };
+    bool named = false;
     for (int i = 0; i < shape->NNamedSel() && _scopeRadius <= 0; i++)
     {
         const NamedSelection& sel = shape->NamedSel(i);
         RString name = sel.Name();
         name.Lower();
         bool fitted = ScopeEyepiece::IsScope(name);
+        named = named || fitted;
         for (int p = 0; fitted && parts && p < parts->GetSize() && p < _partHidden.Size(); p++)
         {
             fitted = stricmp(RStringB((*parts)[p]), name) != 0 || !_partHidden[p];
@@ -1123,8 +1132,19 @@ void WeaponType::FindScopeEyepiece() const
         }
         const ScopeEyepiece::Eyepiece found =
             ScopeEyepiece::Find(points.data(), static_cast<int>(points.size()), _scopeBack);
-        _scopeRadius = found.radius;
-        _scopeEyepiece = found.centre;
+        take(found, ScopeEyepiece::GlassOf(name));
+    }
+    // (the hunting rifle's scope: no part of its own)
+    if (_scopeRadius <= 0 && !named)
+    {
+        std::vector<Vector3> points;
+        for (int p = 0; p < shape->NPos(); p++)
+        {
+            points.push_back(shape->Pos(p));
+        }
+        take(ScopeEyepiece::FindFixed(points.data(), static_cast<int>(points.size()), _scopeBack,
+                                      mem->NamedPosition("usti hlavne").Y()),
+             ScopeEyepiece::GlassOf("scope"));
     }
     if (_scopeRadius > 0 && mem->PointIndex("eyepiece") >= 0)
     {

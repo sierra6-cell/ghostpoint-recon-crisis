@@ -1088,7 +1088,9 @@ class Engine : public IGraphicsEngine
     /// zoomed pass. `DrawScopeBackground` then draws that copy over the screen
     /// outside a circle (centre and radii in fractions of the screen height,
     /// fading in between the two radii), around the scope.
-    virtual void CaptureScopeBackground() {}
+    /// With `depthNear` (the view's near plane, m), what is near is blurred more than
+    /// what is far, by the frame's depth, and all of it more than without.
+    virtual void CaptureScopeBackground(float /*depthNear*/ = 0) {}
     /// Night vision goggles: the naked-eye night round the tube made from the
     /// goggles' own frame (no second scene pass): the frame drawn so far, its
     /// light scaled by `scale` (1 / the tube's gain), desaturated and blurred
@@ -1111,7 +1113,20 @@ class Engine : public IGraphicsEngine
     {
         return false;
     }
-    virtual void DrawScopeEyepiece(float /*centreX*/, float /*centreY*/, float /*glass*/, float /*rim*/) {}
+    /// `lit`: the disc of the
+    /// picture the eye sees, centre and the radii it is dark from and by (the scope's
+    /// shadow, over the reticle too).
+    virtual void DrawScopeEyepiece(float /*centreX*/, float /*centreY*/, float /*glass*/, float /*rim*/,
+                                   const float /*lit*/[4])
+    {
+    }
+    /// The same shadow in a pair of binoculars, over what is drawn: two discs `apart`
+    /// to either side of the centre, of these radii, dark from `from` to `to` of them
+    /// (fractions of the screen height, the last two of the radii).
+    virtual void DrawEyeShadow(float /*centreX*/, float /*centreY*/, float /*apart*/, float /*radiusX*/,
+                               float /*radiusY*/, float /*from*/, float /*to*/)
+    {
+    }
     /// Added to where the next meshes are drawn (metres; ScopeEyepiece::ViewCorrection).
     float _meshCorrection[3] = {0, 0, 0};
     void SetMeshCorrection(float x, float y, float z)
@@ -1189,8 +1204,9 @@ class Engine : public IGraphicsEngine
     /// through its lens, bent and softened towards the rim of the circle
     /// (centre and radius fractions of the screen height), the tube's grain
     /// `tubeNoise` (< 0 none), an image intensifier's green with night vision on.
+    /// `shifted`: the circle's middle shows the screen's, wherever the circle is.
     virtual void ApplySightLens(float /*centreX*/, float /*centreY*/, float /*radius*/, float /*lensWarp*/,
-                                float /*edgeBlur*/, float /*tubeNoise*/, float /*mono*/ = 0)
+                                float /*edgeBlur*/, float /*tubeNoise*/, float /*mono*/ = 0, bool /*shifted*/ = false)
     {
     }
     /// FLIR: the frame drawn so far turned to the thermal sight's picture (grey

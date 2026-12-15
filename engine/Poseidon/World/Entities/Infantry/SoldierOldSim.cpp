@@ -537,6 +537,7 @@ void Man::Simulate(float deltaT, SimulationImportance prec)
         ThrowLoadedCase();
         SimulateBolt(deltaT);
         SimulateLaunchSight(deltaT);
+        SimulateHandlingMotion(deltaT);
         UpdateLauncherExtended();
     }
     if (_ladderBuilding && _ladderIndex >= 0)

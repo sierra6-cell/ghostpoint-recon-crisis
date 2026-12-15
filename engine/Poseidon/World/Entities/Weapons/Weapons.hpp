@@ -2,6 +2,7 @@
 
 #include <Poseidon/World/Entities/Weapons/BeltReload.hpp>
 #include <Poseidon/World/Entities/Weapons/DoubleMagazine.hpp>
+#include <Poseidon/World/Entities/Weapons/ScopeEyepiece.hpp>
 #include <Poseidon/IO/ParamFileExt.hpp>
 #include <Poseidon/IO/ParamFile/LocalizedString.hpp>
 #include <Poseidon/World/Entities/Vehicles/Vehicle.hpp>
@@ -371,7 +372,7 @@ public:
 	// its magnified scope's eyepiece (ScopeEyepiece), and the way back along the bore
 	// (_scopeRadius 0: it has none)
 	mutable Vector3 _scopeEyepiece = VZero, _scopeBack = VZero;
-	mutable float _scopeRadius = 0;
+	mutable float _scopeRadius = 0, _scopeRing = 0, _scopeGlass = 0;
 	void FindScopeEyepiece() const;
 	mutable Vector3 _boltCatch = VZero;
 	SoundPars _boltCatchSound; // (or the handle's, racked)

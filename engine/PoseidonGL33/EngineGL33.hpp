@@ -512,15 +512,31 @@ class EngineGL33 : public Engine
     bool _gradeUnavailable = false;
 
     // Scope picture-in-picture (EngineGL33_Scope.cpp).
-    void CaptureScopeBackground() override;
+    void CaptureScopeBackground(float depthNear = 0) override;
     void CaptureNightBackgroundFromFrame(float scale) override;
-    void CaptureScopeCopy(bool clearAfter, float scale);
+    void CaptureScopeCopy(bool clearAfter, float scale, float depthNear = 0);
     bool PaintScopeBackground() override;
     void CaptureScopeRifle() override;
     bool BeginScopeEyepiece(float centreX, float centreY, float glass, float lensWarp = -1,
                             float edgeBlur = 0) override;
-    void DrawScopeEyepiece(float centreX, float centreY, float glass, float rim) override;
-    unsigned int _rifleTex[2] = {0, 0}; // (the weapon round the scope, half size)
+    void DrawScopeEyepiece(float centreX, float centreY, float glass, float rim,
+                           const float lit[4]) override;
+    void DrawEyeShadow(float centreX, float centreY, float apart, float radiusX, float radiusY, float from,
+                       float to) override;
+    // (the frame shrunk to a half, then to a quarter of its size into `target`)
+    void ShrinkFrame(int w, int h, unsigned int target, int sw, int sh);
+    void BlurScope(const unsigned int tex[2], const unsigned int fbo[2], int w, int h, float step, float nightScale = 0);
+    bool CopyScopeDepth(int w, int h);
+    void UseScopeComposite(float centreX, float centreY, float inner, float outer);
+    unsigned int _halfTex = 0, _halfFbo = 0;
+    int _halfW = 0, _halfH = 0;
+    // (the near things' stronger blur, an eighth of the frame's size, and the frame's depth)
+    unsigned int _nearTex[2] = {0, 0}, _nearFbo[2] = {0, 0};
+    int _nearW = 0, _nearH = 0;
+    bool _nearTaken = false; // (this frame)
+    unsigned int _scopeDepthTex = 0, _scopeDepthFbo = 0, _scopeNearProgram = 0, _eyeShadowProgram = 0;
+    int _scopeDepthW = 0, _scopeDepthH = 0;
+    unsigned int _rifleTex[2] = {0, 0}; // (the weapon round the scope, a quarter of its size)
     unsigned int _rifleFbo[2] = {0, 0};
     int _rifleW = 0, _rifleH = 0;
     bool _rifleTaken = false; // (this frame)
@@ -535,7 +551,7 @@ class EngineGL33 : public Engine
                    int w, int h, unsigned int frame);
     float _warpMono = 0; // (WarpFrame: black and white, ApplySightLens's mono)
     void ApplySightLens(float centreX, float centreY, float radius, float lensWarp, float edgeBlur,
-                        float tubeNoise, float mono = 0) override;
+                        float tubeNoise, float mono = 0, bool shifted = false) override;
     void ApplyThermal() override;
     void ThermalNotWarm() override;
     unsigned int _thermalProgram = 0;

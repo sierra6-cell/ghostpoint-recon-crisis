@@ -4,6 +4,7 @@
 #include <memory>
 #include <Poseidon/World/Entities/Infantry/LegWounds.hpp>
 #include <Poseidon/World/Entities/Weapons/BoltAction.hpp>
+#include <Poseidon/World/Entities/Weapons/HandlingMotion.hpp>
 #include <Poseidon/World/Entities/Weapons/LauncherReload.hpp>
 #include <Poseidon/World/Simulation/Animation/Animation.hpp>
 #include <Poseidon/AI/AI.hpp>
@@ -1151,6 +1152,10 @@ class Man : public Person
     // the scope's eyepiece before his eye at `camera` (false: none), and the
     // weapon drawn round it, half the view's height as ScopeHalfHeight
     bool AimScopeWeapon(const Matrix4& camera);
+    void FollowScope(const Matrix4& camera);   // _scopeLag: what is left behind as the view turns
+    void DrawBinoculars(LODShapeWithShadow* picture, PackedColor color, bool preserve4x3);
+    void EaseToSights(float share) { _toSights = share; } // the eye's way to the weapon (SightRaise)
+    float _toSights = 0;
     void DrawScopeWeapon();
     float ScopeHalfHeight() const { return _scopeHalfHeight; }
     void PoseWeapon(const WeaponType* weapon, LODShapeWithShadow* pshape, int pLevel,
@@ -1296,6 +1301,8 @@ class Man : public Person
     void RaiseWeapon() { _weaponLowered = false; }
     bool WeaponLowered() const { return _weaponLowered || _lowering > WeaponLowering::Ready; }
     void SimulateLaunchSight(float deltaT);
+    void SimulateHandlingMotion(float deltaT);
+    HandlingMotion::Spring _handling; // what working the weapon does to the view along its sights
     Matrix4 MagazineInHand(const WeaponType* weapon) const;
     // the weapon model's frame to the gun's bone's
     Matrix4 WeaponOnGun(const WeaponType* weapon) const;

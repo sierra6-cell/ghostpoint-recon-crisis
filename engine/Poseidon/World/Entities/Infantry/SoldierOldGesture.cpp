@@ -1298,6 +1298,30 @@ void Man::SimulateBelt(float deltaT)
     at(k.in - 0.02f, weapon->_beltBoxSound);
 }
 
+void Man::SimulateHandlingMotion(float deltaT)
+{
+    HandlingMotion::Push to;
+    const WeaponType* weapon =
+        _currentWeapon >= 0 && _currentWeapon < NMagazineSlots() ? GetMagazineSlot(_currentWeapon)._weapon : nullptr;
+    if (weapon && weapon->_model)
+    {
+        using namespace MagazineGripping;
+        to = HandlingMotion::Bolt(BoltNow(weapon)) +
+             HandlingMotion::Handle(std::clamp(BoltHandlePulled(weapon) / BoltHandle::Travel, 0.0f, 1.0f));
+        if (_gestureAction == GestureMagFlip)
+        {
+            const bool turns = weapon->DoubleMagazineMove().turns;
+            to = to + HandlingMotion::Flip(_gestureTime, MagFlip::Reach, MagFlip::Down,
+                                           turns ? MagFlip::TurnIn : MagFlip::In);
+            if (weapon->_hasBoltCatch && _boltCatchTime > 0)
+            {
+                to = to + HandlingMotion::Slap(_boltCatchTime);
+            }
+        }
+    }
+    _handling.Step(to, deltaT);
+}
+
 void Man::SimulateLaunchSight(float deltaT)
 {
     constexpr float FlipTime = 0.3f;

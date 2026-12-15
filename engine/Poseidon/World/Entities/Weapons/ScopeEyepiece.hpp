@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <vector>
 
 // Aiming through a magnified scope, its magnified picture shows in the eyepiece
 // of the scope's own model, the rest of the rifle round it as the eye behind the
@@ -14,13 +15,23 @@ namespace Poseidon::ScopeEyepiece
 using Foundation::Matrix4;
 using Foundation::Vector3;
 
-// The picture's radius in the eyepiece, the model's eyepiece's own (a little
-// larger: its ring has few corners, none of them may show inside) and the dark
-// rim's over them, in screen heights. The largest reticle (the 1P78's range
-// scale) still fits in it.
-constexpr float Glass = 0.36f;
-constexpr float Ring = 0.38f;
-constexpr float Rim = 0.41f;
+// The picture's radius in a scope's eyepiece (screen heights): wider in the
+// long-range scopes and the AN/PVS-4 (their pictures' own painted rings begin at
+// 0.42). The largest reticle (the 1P78's range scale) still fits in the smaller.
+inline float GlassOf(const char* name)
+{
+    const bool wide = strcmp(name, "scope") == 0 || strncmp(name, "att_optic_anpvs4", 16) == 0;
+    return wide ? 0.415f : 0.36f;
+}
+
+// The scope's shadow: off the middle, the eye loses a side of the picture. What it
+// still sees is a disc moved `ShadowShift` times as far as the scope is, dark from
+// `ShadowFrom` to `ShadowTo` of the picture's radius.
+constexpr float ShadowShift = 2.5f;
+constexpr float ShadowFrom = 0.94f;
+constexpr float ShadowTo = 1.16f;
+// The picture's edge is as wide over the model's (screen heights).
+constexpr float Edge = 0.008f;
 // The eye's distance behind it (m): further than a real one's, for more of the
 // rifle to show.
 constexpr float EyeRelief = 0.26f;
@@ -46,13 +57,32 @@ struct Eyepiece
 {
     Vector3 centre = Vector3(0, 0, 0);
     float radius = 0; // (0: none found)
+    float lens = 0;   // the lens's in it, in a rubber eyecup or the bare tube (0: the end is flat)
+    float depth = 0;  // how far in it is (m)
 };
+
+// The eyepiece's own radius on the screen, for its lens to be as large as the
+// picture, the tube round it. A flat end a little larger than the picture: it has
+// eight corners, none of its sides may show inside. So too a rubber eyecup, its
+// lens half as wide: at the lens's size it would hide the weapon and most of the
+// view, so no more of it than this shows round the picture.
+constexpr float CupShown = 0.08f;
+inline float Ring(float glass, const Eyepiece& eyepiece)
+{
+    const float flat = glass / 0.92f;
+    if (eyepiece.lens <= 0)
+    {
+        return flat;
+    }
+    const float fitted = glass * eyepiece.radius / eyepiece.lens * (EyeRelief + eyepiece.depth) / EyeRelief;
+    return std::max(flat, std::min(fitted, glass + CupShown));
+}
 
 // The scope's rear end among its points: `back` the way from the muzzle to the
 // stock, level.
 inline Eyepiece Find(const Vector3* points, int n, const Vector3& back)
 {
-    constexpr float End = 0.006f; // (the ring's points within this of the rearmost)
+    constexpr float End = 0.001f; // (the ring's points within this of the rearmost)
     const Vector3 up(0, 1, 0);
     const Vector3 side = up.CrossProduct(back);
     float rear = -1e6f;
@@ -84,18 +114,82 @@ inline Eyepiece Find(const Vector3* points, int n, const Vector3& back)
     }
     eyepiece.radius = radius;
     eyepiece.centre = back * rear + side * (0.5f * (low[0] + high[0])) + up * (0.5f * (low[1] + high[1]));
+    // an eyecup: the points close behind its edge drawn in to a much smaller lens;
+    // else a tube, straight in from the inside of its rear ring to the lens
+    constexpr float In = 0.002f, CupTo = 0.012f, TubeTo = 0.024f, CupMost = 0.75f, Straight = 0.05f;
+    float lens = CupMost * radius, tube = radius;
+    auto out = [&](int i)
+    {
+        const Vector3 off = points[i] - eyepiece.centre;
+        return std::hypot(off.DotProduct(side), off.DotProduct(up));
+    };
+    for (int i = 0; i < n; i++)
+    {
+        const float depth = rear - points[i].DotProduct(back);
+        if (depth > In && depth < CupTo && out(i) < lens && out(i) > 0.3f * radius)
+        {
+            lens = eyepiece.lens = out(i);
+            eyepiece.depth = depth;
+        }
+        if (depth < End)
+        {
+            tube = std::min(tube, out(i));
+        }
+    }
+    for (int i = 0; i < n && lens == CupMost * radius && tube < 0.97f * radius; i++)
+    {
+        const float depth = rear - points[i].DotProduct(back);
+        if (depth > std::max(In, eyepiece.depth) && depth < TubeTo && std::fabs(out(i) / tube - 1) < Straight)
+        {
+            eyepiece.lens = tube;
+            eyepiece.depth = depth;
+        }
+    }
     return eyepiece;
 }
 
-// Half the view's height at the distance 1, for the eyepiece to show `Ring` large.
-inline float ViewHalfHeight(float radius)
+// The same of a weapon whose scope is no part of its own: the points above the
+// bore (`height`) end in a round ring of many corners, or it is not shown so.
+inline Eyepiece FindFixed(const Vector3* points, int n, const Vector3& back, float height)
 {
-    return radius / EyeRelief / (2 * Ring);
+    std::vector<Vector3> above;
+    float rear = -1e6f;
+    for (int i = 0; i < n; i++)
+    {
+        if (points[i].Y() > height)
+        {
+            above.push_back(points[i]);
+            rear = std::max(rear, points[i].DotProduct(back));
+        }
+    }
+    const Eyepiece found = Find(above.data(), static_cast<int>(above.size()), back);
+    int corners = 0;
+    for (const Vector3& p : above)
+    {
+        if (found.radius > 0 && p.DotProduct(back) > rear - 0.001f)
+        {
+            const Vector3 off = p - found.centre;
+            const float out = (off - back * off.DotProduct(back)).Size();
+            if (out < 0.8f * found.radius || out > 1.05f * found.radius)
+            {
+                return {};
+            }
+            corners++;
+        }
+    }
+    return corners >= 12 ? found : Eyepiece();
+}
+
+// Half the view's height at the distance 1, for the eyepiece to show `ring` large.
+inline float ViewHalfHeight(float radius, float ring)
+{
+    return radius / EyeRelief / (2 * ring);
 }
 
 // Where the weapon's model is for the eye at `camera`: its eyepiece ahead of it,
 // `right` and `up` off the middle (screen heights), the bore along the view.
-inline Matrix4 Frame(const Matrix4& camera, const Eyepiece& eyepiece, const Vector3& back, float right, float up)
+inline Matrix4 Frame(const Matrix4& camera, const Eyepiece& eyepiece, const Vector3& back, float right, float up,
+                     float ring)
 {
     Matrix4 bore;
     bore.SetIdentity();
@@ -104,7 +198,7 @@ inline Matrix4 Frame(const Matrix4& camera, const Eyepiece& eyepiece, const Vect
     view.SetIdentity();
     view.SetDirectionAndUp(camera.Direction(), camera.DirectionUp());
     Matrix4 frame = view * bore.InverseRotation();
-    const float metres = eyepiece.radius / Ring;
+    const float metres = eyepiece.radius / ring;
     const Vector3 at = camera.Position() + view.Direction() * EyeRelief + view.DirectionAside() * (right * metres) +
                        view.DirectionUp() * (up * metres);
     frame.SetPosition(at - frame.Rotate(eyepiece.centre));
