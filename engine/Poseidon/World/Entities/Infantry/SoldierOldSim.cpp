@@ -1264,6 +1264,9 @@ void Man::SimulateBreathing(float deltaT)
         _nearCover = CheckNearCover();
         _nextCoverCheck = Glob.time + coverCheckInterval;
     }
+    constexpr float RestTime = 0.6f; // seconds to rest the weapon on it, or take it up
+    const float rest = deltaT / RestTime;
+    _coverRest += std::clamp((_nearCover ? 1.0f : 0.0f) - _coverRest, -rest, rest);
 }
 
 bool Man::CheckNearCover() const

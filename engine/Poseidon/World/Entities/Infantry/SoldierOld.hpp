@@ -4,6 +4,7 @@
 #include <memory>
 #include <Poseidon/World/Entities/Infantry/LegWounds.hpp>
 #include <Poseidon/World/Entities/Weapons/BoltAction.hpp>
+#include <Poseidon/World/Entities/Weapons/BurstFire.hpp>
 #include <Poseidon/World/Entities/Weapons/HandlingMotion.hpp>
 #include <Poseidon/World/Entities/Weapons/LauncherReload.hpp>
 #include <Poseidon/World/Entities/Weapons/ReloadPace.hpp>
@@ -1287,6 +1288,12 @@ class Man : public Person
     bool HoldsCartridge(int weapon) const override;
     bool BoltHeard(int weapon) const override;
     bool ReloadInParts(int weapon) const override;
+    float _reloadHeard = -100; // Glob.time, last heard in parts
+    // the AI's bursts with a light machine gun (BurstFire), in place of a rifle's
+    // pace: whether `weapon` is fired so at `target`
+    BurstFire::State _burst;
+    bool FiresBursts(int weapon, const Target* target) const;
+    bool GetWeaponReady(int weapon, Target* target) const override;
     // the reload's own pace (ReloadPace) and the seconds left of the gesture; and
     // its magazine's sounds as it goes on from `was`
     ReloadPace::Pace GesturePace() const;
@@ -1513,6 +1520,12 @@ class Man : public Person
     float OutsideCameraDistance(CameraType camType) const override { return 10; }
 
     float RifleInaccuracy() const;
+    // how far his weapon rests on cover (_nearCover), 0 to 1: his sway goes over
+    // to the rested one, not at once (the weapon jumped)
+    float _coverRest = 0;
+    // the gun's angles _gunTrans was last worked out for
+    float _gunXDrawn = 0, _gunYDrawn = 0;
+    void TraceMotion(const Vector3* gun, const Matrix4* frame) const;
     // a double magazine's weight on the sway, standing (WeaponHandling::DoubleMagazineSway)
     float DoubleMagazineSwayFactor(const WeaponType* weapon) const;
 

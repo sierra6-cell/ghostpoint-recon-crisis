@@ -756,6 +756,12 @@ bool Man::ReloadInParts(int weapon) const
     {
         return false;
     }
+    // (just over: the time a bolt or a handle still takes after it is no reload)
+    constexpr float JustOver = 2.0f;
+    if (_gestureAction < 0 && std::fabs(Glob.time.toFloat() - _reloadHeard) < JustOver)
+    {
+        return true;
+    }
     // (a double magazine turned over: the time it is given can outlast the gesture a little)
     return _gestureAction == GestureMagFlip ||
            (_gestureAction < 0 && _doubleMagFlipped && slot._magazine && slot._magazine->_reloadMagazine > 0 &&
@@ -827,6 +833,7 @@ void Man::SimulateMagazineSounds(float was, float speed)
     {
         return;
     }
+    _reloadHeard = Glob.time.toFloat();
     const MagazineSlot& slot = GetMagazineSlot(_currentWeapon);
     const MuzzleType* muzzle = slot._muzzle;
     const int stance = std::clamp(_gestureStance, 0, 2);

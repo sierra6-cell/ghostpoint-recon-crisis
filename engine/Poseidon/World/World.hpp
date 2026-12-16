@@ -343,6 +343,9 @@ class World
     // stick (-1..1, right and up of the sight's centre, drawn there), the gun
     // traversing and elevating at a rate by how far it is out
     float _aimStickX = 0, _aimStickY = 0;
+    // on foot, not down his sights: what is left of the mouse's movement, let
+    // out over a few frames (WeaponHandling::EaseMouse)
+    float _mouseLeftX = 0, _mouseLeftY = 0;
     bool _aimStickOn = false;
     void DrawAimStick();
     float _camFOVWanted[MaxCameraType];

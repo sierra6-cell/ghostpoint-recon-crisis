@@ -6,9 +6,12 @@
 #include <Poseidon/Input/InputSubsystem.hpp>
 #include <Poseidon/Graphics/Rendering/Effects/EffectTuning.hpp>
 #include <algorithm>
+#include <cstdio>
+#include <filesystem>
 #include <Poseidon/UI/Settings/AspectRatio.hpp>
 #include <Poseidon/Foundation/Algorithms/Qsort.hpp>
 #include <Poseidon/Foundation/Common/FltOpts.hpp>
+#include <Poseidon/Foundation/Common/GamePaths.hpp>
 #include <Poseidon/Foundation/Containers/Array.hpp>
 #include <Poseidon/Foundation/Containers/BankArray.hpp>
 #include <Poseidon/Foundation/Containers/StaticArray.hpp>
@@ -626,6 +629,11 @@ void Man::DrawProxies(int level, ClipFlags clipFlags, const Matrix4& transform, 
                                 : VZero;
         const float body[3] = {GEngine->_meshCorrection[0], GEngine->_meshCorrection[1], GEngine->_meshCorrection[2]};
         GEngine->SetMeshCorrection(off.X(), off.Y(), off.Z());
+        if (own && weapon && weapon == GetCurrentWeaponType())
+        {
+            const Vector3 at = pTransform.Position() - GScene->GetCamera()->Position() + off;
+            TraceMotion(&at, &pTransform);
+        }
         shape->Draw(this, lights, ClipAll, shapeSpec, pTransform, invPTransform);
         GEngine->SetMeshCorrection(body[0], body[1], body[2]);
         GEngine->SetPassKindHint(savedHint);
@@ -1392,6 +1400,47 @@ bool Man::HasMagnifiedScope() const
     return muzzle && muzzle->_opticsModel && muzzle->_opticsZoomMin <= WeaponHandling::ScopeZoomMax;
 }
 
+// (debug: where his weapon is in his view, and the angles it comes from, every
+// frame, to motion_trace.csv beside the player's other files; only with a file
+// motion_trace.on there. To find what shakes.)
+void Man::TraceMotion(const Vector3* gun, const Matrix4* frame) const
+{
+    static std::FILE* file = []() -> std::FILE*
+    {
+        const std::filesystem::path folder = GamePaths::Instance().UserContentDir();
+        std::error_code error;
+        return std::filesystem::exists(folder / "motion_trace.on", error)
+                   ? std::fopen((folder / "motion_trace.csv").string().c_str(), "w")
+                   : nullptr;
+    }();
+    static int lines = 0;
+    if (!file || lines > 200000)
+    {
+        return;
+    }
+    if (lines++ == 0)
+    {
+        std::fputs("ui,time,weapon,stance,sights,fov,gunx,guny,gunz,dirx,diry,dirz,camyaw,campitch,camtwist,wantx,wanty,"
+                   "rotx,roty,wanderx,wandery,breath,body,rest,speed,recoil,x,y,z\n",
+                   file);
+    }
+    const Camera& camera = *GScene->GetCamera();
+    const auto seen = [&](const Vector3& v)
+    { return Vector3(v * camera.DirectionAside(), v * camera.DirectionUp(), v * camera.Direction()); };
+    const Vector3 at = gun ? seen(*gun) : VZero, along = frame ? seen(frame->Direction()) : VZero;
+    const Vector3 look = camera.Direction();
+    const WeaponType* weapon = GetCurrentWeaponType();
+    std::fprintf(file,
+                 "%.4f,%.4f,%s,%d,%d,%.4f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,"
+                 "%.4f,%.6f,%.3f,%.3f,%d,%.4f,%.4f,%.4f\n",
+                 Glob.uiTime.toFloat(), Glob.time.toFloat(), weapon ? static_cast<const char*>(weapon->GetName()) : "",
+                 static_cast<int>(GetHandlingStance()), gun ? 0 : 1, GWorld->GetOpticsFov(), at.X(), at.Y(), at.Z(),
+                 along.X(), along.Y(), along.Z(), std::atan2(look.X(), look.Z()), std::asin(std::clamp(look.Y(), -1.0f, 1.0f)),
+                 _camTwist, _gunXRotWanted, _gunYRotWanted, _gunXRot, _gunYRot, _aimInaccuracyX, _aimInaccuracyY,
+                 _breathPhase, std::atan2(Direction().X(), Direction().Z()), _coverRest, Speed().SizeXZ(),
+                 _recoil ? 1 : 0, camera.Position().X(), camera.Position().Y(), camera.Position().Z());
+}
+
 // The binoculars before his eyes: held by hand, they lag a little as he turns and
 // rise and fall with his breath, what they show and the reticle with them (the
 // reticle's middle is still where they point), their shadow on the side they left.
@@ -1456,6 +1505,7 @@ void Man::Draw(int level, ClipFlags clipFlags, const FrameBase& pos)
         {
             return; // the wide view around a scope: neither the scope nor the man
         }
+        TraceMotion(nullptr, nullptr);
         if (_currentWeapon >= 0)
         {
             WeaponType* weapon = GetMagazineSlot(_currentWeapon)._weapon;
