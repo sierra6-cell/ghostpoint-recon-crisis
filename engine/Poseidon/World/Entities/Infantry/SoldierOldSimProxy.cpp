@@ -815,6 +815,8 @@ void Man::DrawScopeWeapon()
     GEngine->SetPassKindHint(render::PassKindHint::Cockpit);
     GScene->SetConstantFog(0);
     shape->PrepareTextures(0, spec);
+    const Vector3 at = _scopeFrame.Position() - GScene->GetCamera()->Position() + _scopeOff;
+    TraceMotion(&at, &_scopeFrame);
     GEngine->SetMeshCorrection(_scopeOff.X(), _scopeOff.Y(), _scopeOff.Z());
     shape->Draw(this, GScene->ActiveLights(), ClipAll, spec, _scopeFrame, _scopeFrame.InverseScaled());
     GEngine->SetMeshCorrection(0, 0, 0);
@@ -1420,25 +1422,30 @@ void Man::TraceMotion(const Vector3* gun, const Matrix4* frame) const
     }
     if (lines++ == 0)
     {
-        std::fputs("ui,time,weapon,stance,sights,fov,gunx,guny,gunz,dirx,diry,dirz,camyaw,campitch,camtwist,wantx,wanty,"
-                   "rotx,roty,wanderx,wandery,breath,body,rest,speed,recoil,x,y,z\n",
+        std::fputs("ui,time,weapon,stance,sights,fov,gunx,guny,gunz,dirx,diry,dirz,upx,upy,upz,camyaw,campitch,camtwist,wantx,wanty,"
+                   "rotx,roty,wanderx,wandery,breath,body,rest,speed,recoil,x,y,z,scopex,scopey,lagx,lagy,turnx,turny\n",
                    file);
     }
     const Camera& camera = *GScene->GetCamera();
     const auto seen = [&](const Vector3& v)
     { return Vector3(v * camera.DirectionAside(), v * camera.DirectionUp(), v * camera.Direction()); };
     const Vector3 at = gun ? seen(*gun) : VZero, along = frame ? seen(frame->Direction()) : VZero;
+    const Vector3 over = frame ? seen(frame->DirectionUp()) : VZero;
     const Vector3 look = camera.Direction();
     const WeaponType* weapon = GetCurrentWeaponType();
+    // (the scope's eyepiece off the middle of the screen, in screen heights)
+    const bool scope = _scopeAimed && HasMagnifiedScope() && GWorld->GetCameraType() == CamGunner;
     std::fprintf(file,
-                 "%.4f,%.4f,%s,%d,%d,%.4f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,"
-                 "%.4f,%.6f,%.3f,%.3f,%d,%.4f,%.4f,%.4f\n",
+                 "%.4f,%.4f,%s,%d,%d,%.4f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f,"
+                 "%.4f,%.6f,%.3f,%.3f,%d,%.4f,%.4f,%.4f,%.6f,%.6f,%.6f,%.6f,%.6f,%.6f\n",
                  Glob.uiTime.toFloat(), Glob.time.toFloat(), weapon ? static_cast<const char*>(weapon->GetName()) : "",
-                 static_cast<int>(GetHandlingStance()), gun ? 0 : 1, GWorld->GetOpticsFov(), at.X(), at.Y(), at.Z(),
-                 along.X(), along.Y(), along.Z(), std::atan2(look.X(), look.Z()), std::asin(std::clamp(look.Y(), -1.0f, 1.0f)),
+                 static_cast<int>(GetHandlingStance()), GWorld->GetCameraType() == CamGunner ? (scope ? 2 : 1) : 0, GWorld->GetOpticsFov(), at.X(), at.Y(), at.Z(),
+                 along.X(), along.Y(), along.Z(), over.X(), over.Y(), over.Z(), std::atan2(look.X(), look.Z()), std::asin(std::clamp(look.Y(), -1.0f, 1.0f)),
                  _camTwist, _gunXRotWanted, _gunYRotWanted, _gunXRot, _gunYRot, _aimInaccuracyX, _aimInaccuracyY,
                  _breathPhase, std::atan2(Direction().X(), Direction().Z()), _coverRest, Speed().SizeXZ(),
-                 _recoil ? 1 : 0, camera.Position().X(), camera.Position().Y(), camera.Position().Z());
+                 _recoil ? 1 : 0, camera.Position().X(), camera.Position().Y(), camera.Position().Z(),
+                 scope ? _scopeAt[0] : 0.0f, scope ? _scopeAt[1] : 0.0f, _scopeLag[0], _scopeLag[1], _scopeTurn[0],
+                 _scopeTurn[1]);
 }
 
 // The binoculars before his eyes: held by hand, they lag a little as he turns and
@@ -1505,7 +1512,10 @@ void Man::Draw(int level, ClipFlags clipFlags, const FrameBase& pos)
         {
             return; // the wide view around a scope: neither the scope nor the man
         }
-        TraceMotion(nullptr, nullptr);
+        if (!_scopeAimed || !HasMagnifiedScope())
+        {
+            TraceMotion(nullptr, nullptr); // (else with the scope: DrawScopeWeapon)
+        }
         if (_currentWeapon >= 0)
         {
             WeaponType* weapon = GetMagazineSlot(_currentWeapon)._weapon;
