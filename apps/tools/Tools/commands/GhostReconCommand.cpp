@@ -22268,18 +22268,22 @@ const char* ArmourPenetrationAmmo =
     // the grenades and mortar bombs: high explosive (the 40 mm's, the hand
     // grenade's fragments through little; a mortar bomb's through a
     // BMP's roof close by)
-    "\tclass Grenade: Default\n\t{\n\t\tarmourPenetration=5;\n\t\tblastPenetration=2;\n\t};\n"
-    "\tclass MortarShell: Grenade\n\t{\n\t\tarmourPenetration=12;\n\t\tblastPenetration=7;\n\t};\n"
+    // (armDistance, fuseTime: the addon's own are refused: the game's
+    // classes are read-only to it. A hand grenade's fuse is not a smoke's)
+    "\tclass Grenade: Default\n\t{\n\t\tarmDistance[]={14,27};\n\t\tarmourPenetration=5;\n\t\tblastPenetration=2;\n\t};\n"
+    "\tclass MortarShell: Grenade\n\t{\n\t\tarmDistance=0;\n\t\tarmourPenetration=12;\n\t\tblastPenetration=7;\n\t};\n"
     // the smoke grenades' smoke: a cloud, not a heap of cotton (the stock's 100
     // small, opaque white puffs a second): 12 a second, each a metre across to
     // start, half see-through, swelling over 4 s and thinning out over 9,
     // rising slowly, grey rather than white
-    "\tclass GrenadeHand: Grenade\n\t{\n\t};\n"
+    "\tclass GrenadeHand: Grenade\n\t{\n\t\tarmDistance=0;\n\t\tfuseTime[]={4,5};\n"
+    "\t\tfuseTimeEast[]={3.2,4};\n\t};\n"
     // (the 40 mm parachute flares, the M583A1's: lit at the top of their arc, about
     // 200 m up, burning 40 s; the campaign's illumination rounds too, their
     // candles their own: IlluminatingShell::SetCandle)
-    "\tclass Flare: Grenade\n\t{\n\t\tillumAtApex=1;\n\t\tillumTime=40;\n\t};\n"
-    "\tclass SmokeShell: GrenadeHand\n\t{\n\t\tclass Smoke\n\t\t{\n\t\t\tinterval=0.08;\n\t\t\tcloudletDuration=7;\n"
+    "\tclass Flare: Grenade\n\t{\n\t\tarmDistance=0;\n\t\tillumAtApex=1;\n\t\tillumTime=40;\n\t};\n"
+    "\tclass SmokeShell: GrenadeHand\n\t{\n\t\tfuseTime=0;\n\t\tfuseTimeEast=0;\n"
+    "\t\tclass Smoke\n\t\t{\n\t\t\tinterval=0.08;\n\t\t\tcloudletDuration=7;\n"
     "\t\t\tcloudletAnimPeriod=1;\n\t\t\tcloudletSize=1;\n\t\t\tcloudletAlpha=0.45;\n\t\t\tcloudletGrowUp=4;\n"
     "\t\t\tcloudletFadeIn=0.4;\n\t\t\tcloudletFadeOut=9;\n\t\t\tcloudletAccY=-0.12;\n\t\t\tcloudletMinYSpeed=0;\n"
     "\t\t\tcloudletMaxYSpeed=2.5;\n\t\t\tcloudletShape=\"cl_basic\";\n\t\t\tcloudletColor[]={1,1,1,0};\n"
@@ -22351,25 +22355,36 @@ const char* MarkerWeaponsConfig =
     // AGS-17 keep it)
     // the launcher's barrel and round heard as they are moved; not a mortar's or a
     // hand grenade's
-    "\tclass GrenadeLauncher: Default\n\t{\n\t\treloadSound[]={\"\",1,1};\n"
+    "\tclass GrenadeLauncher: Default\n\t{\n\t\tinitSpeed=76;\n\t\tbulletAirFriction=-0.001;\n"
+    "\t\treloadSound[]={\"\",1,1};\n"
     "\t\tmagOutSound[]={\"\\gr\\s\\cover_open.wav\",0.001,1};\n"
     "\t\tmagInSound[]={\"\\gr\\s\\belt_link.wav\",0.001,1};\n\t};\n"
-    "\tclass Mortar: GrenadeLauncher\n\t{\n\t\tmagOutSound[]={\"\",1,1};\n\t\tmagInSound[]={\"\",1,1};\n\t};\n"
-    "\tclass GR_M252Mortar: GrenadeLauncher\n\t{\n\t\treloadSound[]={\"Weapons\\M16load\",0.000316,1};\n"
+    "\tclass Mortar: GrenadeLauncher\n\t{\n\t\tbulletAirFriction=-0.0005;\n"
     "\t\tmagOutSound[]={\"\",1,1};\n\t\tmagInSound[]={\"\",1,1};\n\t};\n"
-    "\tclass GR_PodnosMortar: GrenadeLauncher\n\t{\n\t\treloadSound[]={\"Weapons\\M16load\",0.000316,1};\n"
+    "\tclass GR_M252Mortar: GrenadeLauncher\n\t{\n\t\tbulletAirFriction=-0.0005;\n"
+    "\t\treloadSound[]={\"Weapons\\M16load\",0.000316,1};\n"
     "\t\tmagOutSound[]={\"\",1,1};\n\t\tmagInSound[]={\"\",1,1};\n\t};\n"
-    "\tclass GR_M198Gun: GrenadeLauncher\n\t{\n\t\treloadSound[]={\"Weapons\\M16load\",0.000316,1};\n"
+    "\tclass GR_PodnosMortar: GrenadeLauncher\n\t{\n\t\tbulletAirFriction=-0.0005;\n"
+    "\t\treloadSound[]={\"Weapons\\M16load\",0.000316,1};\n"
     "\t\tmagOutSound[]={\"\",1,1};\n\t\tmagInSound[]={\"\",1,1};\n\t};\n"
-    "\tclass GR_D30Gun: GrenadeLauncher\n\t{\n\t\treloadSound[]={\"Weapons\\M16load\",0.000316,1};\n"
+    "\tclass GR_M198Gun: GrenadeLauncher\n\t{\n\t\tbulletAirFriction=-0.0005;\n"
+    "\t\treloadSound[]={\"Weapons\\M16load\",0.000316,1};\n"
     "\t\tmagOutSound[]={\"\",1,1};\n\t\tmagInSound[]={\"\",1,1};\n\t};\n"
-    "\tclass GR_AGS17GL: GrenadeLauncher\n\t{\n\t\treloadSound[]={\"Weapons\\M16load\",0.000316,1};\n"
+    "\tclass GR_D30Gun: GrenadeLauncher\n\t{\n\t\tbulletAirFriction=-0.0005;\n"
+    "\t\treloadSound[]={\"Weapons\\M16load\",0.000316,1};\n"
     "\t\tmagOutSound[]={\"\",1,1};\n\t\tmagInSound[]={\"\",1,1};\n\t};\n"
-    "\tclass HandGrenade: GrenadeLauncher\n\t{\n\t\tmagOutSound[]={\"\",1,1};\n\t\tmagInSound[]={\"\",1,1};\n\t};\n"
+    "\tclass GR_AGS17GL: GrenadeLauncher\n\t{\n\t\tbulletAirFriction=-0.0005;\n"
+    "\t\treloadSound[]={\"Weapons\\M16load\",0.000316,1};\n"
+    "\t\tmagOutSound[]={\"\",1,1};\n\t\tmagInSound[]={\"\",1,1};\n\t};\n"
+    "\tclass Flare: GrenadeLauncher\n\t{\n\t\tbulletAirFriction=-0.0005;\n\t};\n"
+    "\tclass GR_M203Buck: GrenadeLauncher\n\t{\n\t\tbulletAirFriction=-0.0005;\n\t};\n"
+    "\tclass HandGrenade: GrenadeLauncher\n\t{\n\t\tbulletAirFriction=-0.0005;\n"
+    "\t\tmagOutSound[]={\"\",1,1};\n\t\tmagInSound[]={\"\",1,1};\n\t};\n"
     "\tclass SmokeShell: HandGrenade\n\t{\n\t};\n"
     "\tclass GR_IRStrobe: SmokeShell\n\t{\n\t\tammo=\"GR_IRStrobeAmmo\";\n\t\tdisplayName=\"IR strobe\";\n"
     "\t\tdisplayNameMagazine=\"IR strobe\";\n\t\tshortNameMagazine=\"IR strobe\";\n\t};\n"
-    "\tclass Throw: GrenadeLauncher\n\t{\n\t\tmagOutSound[]={\"\",1,1};\n\t\tmagInSound[]={\"\",1,1};\n"
+    "\tclass Throw: GrenadeLauncher\n\t{\n\t\tinitSpeed=60;\n\t\tbulletAirFriction=-0.0005;\n"
+    "\t\tmagOutSound[]={\"\",1,1};\n\t\tmagInSound[]={\"\",1,1};\n"
     "\t\tmagazines[]={\"HandGrenade\",\"SmokeShell\",\"SmokeShellRed\","
     "\"SmokeShellGreen\",\"GR_IRStrobe\"};\n\t};\n"
     "\tclass GR_M203SmokeRed: GrenadeLauncher\n\t{\n\t\tscopeWeapon=0;\n\t\tscopeMagazine=2;\n"
@@ -33575,7 +33590,8 @@ void SetupMod(CLI::App& gr)
                         }
                         // the BMP-2's missiles: the Spigot (9M111 Fagot, SACLOS), not the stock Malyutka
                         final << "\tclass LAWLauncher: Default\n\t{\n\t};\n\tclass CarlGustavLauncher: LAWLauncher\n\t{\n\t};\n"
-                                 "\tclass AT3Launcher: CarlGustavLauncher\n\t{\n\t};\n"
+                                 "\tclass AT3Launcher: CarlGustavLauncher\n\t{\n\t\tammo=\"GR_MalyutkaAmmo\";\n"
+    "\t};\n"
                                  "\tclass HellfireLauncherBMP2: AT3Launcher\n\t{\n\t\tammo=\"GR_SpigotAmmo\";\n"
                                  "\t\tdisplayName=\"9M111 Fagot\";\n\t\tdisplayNameMagazine=\"9M111\";\n"
                                  "\t\tshortNameMagazine=\"9M111\";\n\t};\n";
@@ -33661,6 +33677,7 @@ void SetupMod(CLI::App& gr)
                                  // and OF scales are spaced by)
                                  "\tclass Shell73: Default\n\t{\n\t};\n\tclass Shell105: Shell73\n\t{\n\t};\n"
                                  "\tclass Gun73: Default\n\t{\n\t};\n\tclass Gun105: Gun73\n\t{\n\t};\n"
+                                 "\tclass Gun120: Gun105\n\t{\n\t\tmagazines[]={\"Heat120\",\"Shell120\",\"GR_Svir120\"};\n\t};\n"
                                  "\tclass GR_D10T: Gun105\n\t{\n\t\tdisplayName=\"100mm D-10T2S\";\n"
                                  "\t\tmagazines[]={\"GR_3BM8\",\"GR_3BK5M\",\"GR_OF412\"};\n\t};\n"
                                  "\tclass GR_3BM8: Shell105\n\t{\n\t\tscopeWeapon=0;\n\t\tscopeMagazine=2;\n\t\tammo=\"GR_3BM8\";\n"
@@ -33683,7 +33700,8 @@ void SetupMod(CLI::App& gr)
                                  "\tclass GP_Cannon25: Cannon25HE\n\t{\n\t\tscopeWeapon=2;\n\t\tscopeMagazine=0;\n"
                                  "\t\tdisplayName=\"25mm M242\";\n\t\tmagazines[]={\"GP_Cannon25AP\",\"Cannon25HE\"};\n"
                                  "\t\tbackgroundReload=1;\n\t};\n"
-                                 "\tclass HellfireLauncherCobra: HellfireLauncher\n\t{\n\t\tammo=\"GR_TOWAmmo\";\n\t};\n"
+                                 "\tclass HellfireLauncherCobra: HellfireLauncher\n\t{\n\t\tdisplayName=\"TOW\";\n\t\tdisplayNameMagazine=\"TOW\";\n\t\tshortNameMagazine=\"TOW\";\n"
+    "\t\tammo=\"GR_TOWAmmo\";\n\t};\n"
                                  "\tclass HellfireLauncherHind: HellfireLauncher\n\t{\n\t};\n"
                                  "\tclass GP_ShturmV: HellfireLauncherHind\n\t{\n\t\tcount=4;\n\t};\n"
                                  "\tclass GP_S5M: Rocket57x64\n\t{\n\t\tammo=\"GP_S5M\";\n\t\tdisplayName=\"57mm S-5M HE\";\n"
