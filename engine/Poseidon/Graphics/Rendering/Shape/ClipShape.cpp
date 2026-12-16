@@ -443,7 +443,24 @@ void FaceArray::SurfaceSplit(const FaceArray& faces, TLVertexTable& tlMesh, Scen
 void FaceArray::Draw(const IAnimator* matSource, const LightList& lights, const Shape& mesh, ClipFlags clip, int spec,
                      const Matrix4& transform, const Matrix4& invTransform) const
 {
-    Matrix4 pointView = GScene->ScaledInvTransform() * transform;
+    Matrix4 pointView;
+    if (spec & OnSurface)
+    {
+        pointView = GScene->ScaledInvTransform() * transform;
+    }
+    else
+    {
+        // from the camera, as the vertex buffers' draws (PrepareMeshTLImpl): in the
+        // world's own metres a point is rounded by a millimetre, differently each
+        // frame, and a gun before the eye shook by it
+        const float* off = GEngine->_meshCorrection;
+        Matrix4 toView = GScene->ScaledInvTransform();
+        toView.SetPosition(VZero);
+        Matrix4 fromCamera = transform;
+        fromCamera.SetPosition(transform.Position() - GScene->GetCamera()->Position() +
+                               Vector3(off[0], off[1], off[2]));
+        pointView = toView * fromCamera;
+    }
     TLVertexTable tlTable(matSource, mesh, pointView);
     Draw(matSource, tlTable, lights, mesh, clip, spec, invTransform);
 }
