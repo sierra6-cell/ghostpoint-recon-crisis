@@ -22349,17 +22349,28 @@ const char* GuidedAmmoConfig =
 const char* MarkerWeaponsConfig =
     // (nor a rifle's reload after each grenade; the mortars, the howitzers and the
     // AGS-17 keep it)
-    "\tclass GrenadeLauncher: Default\n\t{\n\t\treloadSound[]={\"\",1,1};\n\t};\n"
-    "\tclass GR_M252Mortar: GrenadeLauncher\n\t{\n\t\treloadSound[]={\"Weapons\\M16load\",0.000316,1};\n\t};\n"
-    "\tclass GR_PodnosMortar: GrenadeLauncher\n\t{\n\t\treloadSound[]={\"Weapons\\M16load\",0.000316,1};\n\t};\n"
-    "\tclass GR_M198Gun: GrenadeLauncher\n\t{\n\t\treloadSound[]={\"Weapons\\M16load\",0.000316,1};\n\t};\n"
-    "\tclass GR_D30Gun: GrenadeLauncher\n\t{\n\t\treloadSound[]={\"Weapons\\M16load\",0.000316,1};\n\t};\n"
-    "\tclass GR_AGS17GL: GrenadeLauncher\n\t{\n\t\treloadSound[]={\"Weapons\\M16load\",0.000316,1};\n\t};\n"
-    "\tclass HandGrenade: GrenadeLauncher\n\t{\n\t};\n"
+    // the launcher's barrel and round heard as they are moved; not a mortar's or a
+    // hand grenade's
+    "\tclass GrenadeLauncher: Default\n\t{\n\t\treloadSound[]={\"\",1,1};\n"
+    "\t\tmagOutSound[]={\"\\gr\\s\\cover_open.wav\",0.001,1};\n"
+    "\t\tmagInSound[]={\"\\gr\\s\\belt_link.wav\",0.001,1};\n\t};\n"
+    "\tclass Mortar: GrenadeLauncher\n\t{\n\t\tmagOutSound[]={\"\",1,1};\n\t\tmagInSound[]={\"\",1,1};\n\t};\n"
+    "\tclass GR_M252Mortar: GrenadeLauncher\n\t{\n\t\treloadSound[]={\"Weapons\\M16load\",0.000316,1};\n"
+    "\t\tmagOutSound[]={\"\",1,1};\n\t\tmagInSound[]={\"\",1,1};\n\t};\n"
+    "\tclass GR_PodnosMortar: GrenadeLauncher\n\t{\n\t\treloadSound[]={\"Weapons\\M16load\",0.000316,1};\n"
+    "\t\tmagOutSound[]={\"\",1,1};\n\t\tmagInSound[]={\"\",1,1};\n\t};\n"
+    "\tclass GR_M198Gun: GrenadeLauncher\n\t{\n\t\treloadSound[]={\"Weapons\\M16load\",0.000316,1};\n"
+    "\t\tmagOutSound[]={\"\",1,1};\n\t\tmagInSound[]={\"\",1,1};\n\t};\n"
+    "\tclass GR_D30Gun: GrenadeLauncher\n\t{\n\t\treloadSound[]={\"Weapons\\M16load\",0.000316,1};\n"
+    "\t\tmagOutSound[]={\"\",1,1};\n\t\tmagInSound[]={\"\",1,1};\n\t};\n"
+    "\tclass GR_AGS17GL: GrenadeLauncher\n\t{\n\t\treloadSound[]={\"Weapons\\M16load\",0.000316,1};\n"
+    "\t\tmagOutSound[]={\"\",1,1};\n\t\tmagInSound[]={\"\",1,1};\n\t};\n"
+    "\tclass HandGrenade: GrenadeLauncher\n\t{\n\t\tmagOutSound[]={\"\",1,1};\n\t\tmagInSound[]={\"\",1,1};\n\t};\n"
     "\tclass SmokeShell: HandGrenade\n\t{\n\t};\n"
     "\tclass GR_IRStrobe: SmokeShell\n\t{\n\t\tammo=\"GR_IRStrobeAmmo\";\n\t\tdisplayName=\"IR strobe\";\n"
     "\t\tdisplayNameMagazine=\"IR strobe\";\n\t\tshortNameMagazine=\"IR strobe\";\n\t};\n"
-    "\tclass Throw: GrenadeLauncher\n\t{\n\t\tmagazines[]={\"HandGrenade\",\"SmokeShell\",\"SmokeShellRed\","
+    "\tclass Throw: GrenadeLauncher\n\t{\n\t\tmagOutSound[]={\"\",1,1};\n\t\tmagInSound[]={\"\",1,1};\n"
+    "\t\tmagazines[]={\"HandGrenade\",\"SmokeShell\",\"SmokeShellRed\","
     "\"SmokeShellGreen\",\"GR_IRStrobe\"};\n\t};\n"
     "\tclass GR_M203SmokeRed: GrenadeLauncher\n\t{\n\t\tscopeWeapon=0;\n\t\tscopeMagazine=2;\n"
     "\t\tdisplayName=\"40 mm red smoke\";\n\t\tdisplayNameMagazine=\"40 mm red smoke\";\n"
@@ -26485,20 +26496,8 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
             // quadrant sights read
             cfg << "\t\tinitSpeed=76;\n\t\tbulletAirFriction=-0.001;\n";
         }
-        // a reload's sounds, each as it is done (the engine's Man::ReloadInParts):
-        // a rifle's magazine, a machine gun's box, a grenade launcher's barrel and round
-        if (magazineSounds && std::string(b[0]) == "Riffle")
-        {
-            cfg << MagazineSounds("mag_out", "mag_in", "0.0006", "1");
-        }
-        if (magazineSounds && std::string(b[0]) == "MachineGun7_6Manual")
-        {
-            cfg << MagazineSounds("belt_box", "belt_box", "0.001", "1");
-        }
-        if (magazineSounds && std::string(b[0]) == "GrenadeLauncher")
-        {
-            cfg << MagazineSounds("cover_open", "belt_link", "0.001", "1");
-        }
+        // (a rifle's, a machine gun's and a grenade launcher's reload sounds are in
+        // config-final: the game's own classes are read-only to an addon)
         if (std::string(b[0]) == "AT3Launcher")
         {
             cfg << "\t\tammo=\"GR_MalyutkaAmmo\";\n"; // (the BMP-1's: MCLOS, GuidedMissilesConfig)
@@ -33560,8 +33559,10 @@ void SetupMod(CLI::App& gr)
                                  // (no whole reload heard at once on any rifle, pistol or machine
                                  // gun: a sound for each thing done, the muzzle's magOutSound and
                                  // magInSound)
-                                 "\tclass Riffle: MGun\n\t{\n\t\treloadMagazineSound[]={\"\",1,1};\n\t};\n"
-                                 "\tclass HandGunBase: Riffle\n\t{\n\t\treloadMagazineSound[]={\"\",1,1};\n\t};\n";
+                                 "\tclass Riffle: MGun\n\t{\n\t\treloadMagazineSound[]={\"\",1,1};\n"
+                              << MagazineSounds("mag_out", "mag_in", "0.001", "1")
+                              << "\t};\n\tclass HandGunBase: Riffle\n\t{\n\t\treloadMagazineSound[]={\"\",1,1};\n"
+                              << MagazineSounds("mag_out", "mag_in", "0.0005", "1.2") << "\t};\n";
                         for (const auto& [cls, kind] : {std::pair<const char*, GR::SightKind>{"SteyrBase", GR::SightKind::AUG},
                                                         {"G36aBase", GR::SightKind::G36}})
                         {
@@ -33592,7 +33593,8 @@ void SetupMod(CLI::App& gr)
                         final << "\tclass MachineGun7_6: MGun\n\t{\n\t};\n\tclass MachineGun12_7: MachineGun7_6\n\t{\n"
                               << (GHmgBursts ? "\t\treloadTime=0.109;\n" : "") << hmgBurst("m2_burst", 10) << "\t};\n"
                               << "\tclass MachineGun7_6Manual: MachineGun7_6\n\t{\n"
-                                 "\t\treloadMagazineSound[]={\"\",1,1};\n\t};\n";
+                                 "\t\treloadMagazineSound[]={\"\",1,1};\n"
+                              << MagazineSounds("belt_box", "belt_box", "0.001", "1") << "\t};\n";
                         if (GHmgBursts)
                         {
                             final << "\tclass Browning: MachineGun12_7\n\t{\n\t\treloadTime=0.109;\n"

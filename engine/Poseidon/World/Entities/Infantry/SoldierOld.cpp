@@ -1039,6 +1039,15 @@ float Man::CurrentCamTwist() const
     {
         return _camTwist;
     }
+    // (a weapon with no floating zone: the view is the aim, and the aim as it is
+    // now. A frame behind it, as worked out when he last moved, the weapon stood
+    // off the view by each frame's own uneven step of the mouse: it shook)
+    float zoneMin, zoneMax;
+    GetFloatZone(zoneMin, zoneMax);
+    if (zoneMax - zoneMin <= 0)
+    {
+        return std::clamp(_gunYRotWanted - _aimInaccuracyY * AimWanderCoef, -CameraTwistLimit, +CameraTwistLimit);
+    }
     const Vector3 rel = DirectionWorldToModel(_camTwistWorld);
     // the angle of `rel` about Y, in MRotationY's sense
     const float sense = (Matrix3(MRotationY, 1.0f) * VForward).X() > 0 ? 1.0f : -1.0f;
