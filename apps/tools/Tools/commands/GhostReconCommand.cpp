@@ -22347,7 +22347,15 @@ const char* GuidedAmmoConfig =
 // sights). Aircraft make out every unit within 50 m of one (100 m with a
 // FLIR): MarkerRegistry. In config-final (applied after every addon).
 const char* MarkerWeaponsConfig =
-    "\tclass GrenadeLauncher: Default\n\t{\n\t};\n\tclass HandGrenade: GrenadeLauncher\n\t{\n\t};\n"
+    // (nor a rifle's reload after each grenade; the mortars, the howitzers and the
+    // AGS-17 keep it)
+    "\tclass GrenadeLauncher: Default\n\t{\n\t\treloadSound[]={\"\",1,1};\n\t};\n"
+    "\tclass GR_M252Mortar: GrenadeLauncher\n\t{\n\t\treloadSound[]={\"Weapons\\M16load\",0.000316,1};\n\t};\n"
+    "\tclass GR_PodnosMortar: GrenadeLauncher\n\t{\n\t\treloadSound[]={\"Weapons\\M16load\",0.000316,1};\n\t};\n"
+    "\tclass GR_M198Gun: GrenadeLauncher\n\t{\n\t\treloadSound[]={\"Weapons\\M16load\",0.000316,1};\n\t};\n"
+    "\tclass GR_D30Gun: GrenadeLauncher\n\t{\n\t\treloadSound[]={\"Weapons\\M16load\",0.000316,1};\n\t};\n"
+    "\tclass GR_AGS17GL: GrenadeLauncher\n\t{\n\t\treloadSound[]={\"Weapons\\M16load\",0.000316,1};\n\t};\n"
+    "\tclass HandGrenade: GrenadeLauncher\n\t{\n\t};\n"
     "\tclass SmokeShell: HandGrenade\n\t{\n\t};\n"
     "\tclass GR_IRStrobe: SmokeShell\n\t{\n\t\tammo=\"GR_IRStrobeAmmo\";\n\t\tdisplayName=\"IR strobe\";\n"
     "\t\tdisplayNameMagazine=\"IR strobe\";\n\t\tshortNameMagazine=\"IR strobe\";\n\t};\n"
@@ -33549,7 +33557,11 @@ void SetupMod(CLI::App& gr)
                         // the Steyr and the G36 keep their models, with their scopes drawn
                         // and at their real magnifications (picture-in-picture)
                         final << "class CfgWeapons\n{\n\tclass Default\n\t{\n\t};\n\tclass MGun: Default\n\t{\n\t};\n"
-                                 "\tclass Riffle: MGun\n\t{\n\t};\n";
+                                 // (no whole reload heard at once on any rifle, pistol or machine
+                                 // gun: a sound for each thing done, the muzzle's magOutSound and
+                                 // magInSound)
+                                 "\tclass Riffle: MGun\n\t{\n\t\treloadMagazineSound[]={\"\",1,1};\n\t};\n"
+                                 "\tclass HandGunBase: Riffle\n\t{\n\t\treloadMagazineSound[]={\"\",1,1};\n\t};\n";
                         for (const auto& [cls, kind] : {std::pair<const char*, GR::SightKind>{"SteyrBase", GR::SightKind::AUG},
                                                         {"G36aBase", GR::SightKind::G36}})
                         {
@@ -33578,7 +33590,9 @@ void SetupMod(CLI::App& gr)
                                               : std::string();
                         };
                         final << "\tclass MachineGun7_6: MGun\n\t{\n\t};\n\tclass MachineGun12_7: MachineGun7_6\n\t{\n"
-                              << (GHmgBursts ? "\t\treloadTime=0.109;\n" : "") << hmgBurst("m2_burst", 10) << "\t};\n";
+                              << (GHmgBursts ? "\t\treloadTime=0.109;\n" : "") << hmgBurst("m2_burst", 10) << "\t};\n"
+                              << "\tclass MachineGun7_6Manual: MachineGun7_6\n\t{\n"
+                                 "\t\treloadMagazineSound[]={\"\",1,1};\n\t};\n";
                         if (GHmgBursts)
                         {
                             final << "\tclass Browning: MachineGun12_7\n\t{\n\t\treloadTime=0.109;\n"

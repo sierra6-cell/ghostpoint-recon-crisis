@@ -4,6 +4,7 @@
 #include <Poseidon/Core/Config/EngineConfig.hpp>
 #include <Poseidon/Core/Config/UserConfig.hpp>
 #include <Poseidon/World/World.hpp>
+#include <Poseidon/World/Entities/Weapons/WeaponHandling.hpp>
 #include <Poseidon/World/WorldChatInput.hpp>
 #include <Poseidon/World/WorldInputContext.hpp>
 #include <Poseidon/World/Scene/Scene.hpp>
@@ -2487,6 +2488,12 @@ void World::Simulate(float deltaT, bool& enableDraw)
                             _aimStickX = _aimStickY = 0;
                             _aimStickOn = false;
                         }
+                        // (on foot the view follows the aim smoothly: the mouse's own
+                        // steps, uneven from frame to frame, shook the weapon in it)
+                        const bool eased = _camType == CamInternal && !input.IsJoystickActive() &&
+                                           dyn_cast<Man>(static_cast<Object*>(cameraVehicle));
+                        moveX = WeaponHandling::EaseMouse(_mouseLeftX, moveX, eased ? noAccDeltaT : -1);
+                        moveY = WeaponHandling::EaseMouse(_mouseLeftY, moveY, eased ? noAccDeltaT : -1);
                         const float maxRotX = H_PI / 2;
                         const float maxRotY = H_PI / 2;
                         saturate(moveX, -maxRotX, +maxRotX);

@@ -382,6 +382,24 @@ int Man::PrimaryFireSlot() const
     return -1;
 }
 
+bool Man::FiresBursts(int weapon, const Target* target) const
+{
+    if (!target || weapon < 0 || weapon >= NMagazineSlots())
+    {
+        return false;
+    }
+    const WeaponType* type = GetMagazineSlot(weapon)._weapon;
+    const WeaponModeType* mode = GetWeaponMode(weapon);
+    return type && type->_autoFirst && mode && mode->_autoFire &&
+           target->AimingPosition().Distance2(Position()) < Square(BurstFire::Far);
+}
+
+bool Man::GetWeaponReady(int weapon, Target* target) const
+{
+    return FiresBursts(weapon, target) ? BurstFire::Ready(_burst, Glob.time - GetLastShotTime())
+                                       : base::GetWeaponReady(weapon, target);
+}
+
 bool Man::AimWeaponForceFire(int weapon)
 {
     // firing at a point (SetAreaFire): his rifle at it, not into the air
@@ -1869,7 +1887,14 @@ void Soldier::AIFire(float deltaT)
                 }
                 else
                 {
-                    FireWeapon(_fire._fireMode, GetFireTarget()->idExact);
+                    const int weapon = _fire._fireMode;
+                    const bool burst = FiresBursts(weapon, GetFireTarget());
+                    const float range = GetFireTarget()->AimingPosition().Distance(Position());
+                    const float sinceShot = Glob.time - GetLastShotTime();
+                    if (FireWeapon(weapon, GetFireTarget()->idExact) && burst)
+                    {
+                        BurstFire::Fired(_burst, sinceShot, range, GRandGen.RandomValue(), GRandGen.RandomValue());
+                    }
                 }
             }
         }

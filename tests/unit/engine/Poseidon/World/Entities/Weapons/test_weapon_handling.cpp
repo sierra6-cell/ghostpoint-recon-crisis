@@ -494,3 +494,30 @@ TEST_CASE("A gun on a swaying aim stays on it, whatever its weight", "[weapons][
         }
     }
 }
+
+TEST_CASE("The mouse's uneven steps are let out evenly, none lost", "[weapons]")
+{
+    float left = 0, out = 0, in = 0, least = 1, most = 0;
+    for (int i = 0; i < 200; i++)
+    {
+        const float moved = i % 4 == 3 ? 0.03f : 0.02f;
+        in += moved;
+        const float step = Poseidon::WeaponHandling::EaseMouse(left, moved, 1 / 60.0f);
+        out += step;
+        if (i > 50)
+        {
+            least = std::min(least, step);
+            most = std::max(most, step);
+        }
+    }
+    CHECK(most - least < 0.005f); // (from 0.01)
+    for (int i = 0; i < 60; i++)
+    {
+        out += Poseidon::WeaponHandling::EaseMouse(left, 0, 1 / 60.0f);
+    }
+    CHECK(std::fabs(out - in) < 1e-4f);
+    CHECK(left == 0);
+    left = 0.5f;
+    CHECK(Poseidon::WeaponHandling::EaseMouse(left, 0.1f, -1) == 0.6f);
+    CHECK(left == 0);
+}

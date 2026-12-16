@@ -214,7 +214,7 @@ inline Vector3 ViewCorrection(const Matrix4& body, const Vector3& at, const Vect
                               const Vector3& camera)
 {
     const Vector3 off = body.Rotate(at - eye) - (placed - camera);
-    return off.SquareSize() < 0.004f * 0.004f ? off : Vector3(0, 0, 0); // (more: not that view)
+    return off.SquareSize() < 0.02f * 0.02f ? off : Vector3(0, 0, 0); // (more: not that view)
 }
 
 // How fast the view turns (rad/s), from its turn this frame, smoothed: the

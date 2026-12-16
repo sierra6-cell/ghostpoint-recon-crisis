@@ -752,8 +752,10 @@ void EntityAI::PlayReloadMagazineSound(int weapon, const MuzzleType* muzzle)
     {
         return;
     }
-    // make sound when reloaded
-    const SoundPars& pars = muzzle->_reloadMagazineSound;
+    // make sound when reloaded (heard in parts where it is seen; unseen, its
+    // magazine going in: never the one recording of a whole reload)
+    const SoundPars& pars =
+        muzzle->_magInSound.name.GetLength() > 0 ? muzzle->_magInSound : muzzle->_reloadMagazineSound;
     if (pars.name.GetLength() > 0)
     {
         float rndFreq = GRandGen.RandomValue() * 0.1 + 0.95;

@@ -2143,6 +2143,8 @@ static Matrix3 CreateZRotation(float sinr, float cosr)
 
 void Man::RecalcGunTransform()
 {
+    _gunXDrawn = _gunXRot;
+    _gunYDrawn = _gunYRot;
     Vector3 gunAxis = GetWeaponCenter(0);
     if (QIsManual())
     {
@@ -2345,7 +2347,14 @@ void Man::MoveWeapons(float deltaT, bool forceRecalcMatrix)
 
         // breathing sway rides on top of the aim, in time with the breathing sound
         WeaponHandling::SwayOffset sway =
-            WeaponHandling::BreathingSway(handling, GetHandlingStance(), bipod, _nearCover, BreathingHard(), _breathPhase);
+            WeaponHandling::BreathingSway(handling, GetHandlingStance(), bipod, false, BreathingHard(), _breathPhase);
+        if (_coverRest > 0)
+        {
+            const WeaponHandling::SwayOffset rested =
+                WeaponHandling::BreathingSway(handling, GetHandlingStance(), bipod, true, BreathingHard(), _breathPhase);
+            sway.elevation += (rested.elevation - sway.elevation) * _coverRest;
+            sway.turn += (rested.turn - sway.turn) * _coverRest;
+        }
         // (a crew-served weapon's assistant steadying it)
         const float steady = CrewServed::Steady(this) * DoubleMagazineSwayFactor(info);
         gunXRotWanted += sway.elevation * steady;
@@ -2461,6 +2470,13 @@ void Man::MoveWeapons(float deltaT, bool forceRecalcMatrix)
 
     bool headMoved = MoveHead(deltaT);
     if (headMoved)
+    {
+        forceRecalcMatrix = true;
+    }
+    // (his body turned under the gun, its angle to it taken back by as much: no
+    // change above, but a change all the same; left, the gun swung with the body
+    // and jumped back at the next one)
+    if (fabs(_gunXRot - _gunXDrawn) >= 1e-6f || fabs(_gunYRot - _gunYDrawn) >= 1e-6f)
     {
         forceRecalcMatrix = true;
     }
@@ -2802,11 +2818,20 @@ float Man::DoubleMagazineSwayFactor(const WeaponType* weapon) const
 
 float Man::RifleInaccuracy() const
 {
-    float woundFactor = GetHitCont(Type()->_handsHit) * 10 + 1;
+    const float hands = GetHitCont(Type()->_handsHit) * 10;
+    float woundFactor = hands + 1;
     woundFactor += floatMin(_winded * 2, 1) * 6;
     float speedXZ = _speed.SizeXZ();
     const WeaponType* weapon = GetCurrentWeaponType();
     float jitter = weapon ? WeaponHandling::RestingJitter(weapon->HandlingParams()) : 0.005f;
+    if (QIsManual())
+    {
+        // The player's own, standing still: his breath alone moves the aim. A
+        // new way to drift three times a second besides showed as a jitter. (His
+        // hands hurt, they shake. Turning on the spot is not walking.)
+        jitter *= floatMin(hands, 1);
+        speedXZ = floatMax(speedXZ - 0.3f, 0);
+    }
     float ret = floatMin(speedXZ * 0.5f, 1) * 0.05f + jitter;
     const MoveInfo* prim = Type()->GetMoveInfo(_primaryMove.id);
     if (prim)

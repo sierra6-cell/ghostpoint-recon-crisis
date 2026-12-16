@@ -1,5 +1,7 @@
 #pragma once
 
+#include <cmath>
+
 // Weight-driven weapon handling.
 //
 // Each weapon falls into a handling class by weight. The class sets:
@@ -175,6 +177,17 @@ struct FollowLimits
 
 FollowLimits Follow(const ClassTuning& params);
 FollowLimits Follow(HandlingClass handling);
+
+// What to move the aim by this frame: the mouse's `moved` joins `left`, let out
+// over MouseEase seconds; nothing is lost. `deltaT` below 0: all of it at once.
+constexpr float MouseEase = 0.03f;
+inline float EaseMouse(float& left, float moved, float deltaT)
+{
+    left += moved;
+    const float out = deltaT < 0 || std::fabs(left) < 1e-5f ? left : left * (1 - std::exp(-deltaT / MouseEase));
+    left -= out;
+    return out;
+}
 
 // Advances one gun axis towards `target`, which itself moves at `targetSpeed`.
 // The gun speeds up and brakes within `limits.accel`, so it lags the aim and
