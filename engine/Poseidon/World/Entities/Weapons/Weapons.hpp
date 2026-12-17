@@ -393,6 +393,7 @@ public:
 	// (_opticFitted: an optic on it, over such a handle: OverTop::Round)
 	mutable bool _boltHandleOver = false, _opticFitted = false;
 	float _leftHandBack = 0; // the left hand further back along it (ShortFront)
+	float _feedCoverAngle = 0; // how far its feed cover opens (feedCoverAngle, degrees; 0: BeltReload's)
 	mutable bool _hasBoltHandle = false;
 	mutable Vector3 _boltHandleTip = VZero, _boltHandleBack = VZero;
 	mutable bool _boltHandleShifted = false;
@@ -481,6 +482,10 @@ public:
 	// a vertical foregrip's middle where the hand is round it (model space)
 	mutable bool _hasForegrip = false;
 	mutable Vector3 _foregrip = VZero;
+	// one that is part of its barrel (foregripPoint: the memory point the hand holds
+	// it at), its top this far ahead of its foot (foregripLean, degrees)
+	RString _foregripPoint;
+	float _foregripLean = 0;
 	bool HasForegrip() const {FindMagazines(); return _hasForegrip;}
 	// a pump under it (PumpAction): where the hand is round it, half its thickness
 	mutable bool _hasPump = false, _pumpMoved = false;

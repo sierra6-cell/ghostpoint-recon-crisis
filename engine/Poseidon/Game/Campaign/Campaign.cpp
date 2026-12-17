@@ -4530,7 +4530,16 @@ bool HeavyGunTarget(const EntityAI* e)
     {
         return true; // an emplaced gun (the M2, the TOW)
     }
-    return HasWeapon(e, "GR_M249") || HasWeapon(e, "GR_M240") || HasWeapon(e, "GR_M60") || HasWeapon(e, "M60");
+    // (with any attachments: GR_M60_m...)
+    for (int i = 0; i < e->NWeaponSystems(); i++)
+    {
+        const char* name = e->GetWeaponSystem(i) ? (const char*)e->GetWeaponSystem(i)->GetName() : "";
+        if (!strnicmp(name, "GR_M249", 7) || !strnicmp(name, "GR_M240", 7) || !strnicmp(name, "GR_M60", 6))
+        {
+            return true;
+        }
+    }
+    return HasWeapon(e, "M60");
 }
 
 void UpdateRpgsOnGuns()

@@ -1041,8 +1041,11 @@ float Man::LeftArmForegrip(Matrix4Array& matrix) const
     {
         return 0;
     }
-    const Vector3 spot = on.FastTransform(weapon->_foregrip), up = on.Rotate(VUp).Normalized(),
-                  front = -on.Rotate(weapon->_boltHandleBack).Normalized(),
+    // (along a slanted one: its top ahead of its foot)
+    const float lean = weapon->_foregripLean * (3.14159265f / 180);
+    const Vector3 above = on.Rotate(VUp).Normalized(), ahead = -on.Rotate(weapon->_boltHandleBack).Normalized();
+    const Vector3 spot = on.FastTransform(weapon->_foregrip), up = Foregrip::Axis(above, ahead, lean),
+                  front = Foregrip::Axis(ahead, -above, lean),
                   right = on.Rotate(weapon->_boltHandleBack.CrossProduct(VUp)).Normalized();
     Wrist::Arm now{matrix[arm.bicep].FastTransform(arm.shoulder), matrix[arm.bicep].FastTransform(arm.elbow),
                    arm.shoulder.Distance(arm.elbow), arm.elbow.Distance(arm.wrist)};

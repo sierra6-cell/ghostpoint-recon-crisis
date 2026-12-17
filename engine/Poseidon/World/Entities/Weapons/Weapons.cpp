@@ -1502,6 +1502,10 @@ void WeaponType::FindFeedCover() const
     {
         return;
     }
+    if (_feedCoverAngle > 0)
+    {
+        place.open = _feedCoverAngle * (3.14159265f / 180);
+    }
     // (the sight it is fitted with, on the cover, not into the barrel)
     _takesMagazines = false;
     for (int i = 0; i < _parts.Size(); i++)
@@ -1888,7 +1892,11 @@ void WeaponType::FindMagazines() const
         holdOf(all, _partMagazineHold[i]);
     }
     _doubleMagazineMove = DoubleMagazine::Find(points[0], points[1]);
-    _hasForegrip = false;
+    _hasForegrip = _foregripPoint.GetLength() > 0 && _model->MemoryPointExists(_foregripPoint);
+    if (_hasForegrip)
+    {
+        _foregrip = _model->MemoryPoint(_foregripPoint);
+    }
     for (int i = 0; i < _parts.Size() && !_hasForegrip; i++)
     {
         const int at = _parts[i].GetSelection(0);
@@ -2076,6 +2084,12 @@ void WeaponType::Init(const char* name)
     _handheldSwayCoef = entry ? static_cast<float>(*entry) : 1.0f;
     entry = cls.FindEntry("handheldRecoilCoef");
     _handheldRecoilCoef = entry ? static_cast<float>(*entry) : 1.0f;
+    entry = cls.FindEntry("feedCoverAngle");
+    _feedCoverAngle = entry ? static_cast<float>(*entry) : 0.0f;
+    entry = cls.FindEntry("foregripPoint");
+    _foregripPoint = entry ? RString(static_cast<RStringB>(*entry)) : RString();
+    entry = cls.FindEntry("foregripLean");
+    _foregripLean = entry ? static_cast<float>(*entry) : 0.0f;
     entry = cls.FindEntry("doubleMagazine");
     _doubleMagazine = entry && static_cast<int>(*entry) != 0;
     if (const ParamEntry* sound = cls.FindEntry("boltCatchSound"))
