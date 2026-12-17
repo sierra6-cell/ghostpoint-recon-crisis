@@ -2004,6 +2004,7 @@ void ManType::InitShape()
     _scopeLevel = 2;
 
     base::InitShape();
+    FixReversedNormals(_shape, "Man");
 
     const ParamEntry& par = *_par;
 

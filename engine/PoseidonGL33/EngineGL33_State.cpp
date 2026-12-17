@@ -8,6 +8,10 @@
 #include <Poseidon/Graphics/Core/GLPipelineState.hpp>
 #include <Poseidon/Graphics/Core/GLSampler.hpp>
 #include <Poseidon/Graphics/Shared/RenderDocCapture.hpp>
+#include <Poseidon/Graphics/Textures/TextureBump.hpp>
+#include <Poseidon/IO/Streams/QBStream.hpp>
+
+#include <string>
 #include <Poseidon/Graphics/Rendering/ValidateRenderPassDescriptor.hpp>
 
 #include <glad/gl.h>
@@ -202,6 +206,10 @@ void EngineGL33::ApplyPipeline(const Poseidon::render::RenderPassDescriptor& d)
 
     // -- Fog ------------------------------------------------------------
     SetShaderFogEnabled(d.fog == Poseidon::render::FogMode::Enabled);
+    // the sky (and other unfogged, depth-ignoring draws) take no sun shadow:
+    // drawn round the camera, they sampled the shadow under the player
+    SetShadowReceive(d.fog == Poseidon::render::FogMode::Enabled &&
+                     d.depth != Poseidon::render::DepthMode::Disabled);
 
     // -- Alpha test ----------------------------------------------------
     const bool alphaTest =
@@ -654,6 +662,69 @@ void EngineGL33::SetTexture(const TextureGL33* tex, const Poseidon::render::Lega
     _currentDrawItem.backendTextureHandle = handle;
 
     GL33Bind::Tex2D(0, handle);
+
+    // relief from the texture's brightness (see TextureBump), kept by handle
+    // so queued draws (EmitDraw) find it again
+    BumpEntry bump;
+    if (tex && handle == tex->GetHandle() && tex->_initialized)
+    {
+        if (tex->_bump < 0)
+        {
+            const char* name = tex->GetName();
+            const std::string full = name ? name : "";
+            // a made-ahead height map next to the texture wins over guessing
+            const size_t dot = full.find_last_of('.');
+            const size_t slash = full.find_last_of("\\/");
+            if (dot != std::string::npos && (slash == std::string::npos || dot > slash))
+            {
+                std::string mapName = full.substr(0, dot) + "_bump.paa";
+                // (generated maps live in the mod folder, mirroring the texture's path)
+                if (!QIFStreamB::FileExist(mapName.c_str()))
+                {
+                    mapName = ResolveModOverride(mapName.c_str());
+                }
+                if (!mapName.empty() && QIFStreamB::FileExist(mapName.c_str()))
+                {
+                    tex->_bumpMap = GlobLoadTexture(RStringB(mapName.c_str()));
+                }
+            }
+            tex->_bump = tex->_bumpMap ? Poseidon::TextureBump::kHeightMapStrength *
+                                             (Poseidon::TextureBump::IsGroundTexture(full)
+                                                  ? Poseidon::TextureBump::kGroundHeightMapBoost
+                                                  : 1.0f)
+                                       : Poseidon::TextureBump::StrengthForTexture(full, tex->IsAlpha());
+            tex->_metal = Poseidon::TextureBump::MetalForTexture(full, tex->IsAlpha());
+            tex->_ground = Poseidon::TextureBump::IsGroundTexture(full);
+            // (one line per texture, for tuning which ones get relief)
+            LOG_INFO(Graphics, "Bump: texture '{}' relief {:.1f}{}{}", full, tex->_bump,
+                     tex->_bumpMap ? " (height map)" : "", tex->_metal > 0 ? " metal" : "");
+        }
+        bump.strength = tex->_bump;
+        bump.metal = tex->_metal;
+        bump.fadeEnd = tex->_ground ? 60.0f : 150.0f;
+        if (tex->_bumpMap)
+        {
+            TextureGL33* map = static_cast<TextureGL33*>(tex->_bumpMap.GetRef());
+            if (_textBank)
+                _textBank->UseMipmap(map, 0, 0);
+            bump.heightMap = map->GetHandle();
+            if (!bump.heightMap)
+                bump.strength = 0; // not loaded yet: flat rather than the wrong relief
+        }
+    }
+    else if (const char* texName = tex ? static_cast<const char*>(tex->GetName()) : nullptr)
+    {
+        // (still loading: no relief yet, but the sea must still be known as
+        // the sea, or its segments drawn meanwhile come out as plain squares)
+        const float metal = Poseidon::TextureBump::MetalForTexture(texName, false);
+        if (metal > Poseidon::TextureBump::kWater - 0.5f)
+            bump.metal = metal;
+    }
+    if (bump.strength > 0 || bump.metal > 0)
+        _bumpByHandle[handle] = bump;
+    else if (!_bumpByHandle.empty())
+        _bumpByHandle.erase(handle);
+    BindBump(bump);
 
     const Poseidon::render::Backend backend = spec.backend;
     constexpr Poseidon::render::Backend mtMask = Poseidon::render::Backend::DetailTexture |

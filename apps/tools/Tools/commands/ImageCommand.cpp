@@ -1,4 +1,5 @@
 #include "ImageCommand.hpp"
+#include "ImageHeightmap.hpp"
 #include "../SDLPreview.hpp"
 #include <Poseidon/Graphics/Textures/Image.hpp>
 #include <Poseidon/Graphics/Textures/PAADecoder.hpp>
@@ -487,6 +488,7 @@ void ImageCommand::Setup(CLI::App& app)
     setupImageFormats(*image);
     setupImageCompare(*image);
     setupImageScan(*image);
+    SetupImageHeightmap(*image);
 }
 
 } // namespace PoseidonTools

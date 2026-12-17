@@ -28,6 +28,8 @@
 
 namespace Poseidon
 {
+class LightList;
+
 // Night vision: where unlit ground sits (of full brightness) before the
 // goggles' shader brings the picture up by 1 / this, the room left for lights.
 constexpr float NightVisionHeadroom = 0.42f;
@@ -378,6 +380,13 @@ class Engine : public IGraphicsEngine
     /// matching the projected path + OFP/ArmA/FP). The Scene computes it each frame
     /// from the sun's NightEffect; the lit shaders fade the shadow darkness by it.
     virtual void SetShadowMapSunFactor(float /*factor01*/) {}
+
+    /// The finished 3D picture graded (tone curve, soft glow) before the HUD.
+    virtual void ApplySceneGrade() {}
+    /// Draws the sky behind everything (and sets the fog's sky colours); false = the stock sky dome.
+    virtual bool DrawSkyBackground() { return false; }
+    // the landscape is about to draw the sea, with all the ground already drawn
+    virtual void BeginWaterDraws() {}
 
   private:
     Engine(const Engine& src); // no copy
@@ -823,6 +832,9 @@ class Engine : public IGraphicsEngine
     struct ShadowMapTuning
     {
         bool enabled = false;
+        // shadows reach no further than this (m; 0: the Shadows distance), so the
+        // tiers' texels stay small with a long view distance
+        float maxRange = 0.0f;
         float darkness = 0.35f;
         int cascadeCount = 4;
         float distanceCoef = 1.00f; // shadows reach the full view distance (frustum tiers)
@@ -842,6 +854,32 @@ class Engine : public IGraphicsEngine
         // wasted on shadows. 1.0 = cast the draw LOD.
         float casterLodBias = 3.0f;
     };
+
+    /// Ground clutter (grass): a camera-centred grid of the ground under the
+    /// grass, `size`x`size` texels of `cell` metres from world (originX,
+    /// originZ), four floats each: surface height (m), cover (0..1), blade
+    /// height (m), tint (0 green .. 1 straw). `version` changes whenever the
+    /// texels do. The backend grows instanced blade clumps on it out to `range`
+    /// metres, swaying with the vegetation's wind and blasts.
+    struct GrassFrame
+    {
+        const float* texels = nullptr;
+        int size = 0;
+        float cell = 1;
+        float originX = 0, originZ = 0;
+        unsigned version = 0;
+        float range = 0;
+        float sunDiffuse[3] = {0, 0, 0};
+        float ambient[3] = {0, 0, 0};
+        float windX = 0, windZ = 0; // the wind (m/s), for the blades' sway
+        float time = 0;             // the game's clock (s)
+        const LightList* lights = nullptr; // the lamps, headlights and flashes near the camera
+    };
+    virtual void DrawGrass(const GrassFrame& /*frame*/) {}
+    /// How far grass is drawn (m; 0 none) — from the Terrain Detail tier.
+    void SetGrassRange(float metres) { _grassRange = metres; }
+    float GetGrassRange() const { return _grassRange; }
+    float _grassRange = 45;
 
     /// Shadow-map (depth-buffer) shadows — durable replacement for the projected
     /// path. Default OFF; enabling it makes the

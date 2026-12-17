@@ -570,6 +570,8 @@ class EntityAI: public Entity
 	virtual float VisibleLights() const;
 	//! Check how much is movement of this entity visible
 	virtual float VisibleMovement() const;
+	// how much of him shows by his stance (1 standing, less crouched, least lying)
+	virtual float StanceSize() const {return 1;}
 	//! Check how much is sound of this entity audible
 	virtual float Audible() const;
 	//! Check how much entity hidden by surroundings

@@ -1,5 +1,7 @@
 #ifdef _MSC_VER
 #pragma once
+
+#include <unordered_map>
 #endif
 
 #ifndef __ENGINE_GL33_HPP
@@ -454,6 +456,34 @@ class EngineGL33 : public Engine
     // Latches so an unusable target is not rebuilt every frame.
     bool _gammaUnavailable = false;
 
+    // Scene grade: tone curve + soft glow on the 3D picture before the HUD
+    // (EngineGL33_Shaders.cpp). Env GHOSTPOINT_NO_GRADE turns it off.
+    void ApplySceneGrade() override;
+    bool DrawSkyBackground() override;
+    // the sea's refraction: the scene under the sea, copied before its first draw each frame
+    void CopyWaterRefraction();
+    bool _waterRefrPending = false;
+    bool _waterRefrAllowed = false;
+    void BeginWaterDraws() override;
+    bool BuildSceneGradePrograms();
+    bool EnsureSceneGradeTargets(int w, int h);
+    void DestroySceneGradeTargets();
+    void DestroySceneGrade();
+    unsigned int _gradeTex[3] = {};  // full-size copy, two quarter-size glow
+    unsigned int _gradeFbo[3] = {};
+    unsigned int _gradeProg[5] = {}; // bright pass, blur, composite, sun-shaft mask, sun-shaft rays
+    unsigned int _gradeVao = 0;
+    int _gradeW = 0;
+    int _gradeH = 0;
+    int _gradeLocTexel = -1;
+    int _gradeLocThr = -1;
+    int _gradeLocDir = -1;
+    int _gradeLocGrade = -1;
+    int _gradeLocShaftSun = -1;  // mask: sun on screen (uv) + aspect
+    int _gradeLocRaySun = -1;    // rays: sun on screen (uv)
+    int _gradeLocRayCol = -1;    // rays: colour x strength
+    bool _gradeUnavailable = false;
+
     // Scope picture-in-picture (EngineGL33_Scope.cpp).
     void CaptureScopeBackground() override;
     void DrawScopeBackground(float centreX, float centreY, float innerRadius, float outerRadius,
@@ -688,6 +718,7 @@ class EngineGL33 : public Engine
     void SetShadowMapTuning(const ShadowMapTuning& tuning) override { _shadowTuning = tuning; }
     void SetShadowMapSunFactor(float f) override { _shadowSunFactor = f < 0.0f ? 0.0f : (f > 1.0f ? 1.0f : f); }
     static constexpr int kShadowCascades = 4;
+    void DrawGrass(const GrassFrame& frame) override;
     void RenderShadowDepthScene(const float* lightVPs, const float* splitViewDist, const float* camFwd3,
                                 int numCascades, int omniCount, int res, const ShadowCasterSet& casters) override;
     bool DumpShadowMap(const char* path) override;
@@ -708,6 +739,21 @@ class EngineGL33 : public Engine
     float _shadowMapVP[kShadowCascades * 16] = {}; // per-cascade light view-projections (column-major)
     float _shadowSplits[kShadowCascades] = {};     // per-tier select distance (omni: 3D radius; frustum: eye far)
     float _shadowCamFwd[3] = {};                   // camera forward (for eye-depth cascade select)
+    float _shadowCamPos[3] = {};                   // the camera the depth pass was rendered round (world)
+    bool _shadowReceive = false;                   // this frame's lit draws sample the shadow map
+    // draws that take no sun shadow (the sky, unfogged overlays) switch it off
+    void SetShadowReceive(bool receive);
+    // relief read from the bound texture's brightness (0 = flat), by GL handle
+    void SetBumpStrength(float strength);
+    struct BumpEntry
+    {
+        float strength = 0;
+        unsigned heightMap = 0; // a <name>_bump.paa height map's GL handle (0 = the texture's own brightness)
+        float metal = 0;        // metal glint/sheen on dark grey parts (guns)
+        float fadeEnd = 150;    // m: relief gone by here (ground sooner: blotchy far off)
+    };
+    std::unordered_map<unsigned, BumpEntry> _bumpByHandle;
+    void BindBump(const BumpEntry& bump);
 
     void GetZCoefs(float& zAdd, float& zMult) override;
     void SetBias(int bias) override;
@@ -948,6 +994,12 @@ class EngineGL33 : public Engine
     FrameState BuildFrameState(Camera* camera, LightSun* sun, int bias, const Color& fogColor, bool sunEnabled);
     PassState BuildPassState(const FrameState& frame, Poseidon::PassId passId);
     void UploadVSWorldMatrix(const float worldMatrix[16]);
+    // grass: a program of its own vertex shader with the lit pixel shader, and
+    // the pixel shader's constants kept round its draws
+    static constexpr int kPSConstantFloats = 112;
+    unsigned LinkWithNormalPixelShader(const char* vsSource, const char* name);
+    void SavePSConstants(float out[kPSConstantFloats]) const;
+    void LoadPSConstants(const float in[kPSConstantFloats]);
     void UploadVSMaterialConstants(const Poseidon::TLMaterial& mat, bool sunEnabled);
     void UploadVSLights(const LightList& lights, const Poseidon::TLMaterial& mat, float nightEffect);
     void UploadVSTexGenConstants(TexGenMode mode);

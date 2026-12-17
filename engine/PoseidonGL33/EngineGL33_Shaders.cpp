@@ -4,13 +4,23 @@
 #include <Poseidon/Core/Global.hpp>
 #include <Poseidon/World/Scene/Scene.hpp>
 #include <Poseidon/World/Scene/Camera/Camera.hpp>
+#include <Poseidon/World/Terrain/Landscape.hpp>
 #include <Poseidon/Graphics/Rendering/Lighting/Lights.hpp>
 #include <Poseidon/Graphics/Core/MatrixConversion.hpp>
 #include <Poseidon/Graphics/Core/GLDepthStencilState.hpp>
+#include <Poseidon/Graphics/Core/GLBlendState.hpp>
+#include <Poseidon/Graphics/Core/GLCullState.hpp>
+#include <Poseidon/Graphics/Core/GLPipelineState.hpp>
 #include <Poseidon/Foundation/Common/GamePaths.hpp>
+#include <Poseidon/Graphics/Textures/JpgImport.hpp>
+#include <Poseidon/IO/Streams/QBStream.hpp>
 
 #include <SDL3/SDL.h>
 
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
@@ -53,6 +63,10 @@ out vec2 vUV0;
 out vec2 vUV1;
 out float vFogTC;
 out vec3 vWorldRel;
+out vec3 vNormal;  // world normal (lit per pixel)
+out vec3 vSunCol;  // sun diffuse x material, the part shadows and the normal shade
+out vec3 vToSun;
+out vec3 vLocalTint; // what local lights tint (the material; 0 = not lit by them)
 
 void main() {
     float w = 1.0 / aRhw;
@@ -66,6 +80,10 @@ void main() {
     vUV1 = aUV1;
     vFogTC = aSpecular.a;
     vWorldRel = vec3(0.0); // screen draws are never shadow-mapped
+    vNormal = vec3(0.0, 1.0, 0.0);
+    vSunCol = vec3(0.0);
+    vToSun = vec3(0.0, 1.0, 0.0);
+    vLocalTint = vec3(0.0);
 }
 )";
 
@@ -116,6 +134,10 @@ out vec2 vUV0;
 out vec2 vUV1;
 out float vFogTC;
 out vec3 vWorldRel;
+out vec3 vNormal;  // world normal (lit per pixel)
+out vec3 vSunCol;  // sun diffuse x material, the part shadows and the normal shade
+out vec3 vToSun;
+out vec3 vLocalTint; // what local lights tint (the material; 0 = not lit by them)
 
 void main() {
     vec4 worldPos    = worldArr[gl_InstanceID] * vec4(pos, 1.0);
@@ -126,54 +148,15 @@ void main() {
 
     float NdotL = max(0.0, dot(worldNormal, -sunDir.xyz));
     vec4 litColor;
-    litColor.rgb = emissive.rgb + ambient.rgb * sunEn.x + diffuse.rgb * NdotL * sunEn.x;
+    // the sun's diffuse is added per pixel (normal, shadow), the rest here
+    litColor.rgb = emissive.rgb + ambient.rgb * sunEn.x;
+    vNormal = worldNormal;
+    vSunCol = diffuse.rgb * sunEn.x;
+    vToSun = -sunDir.xyz;
     litColor.a   = emissive.a   + ambient.a   * sunEn.x + diffuse.a   * NdotL * sunEn.x;
 
-    // Local lights (street lamps, vehicle headlights) — per-vertex contribution
-    // mirroring the legacy LightPoint::Apply / LightReflector::Apply.  toLight =
-    // lightPos - vertex (world space); diffuse uses the outward-normal convention
-    // of the sun term above.  Quadratic falloff past startAtten, cut off at 100x.
-    // Spotlights (localLightDir.w > 0.5) additionally gate by a cone factor: full
-    // inside cos 8deg, zero outside cos 12deg, linear in cos^2 between.
-    const float MIN_INSIDE2 = 0.95677279; // (cos 12deg)^2
-    const float MAX_INSIDE2 = 0.98063081; // (cos 8deg)^2
-    int nLights = int(lightCount.x);
-    for (int i = 0; i < nLights; i++)
-    {
-        vec3 toLight = lightPos[i].xyz - worldPos.xyz;
-        float size2 = dot(toLight, toLight);
-        float startAtten2 = lightPos[i].w * lightPos[i].w;
-        float endAtten2 = startAtten2 * 100.0;
-        if (size2 >= endAtten2)
-            continue;
-
-        float cone = 1.0;
-        if (localLightDir[i].w > 0.5)
-        {
-            // inside = (vertex - light) . beamDir; cos^2(angleFromAxis) = inside^2/size2
-            float inside = -dot(toLight, localLightDir[i].xyz);
-            if (inside <= 0.0)
-                continue;
-            float cos2 = (inside * inside) / size2;
-            if (cos2 < MIN_INSIDE2)
-                continue;
-            cone = clamp((cos2 - MIN_INSIDE2) / (MAX_INSIDE2 - MIN_INSIDE2), 0.0, 1.0);
-        }
-
-        float atten = (size2 >= startAtten2) ? (startAtten2 / size2) : 1.0;
-        float cosFi = dot(toLight, worldNormal);
-        vec3 contrib;
-        if (cosFi > 0.0)
-        {
-            cosFi *= inversesqrt(size2);
-            contrib = (lightDiffuse[i].rgb * cosFi + lightAmbient[i].rgb) * (atten * cone);
-        }
-        else
-        {
-            contrib = lightAmbient[i].rgb * atten;
-        }
-        litColor.rgb += contrib;
-    }
+    // local lights (street lamps, headlights, flashes): per pixel, see the lit pixel shaders
+    vLocalTint = vec3(1.0);
 
     vColor = clamp(litColor, 0.0, 1.0);
 
@@ -196,6 +179,214 @@ void main() {
 }
 )";
 
+// The sky's colour, shared by the sky itself and the distant fog so the two
+// meet at the horizon: the scene's own horizon colour (sky texture, time of
+// day, weather, the goggles), a deeper blue overhead, a warm band round the
+// sun's side of the horizon when it is low, a glow round the sun.
+#define GP_SKY_GLSL R"(
+layout(std140) uniform SkyConstants {
+    vec4 skyToSun;  // towards the sun; w: day 0..1
+    vec4 skySunCol; // the sun's light; w: overcast 0..1
+    vec4 skyCam;    // camera height (m), fog height falloff (1/m), on, sea level (m)
+    vec4 skyWorld;  // camera x, z (m), time (s), 1 when the sea's maps are loaded
+    vec4 skyScreen; // 1/width, 1/height, viewport x, y (for the sea's refraction)
+    vec4 skyRefr;   // 1 when the scene under the sea was copied this frame, 0, 0, 0
+};
+uniform sampler2D waterNrm;  // the sea's small-wave normal map (unit 5)
+uniform sampler2D waterFoam; // the shore's foam (unit 6)
+uniform sampler2D waterRefr; // the scene drawn before the sea, i.e. the sea floor (unit 8)
+vec3 GpSkyColor(vec3 dir, vec3 horizon) {
+    float ov = skySunCol.w, day = skyToSun.w;
+    float h = clamp(dir.y, 0.0, 1.0);
+    vec3 zen = horizon * mix(vec3(0.52, 0.70, 1.12), vec3(0.94), ov);
+    vec3 c = mix(horizon, zen, pow(h, 0.45));
+    float mu = max(dot(dir, skyToSun.xyz), 0.0);
+    float low = 1.0 - smoothstep(0.0, 0.35, skyToSun.y);
+    float band = clamp(low * (1.0 - 0.8 * ov) * pow(1.0 - h, 4.0) * (0.3 + 0.7 * pow(mu, 3.0)) * day, 0.0, 1.0);
+    c = mix(c, c * vec3(1.45, 0.95, 0.62) + skySunCol.rgb * 0.08, band);
+    c += skySunCol.rgb * (pow(mu, 12.0) * 0.16 + pow(mu, 220.0) * 0.45) * (1.0 - 0.85 * ov) * day;
+    return c;
+}
+// Fog: the distance fog's amount (fogTC, 1 = clear), thinner high up and
+// thicker in the low ground, coloured by the sky in that direction. The far
+// end stays fully fogged, so nothing pops in at the view distance.
+vec3 GpFog(vec3 col, float fogTC, vec3 worldRel, vec3 horizon) {
+    if (skyCam.z < 0.5 || dot(worldRel, worldRel) <= 0.0)
+        return mix(horizon, col, fogTC);
+    float f = 1.0 - fogTC;
+    float k = skyCam.y;
+    float dy = worldRel.y;
+    float y0 = max(skyCam.x, 0.0);
+    float kd = k * dy;
+    float avg = exp(-k * y0) * (abs(kd) > 1e-3 ? (1.0 - exp(-kd)) / kd : 1.0 - 0.5 * kd);
+    float factor = clamp(avg / exp(-k * 40.0), 0.35, 1.6);
+    // (eased back to the plain amount towards the far end: no seam where they meet)
+    float fh = mix(clamp(f * factor, 0.0, 1.0), f, smoothstep(0.55, 1.0, f));
+    vec3 dir = normalize(vec3(worldRel.x, max(worldRel.y, 0.0) * 0.25, worldRel.z));
+    return mix(GpSkyColor(dir, horizon), col, 1.0 - fh);
+}
+// The sea (bumpCtl.z = 5 on its texture): waves from a few wind-driven
+// swells of different lengths (moving at their real speeds), calmer with
+// distance; the sky reflected by Fresnel (see-through looking down, a mirror
+// at grazing angles) and the sun's glint path.
+// How far (as depth, m) to pull the shoreline seawards here: a smooth,
+// irregular 0-9 m across the ground, turned into depth by the ground's own
+// slope (from the depth's change between neighbouring pixels), so the
+// waterline curves as much on a steep shore as on a flat beach instead of
+// following the ground's straight grid lines. Shared by the sea and the
+// shore ground so the foam, the fade and the wet sand line up.
+float GpShoreShift(vec2 p, float depth) {
+    float wob = 0.45 + 0.25 * sin(dot(p, vec2(0.21, 0.13)) + 1.7 * sin(dot(p, vec2(-0.07, 0.11))))
+                     + 0.18 * sin(dot(p, vec2(-0.37, 0.29)) + 1.2 * sin(p.x * 0.05 + p.y * 0.03))
+                     + 0.12 * sin(dot(p, vec2(0.043, -0.061)) + 2.0 * sin(dot(p, vec2(0.017, 0.023))));
+    float grad = length(vec2(dFdx(depth), dFdy(depth)));
+    float px = max(max(length(dFdx(p)), length(dFdy(p))), 1e-3);
+    float slope = clamp(grad / px, 0.03, 0.8); // (m of depth per m across)
+    return slope * 9.0 * wob;
+}
+vec4 GpWater(vec4 col, vec3 light, vec3 worldRel, float sunVis, float shallow) {
+    float dist = max(length(worldRel), 0.01);
+    vec2 p = worldRel.xz + skyWorld.xy;
+    float t = skyWorld.z;
+    // the waterline wanders (GpShoreShift) and laps in and out a little
+    float lap = 0.08 * sin(t * 0.7 + dot(p, vec2(0.05, 0.04)));
+    shallow = clamp(shallow - (GpShoreShift(p, 4.0 * (1.0 - shallow)) + lap) / 4.0, 0.0, 1.0);
+    vec2 slope = vec2(0.0);
+    const vec2 dirs[5] = vec2[5](vec2(0.80, 0.60), vec2(0.30, 0.95), vec2(0.97, -0.24), vec2(-0.45, 0.89), vec2(0.62, -0.78));
+    const float lens[5] = float[5](23.0, 9.0, 5.3, 2.9, 1.7);
+    const float amps[5] = float[5](0.15, 0.10, 0.06, 0.035, 0.02); // (long swell stronger, short chop calmer)
+    for (int i = 0; i < 5; i++) {
+        float k = 6.2831853 / lens[i];
+        float w = sqrt(9.81 * k);
+        // the short ones fade first with distance (they would only shimmer)
+        float keep = 1.0 - smoothstep(lens[i] * 25.0, lens[i] * 90.0, dist);
+        // (each swell comes and goes over the sea in slow patches, so the
+        // crests cross and break up instead of running in parallel stripes)
+        float patchy = 0.45 + 0.55 * sin(dot(p, vec2(0.0131, 0.0097) * float(i + 1)) + float(i) * 1.7 + t * 0.03)
+                                  * sin(dot(p, vec2(-0.0083, 0.0117)) * (1.0 + 0.3 * float(i)) + float(i) * 2.9);
+        // the crests bend: each swell runs over a gently warped sea (by up to
+        // half its length, over a few lengths), and is short-crested (it
+        // rises and falls along its own crest), so no long straight lines
+        float wf = k * 0.3;
+        vec2 q = p + lens[i] * 0.5 * vec2(sin(dot(p, vec2(0.83, 0.56) * wf) + float(i) * 1.3 + 0.05 * t),
+                                          sin(dot(p, vec2(-0.47, 0.88) * wf) + float(i) * 2.1 - 0.04 * t));
+        float crest = sin(dot(vec2(-dirs[i].y, dirs[i].x), q) * k * 0.35 + float(i) * 0.9);
+        crest = 0.15 + 0.85 * smoothstep(-0.3, 0.6, crest * (0.7 + 0.3 * sin(dot(q, dirs[i]) * k * 0.13 + float(i)))); // (crests in separate stretches)
+        float ph = dot(dirs[i], q) * k - w * t + 1.3 * sin(dot(p, vec2(0.021, -0.017)) + float(i));
+        slope += dirs[i] * (amps[i] * keep * crest * (0.55 + 0.45 * patchy) * cos(ph));
+    }
+    // the small waves: the normal map twice, at two sizes, drifting in
+    // opposite directions so the ripples never just slide along
+    float hasMaps = skyWorld.w;
+    if (hasMaps > 0.5) {
+        float smallKeep = 1.0 - smoothstep(60.0, 260.0, dist);
+        vec2 uvA = p / 9.0 + vec2(0.021, 0.013) * t;
+        vec2 uvB = mat2(0.6, -0.8, 0.8, 0.6) * p / 5.5 - vec2(0.017, 0.026) * t;
+        vec2 nA = texture(waterNrm, uvA).rg * 2.0 - 1.0;
+        vec2 nB = texture(waterNrm, uvB).rg * 2.0 - 1.0;
+        nB = mat2(0.6, 0.8, -0.8, 0.6) * nB; // (back into the world's axes)
+        slope += (nA * 0.16 + nB * 0.12) * smallKeep;
+        // and once much larger, slowly, out to the middle distance, to break
+        // up the swells' regular pattern
+        vec2 uvC = mat2(0.8, 0.6, -0.6, 0.8) * p / 31.0 + vec2(0.007, -0.005) * t;
+        vec2 nC = mat2(0.8, -0.6, 0.6, 0.8) * (texture(waterNrm, uvC).rg * 2.0 - 1.0);
+        slope += nC * 0.10 * (1.0 - smoothstep(250.0, 650.0, dist));
+    }
+    slope *= 1.0 - 0.5 * shallow; // (calmer in the shallows)
+    vec3 n = normalize(vec3(-slope.x, 1.0, -slope.y));
+    vec3 view = -worldRel / dist;
+    float cosV = max(dot(n, view), 0.0);
+    float fres = 0.02 + 0.98 * pow(1.0 - cosV, 5.0);
+    vec3 rdir = reflect(-view, n);
+    rdir.y = max(rdir.y, 0.02);
+    vec3 refl = GpSkyColor(normalize(rdir), fogColor.rgb);
+    // (the water's own colour, lit like the ground: no stock texture; a
+    // little slow variation so the open sea isn't one flat tint)
+    float tintVar = 0.92 + 0.08 * sin(dot(p, vec2(0.011, 0.007)) + 0.6 * sin(dot(p, vec2(-0.004, 0.009))));
+    vec3 body = light * vec3(0.12, 0.28, 0.33) * tintVar;
+    vec3 hv = normalize(skyToSun.xyz + view);
+    float nh = max(dot(n, hv), 0.0);
+    // the glint widens with distance into a path of sparkles towards the sun
+    float far = clamp(dist / 600.0, 0.0, 1.0);
+    float e = mix(400.0, 50.0, far);
+    float glint = (pow(nh, e) * mix(5.0, 3.0, far) + pow(nh, e * 0.15) * 0.3) * skyToSun.w * (1.0 - 0.9 * skySunCol.w) * sunVis;
+    // the shore: lighter, greener shallows and a band of moving foam along
+    // the waterline (where the water meets the beach)
+    body = mix(body, light * vec3(0.27, 0.45, 0.42), shallow * shallow);
+    // refraction: in the shallows the sea floor shows through, bent by the
+    // waves and fading with depth (red goes first, so it turns teal)
+    if (skyRefr.x > 0.5) {
+        float d = 4.0 * (1.0 - shallow);
+        vec2 suv = (gl_FragCoord.xy - skyScreen.zw) * skyScreen.xy + n.xz * 0.035 * clamp(d, 0.0, 1.0) * (1.0 - far);
+        vec3 refr = texture(waterRefr, suv).rgb;
+        vec3 trans = exp(-d * vec3(0.55, 0.17, 0.13)) * (1.0 - smoothstep(2.4, 3.9, d));
+        body = mix(body, refr * vec3(0.86, 1.0, 0.97), trans);
+    }
+    vec3 c = mix(body, refl, fres * (1.0 - 0.4 * shallow)) + skySunCol.rgb * glint;
+    float surge = 0.5 + 0.5 * sin(dot(p, vec2(0.35, 0.27)) - t * 1.4);
+    float foam;
+    if (hasMaps > 0.5) {
+        // the foam texture shows through more of itself the nearer the
+        // waterline (and as each little surge comes in), so it thins out
+        // into broken patches towards open water
+        float fa = texture(waterFoam, p / 17.0 + vec2(0.012, -0.008) * t).r;
+        float fb = texture(waterFoam, p / 11.0 - vec2(0.009, 0.014) * t).r;
+        float ft = fa * 0.6 + fb * 0.4;
+        float band = smoothstep(0.62, 1.0, shallow) * (0.65 + 0.35 * surge); // (the last 1.5 m of depth)
+        foam = smoothstep(1.0 - band, 1.0 - band + 0.18, ft + 0.25 * band);
+    } else {
+        float ripple = 0.5 + 0.5 * sin(p.x * 1.3 + t * 1.1) * sin(p.y * 1.7 - t * 0.9);
+        foam = smoothstep(0.65, 0.99, shallow) * smoothstep(0.35, 0.85, ripple * 0.6 + surge * 0.6);
+        foam = max(foam, smoothstep(0.975, 1.0, shallow) * 0.85);
+    }
+    // foam waves: broken lines of surf rolling in towards the beach over
+    // the shallows (one every 0.8 m of depth, from ~3.8 m deep inwards)
+    {
+        float d = 4.0 * (1.0 - shallow);
+        float zone = smoothstep(0.15, 0.5, d) * (1.0 - smoothstep(2.8, 3.8, d)) * (1.0 - smoothstep(150.0, 400.0, dist));
+        // (broken into separate stretches, 5-20 m long, each arriving in
+        // its own time, rather than unbroken lines along the whole shore)
+        float roll = d * (6.2831853 / 0.8) + t * 0.9 + 0.8 * sin(dot(p, vec2(0.09, 0.07)))
+                   + 2.6 * sin(dot(p, vec2(0.061, -0.047)) + 1.9 * sin(dot(p, vec2(0.033, 0.052))));
+        float seg = sin(dot(p, vec2(0.23, 0.17)) + 0.25 * t) * sin(dot(p, vec2(-0.13, 0.29)) + 1.3)
+                  + 0.5 * sin(dot(p, vec2(0.41, -0.33)) - 0.2 * t);
+        float line = pow(max(sin(roll), 0.0), 6.0) * smoothstep(-0.05, 0.35, seg);
+        float broken = hasMaps > 0.5 ? smoothstep(0.25, 0.65, texture(waterFoam, p / 13.0 + vec2(-0.01, 0.011) * t).r)
+                                     : 0.5 + 0.5 * sin(p.x * 0.9 + t * 0.3) * sin(p.y * 1.1 - t * 0.2);
+        foam = max(foam, line * broken * zone * 0.8);
+    }
+    vec3 foamCol = fogColor.rgb * 0.75 + skySunCol.rgb * 0.55 * skyToSun.w * (0.4 + 0.6 * sunVis);
+    c = mix(c, foamCol, foam * 0.85);
+    // the edge: the water fades out over its last 1.2 m of depth, so the
+    // beach under it shows through instead of a hard line (the sea is
+    // otherwise opaque)
+    float depth = 4.0 * (1.0 - shallow);
+    return vec4(c, smoothstep(0.0, 1.2, depth));
+}
+// The ground at the shore (terrain textures only): under the sea it turns
+// into one even, lit sand-and-silt tone with depth, so the sea floor's
+// painted texture borders (straight along the terrain grid) don't show
+// through the shallows; just above the waterline it is darker and wet.
+// (the sea floor painted with the sea's own texture shares its water code:
+// it is the ground wherever it isn't at sea level)
+bool GpOffSeaLevel(vec3 worldRel) {
+    return abs(skyCam.x + worldRel.y - skyCam.w) > 0.12;
+}
+vec3 GpShoreGround(vec3 c, vec3 light, vec3 worldRel) {
+    vec2 p = worldRel.xz + skyWorld.xy;
+    float d = skyCam.w - (skyCam.x + worldRel.y); // depth under the sea (m), < 0 above it
+    if (d < -2.6)
+        return c; // (well above the sea: nothing to do)
+    d -= GpShoreShift(p, d); // (the same wandering waterline as the sea's)
+    float var = 0.9 + 0.1 * sin(dot(p, vec2(0.13, 0.09)) + 1.5 * sin(dot(p, vec2(-0.05, 0.07))));
+    float under = smoothstep(-0.3, 1.2, d);
+    c = mix(c, light * vec3(0.58, 0.54, 0.43) * var, under * 0.9);
+    float wet = 1.0 - smoothstep(0.0, 1.6, -d + 0.3 * var);
+    c *= 1.0 - 0.32 * wet * (1.0 - under);
+    return c;
+}
+)"
+
 // PSNormal — diffuse * texture + specular + fog + night vision
 static const char s_psNormalGLSL[] = R"(#version 330 core
 layout(std140) uniform PSConstants {
@@ -211,6 +402,7 @@ layout(std140) uniform PSConstants {
     vec4 cascadeSplits;// c24: per-tier select distance (omni: radius; frustum: far eye-depth)
     vec4 cascadeCtl;   // c25: {count, fadeRange, biasBase, omniCount}
     vec4 camFwd;       // c26: camera forward (eye-depth = dot(vWorldRel, camFwd))
+    vec4 bumpCtl;      // c27: {relief strength (0 = flat), height map bound, metal, relief fade-out distance (m)}
 };
 
 uniform sampler2D tex0;
@@ -221,23 +413,72 @@ in vec2 vUV0;
 in vec2 vUV1;
 in float vFogTC;
 
+uniform sampler2D heightMap;     // unit 4 — relief height map (bumpCtl.y > 0.5)
 uniform sampler2DArray shadowMap; // unit 2 — cascade depth-map array (unused unless shadowCtl.x>0.5)
 in vec3 vWorldRel;
+in vec3 vNormal;
+in vec3 vSunCol;
+in vec3 vToSun;
+// the VS constants' local lights, read here too (same buffer, binding 0)
+layout(std140) uniform LocalLights {
+    vec4 _llPad[33];        // c0-c32: the VS's transforms, sun, fog, textures
+    vec4 lightCount;        // c33: x = active local light count
+    vec4 lightPos[8];       // c34-c41: xyz camera-relative pos, w = startAtten
+    vec4 lightDiffuse[8];   // c42-c49
+    vec4 lightAmbient[8];   // c50-c57
+    vec4 localLightDir[8];  // c58-c65: xyz beam dir, w = isSpot
+} ll;
+in vec3 vLocalTint;
+
+// street lamps, headlights, flashes, per pixel: the legacy LightPoint /
+// LightReflector falloff (quadratic past startAtten), reaching 5x startAtten
+// (the legacy 10x floods a lit street: every pixel within 10x got light),
+// spot cone full inside 8 deg, none outside 12 deg. Street lamps' ambient
+// glow is kept low so headlights still show under them.
+vec3 LocalLighting(vec3 p, vec3 n) {
+    const float MIN_INSIDE2 = 0.95677279; // (cos 12deg)^2
+    const float MAX_INSIDE2 = 0.98063081; // (cos 8deg)^2
+    vec3 sum = vec3(0.0);
+    int nLights = int(ll.lightCount.x);
+    for (int i = 0; i < 8; i++) {
+        if (i >= nLights) break;
+        vec3 toLight = ll.lightPos[i].xyz - p;
+        float size2 = dot(toLight, toLight);
+        float startAtten2 = ll.lightPos[i].w * ll.lightPos[i].w;
+        if (size2 >= startAtten2 * 25.0) continue;
+        float cone = 1.0;
+        if (ll.localLightDir[i].w > 0.5 && ll.localLightDir[i].w < 1.5) {
+            float inside = -dot(toLight, ll.localLightDir[i].xyz);
+            if (inside <= 0.0) continue;
+            float cos2 = (inside * inside) / size2;
+            if (cos2 < MIN_INSIDE2) continue;
+            cone = clamp((cos2 - MIN_INSIDE2) / (MAX_INSIDE2 - MIN_INSIDE2), 0.0, 1.0);
+            cone = cone * cone * (3.0 - 2.0 * cone); // a soft edge
+        }
+        if (ll.localLightDir[i].w > 1.5) {
+            // street lamp under its shade: full within ~60 deg of straight
+            // down, fading out by ~88 deg (it still reaches across the street),
+            // some spill above
+            float down = dot(-toLight, ll.localLightDir[i].xyz) * inversesqrt(max(size2, 1e-6));
+            float c = clamp((down - 0.035) / (0.5 - 0.035), 0.0, 1.0);
+            cone = 0.15 + 0.85 * c * c * (3.0 - 2.0 * c);
+        }
+        float atten = (size2 >= startAtten2) ? (startAtten2 / size2) : 1.0;
+        // fade to nothing at the cut-off instead of a hard ring
+        atten *= clamp(1.0 - size2 / (startAtten2 * 25.0), 0.0, 1.0);
+        float cosFi = max(0.0, dot(toLight, n)) * inversesqrt(max(size2, 1e-6));
+        float glow = (ll.localLightDir[i].w > 0.5 && ll.localLightDir[i].w < 1.5) ? 1.0 : 0.3; // spots keep theirs
+        sum += (ll.lightDiffuse[i].rgb * cosFi + ll.lightAmbient[i].rgb * glow) * (atten * cone);
+    }
+    return sum;
+}
 
 out vec4 fragColor;
 
+)" GP_SKY_GLSL R"(
 void main() {
-    // No gl_FragDepth — opaque draws use DepthMode::Normal (stencil
-    // ALWAYS+REPLACE 0).  Even if early-Z fires the stencil write
-    // before discard, REPLACE 0 to a stencil already 0 (cleared at
-    // frame start, never written non-zero outside the shadow
-    // accumulator pass) is idempotent.  Removing the late-test forcing
-    // lets early-Z and hierarchical-Z work — meaningful perf win on
-    // opaque-heavy scenes.
-    vec4 r0 = vColor * texture(tex0, vUV0);
-    r0 *= constColor; // per-object IsColored tint (opacity + fade); white = no-op
-    r0.rgb += vSpecColor.rgb;
-
+    // how much of the sun reaches this pixel
+    float sunVis = 1.0;
     if (shadowCtl.x > 0.5) {
         // Tiered shadow maps: the first omniCount tiers are camera-centred spheres
         // (selected by 3D distance, so a caster in ANY direction around the player —
@@ -280,9 +521,19 @@ void main() {
                 if (suv.x > 0.0 && suv.x < 1.0 && suv.y > 0.0 && suv.y < 1.0 && sc.z > 0.0 && sc.z < 1.0) {
                     float bias = cascadeCtl.z * float(c + 1) * float(c + 1);
                     float lit = 0.0;
-                    for (int dy = -1; dy <= 1; ++dy)
-                        for (int dx = -1; dx <= 1; ++dx)
-                            lit += (sc.z - bias > texture(shadowMap, vec3(suv + vec2(float(dx), float(dy)) * ts, float(c))).r) ? 0.0 : 1.0;
+                    // 3x3 tent filter over 4x4 texels, weighted by where in
+                    // its texel the point falls: soft edges, no stair steps
+                    vec2 tcf = suv / ts - 0.5;
+                    vec2 fr = fract(tcf);
+                    vec2 tb = (floor(tcf) + 0.5) * ts;
+                    for (int dy = -1; dy <= 2; ++dy) {
+                        float wy = dy == -1 ? 1.0 - fr.y : (dy == 2 ? fr.y : 1.0);
+                        for (int dx = -1; dx <= 2; ++dx) {
+                            float wx = dx == -1 ? 1.0 - fr.x : (dx == 2 ? fr.x : 1.0);
+                            float d = texture(shadowMap, vec3(tb + vec2(float(dx), float(dy)) * ts, float(c))).r;
+                            lit += (sc.z - bias > d ? 0.0 : 1.0) * wx * wy;
+                        }
+                    }
                     litSum += w * (lit / 9.0);
                     wSum += w;
                 }
@@ -292,10 +543,103 @@ void main() {
                 float lastSplit = cascadeSplits[nC - 1];
                 float fade = clamp((lastSplit - eyeDepth) / max(cascadeCtl.y, 0.001), 0.0, 1.0);
                 float strength = (1.0 - lit) * fade * clamp(vFogTC, 0.0, 1.0); // dimmer in fog / far
-                r0.rgb *= mix(1.0, shadowCtl.z, strength);
+                sunVis = 1.0 - strength;
             }
         }
     }
+    // the sun lit per pixel: interpolated normal, shadowed
+    vec3 nrm = normalize(vNormal);
+    // relief from the texture's own brightness (dark = dents), lit by the
+    // sun: the height's screen gradient bends the normal (Mikkelsen's
+    // surface-gradient bump mapping, no tangents needed)
+    vec2 bumpDx = dFdx(vUV0), bumpDy = dFdy(vUV0);
+    vec3 bumpSx = dFdx(vWorldRel), bumpSy = dFdy(vWorldRel);
+    // fades out by 150 m (ground 60 m): far off it only streaks and blotches
+    float bumpFade = bumpCtl.w > 1.0 ? bumpCtl.w : 150.0; // (ground 60 m, else 150 m)
+    float bumpK = bumpCtl.x * clamp((bumpFade - length(vWorldRel)) / (bumpFade * 0.667), 0.0, 1.0);
+    if (bumpK > 0.0 && dot(vSunCol, vSunCol) > 0.0) {
+        vec2 tsz = vec2(textureSize(tex0, 0));
+        vec2 dxT = bumpDx * tsz, dyT = bumpDy * tsz;
+        float lod = max(0.0, 0.5 * log2(max(max(dot(dxT, dxT), dot(dyT, dyT)), 1e-8)));
+        float mipTexel = exp2(lod);
+        vec2 stepUV = mipTexel / tsz;
+        const vec3 W = vec3(0.30, 0.59, 0.11);
+        // a made-ahead height map (same layout as tex0), else tex0's brightness
+        float h0, hu, hv;
+        if (bumpCtl.y > 0.5) {
+            h0 = textureGrad(heightMap, vUV0, bumpDx, bumpDy).r;
+            hu = textureGrad(heightMap, vUV0 + vec2(stepUV.x, 0.0), bumpDx, bumpDy).r;
+            hv = textureGrad(heightMap, vUV0 + vec2(0.0, stepUV.y), bumpDx, bumpDy).r;
+        } else {
+            h0 = dot(textureGrad(tex0, vUV0, bumpDx, bumpDy).rgb, W);
+            hu = dot(textureGrad(tex0, vUV0 + vec2(stepUV.x, 0.0), bumpDx, bumpDy).rgb, W);
+            hv = dot(textureGrad(tex0, vUV0 + vec2(0.0, stepUV.y), bumpDx, bumpDy).rgb, W);
+        }
+        vec2 g = vec2(hu - h0, hv - h0);               // per mip texel
+        vec2 dxM = dxT / mipTexel, dyM = dyT / mipTexel; // mip texels per pixel
+        float texelW = length(bumpSx) / max(length(dxM), 1e-4); // metres a mip texel
+        float k = bumpK * texelW;
+        float dBs = dot(g, dxM) * k, dBt = dot(g, dyM) * k;
+        vec3 r1 = cross(bumpSy, nrm), r2 = cross(nrm, bumpSx);
+        float det = dot(bumpSx, r1);
+        if (abs(det) > 1e-12) {
+            vec3 grad = sign(det) * (dBs * r1 + dBt * r2);
+            nrm = normalize(abs(det) * nrm - grad);
+        }
+    }
+    // the sky's light comes from above: relief tilted up catches more of it,
+    // so it shows in shade and under head-on sun too (flat surfaces: x1)
+    float skyTilt = (0.7 + 0.3 * nrm.y) / max(0.7 + 0.3 * normalize(vNormal).y, 0.1);
+    vec3 local = dot(vLocalTint, vLocalTint) > 0.0 ? LocalLighting(vWorldRel, nrm) * vLocalTint : vec3(0.0);
+    vec4 lc = vec4(clamp(vColor.rgb * skyTilt + vSunCol * (max(0.0, dot(nrm, normalize(vToSun))) * sunVis) + local, 0.0, 1.0), vColor.a);
+    // No gl_FragDepth — opaque draws use DepthMode::Normal (stencil
+    // ALWAYS+REPLACE 0).  Even if early-Z fires the stencil write
+    // before discard, REPLACE 0 to a stencil already 0 (cleared at
+    // frame start, never written non-zero outside the shadow
+    // accumulator pass) is idempotent.  Removing the late-test forcing
+    // lets early-Z and hierarchical-Z work — meaningful perf win on
+    // opaque-heavy scenes.
+    vec4 r0 = lc * texture(tex0, vUV0);
+    r0 *= constColor; // per-object IsColored tint (opacity + fade); white = no-op
+    if (((bumpCtl.z < 0.5 && bumpCtl.w > 0.0 && bumpCtl.w < 100.0) || (bumpCtl.z > 4.5 && GpOffSeaLevel(vWorldRel))) && skyCam.z > 0.5 && dot(vWorldRel, vWorldRel) > 0.0)
+        r0.rgb = GpShoreGround(r0.rgb, lc.rgb * constColor.rgb, vWorldRel); // (ground textures: relief fades by 60 m; or the sea floor)
+    r0.rgb += vSpecColor.rgb * sunVis;
+    // metal on guns: a sun glint and a sheen of the sky at grazing angles,
+    // only where the texture is dark and grey (blued or parkerised steel,
+    // black finish), not wood, paint or cloth; glass glints all over
+    if (bumpCtl.z > 0.0 && bumpCtl.z < 4.5 && dot(vWorldRel, vWorldRel) > 0.0) {
+        vec3 tc = texture(tex0, vUV0).rgb;
+        float mx = max(tc.r, max(tc.g, tc.b));
+        // (over a floor: near-black texels read as grey, not as strongly coloured)
+        float sat = (mx - min(tc.r, min(tc.g, tc.b))) / max(mx, 0.25);
+        vec3 viewDir = normalize(-vWorldRel);
+        float nh = max(dot(nrm, normalize(normalize(vToSun) + viewDir)), 0.0);
+        float fres = pow(1.0 - max(dot(nrm, viewDir), 0.0), 4.0);
+        if (bumpCtl.z > 2.5) {
+            // glass (bumpCtl.z = 3): all of it, a small hard glint, the sky at grazing angles
+            float glint = pow(nh, 90.0) * 4.0 + pow(nh, 16.0) * 0.5; // wide enough to catch in play
+            // (glass materials often have no diffuse: the daylight comes from the sky's level then)
+            vec3 glassSun = max(vSunCol, vec3(clamp(dot(vColor.rgb, vec3(0.333)) * 2.5, 0.0, 1.0)));
+            vec3 refl = glassSun * (sunVis * glint) + vColor.rgb * (0.08 + fres * 0.6);
+            r0.rgb += refl;
+            r0.a = clamp(r0.a + dot(refl, vec3(0.33)), 0.0, 1.0); // seen on clear glass too
+        } else {
+            float metal = bumpCtl.z * (1.0 - smoothstep(0.12, 0.35, sat)) * (1.0 - smoothstep(0.45, 0.8, mx));
+            // (above 1, a broader sheen too: the M60 MG)
+            float glint = pow(nh, 60.0) * 2.5 + pow(nh, 12.0) * 0.25 + max(bumpCtl.z - 1.0, 0.0) * pow(nh, 6.0) * 0.3;
+            vec3 tint = mix(vec3(1.0), tc / max(mx, 1e-3), 0.3);
+            r0.rgb += metal * (vSunCol * (sunVis * glint) * tint + vColor.rgb * (fres * 0.35));
+        }
+    }
+    // glass drawn through the pre-transformed queue (no world position or
+    // normal there, so no true glint): a cool sheen that follows the sky level
+    else if (bumpCtl.z > 2.5 && bumpCtl.z < 4.5) {
+        float sky = clamp(dot(vColor.rgb, vec3(0.333)) * 1.6, 0.0, 1.0);
+        vec3 sheen = vec3(0.85, 0.92, 1.0) * sky * 0.14;
+        r0.rgb += sheen;
+        r0.a = clamp(r0.a + 0.10 * sky, 0.0, 1.0);
+    }
+
 
     if (alphaRef.z > 0.5) {
         // Alpha-to-coverage: sharpen alpha around the cutout threshold so the
@@ -310,7 +654,7 @@ void main() {
     float nightBlend = clamp(luminance + rgbEyeCoef.a, 0.0, 1.0);
     r0.rgb = mix(vec3(luminance), r0.rgb, nightBlend);
 
-    r0.rgb = mix(fogColor.rgb, r0.rgb, vFogTC);
+    r0.rgb = GpFog(r0.rgb, vFogTC, vWorldRel, fogColor.rgb);
     fragColor = alphaRef.w > 0.5 ? vec4(1.0, 0.0, 0.0, 1.0) : r0;
 }
 )";
@@ -330,6 +674,7 @@ layout(std140) uniform PSConstants {
     vec4 cascadeSplits;// c24: per-tier select distance (omni: radius; frustum: far eye-depth)
     vec4 cascadeCtl;   // c25: {count, fadeRange, biasBase, omniCount}
     vec4 camFwd;       // c26: camera forward (eye-depth = dot(vWorldRel, camFwd))
+    vec4 bumpCtl;      // c27: {relief strength (0 = flat), height map bound, metal, relief fade-out distance (m)}
 };
 
 uniform sampler2D tex0;
@@ -341,20 +686,72 @@ in vec2 vUV0;
 in vec2 vUV1;
 in float vFogTC;
 
+uniform sampler2D heightMap;     // unit 4 — relief height map (bumpCtl.y > 0.5)
 uniform sampler2DArray shadowMap; // unit 2 — cascade depth-map array (unused unless shadowCtl.x>0.5)
 in vec3 vWorldRel;
+in vec3 vNormal;
+in vec3 vSunCol;
+in vec3 vToSun;
+// the VS constants' local lights, read here too (same buffer, binding 0)
+layout(std140) uniform LocalLights {
+    vec4 _llPad[33];        // c0-c32: the VS's transforms, sun, fog, textures
+    vec4 lightCount;        // c33: x = active local light count
+    vec4 lightPos[8];       // c34-c41: xyz camera-relative pos, w = startAtten
+    vec4 lightDiffuse[8];   // c42-c49
+    vec4 lightAmbient[8];   // c50-c57
+    vec4 localLightDir[8];  // c58-c65: xyz beam dir, w = isSpot
+} ll;
+in vec3 vLocalTint;
+
+// street lamps, headlights, flashes, per pixel: the legacy LightPoint /
+// LightReflector falloff (quadratic past startAtten), reaching 5x startAtten
+// (the legacy 10x floods a lit street: every pixel within 10x got light),
+// spot cone full inside 8 deg, none outside 12 deg. Street lamps' ambient
+// glow is kept low so headlights still show under them.
+vec3 LocalLighting(vec3 p, vec3 n) {
+    const float MIN_INSIDE2 = 0.95677279; // (cos 12deg)^2
+    const float MAX_INSIDE2 = 0.98063081; // (cos 8deg)^2
+    vec3 sum = vec3(0.0);
+    int nLights = int(ll.lightCount.x);
+    for (int i = 0; i < 8; i++) {
+        if (i >= nLights) break;
+        vec3 toLight = ll.lightPos[i].xyz - p;
+        float size2 = dot(toLight, toLight);
+        float startAtten2 = ll.lightPos[i].w * ll.lightPos[i].w;
+        if (size2 >= startAtten2 * 25.0) continue;
+        float cone = 1.0;
+        if (ll.localLightDir[i].w > 0.5 && ll.localLightDir[i].w < 1.5) {
+            float inside = -dot(toLight, ll.localLightDir[i].xyz);
+            if (inside <= 0.0) continue;
+            float cos2 = (inside * inside) / size2;
+            if (cos2 < MIN_INSIDE2) continue;
+            cone = clamp((cos2 - MIN_INSIDE2) / (MAX_INSIDE2 - MIN_INSIDE2), 0.0, 1.0);
+            cone = cone * cone * (3.0 - 2.0 * cone); // a soft edge
+        }
+        if (ll.localLightDir[i].w > 1.5) {
+            // street lamp under its shade: full within ~60 deg of straight
+            // down, fading out by ~88 deg (it still reaches across the street),
+            // some spill above
+            float down = dot(-toLight, ll.localLightDir[i].xyz) * inversesqrt(max(size2, 1e-6));
+            float c = clamp((down - 0.035) / (0.5 - 0.035), 0.0, 1.0);
+            cone = 0.15 + 0.85 * c * c * (3.0 - 2.0 * c);
+        }
+        float atten = (size2 >= startAtten2) ? (startAtten2 / size2) : 1.0;
+        // fade to nothing at the cut-off instead of a hard ring
+        atten *= clamp(1.0 - size2 / (startAtten2 * 25.0), 0.0, 1.0);
+        float cosFi = max(0.0, dot(toLight, n)) * inversesqrt(max(size2, 1e-6));
+        float glow = (ll.localLightDir[i].w > 0.5 && ll.localLightDir[i].w < 1.5) ? 1.0 : 0.3; // spots keep theirs
+        sum += (ll.lightDiffuse[i].rgb * cosFi + ll.lightAmbient[i].rgb * glow) * (atten * cone);
+    }
+    return sum;
+}
 
 out vec4 fragColor;
 
+)" GP_SKY_GLSL R"(
 void main() {
-    // No gl_FragDepth — see PSNormal.
-    vec4 t0 = texture(tex0, vUV0);
-    vec4 t1 = texture(tex1, vUV1);
-    vec4 r0 = vColor * t0;
-    r0 *= constColor; // per-object IsColored tint (opacity + fade); white = no-op
-    r0.rgb *= t1.a * 2.0;
-    r0 += vSpecColor;
-
+    // how much of the sun reaches this pixel
+    float sunVis = 1.0;
     if (shadowCtl.x > 0.5) {
         // Tiered shadow maps: the first omniCount tiers are camera-centred spheres
         // (selected by 3D distance, so a caster in ANY direction around the player —
@@ -397,9 +794,19 @@ void main() {
                 if (suv.x > 0.0 && suv.x < 1.0 && suv.y > 0.0 && suv.y < 1.0 && sc.z > 0.0 && sc.z < 1.0) {
                     float bias = cascadeCtl.z * float(c + 1) * float(c + 1);
                     float lit = 0.0;
-                    for (int dy = -1; dy <= 1; ++dy)
-                        for (int dx = -1; dx <= 1; ++dx)
-                            lit += (sc.z - bias > texture(shadowMap, vec3(suv + vec2(float(dx), float(dy)) * ts, float(c))).r) ? 0.0 : 1.0;
+                    // 3x3 tent filter over 4x4 texels, weighted by where in
+                    // its texel the point falls: soft edges, no stair steps
+                    vec2 tcf = suv / ts - 0.5;
+                    vec2 fr = fract(tcf);
+                    vec2 tb = (floor(tcf) + 0.5) * ts;
+                    for (int dy = -1; dy <= 2; ++dy) {
+                        float wy = dy == -1 ? 1.0 - fr.y : (dy == 2 ? fr.y : 1.0);
+                        for (int dx = -1; dx <= 2; ++dx) {
+                            float wx = dx == -1 ? 1.0 - fr.x : (dx == 2 ? fr.x : 1.0);
+                            float d = texture(shadowMap, vec3(tb + vec2(float(dx), float(dy)) * ts, float(c))).r;
+                            lit += (sc.z - bias > d ? 0.0 : 1.0) * wx * wy;
+                        }
+                    }
                     litSum += w * (lit / 9.0);
                     wSum += w;
                 }
@@ -409,10 +816,75 @@ void main() {
                 float lastSplit = cascadeSplits[nC - 1];
                 float fade = clamp((lastSplit - eyeDepth) / max(cascadeCtl.y, 0.001), 0.0, 1.0);
                 float strength = (1.0 - lit) * fade * clamp(vFogTC, 0.0, 1.0); // dimmer in fog / far
-                r0.rgb *= mix(1.0, shadowCtl.z, strength);
+                sunVis = 1.0 - strength;
             }
         }
     }
+    // the sun lit per pixel: interpolated normal, shadowed
+    vec3 nrm = normalize(vNormal);
+    // relief from the texture's own brightness (dark = dents), lit by the
+    // sun: the height's screen gradient bends the normal (Mikkelsen's
+    // surface-gradient bump mapping, no tangents needed)
+    vec2 bumpDx = dFdx(vUV0), bumpDy = dFdy(vUV0);
+    vec3 bumpSx = dFdx(vWorldRel), bumpSy = dFdy(vWorldRel);
+    // fades out by 150 m (ground 60 m): far off it only streaks and blotches
+    float bumpFade = bumpCtl.w > 1.0 ? bumpCtl.w : 150.0; // (ground 60 m, else 150 m)
+    float bumpK = bumpCtl.x * clamp((bumpFade - length(vWorldRel)) / (bumpFade * 0.667), 0.0, 1.0);
+    if (bumpK > 0.0 && dot(vSunCol, vSunCol) > 0.0) {
+        vec2 tsz = vec2(textureSize(tex0, 0));
+        vec2 dxT = bumpDx * tsz, dyT = bumpDy * tsz;
+        float lod = max(0.0, 0.5 * log2(max(max(dot(dxT, dxT), dot(dyT, dyT)), 1e-8)));
+        float mipTexel = exp2(lod);
+        vec2 stepUV = mipTexel / tsz;
+        const vec3 W = vec3(0.30, 0.59, 0.11);
+        // a made-ahead height map (same layout as tex0), else tex0's brightness
+        float h0, hu, hv;
+        if (bumpCtl.y > 0.5) {
+            h0 = textureGrad(heightMap, vUV0, bumpDx, bumpDy).r;
+            hu = textureGrad(heightMap, vUV0 + vec2(stepUV.x, 0.0), bumpDx, bumpDy).r;
+            hv = textureGrad(heightMap, vUV0 + vec2(0.0, stepUV.y), bumpDx, bumpDy).r;
+        } else {
+            h0 = dot(textureGrad(tex0, vUV0, bumpDx, bumpDy).rgb, W);
+            hu = dot(textureGrad(tex0, vUV0 + vec2(stepUV.x, 0.0), bumpDx, bumpDy).rgb, W);
+            hv = dot(textureGrad(tex0, vUV0 + vec2(0.0, stepUV.y), bumpDx, bumpDy).rgb, W);
+        }
+        vec2 g = vec2(hu - h0, hv - h0);               // per mip texel
+        vec2 dxM = dxT / mipTexel, dyM = dyT / mipTexel; // mip texels per pixel
+        float texelW = length(bumpSx) / max(length(dxM), 1e-4); // metres a mip texel
+        float k = bumpK * texelW;
+        float dBs = dot(g, dxM) * k, dBt = dot(g, dyM) * k;
+        vec3 r1 = cross(bumpSy, nrm), r2 = cross(nrm, bumpSx);
+        float det = dot(bumpSx, r1);
+        if (abs(det) > 1e-12) {
+            vec3 grad = sign(det) * (dBs * r1 + dBt * r2);
+            nrm = normalize(abs(det) * nrm - grad);
+        }
+    }
+    // the sky's light comes from above: relief tilted up catches more of it,
+    // so it shows in shade and under head-on sun too (flat surfaces: x1)
+    float skyTilt = (0.7 + 0.3 * nrm.y) / max(0.7 + 0.3 * normalize(vNormal).y, 0.1);
+    vec3 local = dot(vLocalTint, vLocalTint) > 0.0 ? LocalLighting(vWorldRel, nrm) * vLocalTint : vec3(0.0);
+    vec4 lc = vec4(clamp(vColor.rgb * skyTilt + vSunCol * (max(0.0, dot(nrm, normalize(vToSun))) * sunVis) + local, 0.0, 1.0), vColor.a);
+    // No gl_FragDepth — see PSNormal.
+    vec4 t0 = texture(tex0, vUV0);
+    vec4 t1 = texture(tex1, vUV1);
+    vec4 r0 = lc * t0;
+    r0 *= constColor; // per-object IsColored tint (opacity + fade); white = no-op
+    r0.rgb *= t1.a * 2.0;
+    if (bumpCtl.z < 0.5 && bumpCtl.w > 0.0 && bumpCtl.w < 100.0 && skyCam.z > 0.5 && dot(vWorldRel, vWorldRel) > 0.0)
+        r0.rgb = GpShoreGround(r0.rgb, lc.rgb * constColor.rgb * t1.a * 2.0, vWorldRel); // (ground textures: relief fades by 60 m)
+    r0 += vec4(vSpecColor.rgb * sunVis, vSpecColor.a);
+    if (bumpCtl.z > 4.5) {
+        // (the sea is drawn blended, for its soft edge: opaque unless GpWater fades it)
+        if (skyCam.z > 0.5 && dot(vWorldRel, vWorldRel) > 0.0 && GpOffSeaLevel(vWorldRel)) {
+            r0.rgb = GpShoreGround(r0.rgb, lc.rgb * constColor.rgb * t1.a * 2.0, vWorldRel); // (the sea floor)
+            r0.a = 1.0;
+        } else if (skyCam.z > 0.5 && dot(vWorldRel, vWorldRel) > 0.0)
+            r0 = GpWater(r0, lc.rgb * constColor.rgb * t1.a * 2.0, vWorldRel, sunVis, clamp(1.0 - (skyCam.w + vNormal.x / (abs(vNormal.y) > 1e-4 ? vNormal.y : -1e-4) / 0.005) / 4.0, 0.0, 1.0));
+        else
+            r0.a = 1.0;
+    }
+
 
     if (alphaRef.z > 0.5) {
         // Alpha-to-coverage: sharpen alpha around the cutout threshold so the
@@ -427,7 +899,7 @@ void main() {
     float nightBlend = clamp(luminance + rgbEyeCoef.a, 0.0, 1.0);
     r0.rgb = mix(vec3(luminance), r0.rgb, nightBlend);
 
-    r0.rgb = mix(fogColor.rgb, r0.rgb, vFogTC);
+    r0.rgb = GpFog(r0.rgb, vFogTC, vWorldRel, fogColor.rgb);
     fragColor = alphaRef.w > 0.5 ? vec4(1.0, 0.0, 0.0, 1.0) : r0;
 }
 )";
@@ -460,20 +932,69 @@ in float vFogTC;
 
 uniform sampler2DArray shadowMap; // unit 2 — cascade depth-map array (unused unless shadowCtl.x>0.5)
 in vec3 vWorldRel;
+in vec3 vNormal;
+in vec3 vSunCol;
+in vec3 vToSun;
+// the VS constants' local lights, read here too (same buffer, binding 0)
+layout(std140) uniform LocalLights {
+    vec4 _llPad[33];        // c0-c32: the VS's transforms, sun, fog, textures
+    vec4 lightCount;        // c33: x = active local light count
+    vec4 lightPos[8];       // c34-c41: xyz camera-relative pos, w = startAtten
+    vec4 lightDiffuse[8];   // c42-c49
+    vec4 lightAmbient[8];   // c50-c57
+    vec4 localLightDir[8];  // c58-c65: xyz beam dir, w = isSpot
+} ll;
+in vec3 vLocalTint;
+
+// street lamps, headlights, flashes, per pixel: the legacy LightPoint /
+// LightReflector falloff (quadratic past startAtten), reaching 5x startAtten
+// (the legacy 10x floods a lit street: every pixel within 10x got light),
+// spot cone full inside 8 deg, none outside 12 deg. Street lamps' ambient
+// glow is kept low so headlights still show under them.
+vec3 LocalLighting(vec3 p, vec3 n) {
+    const float MIN_INSIDE2 = 0.95677279; // (cos 12deg)^2
+    const float MAX_INSIDE2 = 0.98063081; // (cos 8deg)^2
+    vec3 sum = vec3(0.0);
+    int nLights = int(ll.lightCount.x);
+    for (int i = 0; i < 8; i++) {
+        if (i >= nLights) break;
+        vec3 toLight = ll.lightPos[i].xyz - p;
+        float size2 = dot(toLight, toLight);
+        float startAtten2 = ll.lightPos[i].w * ll.lightPos[i].w;
+        if (size2 >= startAtten2 * 25.0) continue;
+        float cone = 1.0;
+        if (ll.localLightDir[i].w > 0.5 && ll.localLightDir[i].w < 1.5) {
+            float inside = -dot(toLight, ll.localLightDir[i].xyz);
+            if (inside <= 0.0) continue;
+            float cos2 = (inside * inside) / size2;
+            if (cos2 < MIN_INSIDE2) continue;
+            cone = clamp((cos2 - MIN_INSIDE2) / (MAX_INSIDE2 - MIN_INSIDE2), 0.0, 1.0);
+            cone = cone * cone * (3.0 - 2.0 * cone); // a soft edge
+        }
+        if (ll.localLightDir[i].w > 1.5) {
+            // street lamp under its shade: full within ~60 deg of straight
+            // down, fading out by ~88 deg (it still reaches across the street),
+            // some spill above
+            float down = dot(-toLight, ll.localLightDir[i].xyz) * inversesqrt(max(size2, 1e-6));
+            float c = clamp((down - 0.035) / (0.5 - 0.035), 0.0, 1.0);
+            cone = 0.15 + 0.85 * c * c * (3.0 - 2.0 * c);
+        }
+        float atten = (size2 >= startAtten2) ? (startAtten2 / size2) : 1.0;
+        // fade to nothing at the cut-off instead of a hard ring
+        atten *= clamp(1.0 - size2 / (startAtten2 * 25.0), 0.0, 1.0);
+        float cosFi = max(0.0, dot(toLight, n)) * inversesqrt(max(size2, 1e-6));
+        float glow = (ll.localLightDir[i].w > 0.5 && ll.localLightDir[i].w < 1.5) ? 1.0 : 0.3; // spots keep theirs
+        sum += (ll.lightDiffuse[i].rgb * cosFi + ll.lightAmbient[i].rgb * glow) * (atten * cone);
+    }
+    return sum;
+}
 
 out vec4 fragColor;
 
+)" GP_SKY_GLSL R"(
 void main() {
-    // No gl_FragDepth — see PSNormal.
-    vec4 t0 = texture(tex0, vUV0);
-    vec4 t1 = texture(tex1, vUV1);
-
-    if (vFogTC < 0.0) discard;
-
-    vec4 r0;
-    r0.rgb = vColor.rgb * t0.rgb;
-    r0.a = clamp((grassCoef1.a * 2.0 - 1.0) + t1.a, 0.0, 1.0);
-    r0.rgb = clamp(r0.rgb * t1.rgb * 2.0, 0.0, 1.0);
+    // how much of the sun reaches this pixel
+    float sunVis = 1.0;
     if (shadowCtl.x > 0.5) {
         // Tiered shadow maps: the first omniCount tiers are camera-centred spheres
         // (selected by 3D distance, so a caster in ANY direction around the player —
@@ -516,9 +1037,19 @@ void main() {
                 if (suv.x > 0.0 && suv.x < 1.0 && suv.y > 0.0 && suv.y < 1.0 && sc.z > 0.0 && sc.z < 1.0) {
                     float bias = cascadeCtl.z * float(c + 1) * float(c + 1);
                     float lit = 0.0;
-                    for (int dy = -1; dy <= 1; ++dy)
-                        for (int dx = -1; dx <= 1; ++dx)
-                            lit += (sc.z - bias > texture(shadowMap, vec3(suv + vec2(float(dx), float(dy)) * ts, float(c))).r) ? 0.0 : 1.0;
+                    // 3x3 tent filter over 4x4 texels, weighted by where in
+                    // its texel the point falls: soft edges, no stair steps
+                    vec2 tcf = suv / ts - 0.5;
+                    vec2 fr = fract(tcf);
+                    vec2 tb = (floor(tcf) + 0.5) * ts;
+                    for (int dy = -1; dy <= 2; ++dy) {
+                        float wy = dy == -1 ? 1.0 - fr.y : (dy == 2 ? fr.y : 1.0);
+                        for (int dx = -1; dx <= 2; ++dx) {
+                            float wx = dx == -1 ? 1.0 - fr.x : (dx == 2 ? fr.x : 1.0);
+                            float d = texture(shadowMap, vec3(tb + vec2(float(dx), float(dy)) * ts, float(c))).r;
+                            lit += (sc.z - bias > d ? 0.0 : 1.0) * wx * wy;
+                        }
+                    }
                     litSum += w * (lit / 9.0);
                     wSum += w;
                 }
@@ -528,10 +1059,24 @@ void main() {
                 float lastSplit = cascadeSplits[nC - 1];
                 float fade = clamp((lastSplit - eyeDepth) / max(cascadeCtl.y, 0.001), 0.0, 1.0);
                 float strength = (1.0 - lit) * fade * clamp(vFogTC, 0.0, 1.0); // dimmer in fog / far
-                r0.rgb *= mix(1.0, shadowCtl.z, strength);
+                sunVis = 1.0 - strength;
             }
         }
     }
+    // the sun lit per pixel: interpolated normal, shadowed
+    vec3 nrm = normalize(vNormal);
+    vec3 local = dot(vLocalTint, vLocalTint) > 0.0 ? LocalLighting(vWorldRel, nrm) * vLocalTint : vec3(0.0);
+    vec4 lc = vec4(clamp(vColor.rgb + vSunCol * (max(0.0, dot(nrm, normalize(vToSun))) * sunVis) + local, 0.0, 1.0), vColor.a);
+    // No gl_FragDepth — see PSNormal.
+    vec4 t0 = texture(tex0, vUV0);
+    vec4 t1 = texture(tex1, vUV1);
+
+    if (vFogTC < 0.0) discard;
+
+    vec4 r0;
+    r0.rgb = lc.rgb * t0.rgb;
+    r0.a = clamp((grassCoef1.a * 2.0 - 1.0) + t1.a, 0.0, 1.0);
+    r0.rgb = clamp(r0.rgb * t1.rgb * 2.0, 0.0, 1.0);
     r0.a = clamp(grassCoef2.a * r0.a * 2.0, 0.0, 1.0);
 
     if (alphaRef.z > 0.5) {
@@ -543,7 +1088,7 @@ void main() {
         r0.a = cov;
     } else if (r0.a - alphaRef.x * alphaRef.y < 0.0) discard;
 
-    r0.rgb = mix(fogColor.rgb, r0.rgb, vFogTC);
+    r0.rgb = GpFog(r0.rgb, vFogTC, vWorldRel, fogColor.rgb);
     fragColor = alphaRef.w > 0.5 ? vec4(1.0, 0.0, 0.0, 1.0) : r0;
 }
 )";
@@ -575,14 +1120,40 @@ in vec3 vWorldRel;
 
 out vec4 fragColor;
 
+)" GP_SKY_GLSL R"(
 void main() {
     vec4 t0 = texture(tex0, vUV0);
     vec4 t1 = texture(tex1, vUV1);
-    vec3 bumpNormal = -(t1.xyz * 2.0 - 1.0);
-    float spec = clamp(dot(lightDir.xyz, bumpNormal), 0.0, 1.0);
     vec4 r0 = vColor * t0;
-    r0.rgb += spec;
-    r0.rgb = mix(fogColor.rgb, r0.rgb, vFogTC);
+    if (skyCam.z > 0.5 && dot(vWorldRel, vWorldRel) > 0.0) {
+        // two wave layers moving differently (the wave map along its own
+        // scroll, and again larger along the base texture's), the sky
+        // reflected by Fresnel (see-through looking down, a mirror at grazing
+        // angles), a sun glint path; calmer far off, where the map would shimmer
+        vec3 w1 = texture(tex1, vUV1).xyz * 2.0 - 1.0;
+        vec3 w2 = texture(tex1, vUV0 * 0.37 + vec2(0.31, 0.17)).xyz * 2.0 - 1.0;
+        float dist = length(vWorldRel);
+        float calm = mix(0.55, 0.12, clamp(dist / 1500.0, 0.0, 1.0));
+        vec2 slope = (w1.xy + w2.xy * 0.7) * calm;
+        vec3 n = normalize(vec3(slope.x, 1.0, slope.y));
+        vec3 view = -vWorldRel / dist;
+        float cosV = max(dot(n, view), 0.0);
+        float fres = 0.02 + 0.98 * pow(1.0 - cosV, 5.0);
+        vec3 rdir = reflect(-view, n);
+        rdir.y = max(rdir.y, 0.02);
+        vec3 refl = GpSkyColor(normalize(rdir), fogColor.rgb);
+        vec3 body = r0.rgb * vec3(0.55, 0.78, 0.82);
+        vec3 hv = normalize(skyToSun.xyz + view);
+        float nh = max(dot(n, hv), 0.0);
+        float glint = (pow(nh, 400.0) * 5.0 + pow(nh, 60.0) * 0.35) * skyToSun.w * (1.0 - 0.9 * skySunCol.w);
+        r0.rgb = mix(body, refl, fres) + skySunCol.rgb * glint;
+        r0.a = mix(r0.a, 1.0, fres);
+    } else {
+        vec3 bumpNormal = -(t1.xyz * 2.0 - 1.0);
+        float spec = clamp(dot(lightDir.xyz, bumpNormal), 0.0, 1.0);
+        r0.rgb += spec;
+    }
+    r0.rgb = GpFog(r0.rgb, vFogTC, vWorldRel, fogColor.rgb);
     fragColor = alphaRef.w > 0.5 ? vec4(1.0, 0.0, 0.0, 1.0) : r0;
 }
 )";
@@ -630,6 +1201,10 @@ out vec2 vUV0;
 out vec2 vUV1;
 out float vFogTC;
 out vec3 vWorldRel;
+out vec3 vNormal;  // world normal (lit per pixel)
+out vec3 vSunCol;  // sun diffuse x material, the part shadows and the normal shade
+out vec3 vToSun;
+out vec3 vLocalTint; // what local lights tint (the material; 0 = not lit by them)
 
 void main() {
     vec4 worldPos = worldArr[gl_InstanceID] * vec4(pos, 1.0);
@@ -640,6 +1215,10 @@ void main() {
     vUV1          = vUV0;
     vFogTC        = 1.0;            // shadows ignore fog (DX8 D3DRS_FOGENABLE=FALSE)
     vWorldRel     = vec3(0.0);     // shadow casters aren't shadow-mapped receivers
+    vNormal       = vec3(0.0, 1.0, 0.0);
+    vSunCol       = vec3(0.0);
+    vToSun        = vec3(0.0, 1.0, 0.0);
+    vLocalTint    = vec3(0.0);
 }
 )";
 
@@ -773,11 +1352,12 @@ static GLuint LinkGLProgram(GLuint vs, GLuint fs, const char* name)
 }
 
 static float s_vsShadow[280] = {}; // 70 vec4 slots — through SlotLightVP (c66-c69)
-static float s_psShadow[108] = {}; // 27 vec4 slots — c8-c23 cascadeVP[4], c24 splits, c25 ctl, c26 camFwd
+static float s_psShadow[112] = {}; // 27 vec4 slots — c8-c23 cascadeVP[4], c24 splits, c25 ctl, c26 camFwd
 
 static GLuint s_vsUBO = 0;
 static GLuint s_worldUBO = 0;
 static GLuint s_psUBO = 0;
+static GLuint s_skyUBO = 0; // SkyConstants (binding 3)
 
 void EngineGL33::FlushVSConstants()
 {
@@ -817,6 +1397,72 @@ void EngineGL33::UploadPSConstant(int reg, const float* data)
     FlushPSConstants();
 }
 
+// The sea's normal and foam maps sit on units 5 and 6 (see BindWaterMaps).
+static void BindWaterSamplers(GLuint prog)
+{
+    const GLint nrm = glGetUniformLocation(prog, "waterNrm");
+    if (nrm >= 0)
+        glUniform1i(nrm, 5);
+    const GLint foam = glGetUniformLocation(prog, "waterFoam");
+    if (foam >= 0)
+        glUniform1i(foam, 6);
+    const GLint refr = glGetUniformLocation(prog, "waterRefr");
+    if (refr >= 0)
+        glUniform1i(refr, 8);
+}
+
+// Grass (EngineGL33_Grass.cpp): its own vertex shader with the lit pixel
+// shader everything else uses, so fog, shadow maps, night eye and FLIR treat
+// it like the rest of the scene.
+unsigned EngineGL33::LinkWithNormalPixelShader(const char* vsSource, const char* name)
+{
+    GLuint vs = CompileGLShader(GL_VERTEX_SHADER, vsSource, name);
+    GLuint fs = CompileGLShader(GL_FRAGMENT_SHADER, s_psNormalGLSL, "psNormal");
+    GLuint prog = (vs && fs) ? LinkGLProgram(vs, fs, name) : 0;
+    if (vs)
+        glDeleteShader(vs);
+    if (fs)
+        glDeleteShader(fs);
+    if (!prog)
+        return 0;
+    GLuint psBlock = glGetUniformBlockIndex(prog, "PSConstants");
+    if (psBlock != GL_INVALID_INDEX)
+        glUniformBlockBinding(prog, psBlock, 1);
+    GLuint llBlock = glGetUniformBlockIndex(prog, "LocalLights");
+    if (llBlock != GL_INVALID_INDEX)
+        glUniformBlockBinding(prog, llBlock, 0);
+    GLuint skyBlock = glGetUniformBlockIndex(prog, "SkyConstants");
+    if (skyBlock != GL_INVALID_INDEX)
+        glUniformBlockBinding(prog, skyBlock, 3);
+    GLint prev = 0;
+    glGetIntegerv(GL_CURRENT_PROGRAM, &prev);
+    glUseProgram(prog);
+    GLint loc0 = glGetUniformLocation(prog, "tex0");
+    if (loc0 >= 0)
+        glUniform1i(loc0, 0);
+    GLint locShadow = glGetUniformLocation(prog, "shadowMap");
+    if (locShadow >= 0)
+        glUniform1i(locShadow, 2);
+    GLint locHeight = glGetUniformLocation(prog, "heightMap");
+    if (locHeight >= 0)
+        glUniform1i(locHeight, 4);
+    BindWaterSamplers(prog);
+    glUseProgram(static_cast<GLuint>(prev));
+    return prog;
+}
+
+void EngineGL33::SavePSConstants(float out[kPSConstantFloats]) const
+{
+    static_assert(sizeof(s_psShadow) == kPSConstantFloats * sizeof(float));
+    memcpy(out, s_psShadow, sizeof(s_psShadow));
+}
+
+void EngineGL33::LoadPSConstants(const float in[kPSConstantFloats])
+{
+    memcpy(s_psShadow, in, sizeof(s_psShadow));
+    FlushPSConstants();
+}
+
 // Compiled VS objects (GLuint shader IDs, reused across programs)
 static GLuint s_vsScreenObj = 0;
 static GLuint s_vsTransformObj = 0;
@@ -842,6 +1488,15 @@ void EngineGL33::InitVertexShaders()
     glBindBuffer(GL_UNIFORM_BUFFER, s_worldUBO);
     glBufferData(GL_UNIFORM_BUFFER, 256 * 64, nullptr, GL_DYNAMIC_DRAW);
     glBindBufferBase(GL_UNIFORM_BUFFER, 2, s_worldUBO);
+
+    // the sky's constants (binding 3): all zero = the plain distance fog
+    {
+        const float zero[24] = {};
+        glGenBuffers(1, &s_skyUBO);
+        glBindBuffer(GL_UNIFORM_BUFFER, s_skyUBO);
+        glBufferData(GL_UNIFORM_BUFFER, sizeof(zero), zero, GL_DYNAMIC_DRAW);
+        glBindBufferBase(GL_UNIFORM_BUFFER, 3, s_skyUBO);
+    }
 
     _vertexShaderSel = VSNone;
 }
@@ -1060,11 +1715,28 @@ void EngineGL33::UpdateShadowMapLitState()
         camFwd[0] = _shadowCamFwd[0];
         camFwd[1] = _shadowCamFwd[1];
         camFwd[2] = _shadowCamFwd[2];
-        memcpy(s_psShadow + 8 * 4, _shadowMapVP, sizeof(float) * 16 * _shadowCascades);
+        // The map was drawn round the camera of the frame it was rendered in
+        // (the lit shaders sample last frame's), and positions are relative to
+        // this frame's camera: move them back by how far the camera has gone,
+        // VP' = VP * T(now - then), or shadows slide as the camera moves.
+        const float sx = _frameState.cameraPos[0] - _shadowCamPos[0];
+        const float sy = _frameState.cameraPos[1] - _shadowCamPos[1];
+        const float sz = _frameState.cameraPos[2] - _shadowCamPos[2];
+        for (int c = 0; c < _shadowCascades; c++)
+        {
+            float m[16];
+            memcpy(m, _shadowMapVP + c * 16, sizeof(m));
+            for (int r = 0; r < 4; r++)
+            {
+                m[12 + r] += m[r] * sx + m[4 + r] * sy + m[8 + r] * sz;
+            }
+            memcpy(s_psShadow + (8 + c * 4) * 4, m, sizeof(m));
+        }
         GL33Bind::ActiveUnit(2);
         glBindTexture(GL_TEXTURE_2D_ARRAY, _shadowMapTex);
         GL33Bind::ActiveUnit(0);
     }
+    _shadowReceive = ctl[0] > 0.5f;
     memcpy(s_psShadow + 2 * 4, ctl, 16);
     memcpy(s_psShadow + 24 * 4, splits, 16);
     memcpy(s_psShadow + 25 * 4, cascadeCtl, 16);
@@ -1177,6 +1849,16 @@ void EngineGL33::UploadVSLights(const LightList& lights, const TLMaterial& mat, 
             dir[1] = beam.Y();
             dir[2] = beam.Z();
             dir[3] = isSpot ? 1.0f : 0.0f;
+            if (isSpot)
+                p[3] = std::min(p[3], 30.0f); // headlights: legacy 110-200 m at full strength, then fall off
+            if (!isSpot && light->Downward())
+            {
+                // a street lamp: a wide cone straight down (see LocalLighting).
+                // Its legacy start radius is 50 m (full strength across a whole
+                // field); a real lamp lights the street and house fronts beside it, then falls off.
+                dir[0] = 0.0f, dir[1] = -1.0f, dir[2] = 0.0f, dir[3] = 2.0f;
+                p[3] = std::min(p[3], 14.0f);
+            }
 
             Color dif = desc.diffuse * matDif;
             float* df = s_vsShadow + (VSConst::SlotLightDiffuse + n) * 4;
@@ -1244,6 +1926,49 @@ void EngineGL33::UploadVSTexGenConstants(TexGenMode mode)
     }
 
     FlushVSConstants();
+}
+
+void EngineGL33::SetShadowReceive(bool receive)
+{
+    const float want = (receive && _shadowReceive) ? 1.0f : 0.0f;
+    if (s_psShadow[2 * 4] != want)
+    {
+        s_psShadow[2 * 4] = want;
+        FlushPSConstants();
+    }
+}
+
+void EngineGL33::BindBump(const BumpEntry& bump)
+{
+    // the height map on unit 4 (white when the texture's own brightness is used)
+    const float fromMap = bump.heightMap ? 1.0f : 0.0f;
+    GL33Bind::Tex2D(4, bump.heightMap ? bump.heightMap : _fallbackWhiteTex);
+    GL33Bind::ActiveUnit(0);
+    if (s_psShadow[27 * 4 + 1] != fromMap)
+    {
+        s_psShadow[27 * 4 + 1] = fromMap;
+        s_psShadow[27 * 4] = -1; // forces the flush below
+    }
+    if (s_psShadow[27 * 4 + 2] != bump.metal)
+    {
+        s_psShadow[27 * 4 + 2] = bump.metal;
+        s_psShadow[27 * 4] = -1; // forces the flush below
+    }
+    if (s_psShadow[27 * 4 + 3] != bump.fadeEnd)
+    {
+        s_psShadow[27 * 4 + 3] = bump.fadeEnd;
+        s_psShadow[27 * 4] = -1; // forces the flush below
+    }
+    SetBumpStrength(bump.strength);
+}
+
+void EngineGL33::SetBumpStrength(float strength)
+{
+    if (s_psShadow[27 * 4] != strength)
+    {
+        s_psShadow[27 * 4] = strength;
+        FlushPSConstants();
+    }
 }
 
 void EngineGL33::SetShaderFogEnabled(bool enabled)
@@ -1521,8 +2246,14 @@ void EngineGL33::InitPixelShaders()
         GLuint psBlock = glGetUniformBlockIndex(prog, "PSConstants");
         if (vsBlock != GL_INVALID_INDEX)
             glUniformBlockBinding(prog, vsBlock, 0);
+        GLuint llBlock = glGetUniformBlockIndex(prog, "LocalLights");
+        if (llBlock != GL_INVALID_INDEX)
+            glUniformBlockBinding(prog, llBlock, 0); // the VS constants' local lights, read per pixel
         if (psBlock != GL_INVALID_INDEX)
             glUniformBlockBinding(prog, psBlock, 1);
+        GLuint skyBlock = glGetUniformBlockIndex(prog, "SkyConstants");
+        if (skyBlock != GL_INVALID_INDEX)
+            glUniformBlockBinding(prog, skyBlock, 3);
         glUseProgram(prog);
         GLint loc0 = glGetUniformLocation(prog, "tex0");
         GLint loc1 = glGetUniformLocation(prog, "tex1");
@@ -1533,6 +2264,10 @@ void EngineGL33::InitPixelShaders()
         GLint locShadow = glGetUniformLocation(prog, "shadowMap");
         if (locShadow >= 0)
             glUniform1i(locShadow, 2); // shadow depth map on texture unit 2
+        GLint locHeight = glGetUniformLocation(prog, "heightMap");
+        if (locHeight >= 0)
+            glUniform1i(locHeight, 4); // relief height map (TextureBump) on unit 4
+        BindWaterSamplers(prog);
         glUseProgram(0);
     };
 
@@ -1728,6 +2463,713 @@ void EngineGL33::ApplyGammaPass()
     _pixelShaderSel = PSNone;
     GL33Bind::Invalidate();
     InvalidatePipelineCache();
+}
+
+// ---------------------------------------------------------------------------
+// Scene grade: a gentle tone curve and a soft glow (bloom) on the finished 3D
+// picture, before the HUD. The frame is 8-bit (lighting already clamped), so
+// the curve shapes contrast rather than mapping HDR; the glow comes from the
+// brightest parts (lamps, flares, fires, flashes, sun-lit cloud) blurred at a
+// quarter size and screened on top. Strong at night, faint by day; off through
+// night vision and the FLIR (they have their own look).
+
+// how strong the sun shafts are (x sun colour, x how well the sun is placed)
+static constexpr float kSunShaftStrength = 1.1f;
+
+static const char* s_psGradeBrightGLSL = R"(#version 330 core
+in vec2 vUV;
+uniform sampler2D src;
+uniform vec2 texel;   // one source texel (UV)
+uniform vec2 thr;     // x threshold, y soft knee
+out vec4 fragColor;
+vec3 brightTap(vec2 uv)
+{
+    vec3 c = texture(src, uv).rgb;
+    float l = max(c.r, max(c.g, c.b));
+    float s = clamp(l - thr.x + thr.y, 0.0, 2.0 * thr.y);
+    s = s * s / (4.0 * thr.y + 1e-4);
+    float w = max(s, l - thr.x) / max(l, 1e-4);
+    return c * w;
+}
+void main()
+{
+    vec3 sum = brightTap(vUV + vec2(-texel.x, -texel.y)) + brightTap(vUV + vec2(texel.x, -texel.y)) +
+               brightTap(vUV + vec2(-texel.x, texel.y)) + brightTap(vUV + vec2(texel.x, texel.y));
+    fragColor = vec4(sum * 0.25, 1.0);
+}
+)";
+
+static const char* s_psGradeBlurGLSL = R"(#version 330 core
+in vec2 vUV;
+uniform sampler2D src;
+uniform vec2 dir;     // one texel along the blur axis (UV), scaled for width
+out vec4 fragColor;
+void main()
+{
+    // 9-tap Gaussian folded into 5 bilinear taps
+    vec3 sum = texture(src, vUV).rgb * 0.2270270;
+    sum += (texture(src, vUV + dir * 1.3846154).rgb + texture(src, vUV - dir * 1.3846154).rgb) * 0.3162162;
+    sum += (texture(src, vUV + dir * 3.2307692).rgb + texture(src, vUV - dir * 3.2307692).rgb) * 0.0702703;
+    fragColor = vec4(sum, 1.0);
+}
+)";
+
+static const char* s_psGradeCompositeGLSL = R"(#version 330 core
+in vec2 vUV;
+uniform sampler2D scene;
+uniform sampler2D bloom;
+uniform vec4 grade;   // x tone-curve amount, y saturation, z glow strength
+out vec4 fragColor;
+void main()
+{
+    vec3 c = texture(scene, vUV).rgb;
+    // soft S-curve: a little deeper shadow, highlights eased toward white
+    vec3 sCurve = c * c * (3.0 - 2.0 * c);
+    c = mix(c, sCurve, grade.x);
+    float lum = dot(c, vec3(0.2126, 0.7152, 0.0722));
+    c = clamp(mix(vec3(lum), c, grade.y), 0.0, 1.0);
+    // screen the glow on: brightens without clipping to flat white
+    vec3 glow = clamp(texture(bloom, vUV).rgb * grade.z, 0.0, 1.0);
+    c = 1.0 - (1.0 - c) * (1.0 - glow);
+    fragColor = vec4(c, 1.0);
+}
+)";
+
+static const char* s_psShaftMaskGLSL = R"(#version 330 core
+in vec2 vUV;
+uniform sampler2D src;
+uniform vec4 sun;     // xy sun on screen (uv), z width/height, w brightness threshold
+out vec4 fragColor;
+void main()
+{
+    // what can shine through: bright sky and cloud, most near the sun
+    vec3 c = texture(src, vUV).rgb;
+    float l = max(c.r, max(c.g, c.b));
+    float m = smoothstep(sun.w, sun.w + 0.35, l);
+    vec2 d = (vUV - sun.xy) * vec2(sun.z, 1.0);
+    m *= exp(-dot(d, d) * 1.5);
+    fragColor = vec4(c * m, 1.0);
+}
+)";
+
+static const char* s_psShaftRaysGLSL = R"(#version 330 core
+in vec2 vUV;
+uniform sampler2D src;
+uniform vec2 sun;     // sun on screen (uv)
+uniform vec4 col;     // rgb: sun colour x strength, a: decay per step
+out vec4 fragColor;
+void main()
+{
+    // light smeared out from the sun: march toward it, gaps let it through
+    const int N = 64;
+    vec2 delta = (vUV - sun) * (0.95 / float(N));
+    vec2 uv = vUV;
+    float decay = 1.0;
+    vec3 sum = vec3(0.0);
+    for (int i = 0; i < N; i++) {
+        uv -= delta;
+        sum += texture(src, uv).rgb * decay;
+        decay *= col.a;
+    }
+    fragColor = vec4(sum * (3.0 / float(N)) * col.rgb, 1.0);
+}
+)";
+
+void EngineGL33::DestroySceneGradeTargets()
+{
+    for (unsigned int& t : _gradeTex)
+    {
+        if (t)
+        {
+            GL33Bind::OnTexDeleted(t);
+            glDeleteTextures(1, &t);
+        }
+        t = 0;
+    }
+    for (unsigned int& f : _gradeFbo)
+    {
+        if (f)
+            glDeleteFramebuffers(1, &f);
+        f = 0;
+    }
+    _gradeW = _gradeH = 0;
+}
+
+void EngineGL33::DestroySceneGrade()
+{
+    DestroySceneGradeTargets();
+    if (_gradeVao)
+    {
+        GL33Bind::OnVaoDeleted(_gradeVao);
+        glDeleteVertexArrays(1, &_gradeVao);
+    }
+    for (unsigned int& p : _gradeProg)
+    {
+        if (p)
+            glDeleteProgram(p);
+        p = 0;
+    }
+    _gradeVao = 0;
+    _gradeUnavailable = false;
+}
+
+bool EngineGL33::BuildSceneGradePrograms()
+{
+    const char* ps[5] = {s_psGradeBrightGLSL, s_psGradeBlurGLSL, s_psGradeCompositeGLSL, s_psShaftMaskGLSL,
+                         s_psShaftRaysGLSL};
+    const char* names[5] = {"gradeBright", "gradeBlur", "gradeComposite", "shaftMask", "shaftRays"};
+    for (int i = 0; i < 5; i++)
+    {
+        GLuint vs = CompileGLShader(GL_VERTEX_SHADER, s_vsGammaGLSL, "vsGrade");
+        GLuint fs = CompileGLShader(GL_FRAGMENT_SHADER, ps[i], names[i]);
+        if (vs && fs)
+            _gradeProg[i] = LinkGLProgram(vs, fs, names[i]);
+        if (vs)
+            glDeleteShader(vs);
+        if (fs)
+            glDeleteShader(fs);
+        if (!_gradeProg[i])
+            return false;
+    }
+    glUseProgram(_gradeProg[0]);
+    glUniform1i(glGetUniformLocation(_gradeProg[0], "src"), 0);
+    _gradeLocTexel = glGetUniformLocation(_gradeProg[0], "texel");
+    _gradeLocThr = glGetUniformLocation(_gradeProg[0], "thr");
+    glUseProgram(_gradeProg[1]);
+    glUniform1i(glGetUniformLocation(_gradeProg[1], "src"), 0);
+    _gradeLocDir = glGetUniformLocation(_gradeProg[1], "dir");
+    glUseProgram(_gradeProg[2]);
+    glUniform1i(glGetUniformLocation(_gradeProg[2], "scene"), 0);
+    glUniform1i(glGetUniformLocation(_gradeProg[2], "bloom"), 1);
+    _gradeLocGrade = glGetUniformLocation(_gradeProg[2], "grade");
+    glUseProgram(_gradeProg[3]);
+    glUniform1i(glGetUniformLocation(_gradeProg[3], "src"), 0);
+    _gradeLocShaftSun = glGetUniformLocation(_gradeProg[3], "sun");
+    glUseProgram(_gradeProg[4]);
+    glUniform1i(glGetUniformLocation(_gradeProg[4], "src"), 0);
+    _gradeLocRaySun = glGetUniformLocation(_gradeProg[4], "sun");
+    _gradeLocRayCol = glGetUniformLocation(_gradeProg[4], "col");
+    glGenVertexArrays(1, &_gradeVao);
+    return true;
+}
+
+bool EngineGL33::EnsureSceneGradeTargets(int w, int h)
+{
+    if (_gradeW == w && _gradeH == h && _gradeFbo[0])
+        return true;
+    DestroySceneGradeTargets();
+    const int bw = std::max(1, w / 4), bh = std::max(1, h / 4);
+    glGenTextures(3, _gradeTex);
+    glGenFramebuffers(3, _gradeFbo);
+    for (int i = 0; i < 3; i++)
+    {
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, _gradeTex[i]);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, i == 0 ? w : bw, i == 0 ? h : bh, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        glBindFramebuffer(GL_FRAMEBUFFER, _gradeFbo[i]);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, _gradeTex[i], 0);
+        if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
+        {
+            glBindTexture(GL_TEXTURE_2D, 0);
+            DestroySceneGradeTargets();
+            return false;
+        }
+    }
+    glBindTexture(GL_TEXTURE_2D, 0);
+    _gradeW = w;
+    _gradeH = h;
+    return true;
+}
+
+static const char* s_vsSkyGLSL = R"(#version 330 core
+uniform vec3 uDir;   // the camera's view direction
+uniform vec3 uAside; // its right, per unit of the screen's x
+uniform vec3 uUp;    // its up, per unit of the screen's y
+out vec3 vRay;
+void main()
+{
+    vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2) * 2.0 - 1.0;
+    vRay = uDir + p.x * uAside + p.y * uUp;
+    gl_Position = vec4(p, 1.0, 1.0);
+}
+)";
+
+static const char s_psSkyGLSL[] = R"(#version 330 core
+uniform vec3 uHorizon;
+#define fogColor vec4(uHorizon, 1.0)
+uniform vec4 uCloud; // drift x, z (m), coverage add, 0
+in vec3 vRay;
+out vec4 fragColor;
+)" GP_SKY_GLSL R"(
+float h21(vec2 p) {
+    p = fract(p * vec2(123.34, 456.21));
+    p += dot(p, p + 45.32);
+    return fract(p.x * p.y);
+}
+float vnoise(vec2 p) {
+    vec2 i = floor(p), f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(h21(i), h21(i + vec2(1, 0)), f.x), mix(h21(i + vec2(0, 1)), h21(i + vec2(1, 1)), f.x), f.y);
+}
+float fbm(vec2 p) {
+    float a = 0.5, v = 0.0;
+    mat2 r = mat2(0.8, -0.6, 0.6, 0.8);
+    for (int i = 0; i < 5; i++) {
+        v += a * vnoise(p);
+        p = r * p * 2.03 + 17.1;
+        a *= 0.5;
+    }
+    return v;
+}
+void main()
+{
+    vec3 dir = normalize(vRay);
+    vec3 c = GpSkyColor(dir, uHorizon);
+    // a layer of soft clouds 2.5 km up, more of them the more overcast;
+    // brighter on the sun's side, darker where thick, gone into the haze
+    // towards the horizon
+    if (dir.y > 0.01) {
+        float ov = skySunCol.w, day = skyToSun.w;
+        vec2 p = (dir.xz * (2500.0 / dir.y) + uCloud.xy) / 2200.0;
+        float n = fbm(p);
+        float n2 = fbm(p * 2.7 + vec2(5.2, 1.3));
+        float cover = clamp(0.30 + 0.55 * ov + uCloud.z, 0.0, 0.95);
+        float dens = smoothstep(1.0 - cover, 1.0 - cover + 0.28, n * 0.8 + n2 * 0.2);
+        float horizonFade = smoothstep(0.01, 0.18, dir.y);
+        float mu = max(dot(dir, skyToSun.xyz), 0.0);
+        vec3 base = uHorizon * mix(1.12, 0.72, dens * (0.4 + 0.6 * ov));
+        vec3 lit = skySunCol.rgb * (0.25 + 0.75 * pow(mu, 5.0)) * (1.0 - 0.7 * dens) * (1.0 - 0.75 * ov) * day;
+        vec3 cloud = base + lit * 0.55;
+        c = mix(c, cloud, dens * horizonFade * 0.92);
+    }
+    fragColor = vec4(c, 1.0);
+}
+)";
+
+namespace
+{
+GLuint s_skyProg = 0, s_skyVao = 0;
+GLint s_skyLocDir = -1, s_skyLocAside = -1, s_skyLocUp = -1, s_skyLocHorizon = -1, s_skyLocCloud = -1;
+float s_cloudX = 0, s_cloudZ = 0, s_cloudTime = -1;
+bool s_skyFailed = false;
+void* s_skyContext = nullptr;
+
+// The sea's small-wave normal map and the shore's foam, from the mod's
+// water\ folder (water_normal / water_foam, .jpg or .png); without them
+// the sea keeps its procedural waves and foam.
+GLuint s_waterNrmTex = 0, s_waterFoamTex = 0;
+void* s_waterContext = nullptr;
+bool s_waterTried = false;
+
+GLuint LoadWaterMap(const char* stem)
+{
+    for (const char* ext : {".jpg", ".png"})
+    {
+        const std::string rel = std::string("water\\") + stem + ext;
+        std::string path = Poseidon::ResolveModOverride(rel.c_str());
+        if (path.empty() && std::filesystem::exists(rel))
+            path = rel;
+        std::vector<uint8_t> rgba;
+        constexpr int kSize = 1024;
+        if (path.empty() || !Poseidon::LoadImageFileRGBA(path.c_str(), kSize, rgba))
+            continue;
+        GLuint tex = 0;
+        glGenTextures(1, &tex);
+        GL33Bind::Tex2D(5, tex);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, kSize, kSize, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba.data());
+        glGenerateMipmap(GL_TEXTURE_2D);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        LOG_INFO(Graphics, "GL33: sea map '{}' loaded", path);
+        return tex;
+    }
+    LOG_INFO(Graphics, "GL33: no sea map water\\{} (.jpg/.png) in the mod; procedural instead", stem);
+    return 0;
+}
+
+// Loads the maps once per GL context and keeps them on units 5 and 6.
+// True when both are there.
+bool BindWaterMaps(void* context)
+{
+    if (s_waterContext != context)
+    {
+        s_waterContext = context;
+        s_waterNrmTex = s_waterFoamTex = 0;
+        s_waterTried = false;
+    }
+    if (!s_waterTried)
+    {
+        s_waterTried = true;
+        s_waterNrmTex = LoadWaterMap("water_normal");
+        s_waterFoamTex = LoadWaterMap("water_foam");
+    }
+    if (!s_waterNrmTex || !s_waterFoamTex)
+        return false;
+    GL33Bind::Tex2D(5, s_waterNrmTex);
+    GL33Bind::Tex2D(6, s_waterFoamTex);
+    GL33Bind::ActiveUnit(0);
+    return true;
+}
+} // namespace
+
+namespace
+{
+GLuint s_refrTex = 0, s_refrFbo = 0;
+int s_refrW = 0, s_refrH = 0;
+void* s_refrContext = nullptr;
+bool s_refrFailed = false;
+} // namespace
+
+// Before the first sea draw of a frame: copy what is drawn so far (the sea
+// floor, the beach, the sky) into a texture on unit 8, for the sea's
+// refraction. A framebuffer blit, so it also resolves a multisampled target.
+void EngineGL33::CopyWaterRefraction()
+{
+    _waterRefrPending = false;
+    if (!s_skyUBO)
+        return;
+    if (s_refrContext != _glContext)
+    {
+        s_refrContext = _glContext;
+        s_refrTex = s_refrFbo = 0;
+        s_refrW = s_refrH = 0;
+        s_refrFailed = false;
+    }
+    if (s_refrFailed)
+        return;
+    GLint vp[4] = {};
+    glGetIntegerv(GL_VIEWPORT, vp);
+    if (vp[2] <= 0 || vp[3] <= 0)
+        return;
+    GLint drawFbo = 0, readFbo = 0;
+    glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &drawFbo);
+    glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &readFbo);
+
+    GL33Bind::ActiveUnit(0);
+    if (!s_refrTex || s_refrW != vp[2] || s_refrH != vp[3])
+    {
+        if (!s_refrTex)
+            glGenTextures(1, &s_refrTex);
+        if (!s_refrFbo)
+            glGenFramebuffers(1, &s_refrFbo);
+        s_refrW = vp[2];
+        s_refrH = vp[3];
+        glActiveTexture(GL_TEXTURE8);
+        glBindTexture(GL_TEXTURE_2D, s_refrTex);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, s_refrW, s_refrH, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        glActiveTexture(GL_TEXTURE0);
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, s_refrFbo);
+        glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, s_refrTex, 0);
+        if (glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
+        {
+            LOG_ERROR(Graphics, "GL33: sea refraction target incomplete; no refraction");
+            s_refrFailed = true;
+            glBindFramebuffer(GL_DRAW_FRAMEBUFFER, static_cast<GLuint>(drawFbo));
+            return;
+        }
+    }
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, static_cast<GLuint>(drawFbo));
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, s_refrFbo);
+    glBlitFramebuffer(vp[0], vp[1], vp[0] + vp[2], vp[1] + vp[3], 0, 0, s_refrW, s_refrH, GL_COLOR_BUFFER_BIT,
+                      GL_NEAREST);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, static_cast<GLuint>(drawFbo));
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, static_cast<GLuint>(readFbo));
+
+    // on unit 8 (outside the bind cache's units; the active unit is put back)
+    glActiveTexture(GL_TEXTURE8);
+    glBindTexture(GL_TEXTURE_2D, s_refrTex);
+    glActiveTexture(GL_TEXTURE0);
+
+    const float screen[8] = {1.0f / static_cast<float>(vp[2]), 1.0f / static_cast<float>(vp[3]),
+                             static_cast<float>(vp[0]), static_cast<float>(vp[1]), 1.0f, 0, 0, 0};
+    glBindBuffer(GL_UNIFORM_BUFFER, s_skyUBO);
+    glBufferSubData(GL_UNIFORM_BUFFER, 16 * sizeof(float), sizeof(screen), screen);
+}
+
+void EngineGL33::BeginWaterDraws()
+{
+    // (all the ground is drawn by now: the first sea draw copies it)
+    _waterRefrPending = _waterRefrAllowed;
+}
+
+bool EngineGL33::DrawSkyBackground()
+{
+    static const bool stockSky = std::getenv("GHOSTPOINT_STOCK_SKY") != nullptr;
+    if (!_glContext || !GScene || !GScene->MainLight() || !GScene->GetCamera() || !s_skyUBO)
+        return false;
+    const Camera* cam = GScene->GetCamera();
+    LightSun* sun = GScene->MainLight();
+
+    // the sky's constants, for the sky and for every lit shader's fog this frame
+    {
+        Vector3 toSun = -sun->SunDirection(); // (the light's travel, away from the sun)
+        toSun.Normalize();
+        const float day = std::clamp((toSun.Y() + 0.12f) / 0.2f, 0.0f, 1.0f);
+        const Color accom = GetAccomodateEye();
+        const Color dif = sun->Diffuse();
+        const bool waterMaps = BindWaterMaps(_glContext);
+        const float overcast = GLandscape ? std::clamp(1.0f - GLandscape->SkyThrough(), 0.0f, 1.0f) : 0.0f;
+        const float sky[16] = {toSun.X(), toSun.Y(), toSun.Z(), day * day * (3 - 2 * day),
+                               std::min(dif.R() * accom.R(), 1.5f), std::min(dif.G() * accom.G(), 1.5f),
+                               std::min(dif.B() * accom.B(), 1.5f), overcast,
+                               static_cast<float>(cam->Position().Y()), 1.0f / 300.0f, stockSky ? 0.0f : 1.0f,
+                               GLandscape ? GLandscape->GetSeaLevel() : 0.0f,
+                               static_cast<float>(cam->Position().X()), static_cast<float>(cam->Position().Z()),
+                               std::fmod(Glob.time.toFloat(), 3600.0f), waterMaps ? 1.0f : 0.0f};
+        glBindBuffer(GL_UNIFORM_BUFFER, s_skyUBO);
+        glBufferSubData(GL_UNIFORM_BUFFER, 0, sizeof(sky), sky);
+        // (no copy of the sea floor yet this frame: the first sea draw makes it)
+        const float noRefr[4] = {0, 0, 0, 0};
+        glBufferSubData(GL_UNIFORM_BUFFER, 20 * sizeof(float), sizeof(noRefr), noRefr);
+        _waterRefrPending = false;
+        _waterRefrAllowed = !stockSky;
+    }
+    if (stockSky)
+        return false;
+
+    if (s_skyContext != _glContext)
+    {
+        s_skyContext = _glContext;
+        s_skyProg = 0;
+        s_skyVao = 0;
+        s_skyFailed = false;
+    }
+    if (s_skyFailed)
+        return false;
+    if (!s_skyProg)
+    {
+        GLuint vs = CompileGLShader(GL_VERTEX_SHADER, s_vsSkyGLSL, "vsSky");
+        GLuint fs = CompileGLShader(GL_FRAGMENT_SHADER, s_psSkyGLSL, "psSky");
+        if (vs && fs)
+            s_skyProg = LinkGLProgram(vs, fs, "sky");
+        if (vs)
+            glDeleteShader(vs);
+        if (fs)
+            glDeleteShader(fs);
+        if (!s_skyProg)
+        {
+            LOG_ERROR(Graphics, "GL33: sky shader failed; the stock sky dome instead");
+            s_skyFailed = true;
+            return false;
+        }
+        const GLuint block = glGetUniformBlockIndex(s_skyProg, "SkyConstants");
+        if (block != GL_INVALID_INDEX)
+            glUniformBlockBinding(s_skyProg, block, 3);
+        s_skyLocDir = glGetUniformLocation(s_skyProg, "uDir");
+        s_skyLocAside = glGetUniformLocation(s_skyProg, "uAside");
+        s_skyLocUp = glGetUniformLocation(s_skyProg, "uUp");
+        s_skyLocHorizon = glGetUniformLocation(s_skyProg, "uHorizon");
+        s_skyLocCloud = glGetUniformLocation(s_skyProg, "uCloud");
+        glGenVertexArrays(1, &s_skyVao);
+        LOG_INFO(Graphics, "GL33: shader sky ready");
+    }
+
+    GLint prevProg = 0, prevVao = 0;
+    glGetIntegerv(GL_CURRENT_PROGRAM, &prevProg);
+    glGetIntegerv(GL_VERTEX_ARRAY_BINDING, &prevVao);
+    // behind everything: drawn first, neither tested nor written in depth
+    Poseidon::render::depthstencil::Disabled(_hasStencilBuffer);
+    Poseidon::render::blend::Opaque();
+    Poseidon::render::cull::None();
+    glUseProgram(s_skyProg);
+    const Vector3 d = cam->Direction(), a = cam->DirectionAside(), u = cam->DirectionUp();
+    const float il = cam->InvLeft() != 0 ? 1.0f / cam->InvLeft() : 1.0f;
+    const float it = cam->InvTop() != 0 ? 1.0f / cam->InvTop() : 1.0f;
+    glUniform3f(s_skyLocDir, d.X(), d.Y(), d.Z());
+    glUniform3f(s_skyLocAside, a.X() * il, a.Y() * il, a.Z() * il);
+    glUniform3f(s_skyLocUp, u.X() * it, u.Y() * it, u.Z() * it);
+    glUniform3f(s_skyLocHorizon, _frameState.fogColor[0], _frameState.fogColor[1], _frameState.fogColor[2]);
+    {
+        // the clouds drift with the wind (faster up there), carried on from
+        // frame to frame so a change of wind does not jump them
+        const float now = Glob.time.toFloat();
+        const float dt = s_cloudTime < 0 ? 0.0f : std::clamp(now - s_cloudTime, 0.0f, 1.0f);
+        s_cloudTime = now;
+        if (GLandscape)
+        {
+            const Vector3 wind = GLandscape->GetWind();
+            s_cloudX = std::fmod(s_cloudX - wind.X() * 3.0f * dt, 2.2e6f);
+            s_cloudZ = std::fmod(s_cloudZ - wind.Z() * 3.0f * dt, 2.2e6f);
+        }
+        glUniform4f(s_skyLocCloud, s_cloudX, s_cloudZ, 0.0f, 0.0f);
+    }
+    GL33Bind::Vao(s_skyVao);
+    glDrawArrays(GL_TRIANGLES, 0, 3);
+    GL33Bind::Vao(static_cast<GLuint>(prevVao));
+    glUseProgram(static_cast<GLuint>(prevProg));
+    InvalidatePipelineCache();
+    return true;
+}
+
+void EngineGL33::ApplySceneGrade()
+{
+    static const bool envOff = std::getenv("GHOSTPOINT_NO_GRADE") != nullptr;
+    if (!_glContext || _gradeUnavailable || envOff || GetNightVision())
+        return;
+    int w = 0, h = 0;
+    RenderTargetSize(w, h);
+    if (w < 16 || h < 16)
+        return;
+
+    if (!_gradeProg[0] && !BuildSceneGradePrograms())
+    {
+        LOG_ERROR(Graphics, "GL33: scene grade shaders failed; tone curve and glow off");
+        DestroySceneGrade();
+        _gradeUnavailable = true;
+        return;
+    }
+    GLint targetFbo = 0;
+    glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &targetFbo);
+    if (!EnsureSceneGradeTargets(w, h))
+    {
+        LOG_ERROR(Graphics, "GL33: scene grade targets incomplete; tone curve and glow off");
+        _gradeUnavailable = true;
+        glBindFramebuffer(GL_FRAMEBUFFER, static_cast<GLuint>(targetFbo));
+        return;
+    }
+    const int bw = std::max(1, w / 4), bh = std::max(1, h / 4);
+
+    // Day 0 .. night 1: the glow is what lamps, flares and fires do at night.
+    float night = 0.0f;
+    if (GScene && GScene->MainLight())
+        night = std::clamp(GScene->MainLight()->NightEffect(), 0.0f, 1.0f);
+    auto lerp = [night](float day, float nite) { return day + (nite - day) * night; };
+    const float threshold = lerp(0.90f, 0.55f);
+    const float knee = lerp(0.08f, 0.20f);
+    const float glow = lerp(0.30f, 0.90f);
+
+    // Depth/blend/cull belong to ApplyPipeline; handed back below.
+    Poseidon::render::depthstencil::Disabled(/*hasStencil*/ false);
+    glDisable(GL_BLEND);
+    glDisable(GL_CULL_FACE);
+    glDisable(GL_SCISSOR_TEST);
+
+    // the finished 3D picture (resolved if multisampled)
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, static_cast<GLuint>(targetFbo));
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, _gradeFbo[0]);
+    glBlitFramebuffer(0, 0, w, h, 0, 0, w, h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+
+    glBindVertexArray(_gradeVao);
+    glBindSampler(0, 0);
+    glBindSampler(1, 0);
+    glActiveTexture(GL_TEXTURE0);
+
+    // bright parts at a quarter size
+    glBindFramebuffer(GL_FRAMEBUFFER, _gradeFbo[1]);
+    glViewport(0, 0, bw, bh);
+    glUseProgram(_gradeProg[0]);
+    glUniform2f(_gradeLocTexel, 1.0f / w, 1.0f / h);
+    glUniform2f(_gradeLocThr, threshold, knee);
+    glBindTexture(GL_TEXTURE_2D, _gradeTex[0]);
+    glDrawArrays(GL_TRIANGLES, 0, 3);
+
+    // blurred twice, the second time wider
+    glUseProgram(_gradeProg[1]);
+    for (int pass = 0; pass < 2; pass++)
+    {
+        const float step = pass == 0 ? 1.0f : 2.5f;
+        glBindFramebuffer(GL_FRAMEBUFFER, _gradeFbo[2]);
+        glUniform2f(_gradeLocDir, step / bw, 0.0f);
+        glBindTexture(GL_TEXTURE_2D, _gradeTex[1]);
+        glDrawArrays(GL_TRIANGLES, 0, 3);
+        glBindFramebuffer(GL_FRAMEBUFFER, _gradeFbo[1]);
+        glUniform2f(_gradeLocDir, 0.0f, step / bh);
+        glBindTexture(GL_TEXTURE_2D, _gradeTex[2]);
+        glDrawArrays(GL_TRIANGLES, 0, 3);
+    }
+
+    // sun shafts: when the sun is on or near the screen by day, the bright
+    // sky round it is smeared out from it (what stands in front blocks it)
+    // and added to the glow
+    float sunU = 0, sunV = 0, shaft = 0;
+    Color sunCol(1, 1, 1);
+    if (GScene && GScene->MainLight() && GScene->GetCamera())
+    {
+        LightSun* sun = GScene->MainLight();
+        const Camera* cam = GScene->GetCamera();
+        const Vector3 toSun = -sun->SunDirection(); // (SunDirection is the light's travel, away from the sun; measured on the PC)
+        const float z = toSun.DotProduct(cam->Direction());
+        if (z > 0.05f && toSun.Y() > -0.03f)
+        {
+            const float x = toSun.DotProduct(cam->DirectionAside()) / z * cam->InvLeft();
+            const float y = toSun.DotProduct(cam->DirectionUp()) / z * cam->InvTop();
+            sunU = 0.5f + 0.5f * x;
+            sunV = 0.5f + 0.5f * y;
+            const float off = std::max(std::fabs(x), std::fabs(y)); // 1 = the screen's edge
+            shaft = (1.0f - night) * std::clamp(1.8f - off, 0.0f, 1.0f) * std::clamp(z * 2.0f, 0.0f, 1.0f) *
+                    std::clamp(toSun.Y() * 15.0f + 0.5f, 0.0f, 1.0f);
+            sunCol = sun->SunColor();
+        }
+    }
+    // strength, brightness threshold, decay per step; GHOSTPOINT_SHAFTS="s,t,d"
+    // overrides them for tuning (read once)
+    static float shaftTune[3] = {kSunShaftStrength, 0.35f, 0.96f};
+    static const bool shaftTuneRead = [] {
+        if (const char* e = std::getenv("GHOSTPOINT_SHAFTS"))
+            std::sscanf(e, "%f,%f,%f", &shaftTune[0], &shaftTune[1], &shaftTune[2]);
+        return true;
+    }();
+    (void)shaftTuneRead;
+    if (shaft > 0.01f)
+    {
+        glBindFramebuffer(GL_FRAMEBUFFER, _gradeFbo[2]);
+        glUseProgram(_gradeProg[3]);
+        glUniform4f(_gradeLocShaftSun, sunU, sunV, static_cast<float>(w) / h, shaftTune[1]);
+        glBindTexture(GL_TEXTURE_2D, _gradeTex[0]);
+        glDrawArrays(GL_TRIANGLES, 0, 3);
+        // added onto the glow, which the composite scales by its strength
+        glBindFramebuffer(GL_FRAMEBUFFER, _gradeFbo[1]);
+        Poseidon::render::blend::Additive();
+        glUseProgram(_gradeProg[4]);
+        const float k = shaftTune[0] * shaft / std::max(glow, 0.05f);
+        glUniform2f(_gradeLocRaySun, sunU, sunV);
+        glUniform4f(_gradeLocRayCol, sunCol.R() * k, sunCol.G() * k, sunCol.B() * k, shaftTune[2]);
+        glBindTexture(GL_TEXTURE_2D, _gradeTex[2]);
+        glDrawArrays(GL_TRIANGLES, 0, 3);
+        Poseidon::render::blend::Opaque();
+    }
+
+    // graded picture + glow back into the frame
+    glBindFramebuffer(GL_FRAMEBUFFER, static_cast<GLuint>(targetFbo));
+    glViewport(0, 0, w, h);
+    glUseProgram(_gradeProg[2]);
+    glUniform4f(_gradeLocGrade, 0.20f, 1.06f, glow, 0.0f);
+    glActiveTexture(GL_TEXTURE1);
+    glBindTexture(GL_TEXTURE_2D, _gradeTex[1]);
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, _gradeTex[0]);
+    glDrawArrays(GL_TRIANGLES, 0, 3);
+
+    glBindTexture(GL_TEXTURE_2D, 0);
+    glActiveTexture(GL_TEXTURE1);
+    glBindTexture(GL_TEXTURE_2D, 0);
+    glActiveTexture(GL_TEXTURE0);
+    glBindVertexArray(0);
+    glBindSampler(0, _samplerObjects[0]);
+    glBindSampler(1, _samplerObjects[0]); // unit 1 keeps linear-repeat (CreateSamplerStates), not clamp-U
+    glUseProgram(0);
+    _pixelShaderSel = PSNone;
+    GL33Bind::Invalidate();
+    InvalidatePipelineCache();
+    BindFrameRenderTarget();
+    if (IsIn3DPass())
+    {
+        // as BeginPass leaves it, for any 3D drawn after (camera effects)
+        Poseidon::render::cull::Back();
+        Poseidon::render::cull::FrontFaceCW();
+        Poseidon::render::pipeline::EnableDepthTest();
+        ApplyWorldViewport();
+    }
 }
 
 void EngineGL33::DeinitPixelShaders()

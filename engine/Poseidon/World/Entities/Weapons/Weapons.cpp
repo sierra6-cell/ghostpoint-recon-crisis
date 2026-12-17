@@ -280,6 +280,7 @@ void MagazineType::InitShape() const
     if (wModelName.GetLength() > 0)
     {
         _model = Shapes.New(GetShapeName(wModelName), false, false);
+        FixReversedNormals(_model, "Weapon");
         if (_model)
         {
             _animFire.Init(_model, "zasleh", nullptr);
@@ -325,6 +326,7 @@ void MagazineType::InitMagazineShape() const
     if (wModelName.GetLength() > 0)
     {
         _modelMagazine = Shapes.New(GetShapeName(wModelName), false, false);
+        FixReversedNormals(_modelMagazine, "Magazine");
     }
     else
     {
@@ -703,12 +705,14 @@ void WeaponType::InitShape() const
     {
         bool shadow = true;
         _model = Shapes.New(GetShapeName(wModelName), false, shadow);
+        FixReversedNormals(_model, "Weapon");
         // (modelCollapsedFor: classes deriving from this one, with models of their own, have no collapsed form)
         const ParamEntry* collapsed = _parClass->FindEntry("modelCollapsed");
         const ParamEntry* collapsedFor = _parClass->FindEntry("modelCollapsedFor");
         if (collapsed && collapsedFor && !stricmp(static_cast<RStringB>(*collapsedFor), wModelName))
         {
             _modelCollapsed = Shapes.New(GetShapeName(static_cast<RStringB>(*collapsed)), false, shadow);
+            FixReversedNormals(_modelCollapsed, "Weapon");
             if (_modelCollapsed)
             {
                 _modelCollapsed->SetAutoCenter(false);

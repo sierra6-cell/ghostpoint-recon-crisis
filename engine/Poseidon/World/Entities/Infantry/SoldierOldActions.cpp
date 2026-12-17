@@ -2544,6 +2544,12 @@ float Man::GetHidden() const
     return 1 - _surround.Track(this, Position(), 50, 0.5f);
 }
 
+float Man::StanceSize() const
+{
+    const MoveInfo* pri = Type()->GetMoveInfo(_primaryMove.id);
+    return pri ? pri->GetVisibleSize() : 1.0f;
+}
+
 float Man::VisibleSize() const
 {
     float bodyNotHidden = floatMax(1 - _hideBody, 0);
