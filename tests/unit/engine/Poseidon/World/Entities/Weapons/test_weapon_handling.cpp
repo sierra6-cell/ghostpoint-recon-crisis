@@ -1,5 +1,7 @@
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
+#include <Poseidon/World/Entities/Weapons/BipodPart.hpp>
+#include <Poseidon/World/Entities/Weapons/ReticleLight.hpp>
 #include <Poseidon/World/Entities/Weapons/WeaponHandling.hpp>
 
 #include <algorithm>
@@ -8,6 +10,8 @@
 #include <string>
 
 using namespace Poseidon::WeaponHandling;
+namespace BipodPart = Poseidon::BipodPart;
+namespace ReticleLight = Poseidon::ReticleLight;
 
 static WeaponTraits Rifle()
 {
@@ -16,7 +20,7 @@ static WeaponTraits Rifle()
     return t;
 }
 
-static constexpr HandlingClass ByWeight[] = {HandlingClass::Light,         HandlingClass::Rifle,
+static constexpr HandlingClass ClassesByWeight[] = {HandlingClass::Light,         HandlingClass::Rifle,
                                              HandlingClass::RifleAttached, HandlingClass::LightLauncher,
                                              HandlingClass::MachineGun,    HandlingClass::Launcher};
 static constexpr int NumClasses = 6;
@@ -101,13 +105,13 @@ TEST_CASE("Heavier weapons take longer to get moving and to settle on the aim", 
     CHECK(InstantFollow(HandlingClass::Light));
     for (int i = 1; i < NumClasses; i++)
     {
-        CHECK_FALSE(InstantFollow(ByWeight[i]));
+        CHECK_FALSE(InstantFollow(ClassesByWeight[i]));
     }
     for (int i = 1; i < NumClasses - 1; i++)
     {
-        CHECK(Follow(ByWeight[i]).accel > Follow(ByWeight[i + 1]).accel);
-        CHECK(SettleTime(ByWeight[i], 0.5f) < SettleTime(ByWeight[i + 1], 0.5f));
-        CHECK(SettleTime(ByWeight[i], 0.05f) < SettleTime(ByWeight[i + 1], 0.05f));
+        CHECK(Follow(ClassesByWeight[i]).accel > Follow(ClassesByWeight[i + 1]).accel);
+        CHECK(SettleTime(ClassesByWeight[i], 0.5f) < SettleTime(ClassesByWeight[i + 1], 0.5f));
+        CHECK(SettleTime(ClassesByWeight[i], 0.05f) < SettleTime(ClassesByWeight[i + 1], 0.05f));
     }
     // a big swing with a heavy launcher is slow but finishes within two and a half seconds
     CHECK(SettleTime(HandlingClass::Launcher, 0.5f) < 2.5f);
@@ -120,7 +124,7 @@ TEST_CASE("The gun settles without overshooting", "[weapons][handling]")
         float pos = 0, speed = 0, maxPos = 0;
         for (int frame = 0; frame < 240; frame++)
         {
-            StepFollow(pos, speed, 0.3f, 0, Follow(ByWeight[i]), 1.0f / 60);
+            StepFollow(pos, speed, 0.3f, 0, Follow(ClassesByWeight[i]), 1.0f / 60);
             maxPos = std::max(maxPos, pos);
         }
         CHECK(pos == Catch::Approx(0.3f).margin(1e-3));
@@ -143,7 +147,7 @@ TEST_CASE("A steadily moving aim is matched in speed once the gun catches up", "
 
 TEST_CASE("Random sway grows with weight and shrinks from standing to prone", "[weapons][handling]")
 {
-    for (HandlingClass h : ByWeight)
+    for (HandlingClass h : ClassesByWeight)
     {
         CHECK(SwayFactor(h, Stance::Standing, false) > SwayFactor(h, Stance::Kneeling, false));
         CHECK(SwayFactor(h, Stance::Kneeling, false) > SwayFactor(h, Stance::Prone, false));
@@ -151,7 +155,7 @@ TEST_CASE("Random sway grows with weight and shrinks from standing to prone", "[
     }
     for (int i = 0; i < NumClasses - 1; i++)
     {
-        CHECK(SwayFactor(ByWeight[i], Stance::Standing, false) < SwayFactor(ByWeight[i + 1], Stance::Standing, false));
+        CHECK(SwayFactor(ClassesByWeight[i], Stance::Standing, false) < SwayFactor(ClassesByWeight[i + 1], Stance::Standing, false));
     }
 }
 
@@ -165,7 +169,7 @@ TEST_CASE("Breathing sway is biggest standing, scales with weight and never stop
 {
     for (int i = 1; i < NumClasses; i++)
     {
-        HandlingClass h = ByWeight[i];
+        HandlingClass h = ClassesByWeight[i];
         float standing = BreathAmplitude(h, Stance::Standing, false, false, 0);
         float kneeling = BreathAmplitude(h, Stance::Kneeling, false, false, 0);
         float prone = BreathAmplitude(h, Stance::Prone, false, false, 0);
@@ -179,10 +183,10 @@ TEST_CASE("Breathing sway is biggest standing, scales with weight and never stop
     }
     for (int i = 0; i < NumClasses - 1; i++)
     {
-        CHECK(BreathAmplitude(ByWeight[i], Stance::Standing, false, false, 0) <
-              BreathAmplitude(ByWeight[i + 1], Stance::Standing, false, false, 0));
-        CHECK(BreathAmplitude(ByWeight[i], Stance::Standing, false, false, 1) <
-              BreathAmplitude(ByWeight[i + 1], Stance::Standing, false, false, 1));
+        CHECK(BreathAmplitude(ClassesByWeight[i], Stance::Standing, false, false, 0) <
+              BreathAmplitude(ClassesByWeight[i + 1], Stance::Standing, false, false, 0));
+        CHECK(BreathAmplitude(ClassesByWeight[i], Stance::Standing, false, false, 1) <
+              BreathAmplitude(ClassesByWeight[i + 1], Stance::Standing, false, false, 1));
     }
     // a machine gun standing sways well over twice as much as a rifle
     CHECK(BreathAmplitude(HandlingClass::MachineGun, Stance::Standing, false, false, 0) >
@@ -303,7 +307,7 @@ TEST_CASE("A quick flick and stop settles without wobbling", "[weapons][handling
             // smoothed like Man::MoveWeapons
             aimSpeed += ((newAim - aim) / dt - aimSpeed) * std::min(dt * 20, 1.0f);
             aim = newAim;
-            StepFollow(pos, speed, aim, aimSpeed, Follow(ByWeight[i]), dt);
+            StepFollow(pos, speed, aim, aimSpeed, Follow(ClassesByWeight[i]), dt);
             maxPos = std::max(maxPos, pos);
             if (speed * lastSpeed < 0 && std::fabs(speed) > 0.01f)
             {
@@ -520,4 +524,92 @@ TEST_CASE("The mouse's uneven steps are let out evenly, none lost", "[weapons]")
     left = 0.5f;
     CHECK(Poseidon::WeaponHandling::EaseMouse(left, 0.1f, -1) == 0.6f);
     CHECK(left == 0);
+}
+
+TEST_CASE("A weapon's weight sets its inertia and breathing sway", "[weapons][handling][weight]")
+{
+    TuningGuard guard;
+    // a typical one of each class as its class's row
+    const ClassTuning rifle = ForWeapon(HandlingClass::Rifle, nullptr, RifleKg);
+    CHECK(rifle.accel == Catch::Approx(Params(HandlingClass::Rifle).accel));
+    CHECK(rifle.breathRested == Catch::Approx(Params(HandlingClass::Rifle).breathRested));
+    CHECK(ForWeapon(HandlingClass::MachineGun, nullptr, MachineGunKg).accel ==
+          Catch::Approx(Params(HandlingClass::MachineGun).accel));
+    // the rest of the row its class's
+    CHECK(rifle.recoil[0] == Params(HandlingClass::Rifle).recoil[0]);
+    CHECK(rifle.floatZoneDeg == Params(HandlingClass::Rifle).floatZoneDeg);
+
+    // each attachment makes it slower to turn and sway more
+    float accel = 1e9f, breath = -1;
+    for (const float kg : {3.4f, 4.0f, 5.4f, 7.1f, 12.0f, 15.5f})
+    {
+        const ClassTuning t = ForWeapon(HandlingClass::Rifle, nullptr, kg);
+        CHECK(t.accel < accel);
+        CHECK(t.breathRested > breath);
+        accel = t.accel, breath = t.breathRested;
+    }
+    // a pistol and a bare SMG quick and still
+    CHECK(ForWeapon(HandlingClass::Light, nullptr, 1.1f).breathRested == 0);
+    CHECK(ForWeapon(HandlingClass::Light, nullptr, 3.3f).breathRested == 0);
+    CHECK(InstantFollow(ForWeapon(HandlingClass::Light, nullptr, 3.3f)));
+
+    // never easier than a lighter one, whatever the rows say
+    CurrentTuning().classes[static_cast<int>(HandlingClass::Launcher)].breathRested = 0.5f;
+    CHECK(ForWeapon(HandlingClass::Launcher, nullptr, 18).breathRested >=
+          ForWeapon(HandlingClass::MachineGun, nullptr, 11).breathRested);
+}
+
+TEST_CASE("A row saved before weapons had weights leaves them their weight", "[weapons][handling][weight]")
+{
+    TuningGuard guard;
+    const char* path = "temp_weapon_tuning_weights.cfg";
+    std::FILE* file = std::fopen(path, "w");
+    REQUIRE(file != nullptr);
+    std::fputs("weapon.GR_M240.accel = 3.3\nweapon.GR_M240.breathRested = 1\nweapon.GR_M240.spread = 2\n", file);
+    std::fclose(file);
+    REQUIRE(LoadTuning(path, CurrentTuning()));
+    const ClassTuning byWeight = ForWeapon(HandlingClass::MachineGun, nullptr, 15);
+    ClassTuning mine = ForWeapon(HandlingClass::MachineGun, "GR_M240", 15);
+    CHECK(mine.accel == Catch::Approx(byWeight.accel));
+    CHECK(mine.breathRested == Catch::Approx(byWeight.breathRested));
+    CHECK(mine.spread == 2);
+    // saved again, still its weight's
+    REQUIRE(SaveTuning(path, CurrentTuning()));
+    REQUIRE(LoadTuning(path, CurrentTuning()));
+    CHECK(ForWeapon(HandlingClass::MachineGun, "GR_M240", 15).accel == Catch::Approx(byWeight.accel));
+    // edited: its own from then on
+    ClassTuning* row = EditOverride("GR_M240", HandlingClass::MachineGun, 15);
+    REQUIRE(row != nullptr);
+    CHECK(row->accel == Catch::Approx(byWeight.accel));
+    row->accel = 2.5f;
+    REQUIRE(SaveTuning(path, CurrentTuning()));
+    REQUIRE(LoadTuning(path, CurrentTuning()));
+    std::remove(path);
+    CHECK(ForWeapon(HandlingClass::MachineGun, "GR_M240", 15).accel == 2.5f);
+}
+
+TEST_CASE("A bipod's parts are told by their names", "[weapons]")
+{
+    for (const char* name : {"bipodbase_collapsed", "bipodleft_collapsed", "bipodright_collapsed", "bipodleft",
+                             "bipod_right", "bipod", "bipod_base_closed"})
+    {
+        CHECK(BipodPart::Of(name) == BipodPart::Folded);
+    }
+    for (const char* name : {"bipodbase_extended", "bipodleft_extended", "bipodright_extended", "bipodleftopen",
+                             "bipod_right_open", "bipodopen", "bipod_base_open"})
+    {
+        CHECK(BipodPart::Of(name) == BipodPart::Open);
+    }
+    for (const char* name : {"bipodbase", "magazine", "stock_collapsed"})
+    {
+        CHECK(BipodPart::Of(name) == BipodPart::None);
+    }
+}
+
+TEST_CASE("A sight's lamp comes on as it gets dark", "[weapons]")
+{
+    CHECK(ReticleLight::Lit(0) == 0);
+    CHECK(ReticleLight::Lit(0.3f) > 0);
+    CHECK(ReticleLight::Lit(0.3f) < 1);
+    CHECK(ReticleLight::Lit(1) == 1);
 }

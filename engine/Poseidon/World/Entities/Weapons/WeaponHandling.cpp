@@ -166,12 +166,28 @@ bool SetField(ClassTuning& row, const char* key, float value)
     return false;
 }
 
-void WriteRow(std::FILE* file, const char* prefix, const ClassTuning& row)
+// (what a row's weight sets: ForWeapon)
+bool IsMotion(const char* key)
+{
+    for (const char* motion : {"accel", "maxSpeed", "accelRamp", "breathRested", "breathWinded"})
+    {
+        if (EqualsNoCase(motion, key))
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+void WriteRow(std::FILE* file, const char* prefix, const ClassTuning& row, bool motion = true)
 {
     ClassTuning copy = row;
     for (const Field& field : Fields)
     {
-        std::fprintf(file, "%s.%s = %g\n", prefix, field.key, field.get(copy));
+        if (motion || !IsMotion(field.key))
+        {
+            std::fprintf(file, "%s.%s = %g\n", prefix, field.key, field.get(copy));
+        }
     }
 }
 
@@ -200,6 +216,7 @@ WeaponTuning* AddWeapon(Tuning& tuning, const char* weapon, const ClassTuning& f
     WeaponTuning& entry = tuning.weapons[tuning.weaponCount++];
     std::strcpy(entry.name, weapon);
     entry.params = from;
+    entry.ownMotion = true;
     return &entry;
 }
 
@@ -256,10 +273,106 @@ ClassTuning* FindOverride(const char* weapon)
     return entry ? &entry->params : nullptr;
 }
 
-ClassTuning* AddOverride(const char* weapon, HandlingClass handling)
+ClassTuning* AddOverride(const char* weapon, HandlingClass handling, float weight)
 {
-    WeaponTuning* entry = AddWeapon(Live, weapon, Get(handling));
+    const ClassTuning& row = Get(handling);
+    WeaponTuning* entry = AddWeapon(Live, weapon, weight > 0 ? MotionByWeight(row, handling, weight) : row);
     return entry ? &entry->params : nullptr;
+}
+
+ClassTuning* EditOverride(const char* weapon, HandlingClass handling, float weight)
+{
+    WeaponTuning* entry = FindWeapon(Live, weapon);
+    if (!entry)
+    {
+        return AddOverride(weapon, handling, weight);
+    }
+    if (!entry->ownMotion)
+    {
+        entry->params = MotionByWeight(entry->params, handling, weight);
+        entry->ownMotion = true;
+    }
+    return &entry->params;
+}
+
+float TypicalWeight(const WeaponTraits& traits, HandlingClass handling)
+{
+    switch (handling)
+    {
+        case HandlingClass::Light:
+            return traits.handGun ? 1.1f : 3.3f;
+        case HandlingClass::Rifle:
+            return RifleKg;
+        case HandlingClass::RifleAttached:
+            return 5.2f;
+        case HandlingClass::LightLauncher:
+            return 5.5f;
+        case HandlingClass::MachineGun:
+            return MachineGunKg;
+        case HandlingClass::Launcher:
+            return 15;
+    }
+    return RifleKg;
+}
+
+ClassTuning MotionByWeight(const ClassTuning& row, HandlingClass handling, float weight)
+{
+    if (handling == HandlingClass::Light)
+    {
+        weight *= CompactPart;
+    }
+    if (handling == HandlingClass::LightLauncher || handling == HandlingClass::Launcher)
+    {
+        weight = std::max(weight, LauncherLeastKg);
+    }
+    // the rows by weight: how slow each is to turn (its inertia is what the weight
+    // adds to, not the acceleration), never less than a lighter one's
+    struct Motion
+    {
+        float inertia, slowness, ramp, rested, winded;
+    };
+    constexpr HandlingClass rows[] = {HandlingClass::Light, HandlingClass::Rifle, HandlingClass::MachineGun,
+                                      HandlingClass::Launcher};
+    constexpr float at[] = {LightKg, RifleKg, MachineGunKg, LauncherKg};
+    Motion motion[4] = {};
+    for (int i = 0; i < 4; i++)
+    {
+        const ClassTuning& r = Get(rows[i]);
+        motion[i] = {r.accel > 0 ? 1 / r.accel : 0, r.accel > 0 && r.maxSpeed > 0 ? 1 / r.maxSpeed : 0, r.accelRampDeg,
+                     r.breathRested, r.breathWinded};
+        if (i > 0)
+        {
+            const Motion& less = motion[i - 1];
+            Motion& m = motion[i];
+            m = {std::max(m.inertia, less.inertia), std::max(m.slowness, less.slowness), std::max(m.ramp, less.ramp),
+                 std::max(m.rested, less.rested), std::max(m.winded, less.winded)};
+        }
+    }
+    int i = 0;
+    while (i < 2 && weight > at[i + 1])
+    {
+        i++;
+    }
+    const float part = std::clamp((weight - at[i]) / (at[i + 1] - at[i]), 0.0f, 1.0f);
+    auto between = [&](float Motion::*value)
+    { return motion[i].*value + (motion[i + 1].*value - motion[i].*value) * part; };
+    ClassTuning out = row;
+    const float inertia = between(&Motion::inertia), slowness = between(&Motion::slowness);
+    out.accel = inertia > 1e-4f ? 1 / inertia : 0; // (none: it follows the aim at once)
+    out.maxSpeed = slowness > 1e-4f ? 1 / slowness : 0;
+    out.accelRampDeg = between(&Motion::ramp);
+    out.breathRested = between(&Motion::rested);
+    out.breathWinded = between(&Motion::winded);
+    return out;
+}
+
+ClassTuning ForWeapon(HandlingClass handling, const char* weapon, float weight)
+{
+    if (const WeaponTuning* entry = weapon && Live.weaponCount > 0 ? FindWeapon(Live, weapon) : nullptr)
+    {
+        return entry->ownMotion ? entry->params : MotionByWeight(entry->params, handling, weight);
+    }
+    return MotionByWeight(Get(handling), handling, weight);
 }
 
 void RemoveOverride(const char* weapon)
@@ -284,6 +397,9 @@ bool SaveTuning(const char* path, const Tuning& tuning)
     Tuning copy = tuning;
     std::fprintf(file, "# Weapon handling tuning (dev panel, Weapons tab). Lines are key = value;\n"
                        "# missing keys keep the built-in value. Angles in degrees, inertia in rad/s^2.\n\n");
+    // (weapons' own rows hold their inertia and breathing only where set since
+    // weapons had weights: older ones' were copies of their class's)
+    std::fprintf(file, "global.weights = 1\n");
     for (const GlobalField& field : GlobalFields)
     {
         std::fprintf(file, "global.%s = %g\n", field.key, field.get(copy));
@@ -298,7 +414,7 @@ bool SaveTuning(const char* path, const Tuning& tuning)
         char prefix[80];
         std::snprintf(prefix, sizeof(prefix), "weapon.%s", copy.weapons[i].name);
         std::fprintf(file, "\n");
-        WriteRow(file, prefix, copy.weapons[i].params);
+        WriteRow(file, prefix, copy.weapons[i].params, copy.weapons[i].ownMotion);
     }
     bool ok = std::ferror(file) == 0;
     ok = std::fclose(file) == 0 && ok;
@@ -313,6 +429,7 @@ bool LoadTuning(const char* path, Tuning& tuning)
         return false;
     }
     Tuning loaded = BuiltIn;
+    bool weights = false;
     char line[256];
     while (std::fgets(line, sizeof(line), file))
     {
@@ -344,6 +461,7 @@ bool LoadTuning(const char* path, Tuning& tuning)
         char* rest = dot + 1;
         if (EqualsNoCase(group, "global"))
         {
+            weights = weights || (EqualsNoCase(rest, "weights") && value != 0);
             for (const GlobalField& field : GlobalFields)
             {
                 if (EqualsNoCase(field.key, rest))
@@ -362,9 +480,11 @@ bool LoadTuning(const char* path, Tuning& tuning)
             }
             *fieldDot = 0;
             // a weapon row starts from the rifle row; saved files list every field
+            const bool known = FindWeapon(loaded, rest) != nullptr;
             WeaponTuning* entry = AddWeapon(loaded, rest, loaded.classes[static_cast<int>(HandlingClass::Rifle)]);
             if (entry)
             {
+                entry->ownMotion = (known && entry->ownMotion) || (weights && IsMotion(fieldDot + 1));
                 SetField(entry->params, fieldDot + 1, value);
             }
         }

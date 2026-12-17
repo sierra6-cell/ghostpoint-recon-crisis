@@ -20,6 +20,8 @@
 #include <Poseidon/Graphics/Textures/ImageContainer.hpp>
 #include <Poseidon/Graphics/Textures/PAADecoder.hpp>
 #include <Poseidon/Graphics/Textures/PAAEncoder.hpp>
+#include <Poseidon/World/Entities/Weapons/BipodPart.hpp>
+#include <Poseidon/World/Entities/Weapons/ReticleLight.hpp>
 #include <Poseidon/World/Entities/Weapons/WeaponHandling.hpp>
 
 #include <CLI/App.hpp>
@@ -1228,6 +1230,104 @@ Poseidon::Image GlowingReticle(const Poseidon::Image& rgba)
     return Poseidon::Image::FromRGBA(w, h, std::move(px));
 }
 
+// A sight's reticle as its lamp (or its tritium) lights it in the dark:
+// <file>_lit, which the engine draws over the picture as it gets dark. `lamp`:
+// every dark line in the field lit amber-red (the PSO-1); else only what the
+// picture has in red or amber (the ACOG's chevron, the SUSAT's tip, a red dot),
+// in that colour, no further from the middle than `reach` of its width (a red
+// dot's housing and its lens's tint stay dark).
+void WriteLitReticle(const fs::path& staging, const std::string& file, const Poseidon::Image& picture, bool lamp,
+                     float reach = 1)
+{
+    const Poseidon::Image rgba = picture.ToRGBA();
+    const int w = rgba.width(), h = rgba.height();
+    const std::vector<uint8_t>& in = rgba.data();
+    auto dark = [&](int x, int y)
+    {
+        const uint8_t* p = &in[(static_cast<size_t>(y) * w + x) * 4];
+        return p[3] >= 64 && std::max({p[0], p[1], p[2]}) < 70;
+    };
+    // (the field: out to where a whole stretch is dark, the surround, the
+    // nearest way out of 72 round the middle)
+    const float cx = 0.5f * w, cy = 0.5f * h;
+    float field = 0.5f;
+    for (int k = 0; lamp && k < 72; k++)
+    {
+        const float a = 6.2831853f * k / 72, stretch = 0.025f;
+        for (float r = 0.05f, from = -1; r < field; r += 0.001f)
+        {
+            // (the picture is 4:3, its pixels stretched across)
+            const int x = static_cast<int>(cx + std::cos(a) * r * w * 0.75f), y = static_cast<int>(cy + std::sin(a) * r * h);
+            if (x < 0 || y < 0 || x >= w || y >= h || !dark(x, y))
+            {
+                from = -1;
+                continue;
+            }
+            from = from < 0 ? r : from;
+            // (a line lengthwise along this way out is dark to its sides for less)
+            const int sx = static_cast<int>(-std::sin(a) * 0.012f * w), sy = static_cast<int>(std::cos(a) * 0.012f * h);
+            const bool wide = x + sx >= 0 && x + sx < w && y + sy >= 0 && y + sy < h && x - sx >= 0 && x - sx < w &&
+                              y - sy >= 0 && y - sy < h && dark(x + sx, y + sy) && dark(x - sx, y - sy);
+            if (r - from > stretch && wide)
+            {
+                field = from;
+            }
+        }
+    }
+    field -= 0.008f; // (its soft edge)
+    std::vector<uint8_t> px(in.size(), 0);
+    double sum[3] = {};
+    int lit = 0;
+    for (int y = 0; y < h; y++)
+    {
+        for (int x = 0; x < w; x++)
+        {
+            const size_t i = (static_cast<size_t>(y) * w + x) * 4;
+            const float rx = (x - cx) / (0.75f * w), ry = (y - cy) / h;
+            const bool line = lamp ? rx * rx + ry * ry <= field * field && std::max({in[i], in[i + 1], in[i + 2]}) < 70
+                                   : in[i] > 120 && in[i] > 1.5f * in[i + 2] && std::hypot(x - cx, y - cy) < reach * w;
+            if (in[i + 3] < 32 || !line)
+            {
+                continue;
+            }
+            px[i] = px[i + 1] = px[i + 2] = 255;
+            px[i + 3] = in[i + 3];
+            for (int c = 0; c < 3; c++)
+            {
+                sum[c] += in[i + c];
+            }
+            lit++;
+        }
+    }
+    if (!lit)
+    {
+        return;
+    }
+    const float full = static_cast<float>(std::max({sum[0], sum[1], sum[2]}));
+    const float colour[3] = {lamp ? Poseidon::ReticleLight::Red : static_cast<float>(sum[0]) / full,
+                             lamp ? Poseidon::ReticleLight::Green : static_cast<float>(sum[1]) / full,
+                             lamp ? Poseidon::ReticleLight::Blue : static_cast<float>(sum[2]) / full};
+    const std::vector<uint8_t> lines = px;
+    px = GlowingReticle(Poseidon::Image::FromRGBA(w, h, std::move(px))).data();
+    for (size_t i = 0; i < px.size(); i += 4)
+    {
+        for (int c = 0; c < 3; c++)
+        {
+            px[i + c] = static_cast<uint8_t>(colour[c] * 255);
+        }
+        px[i + 3] = lines[i + 3] ? lines[i + 3] : px[i + 3] / 2; // (a faint halo only)
+    }
+    const std::string paa = (staging / "w" / (file + "_lit.paa")).string();
+    if (!Poseidon::PAAEncoder::WritePAA(paa, Poseidon::Image::FromRGBA(w, h, std::move(px)), Poseidon::PixelFormat::ARGB4444))
+    {
+        throw std::runtime_error("cannot write " + paa);
+    }
+    const auto overlay = Poseidon::Asset::Formats::MLOD::WriteMlod(SightOverlayLods("gr\\w\\" + file + "_lit.paa"));
+    std::ofstream(staging / "w" / (file + "_lit.p3d"), std::ios::binary)
+        .write(reinterpret_cast<const char*>(overlay.data()), static_cast<std::streamsize>(overlay.size()));
+    std::cout << "  sight " << file << ": its lit reticle, " << lit << " pixels" << std::endl;
+}
+
 std::string WriteSight(const fs::path& staging, GR::SightKind kind, float zoom, const std::string& file,
                        bool opaqueSurround = false)
 {
@@ -1376,6 +1476,18 @@ std::string WriteSight(const fs::path& staging, GR::SightKind kind, float zoom, 
         {
             img = Poseidon::Image::FromRGBA(iw, ih, std::move(day));
         }
+    }
+    // (those with a lamp or tritium: the PGO-7's, the launcher sights of its kind, lit whole)
+    switch (kind)
+    {
+        case GR::SightKind::PGO: WriteLitReticle(staging, file, img, true); break;
+        case GR::SightKind::ACOG:
+        case GR::SightKind::SUSAT:
+        case GR::SightKind::Kashtan: WriteLitReticle(staging, file, img, false); break;
+        case GR::SightKind::Reflex:
+        case GR::SightKind::Aimpoint:
+        case GR::SightKind::OKP7: WriteLitReticle(staging, file, img, false, 0.06f); break;
+        default: break;
     }
     std::string paa = (staging / "w" / (file + ".paa")).string();
     if (!Poseidon::PAAEncoder::WritePAA(paa, img, Poseidon::PixelFormat::ARGB4444))
@@ -5898,7 +6010,7 @@ const WeaponPlan WeaponPlans[] = {
     // the M4 with an Aimpoint red dot (M68 CCO): Island Thunder's SOPMOD model, its
     // suppressor off (the M4's data and sounds), for the XMS soldiers; the stock M4
     // magazines
-    {"m4.GUN", "GR_M4CCO", "M4", "M4A1 / Aimpoint", false, GR::SightKind::Aimpoint},
+    {"m4.GUN", "GR_M4CCO", "M4", "M4A1 / CCO", false, GR::SightKind::Aimpoint},
     // (grenade launchers: the rifle muzzle's sight; the launcher keeps its own)
     {"m16gl.gun", "GR_M16GL", "M16GrenadeLauncher", "M16A2 / M203", false, std::nullopt},
     // the AKM (the user's akm.blend; also the AKMS, its attachments: on Ghost
@@ -20292,7 +20404,7 @@ const std::vector<AttachmentSlot> RifleSlots = {
     {"Optic",
      {{"i", "Iron sights", {"att_carryhandle"}, SightRange800},
       {"r", "Reflex", {"att_optic_reflex"}, NoSightRange},
-      {"c", "Aimpoint", {"att_optic_cco"}, NoSightRange},
+      {"c", "CCO", {"att_optic_cco"}, NoSightRange},
       {"a", "ACOG", {"att_optic_acog"}, NoSightRange},
       {"n", "AN/PVS-4", {"att_optic_anpvs4"}, NoSightRange}}},
     {"Muzzle", {{"", "None", {}}, {"s", "Suppressor", {"att_muzzle_sd"}}}},
@@ -20357,7 +20469,7 @@ AttachmentFamily AttachmentFamilies[] = { // (OfferDoubleMagazine adds to them)
        {{"i", "Iron sights", {}, SightRange1000},
         {"o", "Scope (ART II)", {"scope", "scopemount"}, SightRange1000},
         {"a", "ACOG", {"att_optic_acog", "scopemount"}, NoSightRange},
-        {"c", "Aimpoint", {"att_optic_cco", "scopemount"}, NoSightRange},
+        {"c", "CCO", {"att_optic_cco", "scopemount"}, NoSightRange},
         {"n", "AN/PVS-4", {"att_optic_anpvs4", "scopemount"}, NoSightRange}}},
       {"Underbarrel",
        {{"", "None", {}, "\t\tbipod=0;\n"},
@@ -20405,7 +20517,7 @@ AttachmentFamily AttachmentFamilies[] = { // (OfferDoubleMagazine adds to them)
      "receiver",
      {{"Optic",
        {{"o", "Iron sights", {}, SightRange1000},
-        {"c", "Aimpoint", {"att_optic_cco"}, NoSightRange},
+        {"c", "CCO", {"att_optic_cco"}, NoSightRange},
         {"a", "ACOG", {"att_optic_acog"}, NoSightRange},
         {"n", "AN/PVS-4", {"att_optic_anpvs4"}, NoSightRange}}}},
      {},
@@ -20602,7 +20714,7 @@ AttachmentFamily AttachmentFamilies[] = { // (OfferDoubleMagazine adds to them)
     {"GR_MP5",
      "",
      "hkm5_sd6_proxy_lod5_1100m",
-     {{"Optic", {{"", "Iron sights", {}, "\t\tsightRangeMax=400;\n"}, {"c", "Aimpoint", {"att_optic_cco"}, NoSightRange}}},
+     {{"Optic", {{"", "Iron sights", {}, "\t\tsightRangeMax=400;\n"}, {"c", "CCO", {"att_optic_cco"}, NoSightRange}}},
       {"Barrel",
        {{"", "Standard", {"standard.001"}},
         {"s", "Suppressed", {"integratedsuppressor"}, "\t\tmagazines[]={\"GR_MP5SD\",\"GR_MP5\"};\n"}}},
@@ -20799,6 +20911,64 @@ std::set<std::string> OtherMagazineParts(const std::string& weapon, const std::v
 std::string StockNotIts(const std::string& weapon)
 {
     return weapon == "GR_VSS" ? "stock_val" : weapon == "GR_ASVal" ? "stock_wood" : "";
+}
+
+// What the weapons weigh (kg): loaded, bare (no optic, nothing on the barrel or
+// under it); those without an attachment menu as they come.
+float BareWeight(const std::string& weapon)
+{
+    static const std::map<std::string, float> kg = {
+        {"GR_M16", 3.8f},       {"GR_M4", 3.2f},      {"GR_M4CCO", 3.6f},   {"GR_M16GL", 5.6f},   {"GR_SA80", 5.0f},
+        {"GR_AK47", 3.9f},      {"GR_AK74", 3.6f},    {"GR_AK74GL", 5.3f},  {"GR_AKS74U", 3.0f},  {"GR_RPK74", 5.5f},
+        {"GR_MP5", 3.3f},       {"GR_MP5SD", 3.7f},   {"GR_Uzi", 4.1f},     {"GR_UziSD", 4.7f},   {"GR_9A91", 2.6f},
+        {"GR_ASVal", 3.0f},     {"GR_VSS", 2.9f},     {"GR_M14", 5.0f},     {"GR_M24", 5.1f},     {"GR_SR25", 5.6f},
+        {"GR_M82", 13.5f},      {"GR_SVD", 4.2f},     {"GR_HuntingRifle", 4.2f}, {"GR_M249", 10.1f},
+        {"GR_M240", 15.2f},     {"GR_M240NV", 16.9f}, {"GR_M60", 13.4f},    {"GR_PKM", 11.4f},    {"GR_AT4", 6.7f},
+        {"GR_RPG29", 18.8f},    {"GR_Makarov", 0.8f}, {"GR_M92FS", 1.2f},   {"GR_M92FSSD", 1.4f}, {"GR_CZ75", 1.2f},
+        {"GR_Glock17", 0.9f},   {"GR_Glock17SD", 1.1f}, {"GR_TT33", 0.95f}};
+    const auto found = kg.find(weapon);
+    return found != kg.end() ? found->second : 0;
+}
+
+// What an attachment weighs with its mount (kg; loaded, a launcher).
+float OptionWeight(const std::string& weapon, const AttachmentOption& option)
+{
+    static const std::map<std::string, float> kg = {
+        {"Reflex", 0.2f},       {"CCO", 0.35f},          {"ACOG", 0.45f},          {"AN/PVS-4", 1.7f},
+        {"Scope", 0.7f},        {"Scope (ART II)", 0.8f}, {"OKP-7", 0.3f},          {"1P78", 0.5f},
+        {"1PN58", 2.0f},        {"PSO-1", 0.6f},         {"Suppressor", 0.6f},     {"Suppressed", 0.4f},
+        {"PBS-1", 0.6f},        {"PBS-4", 0.6f},         {"Foregrip", 0.2f},       {"M203", 1.6f},
+        {"GP-25", 1.7f},        {"MasterKey", 2.4f},     {"PEQ-2", 0.2f},          {"IR laser", 0.15f},
+        {"LTSU (IR laser)", 0.25f}, {"Flashlight", 0.25f}, {"Flashlight (red)", 0.25f}, {"Flashlight (IR)", 0.25f},
+        {"Double", 0.5f},       {"Drum", 1.2f},          {"Bipod", 0.4f},          {"Covers", 0.2f}};
+    if (std::find_if(option.parts.begin(), option.parts.end(),
+                     [](const char* p) { return std::string(p) == "att_carryhandle"; }) != option.parts.end())
+    {
+        return 0.3f; // (the iron sights in the carry handle)
+    }
+    if (weapon == "GR_M82" && std::string(option.label) == "Bipod")
+    {
+        return 0.9f;
+    }
+    const auto found = kg.find(option.label);
+    return found != kg.end() ? found->second : 0;
+}
+
+// A combination's weight line, or none for a weapon not known.
+std::string WeightLine(const std::string& weapon, const std::vector<const AttachmentOption*>& pick)
+{
+    float kg = BareWeight(weapon);
+    if (kg <= 0)
+    {
+        return "";
+    }
+    for (const AttachmentOption* o : pick)
+    {
+        kg += OptionWeight(weapon, *o);
+    }
+    std::ostringstream line;
+    line << "\t\tweight=" << std::round(kg * 100) / 100 << ";\n";
+    return line.str();
 }
 
 // The parts a combination hides (of the model's `parts`).
@@ -22665,7 +22835,8 @@ std::string BuildAttachmentFamilies(const fs::path& staging, const std::vector<s
                 cfg << "\tclass " << name << ": " << weapon << "\n\t{\n"
                     << "\t\tscopeWeapon=1;\n\t\tscopeMagazine=0;\n"
                     << "\t\tdisplayName=\"" << label << "\";\n"
-                    << "\t\thiddenSelections[]={" << QuotedList(HiddenParts(family, pick, parts)) << "};\n";
+                    << "\t\thiddenSelections[]={" << QuotedList(HiddenParts(family, pick, parts)) << "};\n"
+                    << WeightLine(weapon, pick);
                 auto chose = [&](const char* code)
                 {
                     return std::any_of(pick.begin(), pick.end(),
@@ -26538,6 +26709,74 @@ std::string BuildPistolCase(const fs::path& staging)
     return "\tclass GR_PistolCase: FxCartridge\n\t{\n\t\tmodel=\"\\gr\\w\\pistol_case\";\n\t};\n";
 }
 
+// The PSO-1's reticle lit by its lamp: the stock picture's (optika_snpiere, the
+// SVD's, the VSS's and the rifles' with the sight), its one texture of lines laid
+// out as the engine draws it.
+void WriteStockPsoLit(const fs::path& cwaDir, const fs::path& staging)
+{
+    const std::vector<MLODW::WriterLod> lods = ReadStockModel(cwaDir, staging.parent_path() / "stockicons", "optika_snpiere");
+    StockTextures textures(cwaDir, staging.parent_path() / "icontex");
+    constexpr int Size = 1024;
+    std::vector<uint8_t> px(static_cast<size_t>(Size) * Size * 4, 0);
+    if (lods.empty() || lods[0].points.empty())
+    {
+        std::cerr << "  warning: no stock PSO-1 picture, its reticle stays dark" << std::endl;
+        return;
+    }
+    const MLODW::WriterLod& lod = lods[0];
+    float lo[2] = {1e9f, 1e9f}, hi[2] = {-1e9f, -1e9f};
+    for (const auto& p : lod.points)
+    {
+        lo[0] = std::min(lo[0], p.x), hi[0] = std::max(hi[0], p.x);
+        lo[1] = std::min(lo[1], p.y), hi[1] = std::max(hi[1], p.y);
+    }
+    // (Object::Draw2D's scale: 1 across the screen's 4:3 width, mirrored)
+    const float scale = std::max(1 / (hi[0] - lo[0]), 0.75f / (hi[1] - lo[1]));
+    for (const auto& face : lod.faces)
+    {
+        const Picture* lines = Lower(face.texture).find("cislicka") != std::string::npos ? textures.Get(face.texture) : nullptr;
+        if (!lines || face.vertices.size() != 4)
+        {
+            continue;
+        }
+        float at[2][2] = {{1e9f, 1e9f}, {-1e9f, -1e9f}}, uv[2][2] = {};
+        for (const auto& v : face.vertices)
+        {
+            const auto& p = lod.points[v.point];
+            const float x = 0.5f - (p.x - 0.5f * (lo[0] + hi[0])) * scale;
+            const float y = 0.5f - (p.y - 0.5f * (lo[1] + hi[1])) * scale / 0.75f;
+            if (x < at[0][0]) at[0][0] = x, uv[0][0] = v.u;
+            if (x > at[1][0]) at[1][0] = x, uv[1][0] = v.u;
+            if (y < at[0][1]) at[0][1] = y, uv[0][1] = v.v;
+            if (y > at[1][1]) at[1][1] = y, uv[1][1] = v.v;
+        }
+        for (int y = 0; y < Size; y++)
+        {
+            for (int x = 0; x < Size; x++)
+            {
+                const float fx = ((x + 0.5f) / Size - at[0][0]) / (at[1][0] - at[0][0]);
+                const float fy = ((y + 0.5f) / Size - at[0][1]) / (at[1][1] - at[0][1]);
+                if (fx < 0 || fx >= 1 || fy < 0 || fy >= 1)
+                {
+                    continue;
+                }
+                const float u = (uv[0][0] + (uv[1][0] - uv[0][0]) * fx) * lines->width - 0.5f;
+                const float v = (uv[0][1] + (uv[1][1] - uv[0][1]) * fy) * lines->height - 0.5f;
+                const int u0 = static_cast<int>(std::floor(u)), v0 = static_cast<int>(std::floor(v));
+                float alpha = 0;
+                for (int k = 0; k < 4; k++)
+                {
+                    const int tu = std::clamp(u0 + (k & 1), 0, lines->width - 1), tv = std::clamp(v0 + (k >> 1), 0, lines->height - 1);
+                    const float part = ((k & 1) ? u - u0 : 1 - (u - u0)) * ((k >> 1) ? v - v0 : 1 - (v - v0));
+                    alpha += part * lines->rgba[(static_cast<size_t>(tv) * lines->width + tu) * 4 + 3];
+                }
+                px[(static_cast<size_t>(y) * Size + x) * 4 + 3] = static_cast<uint8_t>(std::clamp(alpha, 0.0f, 255.0f));
+            }
+        }
+    }
+    WriteLitReticle(staging, "optika_snpiere", Poseidon::Image::FromRGBA(Size, Size, std::move(px)), true);
+}
+
 // The M203's round and its case ("M203_Round", "M203_Round_Casing"), modelled
 // beside the weapon: put in the shut barrel's breech, their rear at its rear.
 void ChamberM203Round(GR::Model& weapon)
@@ -27195,8 +27434,8 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
                                                           {
                                                               const std::string n = Lower(o.name);
                                                               return hidden.count(n) || never.count(n) ||
-                                                                     (n.find("bipod") != std::string::npos &&
-                                                                      n.find("open") != std::string::npos);
+                                                                     Poseidon::BipodPart::Of(n.c_str()) ==
+                                                                         Poseidon::BipodPart::Open;
                                                           }),
                                            icon.objects.end());
                         return icon;
@@ -27442,6 +27681,11 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
         if (picture)
         {
             cfg << "\t\tpicture=\"\\gr\\w\\" << file << "_pic.paa\";\n";
+        }
+        {
+            const AttachmentFamily* family = GBlendParts.count(plan.className) ? FamilyOf(plan.className) : nullptr;
+            cfg << WeightLine(plan.className,
+                              family ? BaseCombination(*family) : std::vector<const AttachmentOption*>());
         }
         if (plan.extra)
         {
@@ -27928,6 +28172,7 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
     }
     std::string attachmentMenu;
     cfg << BuildAttachmentFamilies(staging, gameConfig, attachmentMenu);
+    WriteStockPsoLit(cwaDir, staging);
     cfg << BuildStockWeapons(cwaDir, staging);
     // (the weapons taken out, for what still names them: each the weapon in its
     // place, with its own magazine and that one's)

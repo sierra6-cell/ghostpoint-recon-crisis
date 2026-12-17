@@ -1,6 +1,7 @@
 #include <Poseidon/World/Entities/Infantry/Ragdoll.hpp>
 #include <Poseidon/World/Entities/Infantry/SoldierOldCommon.hpp>
 #include <Poseidon/AI/CrewServed.hpp>
+#include <Poseidon/World/Entities/Weapons/ReticleLight.hpp>
 #include <Poseidon/World/Entities/Weapons/ScopeEyepiece.hpp>
 #include <Poseidon/Core/Application.hpp>
 #include <Poseidon/Input/InputSubsystem.hpp>
@@ -1396,6 +1397,42 @@ int Man::PassNum(int lod)
 }
 
 
+namespace
+{
+// A part of a sight's picture that is drawn on its own (the gr tool's
+// <picture><part>, among the mod's pictures also for a stock one), or null.
+LODShapeWithShadow* SightPart(const LODShape* picture, const char* part)
+{
+    if (!picture || !picture->Name())
+    {
+        return nullptr;
+    }
+    // (kept for the whole run, never destroyed: freeing the shapes at exit,
+    // after the graphics are gone, crashed)
+    static auto& known = *new std::map<std::pair<const LODShape*, std::string>, Ref<LODShapeWithShadow>>();
+    const auto key = std::make_pair(picture, std::string(part));
+    auto found = known.find(key);
+    if (found == known.end())
+    {
+        Ref<LODShapeWithShadow> shape;
+        std::string name = static_cast<const char*>(picture->Name());
+        name = name.substr(name.find_last_of("\\/") + 1);
+        name = "gr\\w\\" + name.substr(0, name.rfind('.')) + part + ".p3d";
+        if (QIFStreamB::FileExist(name.c_str()))
+        {
+            shape = Shapes.New(name.c_str(), true, false);
+            if (shape && shape->NLevels() > 0)
+            {
+                shape->LevelOpaque(0)->MakeCockpit();
+                shape->OrSpecial(BestMipmap | NoDropdown);
+            }
+        }
+        found = known.emplace(key, shape).first;
+    }
+    return found->second;
+}
+} // namespace
+
 bool Man::HasMagnifiedScope() const
 {
     if (_currentWeapon < 0 || _currentWeapon >= NMagazineSlots())
@@ -1604,38 +1641,20 @@ void Man::Draw(int level, ClipFlags clipFlags, const FrameBase& pos)
                     const float down = inEyepiece ? -_scopeAt[1] * GEngine->Height() : 0.0f;
                     const float right = inEyepiece ? _scopeAt[0] * GEngine->Height() : 0.0f;
                     Draw2D(oShape, 0, opticsColor, /*preserveAspect4x3*/ preserve4x3, glowing, pictureScale, right, down);
+                    // (its lit reticle, in the dark: the gr tool's <picture>_lit, the PSO-1's
+                    // lines, the ACOG's chevron, a red dot; a light of its own)
+                    const float lamp = !glowing && !dotInTube && GScene->MainLight()
+                                           ? ReticleLight::Lit(GScene->MainLight()->NightEffect())
+                                           : 0.0f;
+                    if (LODShapeWithShadow* lit = lamp > 0 ? SightPart(oShape, "_lit") : nullptr)
+                    {
+                        Draw2D(lit, 0, PackedColor(Color(1, 1, 1, lamp)), /*preserveAspect4x3*/ preserve4x3, true,
+                               pictureScale, right, down);
+                    }
                     // (its own reticle as it shows through the goggles, the gr tool's
                     // <picture>_nv: the OKP-7's chevron and bars, the Aimpoint's dot;
                     // found by the picture's name, once)
-                    LODShapeWithShadow* nightReticle = nullptr;
-                    if (dotInTube && oShape)
-                    {
-                        // (kept for the whole run, never destroyed: freeing the shapes at exit,
-                        // after the graphics are gone, crashed)
-                        static auto& nightOf = *new std::map<const LODShape*, Ref<LODShapeWithShadow>>();
-                        auto found = nightOf.find(oShape);
-                        if (found == nightOf.end())
-                        {
-                            Ref<LODShapeWithShadow> night;
-                            std::string name = oShape->Name() ? std::string(oShape->Name()) : std::string();
-                            const size_t dot = name.rfind('.');
-                            if (dot != std::string::npos)
-                            {
-                                name = name.substr(0, dot) + "_nv" + name.substr(dot);
-                                if (QIFStreamB::FileExist(name.c_str()))
-                                {
-                                    night = Shapes.New(name.c_str(), true, false);
-                                    if (night && night->NLevels() > 0)
-                                    {
-                                        night->LevelOpaque(0)->MakeCockpit();
-                                        night->OrSpecial(BestMipmap | NoDropdown);
-                                    }
-                                }
-                            }
-                            found = nightOf.emplace(oShape, night).first;
-                        }
-                        nightReticle = found->second;
-                    }
+                    LODShapeWithShadow* nightReticle = dotInTube ? SightPart(oShape, "_nv") : nullptr;
                     if (nightReticle)
                     {
                         Draw2D(nightReticle, 0, PackedWhite, /*preserveAspect4x3*/ preserve4x3, true, pictureScale,

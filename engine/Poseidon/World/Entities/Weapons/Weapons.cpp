@@ -3,6 +3,7 @@
 #include <Poseidon/World/Terrain/Landscape.hpp>
 #include <Poseidon/World/Entities/Weapons/Weapons.hpp>
 #include <Poseidon/World/Entities/Weapons/MagazineGrip.hpp>
+#include <Poseidon/World/Entities/Weapons/BipodPart.hpp>
 #include <Poseidon/World/Entities/Weapons/ScopeEyepiece.hpp>
 
 #include <algorithm>
@@ -913,10 +914,9 @@ void WeaponType::InitShape() const
                     lower.Lower();
                     const char* s = lower;
                     int round = 0;
-                    // (a bipod's base stays, unless it is one of two: "..._base_open")
-                    if (strstr(s, "bipod") && (!strstr(s, "base") || strstr(s, "open") || strstr(s, "closed")))
+                    if (const int bipod = BipodPart::Of(s))
                     {
-                        _partKind[i] = strstr(s, "open") ? PartBipodOpen : PartBipodFolded;
+                        _partKind[i] = bipod == BipodPart::Open ? PartBipodOpen : PartBipodFolded;
                     }
                     else if (strncmp(s, "ammo_pouch", 10) == 0)
                     {
@@ -1145,8 +1145,9 @@ void WeaponType::FindScopeEyepiece() const
         {
             points.push_back(shape->Pos(sel[p]));
         }
-        const ScopeEyepiece::Eyepiece found =
+        ScopeEyepiece::Eyepiece found =
             ScopeEyepiece::Find(points.data(), static_cast<int>(points.size()), _scopeBack);
+        found.shown = ScopeEyepiece::CupOf(name);
         take(found, ScopeEyepiece::GlassOf(name));
     }
     // (the hunting rifle's scope: no part of its own)
@@ -2180,6 +2181,9 @@ void WeaponType::Init(const char* name)
         RStringB handling = *entry;
         WeaponHandling::ParseHandling(handling, _handling);
     }
+    // (kilograms, loaded, with its attachments: the gr tool's; else what such a one weighs)
+    entry = cls.FindEntry("weight");
+    _weight = entry ? static_cast<float>(*entry) : WeaponHandling::TypicalWeight(traits, _handling);
     _handheld = (_weaponType & (MaskSlotPrimary | MaskSlotHandGun)) != 0;
     _sightRangeMax = 0;
     if (const ParamEntry* range = cls.FindEntry("sightRangeMax"))

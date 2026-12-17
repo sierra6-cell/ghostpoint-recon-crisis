@@ -4,7 +4,9 @@
 
 // Weight-driven weapon handling.
 //
-// Each weapon falls into a handling class by weight. The class sets:
+// Each weapon falls into a handling class by weight, and its own weight in
+// kilograms (WeaponType::_weight, its attachments' with it) sets its inertia and
+// its breathing sway between the classes' (ForWeapon). The class sets:
 // - the floating zone: how far the aim can move left or right before the body
 //   turns (none for pistols and SMGs, widest for machine guns and launchers);
 // - the gun's inertia: the aim (cursor) moves freely, and the gun accelerates
@@ -62,6 +64,21 @@ constexpr float IronSightZoomCap = 0.25f;
 // Launcher rounds taking at most this many inventory slots belong to light launchers.
 constexpr int LightLauncherMaxSlots = 2;
 
+// How a weapon's weight (kg, loaded, with its attachments) sets how it turns and
+// how much his breath moves it: between the class rows below, which are what they
+// are for a weapon of these weights. Up to LightKg as the pistol's and SMG's row.
+constexpr float LightKg = 2;
+constexpr float RifleKg = 4;
+constexpr float MachineGunKg = 11;
+constexpr float LauncherKg = 17;
+// A pistol or SMG, short and held close, counts for this much of its weight; a
+// launcher, long and on the shoulder, for this at least.
+constexpr float CompactPart = 0.6f;
+constexpr float LauncherLeastKg = 4;
+
+// What a weapon like it weighs, for one with no weight in its config.
+float TypicalWeight(const WeaponTraits& traits, HandlingClass handling);
+
 // Infers the class from the weapon's traits when its config has no explicit
 // "handling" entry.
 HandlingClass Classify(const WeaponTraits& traits);
@@ -103,6 +120,9 @@ struct WeaponTuning
 {
     char name[64]; // CfgWeapons class
     ClassTuning params;
+    // whether its inertia (accel, maxSpeed, accelRamp) and breathing are its own, or
+    // its weight's (a row saved before weapons had weights)
+    bool ownMotion;
 };
 
 constexpr int MaxWeaponOverrides = 64;
@@ -139,10 +159,18 @@ const char* HandlingClassLabel(HandlingClass handling); // "Rifle", "Machine gun
 const ClassTuning& Params(HandlingClass handling, const char* weapon = nullptr);
 // The weapon's override row, or null.
 ClassTuning* FindOverride(const char* weapon);
-// Adds an override row for the weapon, starting from its class's values.
-// Returns null when the table is full.
-ClassTuning* AddOverride(const char* weapon, HandlingClass handling);
+// Adds an override row for the weapon, starting from its class's values (of a
+// weapon of `weight` kg, if given). Returns null when the table is full.
+ClassTuning* AddOverride(const char* weapon, HandlingClass handling, float weight = 0);
+// The weapon's override row to edit, added if it has none; one from before
+// weapons had weights takes its weight's inertia and breathing first.
+ClassTuning* EditOverride(const char* weapon, HandlingClass handling, float weight);
 void RemoveOverride(const char* weapon);
+
+// `row` with the inertia and breathing of a weapon of `weight` kg.
+ClassTuning MotionByWeight(const ClassTuning& row, HandlingClass handling, float weight);
+// What the weapon handles with: its class's row (or its own), moved by its weight.
+ClassTuning ForWeapon(HandlingClass handling, const char* weapon, float weight);
 
 // Writes / reads the tuning file. Reading starts from the built-in values, so
 // a file may list only what it changes; unknown keys are ignored.
@@ -204,9 +232,8 @@ float SwayFactor(HandlingClass handling, Stance stance, bool bipod, bool cover =
 constexpr float HeavyStandingSway = 1.0f;
 float HeavyStandingFactor();
 // A double magazine's weight on the weapon (WeaponType::_doubleMagazine): more
-// sway standing, and the gun a little slower to start and stop turning.
+// random sway standing (its inertia and breathing sway by its weight).
 constexpr float DoubleMagazineSway = 1.2f;
-constexpr float DoubleMagazineAccel = 0.9f;
 
 // Breathing sway, in radians, for a breathing cycle at `phase` (0..1).
 // `winded` is 0 when rested and 1 after a full sprint. Zero when the weapon

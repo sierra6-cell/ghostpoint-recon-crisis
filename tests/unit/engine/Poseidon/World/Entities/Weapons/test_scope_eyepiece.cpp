@@ -285,3 +285,37 @@ TEST_CASE("the eye goes to the weapon before the sights, and the zoom waits", "[
     CHECK_FALSE(direct.Update(false, false, dt));
     CHECK(direct.Share() == 0);
 }
+
+TEST_CASE("a lens cap swung up behind the eyepiece is not taken for it", "[weapons][scope]")
+{
+    const Vector3 back(1, 0, 0);
+    std::vector<Vector3> points;
+    for (int i = 0; i < 20; i++)
+    {
+        const float a = 0.31415927f * i;
+        const float x = 0.02f * std::cos(a), y = 0.02f * std::sin(a);
+        points.push_back(Vector3(0.200f, 0.15f + y, x));              // the eyepiece's rim
+        points.push_back(Vector3(0.100f, 0.15f + 0.9f * y, 0.9f * x)); // the tube
+        points.push_back(Vector3(0.198f - 0.4f * y, 0.19f + y, x));    // the cap, leaning over it
+    }
+    points.push_back(Vector3(0.200f, 0.171f, 0.004f)); // its hinge
+    points.push_back(Vector3(0.200f, 0.174f, -0.004f));
+    const auto eyepiece = ScopeEyepiece::Find(points.data(), static_cast<int>(points.size()), back);
+    CHECK(eyepiece.radius == Approx(0.02f).margin(2e-4));
+    CHECK(eyepiece.centre.Distance(Vector3(0.2f, 0.15f, 0)) < 5e-4f);
+}
+
+TEST_CASE("the thick rubber eyecups show a little more than the others", "[weapons][scope]")
+{
+    ScopeEyepiece::Eyepiece cup;
+    cup.radius = 0.026f, cup.lens = 0.013f, cup.depth = 0.009f;
+    cup.shown = ScopeEyepiece::CupOf("sight_1pn58");
+    const float other = ScopeEyepiece::Ring(0.36f, cup);
+    CHECK(other == Approx(0.36f + ScopeEyepiece::CupShown));
+    for (const char* name : {"pso-1", "sight_pso-1", "att_optic_anpvs4"})
+    {
+        cup.shown = ScopeEyepiece::CupOf(name);
+        CHECK(ScopeEyepiece::Ring(0.36f, cup) == Approx(0.36f + ScopeEyepiece::ThickCupShown));
+        CHECK(ScopeEyepiece::Ring(0.36f, cup) < 0.5f); // (all of it on the screen)
+    }
+}
