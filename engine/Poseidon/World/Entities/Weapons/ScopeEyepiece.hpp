@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <utility>
 #include <vector>
 
 // Aiming through a magnified scope, its magnified picture shows in the eyepiece
@@ -58,14 +59,28 @@ struct Eyepiece
     float radius = 0; // (0: none found)
     float lens = 0;   // the lens's in it, in a rubber eyecup or the bare tube (0: the end is flat)
     float depth = 0;  // how far in it is (m)
+    float shown = 0;  // how much of a rubber eyecup shows round the picture (0: as CupShown)
 };
 
 // The eyepiece's own radius on the screen, for its lens to be as large as the
 // picture, the tube round it. A flat end a little larger than the picture: it has
 // eight corners, none of its sides may show inside. So too a rubber eyecup, its
 // lens half as wide: at the lens's size it would hide the weapon and most of the
-// view, so no more of it than this shows round the picture.
+// view, so no more of it than this shows round the picture (the PSO-1's and the
+// AN/PVS-4's thick ones a little more).
 constexpr float CupShown = 0.08f;
+constexpr float ThickCupShown = 0.11f;
+inline float CupOf(const char* name)
+{
+    for (const char* prefix : {"pso", "sight_pso", "att_optic_anpvs4"})
+    {
+        if (strncmp(name, prefix, strlen(prefix)) == 0)
+        {
+            return ThickCupShown;
+        }
+    }
+    return CupShown;
+}
 inline float Ring(float glass, const Eyepiece& eyepiece)
 {
     const float flat = glass / 0.92f;
@@ -74,11 +89,65 @@ inline float Ring(float glass, const Eyepiece& eyepiece)
         return flat;
     }
     const float fitted = glass * eyepiece.radius / eyepiece.lens * (EyeRelief + eyepiece.depth) / EyeRelief;
-    return std::max(flat, std::min(fitted, glass + CupShown));
+    return std::max(flat, std::min(fitted, glass + (eyepiece.shown > 0 ? eyepiece.shown : CupShown)));
+}
+
+// The largest round ring of many corners in a slice of a scope's points across
+// the bore (x to the side, y up): its middle and radius, or a radius of 0.
+struct Ring2
+{
+    float x = 0, y = 0, radius = 0;
+};
+inline Ring2 FindRing(std::vector<std::pair<float, float>> slice)
+{
+    std::sort(slice.begin(), slice.end());
+    slice.erase(std::unique(slice.begin(), slice.end(),
+                            [](const auto& a, const auto& b)
+                            { return std::fabs(a.first - b.first) + std::fabs(a.second - b.second) < 1e-4f; }),
+                slice.end());
+    const size_t n = slice.size();
+    Ring2 best;
+    int most = 11; // (12 corners at least)
+    for (size_t i = 0; n <= 96 && i < n; i++)
+    {
+        for (size_t j = i + 1; j < n; j++)
+        {
+            for (size_t k = j + 1; k < n; k++)
+            {
+                const float ax = slice[j].first - slice[i].first, ay = slice[j].second - slice[i].second;
+                const float bx = slice[k].first - slice[i].first, by = slice[k].second - slice[i].second;
+                const float d = 2 * (ax * by - ay * bx);
+                if (std::fabs(d) < 1e-5f)
+                {
+                    continue; // (as good as in a line)
+                }
+                const float a = ax * ax + ay * ay, b = bx * bx + by * by;
+                const float ux = (by * a - ay * b) / d, uy = (ax * b - bx * a) / d;
+                const float radius = std::hypot(ux, uy);
+                if (radius < 0.008f || radius > 0.05f)
+                {
+                    continue;
+                }
+                const float x = slice[i].first + ux, y = slice[i].second + uy;
+                int on = 0;
+                for (const auto& p : slice)
+                {
+                    on += std::fabs(std::hypot(p.first - x, p.second - y) - radius) < 0.02f * radius ? 1 : 0;
+                }
+                if (on > most || (on == most && radius > best.radius * 1.02f && best.radius > 0))
+                {
+                    most = on;
+                    best = {x, y, radius};
+                }
+            }
+        }
+    }
+    return best;
 }
 
 // The scope's rear end among its points: `back` the way from the muzzle to the
-// stock, level.
+// stock, level. Where something else reaches further back than the eyepiece (a
+// lens cap swung up over it), the first round ring in front of that.
 inline Eyepiece Find(const Vector3* points, int n, const Vector3& back)
 {
     constexpr float End = 0.001f; // (the ring's points within this of the rearmost)
@@ -106,7 +175,42 @@ inline Eyepiece Find(const Vector3* points, int n, const Vector3& back)
         found++;
     }
     Eyepiece eyepiece;
-    const float radius = 0.5f * std::max(high[0] - low[0], high[1] - low[1]);
+    float radius = 0.5f * std::max(high[0] - low[0], high[1] - low[1]);
+    if (const float narrow = 0.5f * std::min(high[0] - low[0], high[1] - low[1]); found < 6 || narrow < 0.85f * radius)
+    {
+        constexpr float Furthest = 0.03f, Step = 0.0005f;
+        for (float from = 0; from < Furthest; from += Step)
+        {
+            std::vector<std::pair<float, float>> slice;
+            for (int i = 0; i < n; i++)
+            {
+                const float depth = rear - points[i].DotProduct(back);
+                if (depth >= from && depth < from + End)
+                {
+                    slice.emplace_back(points[i].DotProduct(side), points[i].DotProduct(up));
+                }
+            }
+            if (const Ring2 ring = slice.size() >= 12 ? FindRing(slice) : Ring2(); ring.radius > 0)
+            {
+                radius = ring.radius;
+                low[0] = ring.x - radius, high[0] = ring.x + radius;
+                low[1] = ring.y - radius, high[1] = ring.y + radius;
+                found = static_cast<int>(slice.size());
+                float edge = from + End; // (how far in its own points begin)
+                for (int i = 0; i < n; i++)
+                {
+                    const float depth = rear - points[i].DotProduct(back);
+                    const float out = std::hypot(points[i].DotProduct(side) - ring.x, points[i].DotProduct(up) - ring.y);
+                    if (depth >= from && std::fabs(out - radius) < 0.02f * radius)
+                    {
+                        edge = std::min(edge, depth);
+                    }
+                }
+                rear -= edge;
+                break;
+            }
+        }
+    }
     if (found < 6 || radius < 0.008f || radius > 0.05f)
     {
         return eyepiece;
@@ -130,7 +234,7 @@ inline Eyepiece Find(const Vector3* points, int n, const Vector3& back)
             lens = eyepiece.lens = out(i);
             eyepiece.depth = depth;
         }
-        if (depth < End)
+        if (std::fabs(depth) < End)
         {
             tube = std::min(tube, out(i));
         }

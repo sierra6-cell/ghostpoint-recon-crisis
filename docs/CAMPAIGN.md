@@ -303,7 +303,7 @@ hours it is not refreshed.
   garrison; 15 a recon report line roughly right. Requisition is spent in
   the **armory** on the campaign screen, each
   item once the task force holds enough sites: double magazines (100, no
-  site), reflex sights (100, 1 site), the Aimpoint (and the M4 CCO; 150, 1),
+  site), reflex sights (100, 1 site), the CCO (and the M4 with it; 150, 1),
   the ACOG (200, 2), suppressors (300, 1), the M240 and MG3 for the gunners
   (150, 1), the sniper class (300, 1), then the SR-25 (250 more, 1) and the
   M82 (300 more, 2), night vision scopes on every weapon that takes them

@@ -809,7 +809,7 @@ TEST_CASE("Campaign: requisition buys from the armory, as the sites held allow",
     CHECK_FALSE(WeaponAllowed(s, "GR_M4CCO"));
     CHECK_FALSE(WeaponAllowed(s, "GR_M4_c"));
     CHECK(OptionAllowed(s, "Reflex")); // (from the start)
-    CHECK_FALSE(OptionAllowed(s, "Aimpoint"));
+    CHECK_FALSE(OptionAllowed(s, "CCO"));
     CHECK_FALSE(OptionAllowed(s, "ACOG"));
     CHECK_FALSE(OptionAllowed(s, "Double"));
     CHECK_FALSE(KitAllowed(s, "Sniper"));

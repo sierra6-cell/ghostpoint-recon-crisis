@@ -1746,7 +1746,7 @@ void DrawWeaponsTab()
     if (weapon)
     {
         const char* name = weapon->GetName();
-        ImGui::Text("Player weapon: %s  (%s%s)", name, WH::HandlingClassLabel(weapon->_handling),
+        ImGui::Text("Player weapon: %s  (%s, %.1f kg%s)", name, WH::HandlingClassLabel(weapon->_handling), weapon->_weight,
                     WH::FindOverride(name) ? ", own values" : "");
         ImGui::Text("%s%s%s, winded %.0f%%", StanceName(man->GetHandlingStance()),
                     man->IsNearCover() ? ", resting on cover" : "", weapon->_bipod ? ", has bipod" : "",
@@ -1773,7 +1773,8 @@ void DrawWeaponsTab()
         ImGui::EndCombo();
     }
     Tip("The player's weapon has values of its own, starting from its class's;\n"
-        "a class row is what weapons not yet tuned start from.");
+        "a class row is what weapons not yet tuned start from. Their weight moves their inertia\n"
+        "and breathing between the pistol / SMG's, rifle's, machine gun's and launcher's rows.");
 
     WH::ClassTuning* row = nullptr;
     const WH::ClassTuning* defaults = nullptr;
@@ -1785,16 +1786,14 @@ void DrawWeaponsTab()
             const int cls = static_cast<int>(weapon->_handling);
             // every weapon has values of its own, starting from its class's
             const char* name = weapon->GetName();
-            if (!WH::FindOverride(name))
-                WH::AddOverride(name, weapon->_handling);
+            row = WH::EditOverride(name, weapon->_handling, weapon->_weight);
             ImGui::Text("Editing %s only", name);
             ImGui::SameLine();
             if (ImGui::SmallButton("Reset to its class's values"))
             {
                 WH::RemoveOverride(name);
-                WH::AddOverride(name, weapon->_handling);
+                row = WH::AddOverride(name, weapon->_handling, weapon->_weight);
             }
-            row = WH::FindOverride(name);
             if (!row)
                 row = &tuning.classes[cls];
             defaults = &builtIn.classes[cls];

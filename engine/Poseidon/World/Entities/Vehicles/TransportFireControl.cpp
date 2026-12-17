@@ -13,6 +13,7 @@
 // centre (where the round goes, zeroed at the range: EntityAI::FireWeapon) is
 // ahead of it.
 
+#include <Poseidon/World/Entities/Weapons/ReticleLight.hpp>
 #include <Poseidon/World/Entities/Weapons/Shots.hpp>
 #include <Poseidon/Core/Application.hpp>
 #include <Poseidon/World/Entities/Vehicles/Transport.hpp>
@@ -48,6 +49,14 @@ constexpr float T72LaserCooldown = 3.0f;       // s between the T-72B's lasings 
 // the aiming chevron's point, Soviet mils (+ right, + down)
 constexpr float T72LaserMark[2] = {0.0f, -4.0f}; // (the rangefinder's small circle above the chevron)
 constexpr float MilsToRad = 6.2831853f / 6400; // NATO mils
+
+// an etched reticle's marks: black by day, lit by its lamp in the dark
+Color LampInk()
+{
+    const float lit = GScene && GScene->MainLight() ? ReticleLight::Lit(GScene->MainLight()->NightEffect()) : 0.0f;
+    auto mix = [&](float lamp) { return 0.03f + (lamp - 0.03f) * lit; };
+    return Color(mix(ReticleLight::Red), mix(ReticleLight::Green), mix(ReticleLight::Blue), 1);
+}
 
 // the round's time of flight to `range` (drag as the engine's: speed loses
 // k * speed^2 per second)
@@ -786,7 +795,7 @@ void Transport::DrawGASSight(float w, float h, float perRad)
             GEngine->Draw2D(mip, black, Rect2DAbs(cx + half, y, w - cx - half, band));
         }
     }
-    const PackedColor ink(Color(0.02f, 0.02f, 0.02f, 1));
+    const PackedColor ink(LampInk());
     // (etched marks, two pixels wide to read against the picture)
     auto line = [&](float x0, float y0, float x1, float y1)
     {
@@ -939,10 +948,7 @@ void Transport::DrawTPDK1Sight(float w, float h, float perRad)
         // laser is ready, below, Yev 11-22)
     }
     // (by day black, etched; in the dark its lamp lights it, a dull orange)
-    const bool dusk = GScene && GScene->MainLight() && GScene->MainLight()->NightEffect() > 0.3f;
-    const PackedColor ink(night  ? Color(0.85f, 1.0f, 0.8f, 1)
-                          : dusk ? Color(0.95f, 0.5f, 0.2f, 1)
-                                 : Color(0.03f, 0.03f, 0.03f, 1));
+    const PackedColor ink(night ? Color(0.85f, 1.0f, 0.8f, 1) : LampInk());
     auto line = [&](float x0, float y0, float x1, float y1, PackedColor c)
     {
         GEngine->DrawLine(Line2DPixel(x0, y0, x1, y1), c, c);
@@ -1391,8 +1397,7 @@ void Transport::DrawTSh2Sight(float w, float h, float perRad)
             GEngine->Draw2D(mip, black, Rect2DAbs(cx + half, y, w - cx - half, band));
         }
     }
-    const bool dusk = GScene && GScene->MainLight() && GScene->MainLight()->NightEffect() > 0.3f;
-    const PackedColor ink(dusk ? Color(0.95f, 0.5f, 0.2f, 1) : Color(0.03f, 0.03f, 0.03f, 1));
+    const PackedColor ink(LampInk());
     auto line = [&](float x0, float y0, float x1, float y1) { GEngine->DrawLine(Line2DPixel(x0, y0, x1, y1), ink, ink); };
     auto label = [&](float x, float y, const char* text, float size)
     {
@@ -1642,10 +1647,7 @@ void Transport::DrawBPKSight(float w, float h, float perRad)
             GEngine->Draw2D(mip, black, Rect2DAbs(cx + half, y, w - cx - half, band));
         }
     }
-    const bool dusk = GScene && GScene->MainLight() && GScene->MainLight()->NightEffect() > 0.3f;
-    const PackedColor ink(night  ? Color(0.85f, 1.0f, 0.8f, 1)
-                          : dusk ? Color(0.95f, 0.5f, 0.2f, 1)
-                                 : Color(0.03f, 0.03f, 0.03f, 1));
+    const PackedColor ink(night ? Color(0.85f, 1.0f, 0.8f, 1) : LampInk());
     auto line = [&](float x0, float y0, float x1, float y1) { GEngine->DrawLine(Line2DPixel(x0, y0, x1, y1), ink, ink); };
     auto label = [&](float x, float y, const char* text, float size = 1.6f)
     {
@@ -1843,10 +1845,7 @@ void Transport::Draw1G42Sight(float w, float h, float perRad)
             GEngine->Draw2D(mip, black, Rect2DAbs(mx + half, y, w - mx - half, band));
         }
     }
-    const bool dusk = GScene && GScene->MainLight() && GScene->MainLight()->NightEffect() > 0.3f;
-    const PackedColor ink(night  ? Color(0.85f, 1.0f, 0.8f, 1)
-                          : dusk ? Color(0.95f, 0.5f, 0.2f, 1)
-                                 : Color(0.03f, 0.03f, 0.03f, 1));
+    const PackedColor ink(night ? Color(0.85f, 1.0f, 0.8f, 1) : LampInk());
     auto line = [&](float x0, float y0, float x1, float y1, PackedColor c)
     { GEngine->DrawLine(Line2DPixel(x0, y0, x1, y1), c, c); };
     auto label = [&](float x, float y, const char* text, PackedColor c, float size = 1.4f)
@@ -2354,8 +2353,7 @@ void Transport::DrawMortarSight(float w, float h, float perRad)
             GEngine->Draw2D(mip, black, Rect2DAbs(cx + half, y, w - cx - half, band));
         }
     }
-    const bool dusk = GScene && GScene->MainLight() && GScene->MainLight()->NightEffect() > 0.3f;
-    const PackedColor ink(dusk ? Color(0.95f, 0.5f, 0.2f, 1) : Color(0.03f, 0.03f, 0.03f, 1));
+    const PackedColor ink(LampInk());
     auto line = [&](float x0, float y0, float x1, float y1) { GEngine->DrawLine(Line2DPixel(x0, y0, x1, y1), ink, ink); };
     // the crosshair, broken about its middle; the deflection marks every 10 mils
     line(cx - R, cy, cx - 4 * sm, cy);
@@ -2430,8 +2428,7 @@ void Transport::DrawHowitzerTelescope(float w, float h, float perRad)
             GEngine->Draw2D(mip, black, Rect2DAbs(cx + half, y, w - cx - half, band));
         }
     }
-    const bool dusk = GScene && GScene->MainLight() && GScene->MainLight()->NightEffect() > 0.3f;
-    const PackedColor ink(dusk ? Color(0.95f, 0.5f, 0.2f, 1) : Color(0.03f, 0.03f, 0.03f, 1));
+    const PackedColor ink(LampInk());
     auto line = [&](float x0, float y0, float x1, float y1) { GEngine->DrawLine(Line2DPixel(x0, y0, x1, y1), ink, ink); };
     // the crosshair: the horizontal hair whole, the vertical one up from below
     // to the aiming point and down from above to a gap over it

@@ -7974,8 +7974,8 @@ const std::vector<ArmoryItem>& Armory()
     static const std::vector<ArmoryItem> items = {
         {"doublemags", "Double magazines", "Two magazines taped together: every other reload is faster. Heavier, with more sway standing.", 100, 0, "",
          {}, {"Double"}, {}},
-        {"aimpoint", "Aimpoint", "The Aimpoint sight for the rifles, and the M4 with its CCO.", 150, 1, "",
-         {"GR_M4CCO", "GR_M4_c"}, {"Aimpoint"}, {}},
+        {"aimpoint", "CCO", "The CCO red dot sight for the rifles, and the M4 that comes with it.", 150, 1, "",
+         {"GR_M4CCO", "GR_M4_c"}, {"CCO"}, {}},
         // the magnifying and night optics: class by class
         {"acog_rifleman", "ACOG (riflemen)", "The 4x ACOG on the riflemen's rifles.", 250, 2, "", {}, {"ACOG"}, {},
          "Rifleman"},

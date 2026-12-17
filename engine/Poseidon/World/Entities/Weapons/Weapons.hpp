@@ -338,6 +338,8 @@ public:
 
 	// Weight-driven aiming: floating zone, follow speed and sway.
 	WeaponHandling::HandlingClass _handling;
+	// (kg, loaded, its attachments on it: its inertia and breathing sway)
+	float _weight = 4;
 	bool _bipod;
 	// Carried by a soldier (primary or hand gun): its spread is tuned in WeaponHandling.
 	bool _handheld;
@@ -352,7 +354,7 @@ public:
 	// suppressed=1: a quiet shot (AI hear it only close by) and no muzzle flash;
 	// recoilAutoCoef: recoil on full auto times this (a foregrip); doubleMagazine=1:
 	// two magazines clamped together, every second reload a quick flip
-	// (and heavier: WeaponHandling::DoubleMagazineSway, DoubleMagazineAccel);
+	// (and heavier: WeaponHandling::DoubleMagazineSway, its weight);
 	// laser=1: an IR laser (PEQ-2), seen only through night vision.
 	bool _suppressed;
 	bool _autoFirst = false; // taken up on full auto (autoFirst=1)
@@ -533,7 +535,7 @@ public:
 	const RStringB &GetName() const {return _parClass->GetName();}
 	bool IsBinocular() const;
 	// The live handling tuning for this weapon (its own row, or its class's).
-	const WeaponHandling::ClassTuning &HandlingParams() const {return WeaponHandling::Params(_handling, GetName());}
+	WeaponHandling::ClassTuning HandlingParams() const {return WeaponHandling::ForWeapon(_handling, GetName(), _weight);}
 	RStringB GetPictureName() const;
 	Texture *GetPicture() const {return _picture;}
 

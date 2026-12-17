@@ -2341,7 +2341,7 @@ void Man::MoveWeapons(float deltaT, bool forceRecalcMatrix)
 
         // Inertia and sway come from the weapon's weight class, not config dexterity.
         const WeaponType* info = GetCurrentWeaponType();
-        const WeaponHandling::ClassTuning& handling =
+        const WeaponHandling::ClassTuning handling =
             info ? info->HandlingParams() : WeaponHandling::Params(WeaponHandling::HandlingClass::Rifle);
         bool bipod = info && info->_bipod;
 
@@ -2356,7 +2356,7 @@ void Man::MoveWeapons(float deltaT, bool forceRecalcMatrix)
             sway.turn += (rested.turn - sway.turn) * _coverRest;
         }
         // (a crew-served weapon's assistant steadying it)
-        const float steady = CrewServed::Steady(this) * DoubleMagazineSwayFactor(info);
+        const float steady = CrewServed::Steady(this);
         gunXRotWanted += sway.elevation * steady;
         gunYRotWanted += sway.turn * steady;
 
@@ -2385,10 +2385,6 @@ void Man::MoveWeapons(float deltaT, bool forceRecalcMatrix)
               floatMax(Type()->_maxGunTurnAI, +TorsoTwistLimit) * f);
 
         WeaponHandling::FollowLimits limits = WeaponHandling::Follow(handling);
-        if (info && info->_doubleMagazine)
-        {
-            limits.accel *= WeaponHandling::DoubleMagazineAccel;
-        }
         limits.maxSpeed *= ability;
 
         // How fast the aim is moving, smoothed over a few frames of mouse input.
