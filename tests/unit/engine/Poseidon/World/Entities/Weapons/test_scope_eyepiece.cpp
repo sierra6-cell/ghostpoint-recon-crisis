@@ -178,7 +178,7 @@ TEST_CASE("the picture fits the lens in a scope's eyecup or its tube", "[weapons
         CHECK(cup.centre.Distance(Vector3(way * 0.2f, 0.12f, way * -0.02f)) < 1e-4f);
         CHECK(cup.lens == Approx(0.012f).margin(1e-4));
         // the cup round the picture, all of it on the screen, the widest one's too
-        for (const float shown : {glass, ScopeEyepiece::GlassOf("att_optic_anpvs4")})
+        for (const float shown : {glass, ScopeEyepiece::GlassOf("scope")})
         {
             CHECK(ScopeEyepiece::Ring(shown, cup) * 0.9239f > shown + ScopeEyepiece::Edge);
             CHECK(ScopeEyepiece::Ring(shown, cup) < 0.5f);
@@ -205,18 +205,15 @@ TEST_CASE("a scope that is no part of its own is found above the bore", "[weapon
     CHECK(ScopeEyepiece::FindFixed(handle, 3, back, 0.07f).radius == 0);
 }
 
-TEST_CASE("only the long-range scopes and the AN/PVS-4 show more", "[weapons][scope]")
+TEST_CASE("only the long-range scopes show more", "[weapons][scope]")
 {
     const float usual = ScopeEyepiece::GlassOf("");
-    for (const char* name : {"att_optic_acog", "pso-1", "sight_pso-1", "sight_1pn58", "sight_1p78"})
+    for (const char* name : {"att_optic_acog", "att_optic_anpvs4", "pso-1", "sight_pso-1", "sight_1pn58", "sight_1p78"})
     {
         CHECK(ScopeEyepiece::GlassOf(name) == usual);
     }
-    for (const char* name : {"scope", "att_optic_anpvs4"})
-    {
-        CHECK(ScopeEyepiece::GlassOf(name) > 1.1f * usual);
-        CHECK(ScopeEyepiece::GlassOf(name) < 0.42f); // (the pictures' painted rings)
-    }
+    CHECK(ScopeEyepiece::GlassOf("scope") > 1.1f * usual);
+    CHECK(ScopeEyepiece::GlassOf("scope") < 0.42f); // (the pictures' painted rings)
 }
 
 TEST_CASE("the view moves as the weapon is worked and comes back to the aim", "[weapons][scope]")

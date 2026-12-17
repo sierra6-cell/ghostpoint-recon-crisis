@@ -839,6 +839,12 @@ class Man : public Person
     float _boltTime = -1;
     int _boltWeapon = -1;
     bool _boltCase = false;
+    // a pump (PumpAction): seconds of working it (below 0: not), the muzzle it is
+    // still to be worked for, whether the spent case is still in there, and how far
+    // his hand is on it
+    float _pumpTime = -1, _pumpHold = 0;
+    const MuzzleType* _pumpDue = nullptr;
+    bool _pumpCase = false;
     // the magazine as his left hand has it, on the gun's bone (LeftArmReload)
     mutable Matrix4 _magazineHeld = MIdentity;
     // a launcher's round likewise (LeftArmLaunch), and how far up its sight is
@@ -1274,7 +1280,8 @@ class Man : public Person
     // Foregrip, and how much of the hand is on it, 0..1)
     float LeftArmShortFront(Matrix4Array& matrix) const;
     float LeftArmForegrip(Matrix4Array& matrix) const;
-    void ShoulderAhead(const LeftArmRig& arm, Matrix4Array& matrix, const Vector3& wrist, float weight) const;
+    void ShoulderAhead(const LeftArmRig& arm, Matrix4Array& matrix, const Vector3& wrist, float weight,
+                       float most = MagazineGripping::Foregrip::ShoulderAhead) const;
     bool SimulateCocking(float deltaT); // (true while the reload waits)
     const WeaponType* CockingWeapon() const; // the one he reloads so (null: none)
     // a bolt action: his weapon if he has one in his hands and is loading it;
@@ -1285,6 +1292,10 @@ class Man : public Person
     void RightArmBolt(Matrix4Array& matrix) const;
     void SimulateBolt(float deltaT);
     void PlayBoltSound(const SoundPars& pars);
+    // a pump: his weapon while the muzzle it works is chosen; its arm; it going on
+    const WeaponType* PumpWeapon() const;
+    float LeftArmPump(Matrix4Array& matrix) const;
+    void SimulatePump(float deltaT);
     bool HoldsCartridge(int weapon) const override;
     bool BoltHeard(int weapon) const override;
     bool ReloadInParts(int weapon) const override;
@@ -1313,6 +1324,7 @@ class Man : public Person
     // A belt gun reloaded by hand: the weapon while he does (null: none), seconds
     // of it, his arms and the gun, and its parts and sounds as it goes on
     const WeaponType* BeltWeapon() const;
+    const Magazine* FreshMagazine() const; // (the one the reload going on puts in)
     float BeltTime() const { return _gestureTime * BeltReload::Of(_beltOpen).rest; }
     void PoseBelt(Matrix4Array& matrix, const GestureInfo& gesture) const;
     void BeltParts(WeaponType::PartState& state, const WeaponType* weapon) const;

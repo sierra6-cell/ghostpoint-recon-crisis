@@ -608,13 +608,13 @@ const WeaponType* Man::BoltWeapon() const
 
 bool Man::HoldsCartridge(int weapon) const
 {
-    return weapon == _currentWeapon && BoltWeapon();
+    return weapon == _currentWeapon && (BoltWeapon() || PumpWeapon());
 }
 
 // (a rifle without a reloadSound has its bolt in its shot's recording)
 bool Man::BoltHeard(int weapon) const
 {
-    return HoldsCartridge(weapon) && BoltWeapon()->_boltOpenSound.name.GetLength() > 0 &&
+    return weapon == _currentWeapon && BoltWeapon() && BoltWeapon()->_boltOpenSound.name.GetLength() > 0 &&
            GetMagazineSlot(weapon)._muzzle->_reloadSound.name.GetLength() > 0;
 }
 
@@ -682,6 +682,100 @@ void Man::SimulateBolt(float deltaT)
             ThrowCartridge(_currentWeapon, mode->_ammo);
         }
     }
+}
+
+const WeaponType* Man::PumpWeapon() const
+{
+    if (_currentWeapon < 0 || _currentWeapon >= NMagazineSlots() || Type()->_priWeaponIndex < 0)
+    {
+        return nullptr;
+    }
+    const MagazineSlot& slot = GetMagazineSlot(_currentWeapon);
+    return slot._muzzle && slot._muzzle->_pumpAction && slot._weapon && slot._weapon->_model && slot._weapon->HasPump()
+               ? slot._weapon.GetRef()
+               : nullptr;
+}
+
+// The pump worked after a shot and after a reload; no shot until it is (the
+// magazine's `_reload` kept up). Left while another muzzle is chosen, it is still
+// to be done when this one is again.
+void Man::SimulatePump(float deltaT)
+{
+    const WeaponType* weapon = _isDead ? nullptr : PumpWeapon();
+    _pumpHold = std::clamp(_pumpHold + (weapon ? deltaT : -deltaT) / PumpAction::Take, 0.0f, 1.0f);
+    if (!weapon)
+    {
+        _pumpTime = -1;
+        return;
+    }
+    const MagazineSlot& slot = GetMagazineSlot(_currentWeapon);
+    if (_pumpDue != slot._muzzle.GetRef())
+    {
+        _pumpTime = -1;
+        _pumpCase = false;
+        return;
+    }
+    Magazine* magazine = slot._magazine;
+    const bool loaded = magazine && magazine->_ammo > 0;
+    if (ActiveGesture() || _pumpHold < 1 || _pumpTime < 0)
+    {
+        _pumpTime = ActiveGesture() || _pumpHold < 1 ? -1.0f : 0.0f;
+        if (loaded)
+        {
+            saturateMax(magazine->_reload, PumpAction::Cycle);
+        }
+        return;
+    }
+    const float was = _pumpTime;
+    _pumpTime = PumpAction::Next(was, deltaT, loaded ? magazine->_reload : 0);
+    const auto passed = [&](float at) { return was < at && _pumpTime >= at; };
+    if (passed(PumpAction::BackSound))
+    {
+        PlayBoltSound(slot._muzzle->_pumpBackSound);
+    }
+    if (passed(PumpAction::ForwardSound))
+    {
+        PlayBoltSound(slot._muzzle->_pumpForwardSound);
+    }
+    if (passed(PumpAction::Drawn) && _pumpCase)
+    {
+        _pumpCase = false;
+        if (const WeaponModeType* mode = GetWeaponMode(_currentWeapon); mode && mode->_ammo)
+        {
+            ThrowCartridge(_currentWeapon, mode->_ammo);
+        }
+    }
+    if (_pumpTime >= PumpAction::Cycle)
+    {
+        _pumpTime = -1;
+        _pumpDue = nullptr;
+    }
+}
+
+// The left hand round the pump, wherever the animation has it at the fore-end.
+float Man::LeftArmPump(Matrix4Array& matrix) const
+{
+    const WeaponType* weapon = GetMagazineSlot(_currentWeapon)._weapon;
+    const LeftArmRig& arm = Type()->_moveType->GetLeftArm();
+    if (weapon->_boltHandleBack.SquareSize() < 0.5f || !arm.valid || !IsPrimaryWeaponInMove() ||
+        matrix.Size() <= std::max({arm.bicep, arm.forearm, arm.hand, arm.gun}))
+    {
+        return 0;
+    }
+    const Matrix4 on = matrix[arm.gun] * WeaponOnGun(weapon);
+    const Vector3 at = on.InverseGeneral().FastTransform(matrix[arm.hand].FastTransform(arm.wrist));
+    const float weight = MagazineGripping::ShortFront::Weight(at, weapon->_boltHandleBack) * SmoothStep(0, 1, _pumpHold);
+    if (weight <= 0.001f)
+    {
+        return 0;
+    }
+    const Vector3 spot = on.FastTransform(
+        weapon->_pump + weapon->_boltHandleBack * (PumpAction::Travel * PumpAction::Back(_pumpTime)));
+    Matrix4 hand = PumpAction::Hand(matrix[arm.hand], arm.wrist, spot, weapon->_pumpHalf);
+    ShoulderAhead(arm, matrix, hand.FastTransform(arm.wrist), weight, PumpAction::ShoulderAhead);
+    hand = EasedHand(arm, matrix, weapon, hand, 0);
+    ReachLeftArm(arm, matrix, hand, weight);
+    return weight;
 }
 
 void Man::RightArmBolt(Matrix4Array& matrix) const
@@ -884,11 +978,15 @@ float Man::LeftArmShortFront(Matrix4Array& matrix) const
     }
     const WeaponType* weapon = GetMagazineSlot(_currentWeapon)._weapon;
     const LeftArmRig& arm = Type()->_moveType->GetLeftArm();
+    if (weapon && weapon->_model && _pumpHold > 0 && weapon->HasPump())
+    {
+        return LeftArmPump(matrix);
+    }
     if (weapon && weapon->_model && weapon->HasForegrip())
     {
         return LeftArmForegrip(matrix);
     }
-    const bool belt = weapon && weapon->_model && weapon->HasFeedCover();
+    const bool belt = weapon && weapon->_model && weapon->HasFeedCover() && weapon->_beltPlace.BoxAtSide();
     if (!weapon || !weapon->_model || (weapon->_leftHandBack <= 0 && !belt) || weapon->_boltHandleBack.SquareSize() < 0.5f ||
         !arm.valid || !IsPrimaryWeaponInMove() ||
         matrix.Size() <= std::max({arm.bicep, arm.forearm, arm.hand, arm.gun}))
@@ -911,13 +1009,14 @@ float Man::LeftArmShortFront(Matrix4Array& matrix) const
 
 // The shoulder forward, the whole arm with it, for a wrist to be where the arm
 // would be straight or short of it.
-void Man::ShoulderAhead(const LeftArmRig& arm, Matrix4Array& matrix, const Vector3& wrist, float weight) const
+void Man::ShoulderAhead(const LeftArmRig& arm, Matrix4Array& matrix, const Vector3& wrist, float weight,
+                        float most) const
 {
     const Vector3 ahead =
         MagazineGripping::Foregrip::Shoulder(
             {matrix[arm.bicep].FastTransform(arm.shoulder), matrix[arm.bicep].FastTransform(arm.elbow),
              arm.shoulder.Distance(arm.elbow), arm.elbow.Distance(arm.wrist)},
-            wrist) *
+            wrist, most) *
         weight;
     matrix[arm.bicep].SetPosition(matrix[arm.bicep].Position() + ahead);
     matrix[arm.forearm].SetPosition(matrix[arm.forearm].Position() + ahead);
@@ -1321,10 +1420,29 @@ const WeaponType* Man::BeltWeapon() const
     }
     const MagazineSlot& slot = GetMagazineSlot(_currentWeapon);
     const WeaponType* weapon = slot._weapon;
-    return weapon && weapon->_model && weapon->_muzzles.Size() > 0 && slot._muzzle == weapon->_muzzles[0] &&
-                   weapon->HasFeedCover()
-               ? weapon
-               : nullptr;
+    if (!weapon || !weapon->_model || weapon->_muzzles.Size() == 0 || slot._muzzle != weapon->_muzzles[0] ||
+        !weapon->HasFeedCover())
+    {
+        return nullptr;
+    }
+    // (an M249 with a rifle's magazine, or to have one: as a rifle is loaded)
+    const auto magazineFed = [&](const Magazine* magazine)
+    { return magazine && slot._muzzle->_magazines.Size() > 0 && magazine->_type != slot._muzzle->_magazines[0]; };
+    return weapon->_takesMagazines && (magazineFed(slot._magazine) || magazineFed(FreshMagazine())) ? nullptr : weapon;
+}
+
+const Magazine* Man::FreshMagazine() const
+{
+    const ActionContextDefault* context = dynamic_cast<const ActionContextDefault*>(_gestureContext.GetRef());
+    for (int i = 0; context && i < NMagazines(); i++)
+    {
+        const Magazine* magazine = GetMagazine(i);
+        if (magazine && magazine->_creator == context->param && magazine->_id == context->param2)
+        {
+            return magazine;
+        }
+    }
+    return nullptr;
 }
 
 // Over how he aims, not the reload's own animation: the gun lowered a little off
@@ -1406,23 +1524,13 @@ void Man::BeltParts(WeaponType::PartState& state, const WeaponType* weapon) cons
 {
     const float t = BeltTime();
     state.beltByHand = true;
-    state.coverAngle = BeltReload::Cover(_beltOpen, t);
+    state.coverAngle = BeltReload::Cover(weapon->_beltPlace, _beltOpen, t);
     state.boxShown = BeltReload::BoxShown(_beltOpen, t);
     state.boxMoved = _beltBox;
     // (the rounds of the belt he puts in: the one the reload is of)
-    int fresh = BeltReload::Rounds;
-    if (const ActionContextDefault* context = dynamic_cast<const ActionContextDefault*>(_gestureContext.GetRef()))
-    {
-        for (int i = 0; i < NMagazines(); i++)
-        {
-            const Magazine* magazine = GetMagazine(i);
-            if (magazine && magazine->_creator == context->param && magazine->_id == context->param2)
-            {
-                fresh = static_cast<int>(magazine->_ammo);
-            }
-        }
-    }
-    for (int n = 1; n <= BeltReload::Rounds; n++)
+    const Magazine* belt = FreshMagazine();
+    const int fresh = belt ? static_cast<int>(belt->_ammo) : weapon->_beltPlace.rounds;
+    for (int n = 1; n <= weapon->_beltPlace.rounds; n++)
     {
         state.rounds[n] = BeltReload::RoundAt(weapon->_beltPlace, _beltOpen, n, state.ammo, fresh, _beltBox, t);
     }
@@ -1466,7 +1574,8 @@ void Man::SimulateHandlingMotion(float deltaT)
     {
         using namespace MagazineGripping;
         to = HandlingMotion::Bolt(BoltNow(weapon)) +
-             HandlingMotion::Handle(std::clamp(BoltHandlePulled(weapon) / BoltHandle::Travel, 0.0f, 1.0f));
+             HandlingMotion::Handle(std::clamp(BoltHandlePulled(weapon) / BoltHandle::Travel, 0.0f, 1.0f)) +
+             HandlingMotion::Handle(PumpWeapon() == weapon ? PumpAction::Back(_pumpTime) : 0);
         if (_gestureAction == GestureMagFlip)
         {
             const bool turns = weapon->DoubleMagazineMove().turns;

@@ -508,12 +508,12 @@ inline Matrix4 Hand(const Matrix4& rest, const Vector3& wrist, const Wrist::Arm&
     return hand;
 }
 
-// How far the shoulder comes forward so that the wrist is at `at`.
-inline Vector3 Shoulder(const Wrist::Arm& arm, const Vector3& at)
+// How far the shoulder comes forward (`most` at the most) so that the wrist is at `at`.
+inline Vector3 Shoulder(const Wrist::Arm& arm, const Vector3& at, float most = ShoulderAhead)
 {
     const Vector3 reach = at - arm.shoulder;
     const float length = reach.Size(), shy = length - (arm.upper + arm.lower) * 0.955f;
-    return shy <= 0 ? Vector3(0, 0, 0) : reach * (std::min(shy, ShoulderAhead) / length);
+    return shy <= 0 ? Vector3(0, 0, 0) : reach * (std::min(shy, most) / length);
 }
 } // namespace Foregrip
 } // namespace Poseidon::MagazineGripping

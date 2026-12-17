@@ -79,6 +79,10 @@ WeaponType::PartState Man::PartStateOf(const WeaponType* weapon) const
             }
         }
     }
+    if (weapon && PumpWeapon() == weapon)
+    {
+        state.pumpBack = PumpAction::Back(_pumpTime);
+    }
     for (int i = 0; weapon && i < NMagazineSlots(); i++)
     {
         const MagazineSlot& slot = GetMagazineSlot(i);

@@ -536,6 +536,7 @@ void Man::Simulate(float deltaT, SimulationImportance prec)
     {
         ThrowLoadedCase();
         SimulateBolt(deltaT);
+        SimulatePump(deltaT);
         SimulateLaunchSight(deltaT);
         SimulateHandlingMotion(deltaT);
         UpdateLauncherExtended();
