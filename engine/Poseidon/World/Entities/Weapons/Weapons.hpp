@@ -1,6 +1,7 @@
 #pragma once
 
 #include <Poseidon/World/Entities/Weapons/BeltReload.hpp>
+#include <Poseidon/World/Entities/Weapons/PumpAction.hpp>
 #include <Poseidon/World/Entities/Weapons/DoubleMagazine.hpp>
 #include <Poseidon/World/Entities/Weapons/ScopeEyepiece.hpp>
 #include <Poseidon/IO/ParamFileExt.hpp>
@@ -238,6 +239,9 @@ public:
 	// instead of that one, where the reload is seen (Man::ReloadInParts): the old
 	// magazine out, the new one in (a launcher's barrel opened, its round in)
 	SoundPars _magOutSound, _magInSound;
+	// worked by the pump his left hand holds, after each shot (pumpAction; PumpAction.hpp)
+	bool _pumpAction = false;
+	SoundPars _pumpBackSound, _pumpForwardSound;
 	float _reloadSoundDuration;
 	float _reloadMagazineSoundDuration;
 	float _aiDispersionCoefX;
@@ -421,6 +425,8 @@ public:
 	// hand; and the sounds of it
 	mutable bool _beltFound = false, _hasFeedCover = false, _beltMoved = false;
 	mutable BeltReload::Place _beltPlace;
+	mutable int _beltBoxKind = 0; // (its box's part: PartPouch, or PartAmmoBox the M249's)
+	mutable bool _takesMagazines = false; // (another weapon's too: PartSpareMagazine)
 	SoundPars _beltCockSound, _coverOpenSound, _coverShutSound, _beltBoxSound, _beltLinkSound;
 	void FindFeedCover() const;
 	// whether its bolt handle goes with the bolt as it fires (not a belt gun's, nor the
@@ -463,7 +469,7 @@ public:
 	// as the pair was last turned (magazineFlipped)
 	// (PartFeedCover a belt gun's feed cover, "feedcover", and PartCoverSight the
 	// sights on it, "att_optic...": MoveBelt)
-	enum {PartPlain, PartFeedCover, PartCoverSight, PartBipodFolded, PartBipodOpen, PartPouch, PartAmmoBox, PartSpareMagazine, PartModeSwitch, PartMagazine, PartVenturiClosed, PartVenturiOpen, PartCasing, PartChargingForward, PartChargingRear, PartMagazineFirst, PartMagazineSecond, PartBoltHandle, PartBolt, PartLaunchBarrel, PartLaunchSight, PartLaunchRound, PartLaunchCase, PartRound};
+	enum {PartPlain, PartFeedCover, PartCoverSight, PartBipodFolded, PartBipodOpen, PartPouch, PartAmmoBox, PartSpareMagazine, PartModeSwitch, PartMagazine, PartVenturiClosed, PartVenturiOpen, PartCasing, PartChargingForward, PartChargingRear, PartMagazineFirst, PartMagazineSecond, PartBoltHandle, PartBolt, PartLaunchBarrel, PartLaunchSight, PartLaunchRound, PartLaunchCase, PartPump, PartRound};
 	mutable AutoArray<int> _partKind;
 	// where a magazine is held (model space) and half its thickness there
 	struct MagazineHold {Vector3 spot = VZero; float half = 0.01f;};
@@ -474,6 +480,12 @@ public:
 	mutable bool _hasForegrip = false;
 	mutable Vector3 _foregrip = VZero;
 	bool HasForegrip() const {FindMagazines(); return _hasForegrip;}
+	// a pump under it (PumpAction): where the hand is round it, half its thickness
+	mutable bool _hasPump = false, _pumpMoved = false;
+	mutable Vector3 _pump = VZero;
+	mutable float _pumpHalf = 0;
+	bool HasPump() const {FindMagazines(); return _hasPump;}
+	void FindPump() const;
 	mutable AutoArray<MagazineHold> _partMagazineHold; // each magazine part's own (half < 0: no magazine)
 	RString ShownMagazine(const RString &loaded) const; // ";class;" whose part shows with that one loaded
 	mutable bool _magazineShifted = false; // (ShiftMagazine has it out of its place)
@@ -564,11 +576,13 @@ public:
 		bool beltByHand = false, boxShown = true;
 		float coverAngle = 0;
 		Matrix4 boxMoved = MIdentity;
-		BeltReload::Round rounds[BeltReload::Rounds + 1];
+		BeltReload::Round rounds[BeltReload::Most + 1];
+		float pumpBack = 0; // its pump drawn back, 0 to 1 (HasPump)
 		bool magazineFlipped = false; // its double magazine the other way round (the second one in)
 	};
 	// Shows this weapon's parts in its model and hides the others (every LOD).
 	void ShowParts(const PartState &state) const;
+	void MovePump(const PartState &state) const;
 	void MoveBelt(const PartState &state) const; // (its cover, box and rounds, of it)
 	void MoveLauncher(const PartState &state) const; // (its launcher's parts, of it)
 	// The barrel moved as it is `sinceShot` seconds after a shot (in `level`).

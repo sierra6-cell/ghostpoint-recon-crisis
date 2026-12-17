@@ -493,7 +493,11 @@ void MuzzleType::Init(const ParamEntry& cls, const WeaponType* weapon)
     _soundContinuous = cls >> "soundContinuous";
     GetValue(_reloadSound, cls >> "reloadSound");
     GetValue(_reloadMagazineSound, cls >> "reloadMagazineSound");
-    for (auto [name, pars] : {std::pair{"magOutSound", &_magOutSound}, std::pair{"magInSound", &_magInSound}})
+    const ParamEntry* pump = cls.FindEntry("pumpAction");
+    _pumpAction = pump && static_cast<bool>(*pump);
+    for (auto [name, pars] : {std::pair{"magOutSound", &_magOutSound}, std::pair{"magInSound", &_magInSound},
+                              std::pair{"pumpBackSound", &_pumpBackSound},
+                              std::pair{"pumpForwardSound", &_pumpForwardSound}})
     {
         if (const ParamEntry* sound = cls.FindEntry(name))
         {
@@ -939,6 +943,10 @@ void WeaponType::InitShape() const
                         _partKind[i] = PartModeSwitch;
                         _partMode[i] = RString(s + 11);
                     }
+                    else if (strstr(s, "masterkey_pump"))
+                    {
+                        _partKind[i] = PartPump;
+                    }
                     else if (strstr(s, "m203_barrel"))
                     {
                         _partKind[i] = PartLaunchBarrel;
@@ -1345,7 +1353,8 @@ void WeaponType::ShowParts(const PartState& state) const
             const bool off = (kind == PartBipodFolded && state.bipodOpen) ||
                              (kind == PartBipodOpen && !state.bipodOpen) ||
                              (kind == PartPouch && (state.beltByHand ? !state.boxShown : state.reloading)) ||
-                             (kind == PartAmmoBox && (state.foreignMagazine || state.reloading)) ||
+                             (kind == PartAmmoBox &&
+                              (state.foreignMagazine || (state.beltByHand ? !state.boxShown : state.reloading))) ||
                              (kind == PartSpareMagazine && (!state.foreignMagazine || state.reloading)) ||
                              ((kind == PartMagazine || kind == PartMagazineFirst || kind == PartMagazineSecond) &&
                               magazineOut) ||
@@ -1356,7 +1365,7 @@ void WeaponType::ShowParts(const PartState& state) const
                              (kind == PartModeSwitch && state.mode.GetLength() > 0 && stricmp(state.mode, _partMode[i]) != 0) ||
                              (kind == PartLaunchRound && !state.launchRound) ||
                              (kind == PartLaunchCase && !state.launchCase) ||
-                             (kind > PartRound && state.beltByHand && kind <= PartRound + BeltReload::Rounds &&
+                             (kind > PartRound && state.beltByHand && kind <= PartRound + BeltReload::Most &&
                               !state.rounds[kind - PartRound].shown) ||
                              (kind > PartRound && !state.beltByHand &&
                               (state.foreignMagazine || (state.ammo >= 0 && state.ammo < kind - PartRound)));
@@ -1411,6 +1420,7 @@ void WeaponType::ShowParts(const PartState& state) const
         }
     }
     MoveLauncher(state);
+    MovePump(state);
     MoveBelt(state);
     // a loaded weapon's venturi and spent case, as far as its reload is
     for (int level = 0; _loadSequence && level < _model->NLevels(); level++)
@@ -1462,9 +1472,14 @@ void WeaponType::FindFeedCover() const
         return high[0] >= low[0];
     };
     Vector3 low, high;
+    _beltBoxKind = PartPouch;
     if (!reachOf(PartPouch, low, high))
     {
-        return;
+        _beltBoxKind = PartAmmoBox;
+        if (!reachOf(PartAmmoBox, low, high))
+        {
+            return;
+        }
     }
     Vector3 middle = (low + high) * 0.5f;
     place.box = place.To(middle[0], middle[1], middle[2]);
@@ -1475,14 +1490,33 @@ void WeaponType::FindFeedCover() const
     }
     // (taken by its left rear corner)
     place.cover = place.To(high[0] - 0.028f, (low[1] + high[1]) / 2 - 0.006f, low[2] + 0.011f);
-    for (int n = 1; n <= BeltReload::Rounds; n++)
+    place.rounds = 0;
+    for (int n = 1; n <= BeltReload::Most && reachOf(PartRound + n, low, high); n++)
     {
-        if (!reachOf(PartRound + n, low, high))
-        {
-            return;
-        }
+        place.rounds = n;
         middle = (low + high) * 0.5f;
         place.round[n] = place.To(middle[0], middle[1], middle[2]);
+    }
+    if (place.rounds < BeltReload::Least)
+    {
+        return;
+    }
+    // (the sight it is fitted with, on the cover, not into the barrel)
+    _takesMagazines = false;
+    for (int i = 0; i < _parts.Size(); i++)
+    {
+        const bool there = _parts[i].GetSelection(0) >= 0;
+        _takesMagazines = _takesMagazines || (there && _partKind[i] == PartSpareMagazine);
+        if (!there || _partKind[i] != PartCoverSight || _partHidden[i])
+        {
+            continue;
+        }
+        Shape* shape = _model->Level(0);
+        const NamedSelection& sel = shape->NamedSel(_parts[i].GetSelection(0));
+        for (int k = 0; k < sel.Size(); k++)
+        {
+            place.open = BeltReload::Opens(place, shape->OrigPos(sel[k]), place.open);
+        }
     }
     _beltPlace = place;
     _hasFeedCover = true;
@@ -1501,13 +1535,73 @@ void WeaponType::MoveBelt(const PartState& state) const
     for (int i = 0; i < _parts.Size(); i++)
     {
         const int kind = _partKind[i], round = kind - PartRound;
-        const bool belt = round > 0 && round <= BeltReload::Rounds;
-        if (!belt && kind != PartFeedCover && kind != PartCoverSight && kind != PartPouch)
+        const bool belt = round > 0 && round <= BeltReload::Most;
+        if (!belt && kind != PartFeedCover && kind != PartCoverSight && kind != _beltBoxKind)
         {
             continue;
         }
-        const Matrix4& moved = belt ? state.rounds[round].moved : kind == PartPouch ? state.boxMoved : cover;
+        const Matrix4& moved = belt ? state.rounds[round].moved : kind == _beltBoxKind ? state.boxMoved : cover;
         for (int level = 0; level < _model->NLevels(); level++)
+        {
+            if (_parts[i].GetSelection(level) >= 0)
+            {
+                _parts[i].Transform(_model, moved, level);
+            }
+        }
+    }
+}
+
+// Its pump, and where the hand is round it: near its rear end, so that the arm
+// reaches it.
+void WeaponType::FindPump() const
+{
+    _hasPump = false;
+    if (_boltHandleBack.SquareSize() < 0.5f)
+    {
+        return;
+    }
+    for (int i = 0; i < _parts.Size() && !_hasPump; i++)
+    {
+        const int at = _parts[i].GetSelection(0);
+        if (_partHidden[i] || at < 0 || _partKind[i] != PartPump)
+        {
+            continue;
+        }
+        Shape* shape = _model->Level(0);
+        shape->SaveOriginalPos();
+        const NamedSelection& sel = shape->NamedSel(at);
+        Vector3 low(1e6f, 1e6f, 1e6f), high = -low;
+        for (int k = 0; k < sel.Size(); k++)
+        {
+            const Vector3 p = shape->OrigPos(sel[k]);
+            for (int a = 0; a < 3; a++)
+            {
+                low[a] = std::min(low[a], p[a]), high[a] = std::max(high[a], p[a]);
+            }
+            _hasPump = true;
+        }
+        if (_hasPump)
+        {
+            _pump = (low + high) * 0.5f;
+            const float half = fabs((high - low).DotProduct(_boltHandleBack)) / 2;
+            _pump += _boltHandleBack * std::max(half - PumpAction::Rear, 0.0f);
+            _pumpHalf = (high[1] - low[1]) / 2;
+            _model->AllowAnimation();
+        }
+    }
+}
+
+void WeaponType::MovePump(const PartState& state) const
+{
+    if ((state.pumpBack <= 0 && !_pumpMoved) || !HasPump())
+    {
+        return;
+    }
+    _pumpMoved = state.pumpBack > 0;
+    const Matrix4 moved(MTranslation, _boltHandleBack * (PumpAction::Travel * state.pumpBack));
+    for (int i = 0; i < _parts.Size(); i++)
+    {
+        for (int level = 0; _partKind[i] == PartPump && level < _model->NLevels(); level++)
         {
             if (_parts[i].GetSelection(level) >= 0)
             {
@@ -1823,6 +1917,7 @@ void WeaponType::FindMagazines() const
         _foregrip = (low + high) * 0.5f;
         _foregrip[1] = foot + MagazineGripping::Foregrip::Height;
     }
+    FindPump();
 }
 
 const DoubleMagazine::Move& WeaponType::DoubleMagazineMove() const

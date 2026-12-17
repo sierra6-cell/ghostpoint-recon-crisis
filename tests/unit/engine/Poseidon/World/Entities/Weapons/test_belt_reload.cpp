@@ -28,7 +28,7 @@ Setup Gun(float turned)
     s.at.box = v(-0.052f, -0.022f, -0.084f);
     const float heights[] = {0, 0.0785f, 0.0785f, 0.0785f, 0.0785f, 0.075f, 0.069f, 0.0605f, 0.0515f};
     const float across[] = {0, -0.006f, -0.015f, -0.023f, -0.030f, -0.038f, -0.044f, -0.048f, -0.049f};
-    for (int n = 1; n <= Rounds; n++)
+    for (int n = 1; n <= s.at.rounds; n++)
     {
         s.at.round[n] = v(-0.053f, heights[n], across[n]);
     }
@@ -66,11 +66,12 @@ TEST_CASE("the reload's steps come one after the other", "[beltreload][weapon]")
 
 TEST_CASE("the cover opens upwards about its hinge and shuts again, only in the long reload", "[beltreload][weapon]")
 {
-    CHECK(Cover(true, Grip) == 0);
-    CHECK(Cover(true, Open.opened) == Approx(CoverAngle));
-    CHECK(Cover(true, Open.laid) == Approx(CoverAngle));
-    CHECK(Cover(true, Open.shut) == Approx(0).margin(1e-5));
-    CHECK(Cover(false, 2) == 0);
+    const Place gun = Gun(1).at;
+    CHECK(Cover(gun, true, Grip) == 0);
+    CHECK(Cover(gun, true, Open.opened) == Approx(CoverAngle));
+    CHECK(Cover(gun, true, Open.laid) == Approx(CoverAngle));
+    CHECK(Cover(gun, true, Open.shut) == Approx(0).margin(1e-5));
+    CHECK(Cover(gun, false, 2) == 0);
     for (const float turned : {1.0f, -1.0f})
     {
         const Setup s = Gun(turned);
@@ -159,7 +160,7 @@ TEST_CASE("nearly empty, the tray is swept and the new belt laid on it", "[beltr
     const auto seen = [&](float t, int left, int fresh)
     {
         std::string rounds;
-        for (int n = 1; n <= Rounds; n++)
+        for (int n = 1; n <= s.at.rounds; n++)
         {
             rounds += RoundAt(s.at, true, n, left, fresh, box, t).shown ? char('0' + n) : '-';
         }
@@ -184,7 +185,7 @@ TEST_CASE("with more left, five rounds stay and the box takes the others", "[bel
     box.SetPosition(Vector3(0, -1, 0));
     for (float t = 0; t < Quick.rest; t += 0.05f)
     {
-        for (int n = 1; n <= Rounds; n++)
+        for (int n = 1; n <= s.at.rounds; n++)
         {
             const Round round = RoundAt(s.at, false, n, 40, 100, box, t);
             CHECK(round.shown == (n <= Tray || BoxShown(false, t)));
@@ -196,4 +197,74 @@ TEST_CASE("with more left, five rounds stay and the box takes the others", "[bel
     CHECK_FALSE(BoxShown(false, Quick.gone));
     CHECK(BoxInHand(false, Quick.out));
     CHECK_FALSE(BoxInHand(false, Quick.in));
+}
+
+namespace
+{
+// The M249: its box under the receiver, thirteen rounds of its belt to be seen
+Setup Saw(float turned)
+{
+    Setup s = Gun(turned);
+    const auto v = [&](float x, float y, float z) { return s.at.To(x, y, z); };
+    s.at.hinge = v(-0.034f, 0.107f, -0.0185f);
+    s.at.tip = v(-0.0087f, 0.0867f, 0.0519f);
+    s.at.cover = v(0.184f, 0.116f, -0.053f);
+    s.at.box = v(0.023f, -0.0165f, -0.0135f);
+    s.at.boxHalf = 0.0835f;
+    s.at.rounds = 13;
+    const float heights[] = {0, .103f, .103f, .103f, .102f, .099f, .0935f, .086f, .0785f, .071f, .063f, .056f, .048f, .041f};
+    const float across[] = {0,       -.024f,  -.032f, -.040f,  -.048f, -.0555f, -.061f,
+                            -.0645f, -.067f, -.070f, -.072f, -.0735f, -.076f, -.078f};
+    for (int n = 1; n <= s.at.rounds; n++)
+    {
+        s.at.round[n] = v(0.0235f, heights[n], across[n]);
+    }
+    return s;
+}
+} // namespace
+
+TEST_CASE("the M249's longer belt and the box under it are worked the same way", "[beltreload][weapon]")
+{
+    CHECK(Gun(1).at.BoxAtSide());
+    for (const float turned : {1.0f, -1.0f})
+    {
+        const Setup s = Saw(turned);
+        CHECK_FALSE(s.at.BoxAtSide());
+        for (const bool open : {true, false})
+        {
+            Matrix4 was = LeftHand(s.at, open, s.rest, s.vest, s.wrist, 0);
+            constexpr float Step = 0.005f;
+            for (float t = Step; t <= Of(open).rest; t += Step)
+            {
+                const Matrix4 now = LeftHand(s.at, open, s.rest, s.vest, s.wrist, t);
+                INFO("open " << open << " at " << t);
+                REQUIRE(now.FastTransform(s.wrist).Distance(was.FastTransform(s.wrist)) < 4 * Step);
+                was = now;
+            }
+        }
+        // (two of the new belt stick out of its box, the rest come with the hand)
+        const auto seen = [&](float t)
+        {
+            int n = 0;
+            for (int i = 1; i <= s.at.rounds; i++)
+            {
+                n += RoundAt(s.at, true, i, 0, 200, MIdentity, t).shown;
+            }
+            return n;
+        };
+        CHECK(seen(Open.out) == 2);
+        CHECK(seen(Open.laid) == 13);
+    }
+}
+
+TEST_CASE("a sight over the cover's hinge keeps it from opening into the barrel", "[beltreload][weapon]")
+{
+    for (const float turned : {1.0f, -1.0f})
+    {
+        const Place at = Saw(turned).at;
+        CHECK(Opens(at, at.To(0.09f, 0.2f, 0), CoverAngle) == Approx(CoverAngle)); // (an ACOG's, behind it)
+        const float angle = Opens(at, at.To(-0.062f, 0.123f, 0), CoverAngle);      // (the AN/PVS-4's front)
+        CHECK(angle > 0.7f);
+        CHECK(angle < 1.1f);
+    }
 }

@@ -18,10 +18,11 @@ using Foundation::Vector3;
 
 constexpr int Few = 5;    // fewer rounds than this left: the cover opened
 constexpr int Tray = 5;   // the rounds that stay when it is not, 1 to this
-constexpr int Laid = 6;   // the rounds of a new belt drawn out of the box, 1 to this
-constexpr int Rounds = 8; // that show at all: the rest stick out of a box as it comes
+constexpr int Most = 13;  // rounds that show at all, at the most (the M249's; Place::rounds)
+constexpr int Least = 8;  // and at the least (the M240's)
 
 constexpr float CoverAngle = 95 * 3.14159265f / 180;
+constexpr float SightDown = 0.012f; // metres a sight on the cover may go under its hinge, ahead of it
 constexpr float Travel = 0.10f;     // metres the cocking handle comes back
 constexpr float Fist = 0.128f;      // the right hand on the pistol grip, as BoltHandle's
 constexpr float PastTip = 0.010f;   // and on the handle
@@ -65,7 +66,15 @@ struct Place
 {
     Vector3 back, hinge, cover, tip, box;
     float boxHalf = 0.056f;
-    Vector3 round[Rounds + 1]; // (from 1)
+    float open = CoverAngle;  // how far the cover goes (less where its sight would meet the barrel: Opens)
+    int rounds = Least;       // of its belt that show
+    Vector3 round[Most + 1];  // (from 1)
+
+    // the rounds of a new belt drawn out of the box, 1 to this: the rest stick out of
+    // it as it comes
+    int Laid() const { return rounds - 2; }
+    // whether the box hangs at its left side, where the hand holds it, not under it
+    bool BoxAtSide() const { return box.DotProduct(back.CrossProduct(Vector3(0, 1, 0))) < -0.05f; }
 
     Vector3 To(float along, float height, float right) const
     {
@@ -79,9 +88,25 @@ inline float Smooth(float from, float to, float t)
     return MagazineGripping::BoltCatch::Smooth(from, to, t);
 }
 
-inline float Cover(bool open, float t)
+// How far the cover can turn, `sight` a point of what is on it.
+inline float Opens(const Place& at, const Vector3& sight, float most)
 {
-    return open ? CoverAngle * Smooth(Open.cover + 0.05f, Open.opened, t) * (1 - Smooth(Open.top + 0.03f, Open.shut, t))
+    const float ahead = (at.hinge - sight).DotProduct(at.back), over = sight.Y() - at.hinge.Y();
+    constexpr float Step = 5 * 3.14159265f / 180;
+    for (float angle = 0; angle < most - 1e-3f; angle += Step)
+    {
+        const float c = std::cos(angle + Step), s = std::sin(angle + Step);
+        if (over * c - ahead * s < -SightDown && ahead * c + over * s > 0)
+        {
+            return angle;
+        }
+    }
+    return most;
+}
+
+inline float Cover(const Place& at, bool open, float t)
+{
+    return open ? at.open * Smooth(Open.cover + 0.05f, Open.opened, t) * (1 - Smooth(Open.top + 0.03f, Open.shut, t))
                 : 0;
 }
 
@@ -220,7 +245,7 @@ inline Matrix4 LeftHand(const Place& at, bool open, const Matrix4& rest, const M
     }
     if (t < k.opened)
     {
-        return cover(Cover(open, t));
+        return cover(Cover(at, open, t));
     }
     if (t >= k.gone && t < k.out)
     {
@@ -230,15 +255,15 @@ inline Matrix4 LeftHand(const Place& at, bool open, const Matrix4& rest, const M
     }
     const auto belt = [&](float u)
     {
-        return flat(at.round[7] * (1 - u) + at.round[1] * u + at.To(0, 0.010f + 0.08f * u * (1 - u), -0.01f));
+        return flat(at.round[at.Laid() + 1] * (1 - u) + at.round[1] * u + at.To(0, 0.010f + 0.08f * u * (1 - u), -0.01f));
     };
     if (t < k.belt)
     {
-        return boxes(cover(CoverAngle), k.opened, belt(0), k.belt, left * 0.07f);
+        return boxes(cover(at.open), k.opened, belt(0), k.belt, left * 0.07f);
     }
     return t < k.laid           ? belt(Smooth(k.belt + 0.05f, k.laid, t))
-           : t < k.top          ? way(k.laid, k.top, belt(1), cover(CoverAngle), left * 0.06f)
-           : t < k.shut + 0.05f ? cover(Cover(open, t))
+           : t < k.top          ? way(k.laid, k.top, belt(1), cover(at.open), left * 0.06f)
+           : t < k.shut + 0.05f ? cover(Cover(at, open, t))
                                 : way(k.shut + 0.05f, k.rest, cover(0), rest, left * 0.04f);
 }
 
@@ -296,11 +321,11 @@ inline Round RoundAt(const Place& at, bool open, int n, int left, int fresh, con
         {
             round.shown = true; // (the old belt's, linked on)
         }
-        else if (open && n <= Laid)
+        else if (open && n <= at.Laid())
         {
             // out of the box behind the hand, the first of them last in its place
-            const float drawn = Smooth(k.belt + 0.05f, k.laid, t) * Laid;
-            round.shown = n <= fresh && drawn >= Laid + 0.65f - n;
+            const float drawn = Smooth(k.belt + 0.05f, k.laid, t) * at.Laid();
+            round.shown = n <= fresh && drawn >= at.Laid() + 0.65f - n;
         }
         else
         {

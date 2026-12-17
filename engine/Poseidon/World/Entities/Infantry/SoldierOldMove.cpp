@@ -89,6 +89,10 @@ void Man::ProcessMoveFunction(ActionContextBase* context)
             }
 
             ReloadMagazineTimed(iSlot, iMagazine, true);
+            if (GetMagazineSlot(iSlot)._muzzle->_pumpAction)
+            {
+                _pumpDue = GetMagazineSlot(iSlot)._muzzle; // (the first shell into the chamber)
+            }
             // a loaded weapon he loads alone: shouldered again only after this
             const MagazineSlot& loaded = GetMagazineSlot(iSlot);
             if (const float hold = CrewServed::AloneHold(this, loaded._weapon); hold > 0 && loaded._magazine)

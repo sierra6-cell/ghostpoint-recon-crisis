@@ -16,12 +16,11 @@ using Foundation::Matrix4;
 using Foundation::Vector3;
 
 // The picture's radius in a scope's eyepiece (screen heights): wider in the
-// long-range scopes and the AN/PVS-4 (their pictures' own painted rings begin at
-// 0.42). The largest reticle (the 1P78's range scale) still fits in the smaller.
+// long-range scopes (their pictures' own painted rings begin at 0.42). The
+// largest reticle (the 1P78's range scale) still fits in the smaller.
 inline float GlassOf(const char* name)
 {
-    const bool wide = strcmp(name, "scope") == 0 || strncmp(name, "att_optic_anpvs4", 16) == 0;
-    return wide ? 0.415f : 0.36f;
+    return strcmp(name, "scope") == 0 ? 0.415f : 0.36f;
 }
 
 // The scope's shadow: off the middle, the eye loses a side of the picture. What it

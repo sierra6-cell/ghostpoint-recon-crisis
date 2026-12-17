@@ -5605,6 +5605,7 @@ const BoltHandlePlace BoltHandles[] = {{"ak47", {-0.004f, 0.308f, 0.086f}, {0.02
                                        {"svd", {0.009f, -0.195f, -0.001f}, {0.022f, -0.185f, 0.009f}},
                                        // (Yev's own parts, 12-13)
                                        {"m240", {0.0122f, 0.2502f, 0.0576f}, {0.0432f, 0.2652f, 0.0749f}},
+                                       {"m249", {0.0100f, 0.2400f, 0.1110f}, {0.0520f, 0.2770f, 0.1400f}},
                                        {"9a91", {0.0053f, -0.2935f, -0.0007f}, {0.0122f, -0.262f, 0.0308f}},
                                        {"uzi", {-0.0208f, 0.1682f, 0.1027f}, {-0.0009f, 0.1878f, 0.1189f}},
                                        {"uzisd", {-0.0208f, 0.1682f, 0.1027f}, {-0.0009f, 0.1878f, 0.1189f}}};
@@ -20302,7 +20303,7 @@ const std::vector<AttachmentSlot> RifleSlots = {
       // parts, moved by the engine: WeaponType::MoveLauncher)
       {"g", "M203", {"att_ub_m203", "att_ub_m203_base", "att_ub_m203_barrel", "att_ub_m203_leafsight", "m203_round", "m203_round_casing"}},
       // (special forces only)
-      {"k", "MasterKey", {"att_ub_masterkey", "att_ob_heatshield"}, nullptr, "BlackOps"}}},
+      {"k", "MasterKey", {"att_ub_masterkey", "att_ub_masterkey_pump", "att_ob_heatshield"}, nullptr, "BlackOps"}}},
     // (the PEQ-2 or a flashlight on the left rail, Yev 12-08: white, red or
     // infrared, all to anyone from the start)
     {"Rail",
@@ -20396,6 +20397,18 @@ AttachmentFamily AttachmentFamilies[] = { // (OfferDoubleMagazine adds to them)
         {"a", "ACOG", {"att_optic_acog"}, NoSightRange},
         {"n", "AN/PVS-4", {"att_optic_anpvs4"}, NoSightRange}}}},
      {{"GR_M240NV", "n"}}, // (Island Thunder's M240G with its night sight)
+     {},
+     false},
+    // the M249: the same on its feed cover, and an Aimpoint
+    {"GR_M249",
+     "o",
+     "receiver",
+     {{"Optic",
+       {{"o", "Iron sights", {}, SightRange1000},
+        {"c", "Aimpoint", {"att_optic_cco"}, NoSightRange},
+        {"a", "ACOG", {"att_optic_acog"}, NoSightRange},
+        {"n", "AN/PVS-4", {"att_optic_anpvs4"}, NoSightRange}}}},
+     {},
      {},
      false},
     // The AK-74 (the user's ak_74.blend): Russian optics on the side rail (the
@@ -22172,7 +22185,10 @@ const char* MasterKeyConfig =
     // (its shells, pushed into the tube; no magazine comes out)
     "\t\tmagOutSound[]={\"\",1,1};\n\t\tmagInSound[]={\"\\gr\\s\\belt_link.wav\",0.001,0.8};\n"
     "\t\tmagazines[]={\"GR_MasterKey\"};\n\t\tammo=\"GR_Buckshot\";\n\t\tcount=4;\n\t\tinitSpeed=400;\n"
-    "\t\treloadTime=1.1;\n\t\tmagazineReloadTime=6;\n\t\tdispersion=0.004;\n\t\tautoFire=0;\n\t\tburst=1;\n"
+    // (its pump worked by the left hand after each shot and once loaded: the engine's PumpAction)
+    "\t\tpumpAction=1;\n\t\tpumpBackSound[]={\"\\gr\\s\\bolt_open.wav\",0.5,0.85};\n"
+    "\t\tpumpForwardSound[]={\"\\gr\\s\\bolt_close.wav\",0.5,0.85};\n"
+    "\t\treloadTime=0.8;\n\t\tmagazineReloadTime=6;\n\t\tdispersion=0.004;\n\t\tautoFire=0;\n\t\tburst=1;\n"
     "\t\tmodes[]={\"this\"};\n\t\tsound[]={\"\\gr\\s\\w_dragunov_ss.wav\",1,0.8};\n\t\tsoundContinuous=0;\n"
     "\t\trecoil=\"riffleSingle\";\n\t\tmuzzlePos=\"usti masterkey\";\n\t\tmuzzleEnd=\"konec masterkey\";\n"
     "\t\taiRateOfFire=2;\n\t\taiRateOfFireDistance=40;\n\t\tminRange=1;\n\t\tminRangeProbab=0.8;\n"
@@ -24028,6 +24044,82 @@ std::string M2MediumConfig(bool built, const std::string& optics = "")
     }
     cfg << "\t};\n";
     return cfg.str();
+}
+
+// A weapon picture's see-through parts (a slot, the holes in a bipod's leg), only
+// on the faces that have some of them: `model`'s faces over clear texels of texture
+// `t` moved to a texture of their own, its number returned (-1: none). The rest stay
+// solid, so nothing of them drops out by the order they are drawn in.
+int SplitSeeThrough(GR::Model& model, int t, const Poseidon::Image& rgba)
+{
+    const int w = rgba.width(), h = rgba.height();
+    const std::vector<uint8_t>& px = rgba.data();
+    const auto wrap = [](float at, int size)
+    {
+        const int i = static_cast<int>(std::floor(at * size)) % size;
+        return i < 0 ? i + size : i;
+    };
+    constexpr int Steps = 24;         // (samples along a face's side)
+    constexpr float Least = 0.01f;    // the share of a face that is clear, for a hole
+    constexpr float Unpainted = 0.97f; // and for one lying on nothing painted: left as it is
+    // (a picture clear in good part, a ghillie cover's or a glass's: any of it)
+    size_t none = 0;
+    for (size_t i = 3; i < px.size(); i += 4)
+    {
+        none += px[i] < 128;
+    }
+    const bool mostly = none * 4 > px.size() / 100 * 2; // over 2% of the pixels
+    const int solid = mostly ? 250 : 128;
+    const auto seeThrough = [&](const GR::Mesh& mesh, const GR::Mesh::Face& f)
+    {
+        int clear = 0, all = 0;
+        for (int i = 0; i <= Steps; i++)
+        {
+            for (int j = 0; i + j <= Steps; j++, all++)
+            {
+                const float a = static_cast<float>(i) / Steps, b = static_cast<float>(j) / Steps, c = 1 - a - b;
+                const GR::Vec2 &p = mesh.uvs[f.corner[0]], &q = mesh.uvs[f.corner[1]], &r = mesh.uvs[f.corner[2]];
+                const int x = wrap(p.x * a + q.x * b + r.x * c, w), y = wrap(p.y * a + q.y * b + r.y * c, h);
+                clear += px[(static_cast<size_t>(y) * w + x) * 4 + 3] < solid;
+            }
+        }
+        return clear > Least * all && (mostly || clear < Unpainted * all);
+    };
+    const int added = static_cast<int>(model.textures.size());
+    bool any = false;
+    for (auto& object : model.objects)
+    {
+        const size_t meshes = object.meshes.size();
+        for (size_t m = 0; m < meshes; m++)
+        {
+            if (object.meshes[m].textureIndex != t)
+            {
+                continue;
+            }
+            GR::Mesh holed = object.meshes[m];
+            holed.textureIndex = added;
+            holed.faces.clear();
+            std::vector<GR::Mesh::Face> rest;
+            for (const GR::Mesh::Face& f : object.meshes[m].faces)
+            {
+                (seeThrough(object.meshes[m], f) ? holed.faces : rest).push_back(f);
+            }
+            if (!holed.faces.empty())
+            {
+                any = true;
+                object.meshes[m].faces = std::move(rest);
+                object.meshes.push_back(std::move(holed));
+            }
+        }
+    }
+    if (!any)
+    {
+        return -1;
+    }
+    auto texture = model.textures[t];
+    texture.name += "|holes";
+    model.textures.push_back(texture);
+    return added;
 }
 
 // Writes a static gun's model (\gr\w\<file>.p3d) from `plan`: the user's mesh in
@@ -26761,6 +26853,7 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
                 // from, as `gr obj` named them (<weapon>_<texture>.png), are the
                 // mod's (upscaled where the user has); any other image is converted
                 std::vector<std::string> paths;
+                std::map<int, std::pair<std::string, int>> holes; // (by texture index: its see-through copy)
                 std::vector<Picture> iconTextures; // (by texture index)
                 for (const auto& [stem, path] : images)
                 {
@@ -26828,35 +26921,37 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
                         {
                             throw std::runtime_error("cannot read " + path + " (" + blend.string() + ")");
                         }
-                        // see-through only where a good share of it is: a few
-                        // stray clear pixels (unused corners of a painted
-                        // texture) would have the whole weapon drawn as
-                        // transparent, its faces dropping out by draw order
-                        size_t clear = 0;
-                        for (size_t i = 3; i < img.data().size(); i += 4)
+                        // see-through on the faces over its clear parts alone
+                        // (the M249's and M82A1's slots, a ghillie cover): the
+                        // whole weapon drawn as transparent, its faces dropped
+                        // out by draw order
+                        const int n = static_cast<int>(paths.size());
+                        if (const int own = SplitSeeThrough(mine, n, img); own >= 0)
                         {
-                            clear += img.data()[i] < 128;
+                            const std::string holedName = stemName.substr(0, 31 - 3 - 4 - 2) + "_a";
+                            holes[own] = {"gr\\" + holedName + ".paa", n};
+                            Poseidon::PAAEncoder::WritePAA((staging / (holedName + ".paa")).string(), img,
+                                                           Poseidon::PixelFormat::DXT5);
                         }
-                        const bool alpha = clear * 4 > img.data().size() / 100 * 2; // over 2% of the pixels
-                        Poseidon::Image solid = img;
-                        if (!alpha)
+                        std::vector<uint8_t> px = img.data();
+                        for (size_t i = 3; i < px.size(); i += 4)
                         {
-                            std::vector<uint8_t> px = img.data();
-                            for (size_t i = 3; i < px.size(); i += 4)
-                            {
-                                px[i] = 255;
-                            }
-                            solid = Poseidon::Image::FromRGBA(img.width(), img.height(), px);
+                            px[i] = 255;
                         }
-                        Poseidon::PAAEncoder::WritePAA((staging / (stemName + ".paa")).string(), solid,
-                                                       alpha ? Poseidon::PixelFormat::DXT5
-                                                             : Poseidon::PixelFormat::DXT1);
+                        Poseidon::PAAEncoder::WritePAA((staging / (stemName + ".paa")).string(),
+                                                       Poseidon::Image::FromRGBA(img.width(), img.height(), px),
+                                                       Poseidon::PixelFormat::DXT1);
                     }
                     if (engine.size() > 31)
                     {
                         throw std::runtime_error("texture path longer than 31 characters: " + engine);
                     }
                     paths.push_back(engine);
+                }
+                for (const auto& [index, holed] : holes) // (in order: after the rest)
+                {
+                    paths.push_back(holed.first);
+                    iconTextures.push_back(iconTextures[holed.second]);
                 }
                 GR::ConvertOptions own = options;
                 own.texturePath = [&](const std::string& name)
@@ -26871,6 +26966,20 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
                     return std::string();
                 };
                 own.textureHasAlpha.assign(mine.textures.size(), false);
+                for (const auto& [index, holed] : holes)
+                {
+                    own.textureHasAlpha[index] = true;
+                    size_t faces = 0;
+                    for (const auto& object : mine.objects)
+                    {
+                        for (const auto& mesh : object.meshes)
+                        {
+                            faces += mesh.textureIndex == index ? mesh.faces.size() : 0;
+                        }
+                    }
+                    std::cout << "  " << blend.filename().string() << ": " << faces << " faces with holes, "
+                              << holed.first << std::endl;
+                }
                 own.objectSelections = true;
                 // the muzzle and case ejection the Ghost Recon model's, or the
                 // .blend's own empties' (a model of another make: the PKM's
