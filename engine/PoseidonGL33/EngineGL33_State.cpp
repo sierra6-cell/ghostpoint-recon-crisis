@@ -775,13 +775,26 @@ void EngineGL33::SetTexture(const TextureGL33* tex, const Poseidon::render::Lega
             const size_t slash = full.find_last_of("\\/");
             if (dot != std::string::npos && (slash == std::string::npos || dot > slash))
             {
-                std::string mapName = full.substr(0, dot) + "_bump.paa";
                 // (generated maps live in the mod folder, mirroring the texture's path)
-                if (!QIFStreamB::FileExist(mapName.c_str()))
+                const auto findMap = [](const std::string& stem) -> std::string
                 {
-                    mapName = ResolveModOverride(mapName.c_str());
+                    std::string mapName = stem + "_bump.paa";
+                    if (!QIFStreamB::FileExist(mapName.c_str()))
+                    {
+                        mapName = ResolveModOverride(mapName.c_str());
+                    }
+                    return !mapName.empty() && QIFStreamB::FileExist(mapName.c_str()) ? mapName : std::string();
+                };
+                const std::string stem = full.substr(0, dot);
+                std::string mapName = findMap(stem);
+                // (the importer's see-through copies, <name>_a, share their
+                // source texture's height map)
+                if (mapName.empty() && stem.size() > 2 && (stem.compare(stem.size() - 2, 2, "_a") == 0 ||
+                                                           stem.compare(stem.size() - 2, 2, "_A") == 0))
+                {
+                    mapName = findMap(stem.substr(0, stem.size() - 2));
                 }
-                if (!mapName.empty() && QIFStreamB::FileExist(mapName.c_str()))
+                if (!mapName.empty())
                 {
                     tex->_bumpMap = GlobLoadTexture(RStringB(mapName.c_str()));
                 }
