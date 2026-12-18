@@ -1110,12 +1110,12 @@ class Engine : public IGraphicsEngine
     /// blurred copy back as the frame, for the weapon to be drawn over it;
     /// `CaptureScopeRifle` keeps that and clears the frame for the zoomed pass;
     /// `DrawScopeEyepiece` then draws it round the zoomed view, which is in a
-    /// circle of radius `glass` about the centre (what was in the middle of the
-    /// screen in its middle), a dark rim out to `rim` (fractions of the screen
+    /// circle of radius `glass` about the centre (the middle of the screen still
+    /// showing what it did), a dark rim out to `rim` (fractions of the screen
     /// height).
     virtual bool PaintScopeBackground() { return false; }
     virtual void CaptureScopeRifle() {}
-    /// Before it, and before the reticle is drawn (moved with the centre):
+    /// Before it, and before the reticle is drawn:
     /// `BeginScopeEyepiece` puts the zoomed view in that circle, as its lens bends it.
     virtual bool BeginScopeEyepiece(float /*centreX*/, float /*centreY*/, float /*glass*/, float /*lensWarp*/ = -1,
                                     float /*edgeBlur*/ = 0)
@@ -1124,9 +1124,9 @@ class Engine : public IGraphicsEngine
     }
     /// `lit`: the disc of the
     /// picture the eye sees, centre and the radii it is dark from and by (the scope's
-    /// shadow, over the reticle too).
+    /// shadow, over the reticle too); `field`: the edge of the scope's field, the same way.
     virtual void DrawScopeEyepiece(float /*centreX*/, float /*centreY*/, float /*glass*/, float /*rim*/,
-                                   const float /*lit*/[4])
+                                   const float /*lit*/[4], const float /*field*/[4])
     {
     }
     /// The same shadow in a pair of binoculars, over what is drawn: two discs `apart`

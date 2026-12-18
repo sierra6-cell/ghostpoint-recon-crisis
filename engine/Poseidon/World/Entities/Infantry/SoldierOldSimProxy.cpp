@@ -806,6 +806,7 @@ bool Man::AimScopeWeapon(const Matrix4& camera)
         up += std::clamp(1.5f * pitch + 2 * kick.Position().Y(), -KickMost, KickMost);
         right += std::clamp(2 * kick.Position().X(), -0.5f * KickMost, 0.5f * KickMost);
     }
+    right *= weapon->_scopeMoveBy, up *= weapon->_scopeMoveBy;
     _scopeAt[0] = right;
     _scopeAt[1] = up;
     // (worked out about the eye, its place in the world only added then: so far
@@ -1655,15 +1656,13 @@ void Man::Draw(int level, ClipFlags clipFlags, const FrameBase& pos)
                         edgeBlur = (*lens)[1];
                     }
                     const float aspect = GEngine->Width() / static_cast<float>(GEngine->Height());
-                    // (in the eyepiece of the scope's model: the zoomed view moved
-                    // there first, the picture's reticle over it as far)
+                    // (in the eyepiece of the scope's model, which goes about before
+                    // the eye; the view in it and its reticle stay on the point of aim)
                     const bool inEyepiece =
                         pip && _scopeAimed &&
                         GEngine->BeginScopeEyepiece(0.5f * aspect + _scopeAt[0], 0.5f - _scopeAt[1],
                                                     weapon->_scopeGlass, lensWarp, edgeBlur);
-                    const float down = inEyepiece ? -_scopeAt[1] * GEngine->Height() : 0.0f;
-                    const float right = inEyepiece ? _scopeAt[0] * GEngine->Height() : 0.0f;
-                    Draw2D(oShape, 0, opticsColor, /*preserveAspect4x3*/ preserve4x3, glowing, pictureScale, right, down);
+                    Draw2D(oShape, 0, opticsColor, /*preserveAspect4x3*/ preserve4x3, glowing, pictureScale);
                     // (its lit reticle, in the dark: the gr tool's <picture>_lit, the PSO-1's
                     // lines, the ACOG's chevron, a red dot; a light of its own)
                     const float lamp = !glowing && !dotInTube && GScene->MainLight()
@@ -1672,7 +1671,7 @@ void Man::Draw(int level, ClipFlags clipFlags, const FrameBase& pos)
                     if (LODShapeWithShadow* lit = lamp > 0 ? SightPart(oShape, "_lit") : nullptr)
                     {
                         Draw2D(lit, 0, PackedColor(Color(1, 1, 1, lamp)), /*preserveAspect4x3*/ preserve4x3, true,
-                               pictureScale, right, down);
+                               pictureScale);
                     }
                     // (its own reticle as it shows through the goggles, the gr tool's
                     // <picture>_nv: the OKP-7's chevron and bars, the Aimpoint's dot;
@@ -1680,8 +1679,7 @@ void Man::Draw(int level, ClipFlags clipFlags, const FrameBase& pos)
                     LODShapeWithShadow* nightReticle = dotInTube ? SightPart(oShape, "_nv") : nullptr;
                     if (nightReticle)
                     {
-                        Draw2D(nightReticle, 0, PackedWhite, /*preserveAspect4x3*/ preserve4x3, true, pictureScale,
-                               right, down);
+                        Draw2D(nightReticle, 0, PackedWhite, /*preserveAspect4x3*/ preserve4x3, true, pictureScale);
                     }
                     else if (dotInTube)
                     {
@@ -1692,7 +1690,7 @@ void Man::Draw(int level, ClipFlags clipFlags, const FrameBase& pos)
                         Draw2DPars pars;
                         pars.mip = GEngine->TextBank()->UseMipmap(white, 0, 0);
                         pars.spec = NoZBuf | IsAlpha | IsAlphaFog | ClampU | ClampV;
-                        const float cx = 0.5f * GEngine->Width() + right, cy = 0.5f * GEngine->Height() + down;
+                        const float cx = 0.5f * GEngine->Width(), cy = 0.5f * GEngine->Height();
                         const float core = std::max(2.0f, 0.0045f * GEngine->Height() * pictureScale);
                         auto blob = [&](float d, float alpha)
                         {
@@ -1718,11 +1716,13 @@ void Man::Draw(int level, ClipFlags clipFlags, const FrameBase& pos)
                             // has left, over the reticle too)
                             using namespace ScopeEyepiece;
                             const float glass = weapon->_scopeGlass;
-                            const float lit[4] = {0.5f * aspect + _scopeAt[0] + ShadowOff(_scopeAt[0], _scopeEye[0]),
-                                                  0.5f - _scopeAt[1] - ShadowOff(_scopeAt[1], _scopeEye[1]), glass * ShadowFrom,
-                                                  glass * ShadowTo};
+                            const float by = weapon->_scopeShadowBy;
+                            const float lit[4] = {0.5f * aspect + _scopeAt[0] + ShadowOff(_scopeAt[0], _scopeEye[0], by),
+                                                  0.5f - _scopeAt[1] - ShadowOff(_scopeAt[1], _scopeEye[1], by),
+                                                  glass * ShadowFrom, glass * ShadowTo};
+                            const float field[4] = {0.5f * aspect, 0.5f, glass * FieldFrom, glass * FieldTo};
                             GEngine->DrawScopeEyepiece(0.5f * aspect + _scopeAt[0], 0.5f - _scopeAt[1], glass,
-                                                       glass + Edge, lit);
+                                                       glass + Edge, lit, field);
                         }
                         else
                         {

@@ -1136,8 +1136,12 @@ void WeaponType::FindScopeEyepiece() const
     _scopeBack = back.Normalized();
     const ParamEntry* parts = _parClass->FindEntry("partSelections");
     const Shape* shape = _model->LevelOpaque(0);
-    auto take = [this](const ScopeEyepiece::Eyepiece& found, float glass)
+    auto take = [this](const ScopeEyepiece::Eyepiece& found, const char* name)
     {
+        const float glass = ScopeEyepiece::GlassOf(name);
+        const ScopeEyepiece::Look look = ScopeEyepiece::LookOf(name);
+        _scopeShadowBy = ScopeEyepiece::ShadowBy(look);
+        _scopeMoveBy = ScopeEyepiece::MoveBy(look);
         _scopeRadius = found.radius;
         _scopeEyepiece = found.centre;
         _scopeGlass = glass;
@@ -1167,7 +1171,7 @@ void WeaponType::FindScopeEyepiece() const
         ScopeEyepiece::Eyepiece found =
             ScopeEyepiece::Find(points.data(), static_cast<int>(points.size()), _scopeBack);
         found.shown = ScopeEyepiece::CupOf(name);
-        take(found, ScopeEyepiece::GlassOf(name));
+        take(found, name);
     }
     // (the hunting rifle's scope: no part of its own)
     if (_scopeRadius <= 0 && !named)
@@ -1179,7 +1183,7 @@ void WeaponType::FindScopeEyepiece() const
         }
         take(ScopeEyepiece::FindFixed(points.data(), static_cast<int>(points.size()), _scopeBack,
                                       mem->NamedPosition("usti hlavne").Y()),
-             ScopeEyepiece::GlassOf("scope"));
+             "scope");
     }
     if (_scopeRadius > 0 && mem->PointIndex("eyepiece") >= 0)
     {

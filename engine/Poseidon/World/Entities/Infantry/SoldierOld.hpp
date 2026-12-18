@@ -1273,7 +1273,7 @@ class Man : public Person
     // `hand` (the left one's, in the world), its wrist bent no further than
     // a wrist goes, with the arm as `matrix` has it
     Matrix4 EasedHand(const LeftArmRig& arm, const Matrix4Array& matrix, const WeaponType* weapon,
-                      const Matrix4& hand, float hang = 0) const;
+                      const Matrix4& hand, float hang = 0, float out = 1) const;
     Matrix4 HandOnBoltCatch(const LeftArmRig& arm, const WeaponType* weapon, const Matrix4& grip) const;
     // or racked by its handle with the right hand; how far back that is
     void RightArmRack(Matrix4Array& matrix) const;
@@ -1363,9 +1363,10 @@ class Man : public Person
                          const Vector3& moved) const;
     // the hand brought `weight` of the way to `hold`, the arm bent to it
     // (`sag`: how far the elbow hangs down instead of staying out as it is, 0..1;
-    // `hang`, the left one's: how far down and out, MagazineGripping::Wrist::Hung)
+    // `hang`, the left one's: how far down and out, MagazineGripping::Wrist::Hung,
+    // `out` of its way out)
     void ReachLeftArm(const LeftArmRig& arm, Matrix4Array& matrix, const Matrix4& hold, float weight, float sag = 0,
-                      float hang = 0) const;
+                      float hang = 0, float out = 1) const;
     // out to his left, level, across the way the weapon points
     Vector3 LeftOut(const Matrix4Array& matrix) const;
     // the left elbow down and out for a reload round an optic, the hand where it is

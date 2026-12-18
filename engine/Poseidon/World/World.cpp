@@ -2890,6 +2890,12 @@ void World::Simulate(float deltaT, bool& enableDraw)
                         {
                             xLimit *= 0.8, yLimit *= 0.8;
                         }
+                        // (a soldier's sights: the same room for every one, however narrow)
+                        if (_camType == CamGunner && dyn_cast<Man>(static_cast<Object*>(cameraVehicle)))
+                        {
+                            const float room = WeaponHandling::SightAimRoom(_camFOV[_camType]);
+                            xLimit *= room, yLimit *= room;
+                        }
                         saturate(cursor[0], -xLimit, +xLimit);
                         saturate(cursor[1], -yLimit, +yLimit);
                         cursor.Normalize();

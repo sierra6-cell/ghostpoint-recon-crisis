@@ -30,6 +30,48 @@ inline float GlassOf(const char* name)
 constexpr float ShadowShift = 2.5f;
 constexpr float ShadowFrom = 0.94f;
 constexpr float ShadowTo = 1.16f;
+// How a scope is to look through: its exit pupil (mm; the wider, the further off its
+// middle the eye may go before the shadow comes) and its eye relief (mm; the nearer
+// its eyepiece, the more it goes about before the eye). The night sights' (a screen
+// seen through a magnifier) taken as wide.
+struct Look
+{
+    float pupil, relief;
+};
+inline Look LookOf(const char* name)
+{
+    constexpr struct
+    {
+        const char* name;
+        Look look;
+    } Known[] = {{"pso", {6, 68}},         {"sight_pso", {6, 68}},       {"sight_1p78", {8.9f, 68}},
+                 {"sight_1pn58", {10, 68}}, {"att_optic_acog", {8, 38}}, {"att_optic_anpvs4", {10, 68}}};
+    for (const auto& known : Known)
+    {
+        if (strncmp(name, known.name, strlen(known.name)) == 0)
+        {
+            return known.look;
+        }
+    }
+    return {4, 86}; // (the 10x40s)
+}
+// What each does to the shadow's way and to the scope's own (1: the PSO-1's), gently.
+inline float ShadowBy(const Look& look)
+{
+    return std::sqrt(6 / look.pupil);
+}
+inline float MoveBy(const Look& look)
+{
+    return std::sqrt(68 / look.relief);
+}
+
+// The reticle and what is seen behind it are both far away for the eye (its focal
+// plane, the first or the second, makes no odds in a scope of one power): they stay
+// on the point of aim as the scope goes about before the eye, its eyepiece passing
+// over them. So does the edge of the field, a stop in the reticle's own plane, just
+// out of sight behind the eyepiece's while that is in the middle: of the picture's radius.
+constexpr float FieldFrom = 1.01f, FieldTo = 1.04f;
+
 // The picture's edge is as wide over the model's (screen heights).
 constexpr float Edge = 0.008f;
 // The eye's distance behind it (m): further than a real one's, for more of the
@@ -350,9 +392,9 @@ inline std::pair<float, float> Stride(float bob, float phase)
 // How far the shadow's clear disc is off the picture's middle: for the scope `at` off
 // the screen's and the eye `drift` off the scope's; some of the picture always left.
 constexpr float ShadowMost = 0.22f;
-inline float ShadowOff(float at, float drift)
+inline float ShadowOff(float at, float drift, float by = 1)
 {
-    return Soft(at * ShadowShift + drift, ShadowMost);
+    return Soft((at * ShadowShift + drift) * by, ShadowMost);
 }
 
 // How fast the view turns (rad/s), from its turn this frame, smoothed: the

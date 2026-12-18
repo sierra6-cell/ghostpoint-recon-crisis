@@ -61,6 +61,15 @@ constexpr float ScopeZoomMax = 0.29f;
 // An unmagnified sight (iron sights, a red dot) zoomed in with the right mouse
 // button held: as far as ArmA's iron sights go (their opticsZoomMin), no further.
 constexpr float IronSightZoomCap = 0.25f;
+// How far off the view's middle the aim may be down the sights, as a view this wide
+// has it: whatever the sight's own field. The gun lies a degree or so off its aim in
+// the pose, and breathes; held to a 10x scope's own narrow view the aim was pushed
+// back into it with every breath, and crept up for good.
+constexpr float SightAimFov = IronSightZoomCap;
+inline float SightAimRoom(float fov)
+{
+    return fov > 0 && fov < SightAimFov ? SightAimFov / fov : 1.0f;
+}
 // Launcher rounds taking at most this many inventory slots belong to light launchers.
 constexpr int LightLauncherMaxSlots = 2;
 
