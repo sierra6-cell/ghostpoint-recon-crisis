@@ -987,7 +987,8 @@ Matrix4 Man::InsideCamera(CameraType camType) const
     // calculate recoil camera angle
     if (_recoil)
     {
-        _recoil->ApplyRecoil(_recoilTime, transform, 0.2f * _recoilFactor);
+        const WeaponHandling::Kick kick = RecoilKick();
+        _recoil->ApplyRecoil(_recoilTime, transform, 0.2f * _recoilFactor, kick.seen, kick.back);
         // normalize transform
         transform.Orthogonalize();
     }

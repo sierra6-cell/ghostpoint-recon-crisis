@@ -982,14 +982,16 @@ float Man::LeftArmShortFront(Matrix4Array& matrix) const
     {
         return LeftArmPump(matrix);
     }
-    if (weapon && weapon->_model && weapon->HasForegrip())
-    {
-        return LeftArmForegrip(matrix);
-    }
     const bool covered = weapon && weapon->_model && weapon->HasFeedCover();
     const bool fromRight = covered && weapon->_beltPlace.fromRight;
     const bool belt = covered && (weapon->_beltPlace.BoxAtSide() || fromRight);
-    if (!weapon || !weapon->_model || (weapon->_leftHandBack <= 0 && !belt) || weapon->_boltHandleBack.SquareSize() < 0.5f ||
+    const bool onStock = _stockHold > 0 && weapon && weapon->_model && weapon->HeldStock().found;
+    const bool foregrip = weapon && weapon->_model && weapon->HasForegrip();
+    if (foregrip && !onStock)
+    {
+        return LeftArmForegrip(matrix);
+    }
+    if (!weapon || !weapon->_model || (weapon->_leftHandBack <= 0 && !belt && !onStock) || weapon->_boltHandleBack.SquareSize() < 0.5f ||
         !arm.valid || !IsPrimaryWeaponInMove() ||
         matrix.Size() <= std::max({arm.bicep, arm.forearm, arm.hand, arm.gun}))
     {
@@ -1002,12 +1004,38 @@ float Man::LeftArmShortFront(Matrix4Array& matrix) const
     {
         return 0;
     }
-    Matrix4 hand = matrix[arm.hand];
-    hand.SetPosition(hand.Position() + on.Rotate(fromRight ? BeltRight::LeftMoved(weapon->_beltPlace, wrist, 0)
-                                           : belt ? MagazineGripping::BeltFront::Aside(weapon->_boltHandleBack)
-                                                      : weapon->_boltHandleBack * weapon->_leftHandBack));
-    ReachLeftArm(arm, matrix, hand, weight);
-    return 0;
+    // (its place while the gun stands on its bipod: from there back under the stock)
+    const float stock = onStock ? SmoothStep(0, 1, _stockHold) : 0;
+    const float onForegrip = foregrip ? LeftArmForegrip(matrix) * (1 - stock) : 0;
+    const Vector3& back = weapon->_boltHandleBack;
+    const BeltReload::Place& at = weapon->_beltPlace;
+    const Matrix4 toGun = on.InverseGeneral(), held = toGun * matrix[arm.hand];
+    Matrix4 hand = held;
+    if (fromRight)
+    {
+        hand = WeaponHold::UnderBox(at, held, arm.wrist);
+    }
+    else if (!foregrip && (belt || weapon->_leftHandBack > 0))
+    {
+        hand.SetPosition(hand.Position() + (belt ? MagazineGripping::BeltFront::Aside(back) : back * weapon->_leftHandBack));
+    }
+    const Vector3 left = VUp.CrossProduct(back);
+    if (stock > 0)
+    {
+        hand = BeltReload::Between(hand, WeaponHold::UnderStock(weapon->HeldStock().under, back, held, arm.wrist),
+                                   arm.wrist, stock, left * 0.06f - VUp * 0.03f);
+    }
+    // (and ahead of its box while the other hand changes that)
+    const float changing = fromRight && _beltRight && BeltWeapon() == weapon ? BeltRight::Held(_beltRight, BeltTime()) : 0;
+    if (changing > 0)
+    {
+        Matrix4 ahead = held;
+        ahead.SetPosition(ahead.Position() + BeltRight::LeftMoved(at, wrist, 1));
+        hand = BeltReload::Between(hand, ahead, arm.wrist, changing, left * 0.05f - VUp * 0.02f);
+        ShoulderAhead(arm, matrix, on.FastTransform(hand.FastTransform(arm.wrist)), changing);
+    }
+    ReachLeftArm(arm, matrix, stock > 0 ? EasedHand(arm, matrix, weapon, on * hand) : on * hand, weight);
+    return onForegrip;
 }
 
 // The shoulder forward, the whole arm with it, for a wrist to be where the arm
@@ -1281,6 +1309,59 @@ void Man::SimulateLowering(float deltaT)
     _lowering = std::clamp(_lowering + (down ? deltaT : -deltaT) / WeaponLowering::Time, 0.0f, 1.0f);
 }
 
+void Man::SimulateHold(float deltaT)
+{
+    const WeaponType* weapon =
+        _currentWeapon >= 0 && _currentWeapon < NMagazineSlots() ? GetMagazineSlot(_currentWeapon)._weapon : nullptr;
+    const bool rifle = !_isDead && weapon && IsPrimaryWeaponInMove();
+    _proneRaise = WeaponHold::Step(_proneRaise, rifle && QIsManual() && IsDown(), deltaT);
+    _stockHold = WeaponHold::Step(_stockHold,
+                                  rifle && weapon->_model && weapon->IsMachineGun() && BipodOpen(weapon) &&
+                                      (!ActiveGesture() || BeltWeapon() == weapon),
+                                  deltaT);
+}
+
+void Man::RaiseProne(Matrix4Array& matrix) const
+{
+    const LeftArmRig& left = Type()->_moveType->GetLeftArm();
+    const LeftArmRig& right = Type()->_moveType->GetRightArm();
+    if (_proneRaise <= 0 || !left.valid || !right.valid || !IsPrimaryWeaponInMove() ||
+        matrix.Size() <= std::max({left.bicep, left.forearm, left.hand, left.gun, right.bicep, right.forearm, right.hand}))
+    {
+        return;
+    }
+    const float by = SmoothStep(0, 1, _proneRaise);
+    const Vector3 wrist = matrix[left.hand].FastTransform(left.wrist);
+    const WeaponType* weapon =
+        _currentWeapon >= 0 && _currentWeapon < NMagazineSlots() ? GetMagazineSlot(_currentWeapon)._weapon : nullptr;
+    Vector3 front = weapon && weapon->_model && weapon->_boltHandleBack.SquareSize() > 0.5f && Type()->_priWeaponIndex >= 0
+                        ? -matrix[left.gun].Rotate(WeaponOnGun(weapon).Rotate(weapon->_boltHandleBack))
+                        : wrist - matrix[right.hand].FastTransform(right.wrist);
+    front = Vector3(front.X(), 0, front.Z());
+    Vector3 move = VUp * (WeaponHold::Up * by);
+    if (front.SquareSize() > 1e-4f)
+    {
+        front.Normalize();
+        // no further ahead than leaves the left arm bent; and as it was while that hand
+        // reaches round a box being changed
+        const float changing = _beltRight && BeltWeapon() ? BeltRight::Held(_beltRight, BeltTime()) : 0;
+        const float most = WeaponHold::Ahead * by * (1 - changing);
+        const float over = ReloadHeight::Back(wrist + move + front * most - matrix[left.bicep].FastTransform(left.shoulder),
+                                              front, left.shoulder.Distance(left.elbow) + left.elbow.Distance(left.wrist));
+        move += front * (most - std::min(over * (1 - _stockHold), most));
+    }
+    const Matrix4 moved(MTranslation, move);
+    const Matrix4 hands[2] = {moved * matrix[left.hand], moved * matrix[right.hand]};
+    matrix[left.gun] = moved * matrix[left.gun];
+    const int barrel = Type()->_moveType->GetSkeleton()->FindBone("roura");
+    if (barrel >= 0 && barrel < matrix.Size())
+    {
+        matrix[barrel] = moved * matrix[barrel];
+    }
+    ReachLeftArm(left, matrix, hands[0], 1);
+    ReachLeftArm(right, matrix, hands[1], 1);
+}
+
 void Man::LowerArms(Matrix4Array& matrix) const
 {
     if (_lowering <= 0)
@@ -1514,7 +1595,7 @@ void Man::PoseBelt(Matrix4Array& matrix, const GestureInfo& gesture) const
     const BeltReload::Place& at = weapon->_beltPlace;
     if (_beltRight)
     {
-        // the left hand on the gun, the right one at all of it: at his vest where the
+        // the left hand on the gun (LeftArmShortFront), the right one at all of it: at his vest where the
         // left one is in that animation, the other side of him
         const Matrix4 other(MScale, -1, 1, 1);
         const Matrix4 vest = matrix[gesture.attach] * other * layer[gesture.attach].InverseGeneral() *
@@ -1528,9 +1609,6 @@ void Man::PoseBelt(Matrix4Array& matrix, const GestureInfo& gesture) const
         const Matrix4 hand =
             on * BeltRight::RightHand(at, _beltRight, links, rest, toGun * vest, right.wrist, t);
         const Matrix4 grip = toGun * posed(on * BeltRight::OnOldBox(at, rest, right.wrist));
-        hands[0].SetPosition(hands[0].Position() +
-                             on.Rotate(BeltRight::LeftMoved(at, toGun.FastTransform(hands[0].FastTransform(left.wrist)),
-                                                            BeltRight::Held(_beltRight, t))));
         ReachLeftArm(left, matrix, hands[0], 1);
         ReachLeftArm(right, matrix, posed(hand), 1);
         _beltBox = BeltRight::BoxInHand(_beltRight, t) ? toGun * matrix[right.hand] * grip.InverseGeneral()

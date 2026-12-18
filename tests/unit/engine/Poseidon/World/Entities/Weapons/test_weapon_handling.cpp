@@ -117,6 +117,66 @@ TEST_CASE("Heavier weapons take longer to get moving and to settle on the aim", 
     CHECK(SettleTime(HandlingClass::Launcher, 0.5f) < 2.5f);
 }
 
+TEST_CASE("The gun is behind the aim about half as long as its row alone has it", "[weapons][handling]")
+{
+    // the aim swung 30 degrees in a quarter of a second: how long after it the gun is there
+    const auto late = [](const FollowLimits& limits)
+    {
+        const float dt = 1.0f / 120, whole = 30 * 3.14159265f / 180;
+        float pos = 0, speed = 0, aimSpeed = 0, last = 0, done = 0;
+        for (int i = 1; i < 600; i++)
+        {
+            const float x = std::min(i * dt / 0.25f, 1.0f), aim = whole * x * x * (3 - 2 * x);
+            aimSpeed += ((aim - last) / dt - aimSpeed) * std::min(dt * 20, 1.0f);
+            last = aim;
+            StepFollow(pos, speed, aim, aimSpeed, limits, dt);
+            done = std::fabs(aim - pos) > 0.005f ? i * dt : done;
+        }
+        return done - 0.25f;
+    };
+    for (const HandlingClass handling : {HandlingClass::Rifle, HandlingClass::MachineGun, HandlingClass::Launcher})
+    {
+        const ClassTuning row = Params(handling);
+        const float was = late({row.accel, row.maxSpeed, row.accelRampDeg * 3.14159265f / 180}), is = late(Follow(row));
+        INFO(HandlingClassName(handling) << ' ' << was << " s, now " << is);
+        CHECK(is < 0.65f * was);
+        CHECK(is > 0.3f * was);
+    }
+}
+
+TEST_CASE("A weapon balanced further back, or with a foregrip, turns quicker", "[weapons][handling]")
+{
+    CHECK(Quickness(UsualBalance, false) == Catch::Approx(1));
+    CHECK(Quickness(0, false) > Quickness(0.15f, false));
+    CHECK(Quickness(0.15f, false) > Quickness(0.24f, false));
+    CHECK(Quickness(0.15f, true) > Quickness(0.15f, false));
+    const ClassTuning plain = ForWeapon(HandlingClass::Rifle, nullptr, 4);
+    const ClassTuning back = ForWeapon(HandlingClass::Rifle, nullptr, 4, Quickness(0, false));
+    CHECK(Follow(back).accel > Follow(plain).accel);
+    CHECK(Follow(back).maxSpeed > Follow(plain).maxSpeed);
+    // (its breathing sway is its weight's alone)
+    CHECK(back.breathRested == plain.breathRested);
+}
+
+TEST_CASE("A heavy weapon kicks up less and aside more, a foregrip only less", "[weapons][handling]")
+{
+    const Kick rifle = KickOf(4, false), gun = KickOf(11.4f, false), gripped = KickOf(4, true);
+    CHECK(rifle.up == Catch::Approx(1));
+    CHECK(rifle.aside == Catch::Approx(0).margin(1e-5));
+    CHECK(rifle.seen == Catch::Approx(1));
+    CHECK(gun.up < 0.65f);
+    CHECK(gun.up + gun.aside == Catch::Approx(1));
+    CHECK(gun.seen < 0.4f);
+    CHECK(KickOf(30, false).up == Catch::Approx(KickLeast));
+    CHECK(gripped.up < rifle.up);
+    CHECK(gripped.aside == rifle.aside);
+    const AimShift a = RecoilShift(1, 0.9f), b = RecoilShift(1, 0.9f, gun), c = RecoilShift(1, 0.9f, gripped);
+    CHECK(b.elevation < a.elevation);
+    CHECK(b.turn > a.turn);
+    CHECK(c.elevation < a.elevation);
+    CHECK(c.turn == Catch::Approx(a.turn));
+}
+
 TEST_CASE("The gun settles without overshooting", "[weapons][handling]")
 {
     for (int i = 1; i < NumClasses; i++)
@@ -364,7 +424,7 @@ TEST_CASE("A weapon can have its own tuning row", "[weapons][handling][tuning]")
     REQUIRE(m60 != nullptr);
     CHECK(m60->accel == Params(HandlingClass::MachineGun).accel);
     m60->accel = 0.5f;
-    CHECK(Follow(Params(HandlingClass::MachineGun, "m60")).accel == 0.5f);
+    CHECK(Follow(Params(HandlingClass::MachineGun, "m60")).accel == Catch::Approx(0.5f * QuickerAccel));
     CHECK(Follow(Params(HandlingClass::MachineGun, "PK")).accel == Follow(HandlingClass::MachineGun).accel);
 
     RemoveOverride("M60");

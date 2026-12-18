@@ -1,6 +1,7 @@
 #pragma once
 
 #include <Poseidon/World/Entities/Weapons/BeltReloadRight.hpp>
+#include <Poseidon/World/Entities/Weapons/WeaponHold.hpp>
 #include <Poseidon/World/Entities/Weapons/PumpAction.hpp>
 #include <Poseidon/World/Entities/Weapons/DoubleMagazine.hpp>
 #include <Poseidon/World/Entities/Weapons/ScopeEyepiece.hpp>
@@ -340,6 +341,8 @@ public:
 	WeaponHandling::HandlingClass _handling;
 	// (kg, loaded, its attachments on it: its inertia and breathing sway)
 	float _weight = 4;
+	float _balance = WeaponHandling::UsualBalance; // (m: WeaponHandling::Quickness)
+	bool _steadied = false;                        // (by a foregrip)
 	bool _bipod;
 	// Carried by a soldier (primary or hand gun): its spread is tuned in WeaponHandling.
 	bool _handheld;
@@ -489,6 +492,8 @@ public:
 	RString _foregripPoint;
 	float _foregripLean = 0;
 	bool HasForegrip() const {FindMagazines(); return _hasForegrip;}
+	mutable bool _stockFound = false;
+	mutable WeaponHold::Stock _stock;
 	// a pump under it (PumpAction): where the hand is round it, half its thickness
 	mutable bool _hasPump = false, _pumpMoved = false;
 	mutable Vector3 _pump = VZero;
@@ -543,7 +548,11 @@ public:
 	const RStringB &GetName() const {return _parClass->GetName();}
 	bool IsBinocular() const;
 	// The live handling tuning for this weapon (its own row, or its class's).
-	WeaponHandling::ClassTuning HandlingParams() const {return WeaponHandling::ForWeapon(_handling, GetName(), _weight);}
+	WeaponHandling::ClassTuning HandlingParams() const {return WeaponHandling::ForWeapon(_handling, GetName(), _weight, WeaponHandling::Quickness(_balance, _steadied));}
+	WeaponHandling::Kick RecoilKick() const {return WeaponHandling::KickOf(_weight, _steadied);}
+	// a machine gun: its stock held while its bipod stands on something (WeaponHold)
+	bool IsMachineGun() const {return _handling == WeaponHandling::HandlingClass::MachineGun || (_bipod && _autoFirst);}
+	const WeaponHold::Stock& HeldStock() const;
 	RStringB GetPictureName() const;
 	Texture *GetPicture() const {return _picture;}
 

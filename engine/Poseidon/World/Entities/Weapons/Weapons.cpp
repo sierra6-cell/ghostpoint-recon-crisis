@@ -1454,6 +1454,23 @@ void WeaponType::ShowParts(const PartState& state) const
     }
 }
 
+const WeaponHold::Stock& WeaponType::HeldStock() const
+{
+    if (!_stockFound && _model && _boltHandleBack.SquareSize() > 0.5f)
+    {
+        _stockFound = true;
+        Shape* shape = _model->Level(0);
+        shape->SaveOriginalPos();
+        std::vector<Vector3> points;
+        for (int i = 0; i < shape->NPos(); i++)
+        {
+            points.push_back(shape->OrigPos(i));
+        }
+        _stock = WeaponHold::FindStock(points.data(), static_cast<int>(points.size()), _boltHandleBack);
+    }
+    return _stock;
+}
+
 void WeaponType::FindFeedCover() const
 {
     if (_beltFound || !_model)
@@ -1510,6 +1527,7 @@ void WeaponType::FindFeedCover() const
     place.box = place.To(middle[0], middle[1], middle[2]);
     place.boxHalf = (high[2] - low[2]) / 2;
     const float boxFront = low[0];
+    place.boxLow = low[1];
     if (!reachOf(PartFeedCover, low, high))
     {
         return;
@@ -2306,6 +2324,11 @@ void WeaponType::Init(const char* name)
     // (kilograms, loaded, with its attachments: the gr tool's; else what such a one weighs)
     entry = cls.FindEntry("weight");
     _weight = entry ? static_cast<float>(*entry) : WeaponHandling::TypicalWeight(traits, _handling);
+    // (metres its middle is ahead of the pistol grip, loaded; and held by a foregrip)
+    entry = cls.FindEntry("balance");
+    _balance = entry ? static_cast<float>(*entry) : WeaponHandling::UsualBalance;
+    entry = cls.FindEntry("foregrip");
+    _steadied = entry && static_cast<int>(*entry) != 0;
     _handheld = (_weaponType & (MaskSlotPrimary | MaskSlotHandGun)) != 0;
     _sightRangeMax = 0;
     if (const ParamEntry* range = cls.FindEntry("sightRangeMax"))

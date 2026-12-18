@@ -320,6 +320,41 @@ inline Vector3 ViewCorrection(const Matrix4& body, const Vector3& at, const Vect
     return off.SquareSize() < 0.02f * 0.02f ? off : Vector3(0, 0, 0); // (more: not that view)
 }
 
+// His eye is not fixed to the scope either: it drifts off its middle line as the
+// aim moves, and the shadow comes in from the side, whatever the scope itself does.
+// What counts is how fast what he sees through it moves (`rate` rad/s of a view
+// `height` high, as a tangent): a slow turn of a strong scope shows it too. In
+// screen heights, `most` never passed.
+constexpr float EyeMost = 0.15f, EyeGain = 0.12f;
+inline float Soft(float value, float most)
+{
+    return most * std::tanh(value / most);
+}
+inline float EyeDrift(float drift, float rate, float height, float dt)
+{
+    const float target = -Soft(EyeGain * rate / std::max(height, 0.02f), EyeMost);
+    return drift + (target - drift) * (1 - std::exp(-8.0f * dt));
+}
+// Where it is as he first looks in: it settles from there.
+constexpr float EyeFirst[2] = {0.05f, -0.10f};
+
+// On the move the scope goes about before his eye with his stride, which the eye does
+// not quite follow: `bob` 1 at a jog, `phase` the gait cycle's; right and up.
+constexpr float StrideAside = 0.018f, StrideUp = 0.012f;
+inline std::pair<float, float> Stride(float bob, float phase)
+{
+    const float angle = 2 * 3.14159265f * phase, by = std::clamp(bob, 0.0f, 1.0f);
+    return {StrideAside * by * std::sin(angle), StrideUp * by * std::sin(2 * angle)};
+}
+
+// How far the shadow's clear disc is off the picture's middle: for the scope `at` off
+// the screen's and the eye `drift` off the scope's; some of the picture always left.
+constexpr float ShadowMost = 0.22f;
+inline float ShadowOff(float at, float drift)
+{
+    return Soft(at * ShadowShift + drift, ShadowMost);
+}
+
 // How fast the view turns (rad/s), from its turn this frame, smoothed: the
 // mouse's own steps differ from frame to frame, and the scope shook with them.
 inline float TurnRate(float rate, float turned, float dt)

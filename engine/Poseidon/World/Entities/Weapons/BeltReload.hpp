@@ -82,6 +82,7 @@ struct Place
     bool fromRight = false;
     int links = 0;
     float boxFront = 0; // the box's front, along `back`
+    float boxLow = 0;   // and its underside
     Spot spot[Most + Links];
 
     // the rounds of a new belt drawn out of the box, 1 to this: the rest stick out of
