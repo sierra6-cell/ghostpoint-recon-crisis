@@ -5718,6 +5718,9 @@ const BoltHandlePlace BoltHandles[] = {{"ak47", {-0.004f, 0.308f, 0.086f}, {0.02
                                        // (Yev's own parts, 12-13)
                                        {"m240", {0.0122f, 0.2502f, 0.0576f}, {0.0432f, 0.2652f, 0.0749f}},
                                        {"m249", {0.0100f, 0.2400f, 0.1110f}, {0.0520f, 0.2770f, 0.1400f}},
+                                       // (at the slot painted on its right side: its own part stands there)
+                                       {"m60", {0.0225f, 0.0850f, 0.0650f}, {0.0275f, 0.0950f, 0.0750f}},
+                                       {"pkm", {0.0085f, 0.1460f, 0.0570f}, {0.0390f, 0.1665f, 0.0665f}},
                                        {"9a91", {0.0053f, -0.2935f, -0.0007f}, {0.0122f, -0.262f, 0.0308f}},
                                        {"uzi", {-0.0208f, 0.1682f, 0.1027f}, {-0.0009f, 0.1878f, 0.1189f}},
                                        {"uzisd", {-0.0208f, 0.1682f, 0.1027f}, {-0.0009f, 0.1878f, 0.1189f}}};
@@ -6041,8 +6044,9 @@ const WeaponPlan WeaponPlans[] = {
     // the M60 (the user's m60_mg.blend, the stock ArmA M60 turned into Ghost
     // Recon's frame): on the M240's data (Ghost Recon has none), its 100-round
     // belt, the stock M60's report and its slower rate (M60Rate)
-    {"m240.gun", "GR_M60", "M60", "M60", true, GR::SightKind::M60, nullptr, nullptr, "\t\thandling=\"machineGun\";\n",
-     100},
+    {"m240.gun", "GR_M60", "M60", "M60", true, GR::SightKind::M60, nullptr, nullptr,
+     // (its feed cover opens as far as the rear sight just ahead of it)
+     "\t\thandling=\"machineGun\";\n\t\tfeedCoverAngle=88;\n", 100},
     // the PKM: Desert Siege's model (which shipped without its texture: the
     // stock PK's is projected onto it, ProjectTexture) on the RPK-74's data,
     // with a 100-round belt and the 7.62x54R's muzzle velocity
@@ -20359,6 +20363,8 @@ struct AttachmentOption
     // another slot's option it goes only with (its code: the 9A-91's bipod,
     // foregrip and flashlights on its suppressor, Yev 12-11; null: any)
     const char* needs = nullptr;
+    // its shots spread this many times as wide (a shorter barrel)
+    float spread = 1;
 };
 struct AttachmentSlot
 {
@@ -20762,6 +20768,33 @@ AttachmentFamily AttachmentFamilies[] = { // (OfferDoubleMagazine adds to them)
      "AK74GrenadeLauncher",
      "GrenadesMuzzle",
      {{"r", {GR::SightKind::OKP7, "okp7"}}, {"p", {GR::SightKind::Kashtan, "1p78"}}, {"n", {GR::SightKind::PN58, "1pn58"}}}},
+    // The M60 (m60.blend): the standard barrel, always with its bipod, or the
+    // M60E3's short one ("Commando"): lighter, with a foregrip and a bipod of its
+    // own that comes off; it kicks a little more and spreads a little wider.
+    {"GR_M60",
+     "",
+     "m60_mg_proxy_lod5_1100m",
+     {{"Barrel",
+       {{"", "Standard", {"m60_barrel_standard"}},
+        {"m", "Commando", {"m60_barrel_e3"},
+         "\t\tmuzzlePos=\"usti hlavne e3\";\n\t\tmuzzleEnd=\"konec hlavne e3\";\n"
+         "\t\tforegripPoint=\"e3_foregrip\";\n\t\tforegripLean=18;\n\t\trecoilAutoCoef=1.15;\n",
+         nullptr, nullptr, 1.25f}}},
+      {"Underbarrel",
+       {{"", "Bipod", {"bipod_left", "bipod_right", "bipod_left.open", "bipod_right.open", "e3_bipod_left_collapsed",
+                       "e3_bipod_right_collapsed", "e3_bipod_left_extended", "e3_bipod_right_extended"},
+         "\t\tbipod=1;\n"},
+        {"p", "No bipod", {}, "\t\tbipod=0;\n", nullptr, "m"}}}},
+     {},
+     {{"bipod_left", "m60_barrel_standard"},
+      {"bipod_right", "m60_barrel_standard"},
+      {"bipod_left.open", "m60_barrel_standard"},
+      {"bipod_right.open", "m60_barrel_standard"},
+      {"e3_bipod_left_collapsed", "m60_barrel_e3"},
+      {"e3_bipod_right_collapsed", "m60_barrel_e3"},
+      {"e3_bipod_left_extended", "m60_barrel_e3"},
+      {"e3_bipod_right_extended", "m60_barrel_e3"}},
+     false},
 };
 
 // Weapons Ghost Recon made in versions with and without an attachment, each its
@@ -20949,6 +20982,13 @@ float OptionWeight(const std::string& weapon, const AttachmentOption& option)
     if (weapon == "GR_M82" && std::string(option.label) == "Bipod")
     {
         return 0.9f;
+    }
+    // the M60 weighed with its standard barrel and bipod: the M60E3's barrel,
+    // palm rest and bipod are that much lighter, and lighter still without the bipod
+    if (weapon == "GR_M60")
+    {
+        const std::string label = option.label;
+        return label == "Commando" ? -2.0f : label == "No bipod" ? -0.7f : 0;
     }
     const auto found = kg.find(option.label);
     return found != kg.end() ? found->second : 0;
@@ -22623,6 +22663,23 @@ std::vector<const AttachmentOption*> BaseCombination(const AttachmentFamily& fam
     return pick;
 }
 
+// A weapon's firing modes (GModeText) with their dispersion `times` as wide.
+std::string WiderSpread(const std::string& modes, float times)
+{
+    static const std::string key = "dispersion=";
+    std::string out;
+    size_t from = 0;
+    for (size_t at = modes.find(key); at != std::string::npos; at = modes.find(key, from))
+    {
+        const size_t value = at + key.size(), end = modes.find(';', value);
+        std::ostringstream wide;
+        wide << std::stof(modes.substr(value, end - value)) * times;
+        out += modes.substr(from, value - from) + wide.str();
+        from = end;
+    }
+    return out + modes.substr(from);
+}
+
 // One attachment combination's class with the handling its options each set
 // (handheldSwayCoef, handheldRecoilCoef, recoilAutoCoef) multiplied into one
 // line each: the 9A-91's suppressor makes it heavier, and its bipod or
@@ -22842,7 +22899,9 @@ std::string BuildAttachmentFamilies(const fs::path& staging, const std::vector<s
                     return std::any_of(pick.begin(), pick.end(),
                                        [&](const AttachmentOption* o) { return std::string(o->code) == code; });
                 };
-                const std::string optic = pick[0]->code;
+                // (a weapon without optics: its own sights)
+                const std::string optic =
+                    std::string(family.slots[0].name) == "Optic" ? pick[0]->code : family.baseOptic;
                 if (optic != family.baseOptic)
                 {
                     cfg << opticLines(optic);
@@ -22906,6 +22965,13 @@ std::string BuildAttachmentFamilies(const fs::path& staging, const std::vector<s
                     if (o->config)
                     {
                         cfg << o->config;
+                    }
+                }
+                for (const AttachmentOption* o : pick)
+                {
+                    if (o->spread != 1)
+                    {
+                        cfg << WiderSpread(GModeText[weapon], o->spread);
                     }
                 }
                 if (chose("f"))
@@ -27328,6 +27394,13 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
                 {
                     addMuzzle("granatometu", *gl);
                 }
+                for (const auto& e : empties)
+                {
+                    if (Lower(e.name) == "muzzle_e3") // (the M60's short barrel's)
+                    {
+                        addMuzzle("hlavne e3", e.position);
+                    }
+                }
                 if (auto mk = front("att_ub_masterkey"))
                 {
                     addMuzzle("masterkey", *mk);
@@ -27524,7 +27597,8 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
                             const std::string cls = plan.className;
                             const bool sd = n == "att_muzzle_sd" && cls.size() > 2 &&
                                             cls.compare(cls.size() - 2, 2, "SD") == 0;
-                            if (n.rfind("att_", 0) == 0 && !sd)
+                            // (nor the empty links a belt leaves as it is fired)
+                            if ((n.rfind("att_", 0) == 0 && !sd) || n.rfind("link", 0) == 0)
                             {
                                 hidden.insert(n);
                             }

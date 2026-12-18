@@ -127,6 +127,17 @@ WeaponType::PartState Man::PartStateOf(const WeaponType* weapon) const
                 state.cockingBack = _cockTime >= CockingHandle::Swap && _boltCatchTime < BoltCatch::Slap;
             }
         }
+        // (the links of a belt that stays in one piece, until the empty one has slid out)
+        if (slot._magazine && weapon->HasFeedCover() && weapon->_beltPlace.fromRight)
+        {
+            state.links = std::clamp(slot._magazine->Fired(), 0, weapon->_beltPlace.links);
+            if (state.ammo <= 0)
+            {
+                state.linksFallen = BeltRight::Fallen(
+                    weapon->_beltPlace, weapon == _lastBulletWeapon ? Glob.uiTime - _lastBulletTime : -1.0f);
+            }
+            state.portOpen = BeltRight::PortOpen(state.links, state.linksFallen, 0);
+        }
         if (ownMuzzle && BeltWeapon() == weapon)
         {
             BeltParts(state, weapon);
@@ -730,7 +741,10 @@ void Man::PoseWeapon(const WeaponType* weapon, LODShapeWithShadow* pshape, int p
         // (and a belt pulled into it)
         if (BeltWeapon() != weapon)
         {
-            weapon->ShiftBelt(pshape, pLevel, sinceShot);
+            // (not thrown up the same by every shot)
+            const WeaponType::PartState belt = PartStateOf(weapon);
+            const float turn = std::max(belt.ammo, 0) * 0.618f;
+            weapon->ShiftBelt(pshape, pLevel, sinceShot, 0.6f + 0.4f * (turn - std::floor(turn)), belt.linksFallen);
         }
     }
 }
@@ -2365,6 +2379,9 @@ bool Man::StartGesture(int action, int stance, ActionContextBase* context)
         // (its own drill, the handle first)
         const Magazine* magazine = GetMagazineSlot(_currentWeapon)._magazine;
         _beltOpen = !magazine || magazine->_ammo < BeltReload::Few;
+        _beltRight = BeltWeapon()->_beltPlace.fromRight
+                         ? BeltRight::KindOf(magazine ? static_cast<int>(magazine->_ammo) : 0)
+                         : BeltRight::None;
         _beltBox = MIdentity;
         _boltCatchTime = -1;
     }

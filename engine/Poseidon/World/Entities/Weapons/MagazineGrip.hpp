@@ -470,6 +470,12 @@ constexpr float Column = 0.06f;                 // what of it is the grip, over 
 constexpr float Lean = 15 * 3.14159265f / 180;
 constexpr float ShoulderAhead = 0.06f; // the most the shoulder comes forward for one out of reach (prone)
 
+// The way up a grip whose top is `lean` (radians) ahead of its foot.
+inline Vector3 Axis(const Vector3& up, const Vector3& front, float lean)
+{
+    return up * std::cos(lean) + front * std::sin(lean);
+}
+
 // The hand, turned the way round as `rest` is (it on the gun), with its wrist at
 // `wrist`; `spot` the grip's middle, `up`, `front` and `right` the weapon's; all
 // where `arm` is.

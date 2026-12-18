@@ -113,6 +113,22 @@ TEST_CASE("the hand is round a foregrip, in line with the forearm", "[magazinegr
     }
 }
 
+TEST_CASE("the hand is along a slanted foregrip", "[magazinegrip][weapon]")
+{
+    const Reload r = Loaded(1);
+    const Vector3 front = -r.back, right = -r.left, spot(0, 0, 0);
+    const float lean = 0.31f;
+    const Vector3 up = MagazineGripping::Foregrip::Axis(r.up, front, lean), ahead = MagazineGripping::Foregrip::Axis(front, -r.up, lean);
+    CHECK(up.DotProduct(ahead) == Approx(0.0f).margin(1e-4));
+    CHECK(up.DotProduct(front) == Approx(std::sin(lean)).margin(1e-3));
+    MagazineGripping::Wrist::Arm arm{spot + r.back * 0.42f + r.left * 0.12f - r.up * 0.06f, Vector3(0, 0, 0), 0.25f, 0.25f};
+    arm.elbow = arm.shoulder + front * 0.2f - r.up * 0.15f;
+    const Matrix4 hand = MagazineGripping::Foregrip::Hand(r.hold, r.wrist, arm, spot, up, ahead, right);
+    CHECK(hand.FastTransform(r.wrist + Vector3(0.114f, -0.021f, 0)).Distance(spot) < 0.001f);
+    const Vector3 fingers = MagazineGripping::Wrist::Fingers(hand, r.wrist);
+    CHECK(std::fabs(fingers.DotProduct(up)) < std::sin(MagazineGripping::Foregrip::Lean) + 0.01f);
+}
+
 TEST_CASE("the hand holds the same with the animation turned half round", "[magazinegrip][weapon]")
 {
     const Reload file = Loaded(1), engine = Loaded(-1);

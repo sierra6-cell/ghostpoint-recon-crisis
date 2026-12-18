@@ -40,7 +40,9 @@ class Animation
 // top of what the level's points are animated to already (a gun's turret);
 // else from the model's own positions. Progress 1 (or more) leaves them in
 // place, as unshifted: call it every time the level is drawn.
-void ShiftBelt(LODShape* shape, int level, const Animation* const* rounds, int count, float progress, bool over);
+// (and each thrown up from there by its `jump`)
+void ShiftBelt(LODShape* shape, int level, const Animation* const* rounds, int count, float progress, bool over,
+               const Vector3* jump = nullptr);
 
 class AnimationSection: public Animation
 {
