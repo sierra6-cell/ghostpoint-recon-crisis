@@ -3,6 +3,7 @@
 #include <Poseidon/World/Entities/Weapons/HandlingMotion.hpp>
 #include <Poseidon/World/Entities/Weapons/ScopeEyepiece.hpp>
 #include <Poseidon/World/Entities/Weapons/SightRaise.hpp>
+#include <Poseidon/World/Entities/Weapons/WeaponHandling.hpp>
 
 #include <cmath>
 #include <vector>
@@ -357,4 +358,45 @@ TEST_CASE("the scope's shadow shows with an ordinary turn and at a walk, never a
     }
     CHECK(most > 0.9f * Shows);
     CHECK(Stride(0, 0.2f).first == 0);
+}
+
+TEST_CASE("the aim down a narrow scope has the room it has down a wide one", "[weapons][scope]")
+{
+    // the gun lies 0.021 rad above its aim in the pose, and breathes about it: held to
+    // the view, the aim was pushed up by each breath's top and never came back
+    constexpr float Off = 0.021f, Half = 0.75f; // (a view's half height, of its field)
+    for (const float fov : {0.035f, 0.0875f, 0.125f, 0.25f})
+    {
+        for (const float breath : {0.006f, 0.030f}) // rested, and winded with a heavy one
+        {
+            float aim = 0, sum = 0;
+            for (int i = 0; i < 4000; i++)
+            {
+                const float view = aim + Off + breath * std::sin(0.0157079633f * i);
+                const float most = fov * Half * WeaponHandling::SightAimRoom(fov);
+                aim = view + std::clamp(aim - view, -most, most);
+                sum += view - Off;
+            }
+            CHECK(aim == Approx(0).margin(1e-5));
+            CHECK(sum / 4000 == Approx(0).margin(1e-4)); // (it averages out on the aim)
+        }
+    }
+    CHECK(WeaponHandling::SightAimRoom(0.35f) == 1);
+    CHECK(WeaponHandling::SightAimRoom(0) == 1);
+}
+
+TEST_CASE("a scope with a small exit pupil is dark sooner, a near eyepiece goes about more", "[weapons][scope]")
+{
+    using namespace ScopeEyepiece;
+    const Look sniper = LookOf("scope"), pso = LookOf("sight_pso-1"), acog = LookOf("att_optic_acog");
+    CHECK(ShadowBy(sniper) > ShadowBy(pso));
+    CHECK(ShadowBy(pso) == Approx(1));
+    CHECK(ShadowBy(acog) < ShadowBy(pso));
+    CHECK(MoveBy(acog) > MoveBy(pso));
+    CHECK(MoveBy(sniper) < MoveBy(pso));
+    for (const float drift : {-10.0f, 10.0f}) // some of the picture is always left
+    {
+        CHECK(std::fabs(ShadowOff(KickMost, drift, ShadowBy(sniper))) <= ShadowMost);
+    }
+    CHECK(FieldFrom > 1); // (the field's edge out of sight while the eyepiece is in the middle)
 }

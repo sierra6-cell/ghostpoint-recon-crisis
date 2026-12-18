@@ -62,3 +62,33 @@ TEST_CASE("a hold is taken up and left again in its time", "[weapons][hold]")
     share = Step(share, false, 0.035f);
     CHECK(share == Approx(0.9f));
 }
+
+TEST_CASE("prone the elbow under the stock rests on the ground, under the shoulder", "[weapons][hold]")
+{
+    // as he lies behind an M249 (from the prone animation; ahead, up, left of his eye,
+    // the ground 0.42 under it), the elbow where the animation had it for the fore-end
+    const Vector3 shoulder(-0.198f, -0.120f, 0.171f), wrist(-0.015f, -0.185f, 0.042f), was(-0.007f, -0.278f, 0.183f);
+    constexpr float Arm = 0.248f, Ground = -0.42f;
+    const auto elbow = [&](const Vector3& to, float hang)
+    {
+        Vector3 reach = to - shoulder;
+        const float half = 0.5f * reach.Size();
+        reach.Normalize();
+        Vector3 side = was - shoulder;
+        side = (side - reach * side.DotProduct(reach)).Normalized();
+        side = MagazineGripping::Wrist::Hung(side, reach, Vector3(0, 0, 1) * ProneOut, hang);
+        return shoulder + reach * half + side * std::sqrt(Arm * Arm - half * half);
+    };
+    const Vector3 before = elbow(wrist, 0), held = elbow(wrist, 1);
+    CHECK(held.Y() < before.Y() - 0.04f); // lower
+    CHECK(held.X() < before.X() - 0.06f); // and further back
+    CHECK(held.Y() > Ground + 0.04f);     // (the sleeve round it on the ground, not in it)
+    CHECK(held.Z() > shoulder.Z() - 0.02f);
+    // at the feed cover and the box it stays down too
+    for (const Vector3& to : {Vector3(0.10f, -0.06f, 0.06f), Vector3(0.18f, -0.02f, 0.04f), Vector3(0.12f, -0.26f, 0.10f)})
+    {
+        CHECK(elbow(to, 1).Y() < elbow(to, 0).Y() + 1e-4f);
+        CHECK(elbow(to, 1).Y() < shoulder.Y() - 0.06f);
+        CHECK(elbow(to, 1).Y() > Ground + 0.04f);
+    }
+}

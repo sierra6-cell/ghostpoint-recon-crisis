@@ -475,7 +475,7 @@ class EngineGL33 : public Engine
     bool BeginScopeEyepiece(float centreX, float centreY, float glass, float lensWarp = -1,
                             float edgeBlur = 0) override;
     void DrawScopeEyepiece(float centreX, float centreY, float glass, float rim,
-                           const float lit[4]) override;
+                           const float lit[4], const float field[4]) override;
     void DrawEyeShadow(float centreX, float centreY, float apart, float radiusX, float radiusY, float from,
                        float to) override;
     // (the frame shrunk to a half, then to a quarter of its size into `target`)

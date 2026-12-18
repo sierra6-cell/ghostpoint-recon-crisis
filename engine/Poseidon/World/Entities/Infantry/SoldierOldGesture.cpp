@@ -478,7 +478,7 @@ float Man::StrikeBoltCatch(float deltaT, float speed, const ReloadPace::Pace& pa
 }
 
 Matrix4 Man::EasedHand(const LeftArmRig& arm, const Matrix4Array& matrix, const WeaponType* weapon,
-                       const Matrix4& hand, float hang) const
+                       const Matrix4& hand, float hang, float out) const
 {
     using namespace MagazineGripping;
     // (the hand's own way round an optic to the handle is left to it)
@@ -495,7 +495,7 @@ Matrix4 Man::EasedHand(const LeftArmRig& arm, const Matrix4Array& matrix, const 
         Vector3 side = elbow - shoulder;
         side = side - reach * side.DotProduct(reach);
         side = side.SquareSize() < 1e-6f ? Vector3(0, 0, 0) : side.Normalized();
-        elbow = shoulder + Wrist::Hung(side, reach, LeftOut(matrix), hang);
+        elbow = shoulder + Wrist::Hung(side, reach, LeftOut(matrix) * out, hang);
     }
     return Wrist::Eased(hand, arm.wrist,
                         {shoulder, elbow, arm.shoulder.Distance(arm.elbow), arm.elbow.Distance(arm.wrist)}, most);
@@ -1034,7 +1034,11 @@ float Man::LeftArmShortFront(Matrix4Array& matrix) const
         hand = BeltReload::Between(hand, ahead, arm.wrist, changing, left * 0.05f - VUp * 0.02f);
         ShoulderAhead(arm, matrix, on.FastTransform(hand.FastTransform(arm.wrist)), changing);
     }
-    ReachLeftArm(arm, matrix, stock > 0 ? EasedHand(arm, matrix, weapon, on * hand) : on * hand, weight);
+    // (prone his elbow on the ground, under his shoulder; as the animation had it,
+    // for a hand out at the fore-end, it stuck up and out ahead of him)
+    const float hang = IsDown() ? stock : 0;
+    ReachLeftArm(arm, matrix, stock > 0 ? EasedHand(arm, matrix, weapon, on * hand, hang, WeaponHold::ProneOut) : on * hand,
+                 weight, 0, hang, WeaponHold::ProneOut);
     return onForegrip;
 }
 
@@ -1609,7 +1613,7 @@ void Man::PoseBelt(Matrix4Array& matrix, const GestureInfo& gesture) const
         const Matrix4 hand =
             on * BeltRight::RightHand(at, _beltRight, links, rest, toGun * vest, right.wrist, t);
         const Matrix4 grip = toGun * posed(on * BeltRight::OnOldBox(at, rest, right.wrist));
-        ReachLeftArm(left, matrix, hands[0], 1);
+        ReachLeftArm(left, matrix, hands[0], 1, 0, stance == 2 ? SmoothStep(0, 1, _stockHold) : 0, WeaponHold::ProneOut);
         ReachLeftArm(right, matrix, posed(hand), 1);
         _beltBox = BeltRight::BoxInHand(_beltRight, t) ? toGun * matrix[right.hand] * grip.InverseGeneral()
                                                        : Matrix4(MIdentity);
@@ -1620,11 +1624,13 @@ void Man::PoseBelt(Matrix4Array& matrix, const GestureInfo& gesture) const
     // (at the ends as he holds the gun, whatever his wrist does there)
     const float share = SmoothStep(0, 0.25f, t) * (1 - SmoothStep(BeltReload::Of(_beltOpen).rest - 0.25f,
                                                                   BeltReload::Of(_beltOpen).rest, t));
-    // (prone he lies on it: the elbow as it was)
-    const float hang = stance == 2 ? 0 : share;
-    const Matrix4 eased = EasedHand(left, matrix, weapon, hand, hang);
-    const Matrix4 grip = toGun * EasedHand(left, matrix, weapon, on * BeltReload::OnBox(at, rest, left.wrist), hang);
-    ReachLeftArm(left, matrix, BeltReload::Between(hand, eased, left.wrist, share, VZero), 1, 0, hang);
+    // (prone the elbow nearer under him, on the ground, where it was for the stock)
+    const float hang = stance == 2 ? std::max(share, SmoothStep(0, 1, _stockHold)) : share;
+    const float out = stance == 2 ? WeaponHold::ProneOut : 1;
+    const Matrix4 eased = EasedHand(left, matrix, weapon, hand, hang, out);
+    const Matrix4 grip =
+        toGun * EasedHand(left, matrix, weapon, on * BeltReload::OnBox(at, rest, left.wrist), hang, out);
+    ReachLeftArm(left, matrix, BeltReload::Between(hand, eased, left.wrist, share, VZero), 1, 0, hang, out);
     ReachLeftArm(right, matrix, on * BeltReload::RightHand(at, _beltOpen, toGun * hands[1], t), 1);
     // (the box as the hand is about it: turned with it)
     _beltBox = BeltReload::BoxInHand(_beltOpen, t) ? toGun * matrix[left.hand] * grip.InverseGeneral()
@@ -1804,7 +1810,7 @@ void Man::HangReloadElbow(Matrix4Array& matrix) const
 }
 
 void Man::ReachLeftArm(const LeftArmRig& arm, Matrix4Array& matrix, const Matrix4& hold, float weight, float sag,
-                       float hang) const
+                       float hang, float out) const
 {
     const Matrix4 held = matrix[arm.hand];
     Matrix4 hand = held;
@@ -1838,10 +1844,10 @@ void Man::ReachLeftArm(const LeftArmRig& arm, Matrix4Array& matrix, const Matrix
     }
     if (hang > 0)
     {
-        side = MagazineGripping::Wrist::Hung(side, reach, LeftOut(matrix), hang);
+        side = MagazineGripping::Wrist::Hung(side, reach, LeftOut(matrix) * out, hang);
     }
-    const float out = std::sqrt(std::max(upper * upper - along * along, 0.0f));
-    const Vector3 elbow = shoulder + reach * along + side * out;
+    const float bent = std::sqrt(std::max(upper * upper - along * along, 0.0f));
+    const Vector3 elbow = shoulder + reach * along + side * bent;
 
     matrix[arm.bicep] = Swing(matrix[arm.bicep], shoulder, shoulder, (elbowWas - shoulder).Normalized(),
                               (elbow - shoulder).Normalized());

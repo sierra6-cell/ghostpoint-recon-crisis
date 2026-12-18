@@ -386,6 +386,7 @@ public:
 	// (_scopeRadius 0: it has none)
 	mutable Vector3 _scopeEyepiece = VZero, _scopeBack = VZero;
 	mutable float _scopeRadius = 0, _scopeRing = 0, _scopeGlass = 0;
+	mutable float _scopeShadowBy = 1, _scopeMoveBy = 1; // (ScopeEyepiece::Look)
 	void FindScopeEyepiece() const;
 	mutable Vector3 _boltCatch = VZero;
 	SoundPars _boltCatchSound; // (or the handle's, racked)

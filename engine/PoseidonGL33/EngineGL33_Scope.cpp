@@ -128,6 +128,7 @@ uniform sampler2D image;
 uniform vec2 centre; // pixels
 uniform vec2 radii;  // the glass, the dark edge's outer one, pixels
 uniform vec4 lit;    // the disc the eye sees: its centre, dark from and by, pixels
+uniform vec4 field;  // the scope's field, its edge the same way
 out vec4 fragColor;
 void main()
 {
@@ -135,7 +136,8 @@ void main()
     float a = smoothstep(radii.x - 1.5, radii.x + 1.5, d);
     float rim = 1.0 - smoothstep(radii.x, radii.y, d);
     vec3 c = mix(texture(image, vUV).rgb, vec3(0.015), rim);
-    float shadow = smoothstep(lit.z, lit.w, distance(gl_FragCoord.xy, lit.xy)) * (1.0 - a);
+    float shadow = max(smoothstep(lit.z, lit.w, distance(gl_FragCoord.xy, lit.xy)),
+                       smoothstep(field.z, field.w, distance(gl_FragCoord.xy, field.xy))) * (1.0 - a);
     float whole = a + shadow;
     fragColor = vec4(c * a / max(whole, 1e-4), whole);
 }
@@ -598,12 +600,9 @@ bool EngineGL33::BeginScopeEyepiece(float centreX, float centreY, float glass, f
     glDisable(GL_CULL_FACE);
     glDisable(GL_SCISSOR_TEST);
 
-    _warpShift[0] = centreX * h - 0.5f * w;
-    _warpShift[1] = (0.5f - centreY) * h;
     _warpRelief = 0.6f;
     // (a little past the glass: the weapon's edge over it is soft)
     WarpFrame(centreX, centreY, glass * 1.012f, -1, lensWarp, edgeBlur, w, h, frame);
-    _warpShift[0] = _warpShift[1] = 0;
     _warpRelief = 0;
 
     glBindFramebuffer(GL_FRAMEBUFFER, frame);
@@ -643,7 +642,7 @@ void EngineGL33::DrawEyeShadow(float centreX, float centreY, float apart, float 
 }
 
 void EngineGL33::DrawScopeEyepiece(float centreX, float centreY, float glass, float rim,
-                                   const float lit[4])
+                                   const float lit[4], const float field[4])
 {
     if (!_glContext || !_rifleTaken)
         return;
@@ -667,6 +666,8 @@ void EngineGL33::DrawScopeEyepiece(float centreX, float centreY, float glass, fl
     glUniform2f(glGetUniformLocation(_scopeEyepieceProgram, "radii"), glass * h, rim * h);
     glUniform4f(glGetUniformLocation(_scopeEyepieceProgram, "lit"), lit[0] * h, (1.0f - lit[1]) * h, lit[2] * h,
                 lit[3] * h);
+    glUniform4f(glGetUniformLocation(_scopeEyepieceProgram, "field"), field[0] * h, (1.0f - field[1]) * h,
+                field[2] * h, field[3] * h);
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, _rifleTex[0]);
     glBindSampler(0, 0);

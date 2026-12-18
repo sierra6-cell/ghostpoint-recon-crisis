@@ -56,6 +56,11 @@ inline Stock FindStock(const Vector3* points, int n, const Vector3& back)
     return stock;
 }
 
+// Lying behind the gun with that hand under its stock, or at its feed cover and its
+// box, the left elbow rests on the ground under his shoulder: down, and only this
+// much out to the side (of Wrist::Hung's way out).
+constexpr float ProneOut = 0.5f;
+
 // The left hand on either, palm up (`like`, `wrist`: as BeltReload::Pose's).
 inline Matrix4 UnderStock(const Vector3& under, const Vector3& back, const Matrix4& like, const Vector3& wrist)
 {
