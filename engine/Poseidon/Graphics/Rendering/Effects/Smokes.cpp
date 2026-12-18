@@ -4,6 +4,7 @@
 #include <Poseidon/Core/Config/EngineConfig.hpp>
 #include <Poseidon/Graphics/Rendering/Effects/Smokes.hpp>
 #include <Poseidon/Graphics/Rendering/Effects/Downwash.hpp>
+#include <Poseidon/Graphics/Rendering/Effects/HeatHaze.hpp>
 #include <Poseidon/Graphics/Rendering/Effects/EffectTuning.hpp>
 #include <Poseidon/World/Scene/Scene.hpp>
 #include <Poseidon/World/World.hpp>
@@ -940,6 +941,19 @@ void Cloudlet::Draw(int level, ClipFlags clipFlags, const FrameBase& frame)
 {
 #if !ALPHA_SPLIT
     PoseidonAssert(level != LOD_INVISIBLE);
+    // a flame's hot air shimmering over it (HeatHaze.hpp); a muzzle's tiny
+    // flash none, a fading flame less
+    if (GLOB_SCENE && _shape == GLOB_SCENE->Preloaded(CloudletFire))
+    {
+        const float size = _size * _growSize;
+        const float alpha = _constantColor.A8() * (1.0f / 255);
+        if (size > 0.35f && alpha > 0.05f)
+        {
+            const Vector3 at = frame.Position();
+            const float pos[3] = {at.X(), at.Y(), at.Z()};
+            Poseidon::HeatHaze::AddFlame(pos, std::min(size * 0.7f, 12.0f), std::min(1.0f, 0.4f + alpha * 0.6f));
+        }
+    }
     DrawDecal(level, clipFlags, frame);
 #endif
 }
@@ -2352,6 +2366,12 @@ void Explosion::Simulate(float deltaT, SimulationImportance prec)
             _fire.SetColor(EffectTuning::BlastCoreTint);
             Cloudlet* core = _fire.Drop(pos, Speed());
             core->SetGrowUp(growUp, coreSize);
+            // the blast's hot air: a wide shimmer for a second or two (HeatHaze.hpp)
+            {
+                const float at[3] = {pos.X(), pos.Y(), pos.Z()};
+                Poseidon::HeatHaze::AddBlast(at, std::clamp(coreSize * 1.6f, 1.0f, 18.0f), 1.0f,
+                                             1.2f + 0.8f * floatMin(_exSize, 2.0f), Glob.time.toFloat());
+            }
             GBigBlast = _big;
             GLOB_WORLD->AddCloudlet(core);
             GBigBlast = false;

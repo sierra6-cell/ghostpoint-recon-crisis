@@ -15,6 +15,7 @@
 #include <Poseidon/World/Entities/Infantry/SoldierOld.hpp>
 #include <Poseidon/World/Entities/Infantry/MoveActions.hpp>
 #include <Poseidon/Graphics/Rendering/Effects/EffectTuning.hpp>
+#include <Poseidon/Graphics/Rendering/Effects/HeatHaze.hpp>
 #include <Poseidon/Input/CheatCode.hpp>
 #include <Poseidon/Graphics/Rendering/Lighting/Lights.hpp>
 #include <Poseidon/Graphics/Rendering/Frame/WorldFrameObserver.hpp>
@@ -344,6 +345,91 @@ void World::DrawWeaponLasers()
         GEngine->DrawLine3D(to - side, to + side, dot, spec, true);
     }
     GEngine->ResetLine3DWidth();
+}
+
+// The air over hot gun barrels shimmering (HeatHaze.hpp; Yev 12-18): a
+// machine gun's after a long burst, a rifle's after a few magazines, a tank's
+// gun after a few rounds; cooling as the barrel does (EntityAI::BarrelHeat).
+// Under a heat shield (WeaponType::HeatShielded) the barrel's length shimmers
+// much less; the muzzle end, in front of it, as much.
+void World::AddHotBarrels()
+{
+    if (!Poseidon::HeatHaze::Enabled() || !_scene.GetCamera())
+    {
+        return;
+    }
+    const Vector3 cam = _scene.GetCamera()->Position();
+    auto add = [](Vector3Par at, float radius, float strength, float rise)
+    {
+        if (strength > 0.01f)
+        {
+            const float pos[3] = {at.X(), at.Y(), at.Z()};
+            Poseidon::HeatHaze::AddFrame(pos, radius, strength, rise);
+        }
+    };
+    for (int i = 0; i < _vehicles.Size(); i++)
+    {
+        EntityAI* e = dyn_cast<EntityAI>(_vehicles.Get(i));
+        if (!e || e->IsDammageDestroyed())
+        {
+            continue;
+        }
+        const float heat = e->BarrelHeat();
+        if (heat < 0.1f)
+        {
+            continue;
+        }
+        const float range2 = e->Position().Distance2(cam);
+        if (Man* man = dyn_cast<Man>(e))
+        {
+            // (in a vehicle: his gun not out in the air)
+            if (range2 > Square(150.0f) || (man->Brain() && man->Brain()->GetVehicleIn()))
+            {
+                continue;
+            }
+            const int w = man->SelectedWeapon();
+            if (w < 0 || w >= man->NMagazineSlots() || !man->GetMagazineSlot(w)._weapon)
+            {
+                continue;
+            }
+            const bool shielded = man->GetMagazineSlot(w)._weapon->HeatShielded();
+            const Vector3 muzzle = man->PositionModelToWorld(man->GetWeaponPoint(w));
+            const Vector3 dir = man->GetWeaponDirection(w);
+            add(muzzle - dir * 0.05f, 0.1f, Poseidon::HeatHaze::BarrelShimmer(heat, false, true), 3.5f);
+            add(muzzle - dir * 0.3f, 0.14f, Poseidon::HeatHaze::BarrelShimmer(heat, shielded, false), 3.0f);
+            continue;
+        }
+        if (range2 > Square(500.0f))
+        {
+            continue;
+        }
+        // a vehicle's: its first gun's (a cannon's long and thick, as ThermalHotspots)
+        for (int s = 0; s < e->NMagazineSlots(); s++)
+        {
+            const WeaponModeType* mode = e->GetWeaponMode(s);
+            const AmmoType* ammo = mode ? mode->_ammo : nullptr;
+            if (!ammo || (ammo->_simulation != AmmoShotShell && ammo->_simulation != AmmoShotBullet))
+            {
+                continue;
+            }
+            const bool cannon = ammo->_simulation == AmmoShotShell;
+            const Vector3 muzzle = e->PositionModelToWorld(e->GetWeaponPoint(s));
+            const Vector3 dir = e->GetWeaponDirection(s);
+            const float strength = Poseidon::HeatHaze::BarrelShimmer(heat, false, true);
+            if (cannon)
+            {
+                for (float back : {0.4f, 1.6f, 2.8f})
+                {
+                    add(muzzle - dir * back, 0.35f, strength * (back < 1 ? 1.0f : 0.8f), 2.5f);
+                }
+            }
+            else
+            {
+                add(muzzle - dir * 0.2f, 0.15f, strength, 3.0f);
+            }
+            break;
+        }
+    }
 }
 
 // Rain on the glass the player looks through, or in his own eyes on foot
@@ -3330,6 +3416,10 @@ void World::Simulate(float deltaT, bool& enableDraw)
             if (!_showMap && IsDisplayEnabled())
             {
                 {
+                    // (this frame's hot barrels for the heat haze, before the
+                    // world is drawn: the scope's picture of it has them too)
+                    Poseidon::HeatHaze::BeginFrame(Glob.time.toFloat());
+                    AddHotBarrels();
                     CollectObjectsForDrawing(camInsideVehicle);
                 }
 

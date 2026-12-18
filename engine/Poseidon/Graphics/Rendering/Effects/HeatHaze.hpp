@@ -1,0 +1,106 @@
+#pragma once
+
+#include <algorithm>
+#include <cmath>
+#include <vector>
+
+// Heat haze (Yev 12-18): the air over fires, blasts and hot gun barrels
+// shimmering, the view behind it bent. The game says where the heat is each
+// frame; the renderer bends the finished picture over each place, before the
+// cockpit pass (EngineGL33::DrawHeatHaze).
+//  - flames (fire cloudlets, as they are drawn): AddFlame, for this draw only
+//  - hot barrels (World, once a frame): AddFrame, for the whole frame (the
+//    scope's own picture of the world too)
+//  - blasts: AddBlast, for a second or two after, fading
+// GHOSTPOINT_NO_HEAT_HAZE turns it off.
+
+namespace Poseidon::HeatHaze
+{
+struct Source
+{
+    float pos[3] = {0, 0, 0}; // world (m)
+    float radius = 0;         // how wide the hot air is (m)
+    float strength = 0;       // 0..1
+    float rise = 1;           // how far up it reaches, in radii above the source
+    float seed = 0;           // (so neighbours don't shimmer in step)
+};
+
+// Merges sources close together (within half the larger's radius: a fire's
+// many flames one wide column), then keeps the `max` that matter most from
+// `cam` (strong, big, near), most first. Pure: unit-tested.
+inline std::vector<Source> Select(std::vector<Source> in, const float cam[3], int max, float maxRange = 400.0f)
+{
+    std::vector<Source> merged;
+    merged.reserve(in.size());
+    for (const Source& s : in)
+    {
+        if (s.radius <= 0 || s.strength <= 0.005f)
+        {
+            continue;
+        }
+        const float dx = s.pos[0] - cam[0], dy = s.pos[1] - cam[1], dz = s.pos[2] - cam[2];
+        if (dx * dx + dy * dy + dz * dz > maxRange * maxRange)
+        {
+            continue;
+        }
+        bool joined = false;
+        for (Source& m : merged)
+        {
+            const float ex = s.pos[0] - m.pos[0], ey = s.pos[1] - m.pos[1], ez = s.pos[2] - m.pos[2];
+            const float reach = 0.5f * std::max(s.radius, m.radius);
+            if (ex * ex + ey * ey + ez * ez > reach * reach)
+            {
+                continue;
+            }
+            // (the bigger one's place, a little wider, the stronger's heat)
+            const float w = s.radius * s.strength / std::max(m.radius * m.strength + s.radius * s.strength, 1e-6f);
+            for (int a = 0; a < 3; a++)
+            {
+                m.pos[a] += (s.pos[a] - m.pos[a]) * w;
+            }
+            m.radius = std::max(m.radius, s.radius) + 0.15f * std::min(m.radius, s.radius);
+            m.strength = std::min(1.0f, std::max(m.strength, s.strength) + 0.1f * std::min(m.strength, s.strength));
+            m.rise = std::max(m.rise, s.rise);
+            joined = true;
+            break;
+        }
+        if (!joined)
+        {
+            merged.push_back(s);
+        }
+    }
+    auto weight = [&](const Source& s)
+    {
+        const float dx = s.pos[0] - cam[0], dy = s.pos[1] - cam[1], dz = s.pos[2] - cam[2];
+        const float d = std::sqrt(dx * dx + dy * dy + dz * dz);
+        // (how big it looks, times how hot)
+        return s.strength * s.radius / std::max(d, 0.5f);
+    };
+    std::stable_sort(merged.begin(), merged.end(), [&](const Source& a, const Source& b) { return weight(a) > weight(b); });
+    if (static_cast<int>(merged.size()) > max)
+    {
+        merged.resize(static_cast<size_t>(std::max(max, 0)));
+    }
+    return merged;
+}
+
+// How much a barrel's heat shimmers over it: 1 bare; under a heat shield the
+// hot air is held off the sight line (Yev 12-18). `heat` 0..1 (BarrelHeat).
+// The muzzle end, in front of the shield, is never covered.
+inline float BarrelShimmer(float heat, bool shielded, bool muzzleEnd)
+{
+    // (a few rounds don't show: from about a fifth hot, full well before red)
+    const float h = std::clamp((heat - 0.12f) / 0.5f, 0.0f, 1.0f);
+    return h * (shielded && !muzzleEnd ? 0.3f : 1.0f);
+}
+
+// the registry the game fills and the renderer takes from (HeatHaze.cpp)
+void AddFlame(const float pos[3], float radius, float strength);
+void AddFrame(const float pos[3], float radius, float strength, float rise);
+void AddBlast(const float pos[3], float radius, float strength, float seconds, float now);
+// a new frame: the last frame's barrels dropped, spent blasts too
+void BeginFrame(float now);
+// what to draw now (Select), the flames given since the last call dropped
+std::vector<Source> Take(const float cam[3], float now, int max);
+bool Enabled();
+} // namespace Poseidon::HeatHaze

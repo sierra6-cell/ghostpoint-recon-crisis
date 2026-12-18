@@ -490,6 +490,15 @@ class Engine : public IGraphicsEngine
         float travelFront = 0, travelSide = 0;
     };
     virtual void ApplyScreenRain(const ScreenRainFrame& /*frame*/) {}
+    /// Heat haze: the view behind hot air bent, shimmering (HeatHaze.hpp), over
+    /// the world drawn so far. Each: world position xyz, radius (m), strength
+    /// 0..1, rise (radii above it), seed.
+    struct HeatHazeSpot
+    {
+        float pos[3];
+        float radius, strength, rise, seed;
+    };
+    virtual void DrawHeatHaze(const HeatHazeSpot* /*spots*/, int /*n*/, float /*time*/) {}
     /// The cockpit pass (Scene pass 3): its glass is marked for ApplyScreenRain.
     virtual void SetCockpitPass(bool /*on*/) {}
     // after the opaque world: darken corners and contact (GL33 only)

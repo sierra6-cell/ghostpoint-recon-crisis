@@ -32,6 +32,7 @@ using Poseidon::Foundation::Time;
 #include <Poseidon/Graphics/Core/Engine.hpp>
 #include <Poseidon/Graphics/Textures/TextureBank.hpp>
 #include <Poseidon/Graphics/Rendering/Lighting/Lights.hpp>
+#include <Poseidon/Graphics/Rendering/Effects/HeatHaze.hpp>
 #include <Poseidon/World/Terrain/Landscape.hpp>
 #include <Poseidon/Graphics/Textures/TexturePreload.hpp>
 #include <Poseidon/World/Scene/Object.hpp>
@@ -450,12 +451,38 @@ void Scene::DrawRain()
     }
 }
 
+void Scene::DrawHeatHaze()
+{
+    if (!Poseidon::HeatHaze::Enabled() || !GetCamera() || !GEngine)
+    {
+        return;
+    }
+    const Vector3 at = GetCamera()->Position();
+    const float cam[3] = {at.X(), at.Y(), at.Z()};
+    const std::vector<Poseidon::HeatHaze::Source> spots = Poseidon::HeatHaze::Take(cam, Glob.time.toFloat(), 48);
+    if (spots.empty())
+    {
+        return;
+    }
+    std::vector<Engine::HeatHazeSpot> out(spots.size());
+    for (size_t i = 0; i < spots.size(); i++)
+    {
+        const Poseidon::HeatHaze::Source& s = spots[i];
+        out[i] = {{s.pos[0], s.pos[1], s.pos[2]}, s.radius, s.strength, s.rise, s.seed};
+    }
+    GEngine->FlushQueues();
+    GEngine->DrawHeatHaze(out.data(), static_cast<int>(out.size()), Glob.time.toFloat());
+}
+
 void Scene::ObjectsDrawn()
 {
     // release all references
     // (rain before the see-through pass: drawn after it, it came over the
     // inside of the cab seen from a driver's seat)
     DrawRain();
+    // the air over fires, blasts and hot barrels shimmering, before the
+    // cockpits and the player's own gun (HeatHaze.hpp)
+    DrawHeatHaze();
 
     DrawObjectsAndShadowsPass3();
 

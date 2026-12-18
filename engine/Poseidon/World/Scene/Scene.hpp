@@ -360,6 +360,7 @@ class Scene
     void RenderShadowMapDepthPass(int nDraw, bool sunShadows = true, bool rainCover = false);
     void DrawObjectsAndShadowsPass3(); // last draw cockpits
     void ObjectsDrawn();               // release all temporary information
+    void DrawHeatHaze();               // (HeatHaze.hpp: the air over fires, blasts, hot barrels)
 
     // light color and position
     void DrawFlare(ColorVal color, Vector3Par pos, bool secondary = true);
