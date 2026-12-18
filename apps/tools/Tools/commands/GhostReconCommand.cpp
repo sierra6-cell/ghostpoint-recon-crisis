@@ -5718,8 +5718,9 @@ const BoltHandlePlace BoltHandles[] = {{"ak47", {-0.004f, 0.308f, 0.086f}, {0.02
                                        // (Yev's own parts, 12-13)
                                        {"m240", {0.0122f, 0.2502f, 0.0576f}, {0.0432f, 0.2652f, 0.0749f}},
                                        {"m249", {0.0100f, 0.2400f, 0.1110f}, {0.0520f, 0.2770f, 0.1400f}},
-                                       // (at the slot painted on its right side, without a part)
+                                       // (at the slot painted on its right side: its own part stands there)
                                        {"m60", {0.0225f, 0.0850f, 0.0650f}, {0.0275f, 0.0950f, 0.0750f}},
+                                       {"pkm", {0.0085f, 0.1460f, 0.0570f}, {0.0390f, 0.1665f, 0.0665f}},
                                        {"9a91", {0.0053f, -0.2935f, -0.0007f}, {0.0122f, -0.262f, 0.0308f}},
                                        {"uzi", {-0.0208f, 0.1682f, 0.1027f}, {-0.0009f, 0.1878f, 0.1189f}},
                                        {"uzisd", {-0.0208f, 0.1682f, 0.1027f}, {-0.0009f, 0.1878f, 0.1189f}}};
@@ -27596,7 +27597,8 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
                             const std::string cls = plan.className;
                             const bool sd = n == "att_muzzle_sd" && cls.size() > 2 &&
                                             cls.compare(cls.size() - 2, 2, "SD") == 0;
-                            if (n.rfind("att_", 0) == 0 && !sd)
+                            // (nor the empty links a belt leaves as it is fired)
+                            if ((n.rfind("att_", 0) == 0 && !sd) || n.rfind("link", 0) == 0)
                             {
                                 hidden.insert(n);
                             }

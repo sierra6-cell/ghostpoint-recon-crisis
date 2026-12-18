@@ -1471,7 +1471,8 @@ bool SelectionMiddle(LODShape* shape, int level, const Animation& anim, bool cur
 }
 } // namespace
 
-void ShiftBelt(LODShape* shape, int level, const Animation* const* rounds, int count, float progress, bool over)
+void ShiftBelt(LODShape* shape, int level, const Animation* const* rounds, int count, float progress, bool over,
+               const Vector3* jump)
 {
     if (!shape || count < 2 || level < 0 || level >= shape->NLevels())
     {
@@ -1494,7 +1495,7 @@ void ShiftBelt(LODShape* shape, int level, const Animation* const* rounds, int c
     for (int i = 0; i < count; i++)
     {
         const Vector3 next = i + 1 < count ? middle[i + 1] : middle[i] + (middle[i] - middle[i - 1]);
-        const Matrix4 shift(MTranslation, (next - middle[i]) * back);
+        const Matrix4 shift(MTranslation, (next - middle[i]) * back + (jump ? jump[i] : VZero));
         if (over)
         {
             rounds[i]->TransformOver(shape, shift, level);

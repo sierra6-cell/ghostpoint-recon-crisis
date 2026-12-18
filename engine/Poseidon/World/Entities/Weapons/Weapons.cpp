@@ -1005,6 +1005,14 @@ void WeaponType::InitShape() const
                     {
                         _partKind[i] = PartMagazine;
                     }
+                    else if (sscanf(s, "link%d", &round) == 1 && round > 0 && round <= BeltReload::Links)
+                    {
+                        _partKind[i] = -round;
+                    }
+                    else if (strcmp(s, "linkportcover") == 0)
+                    {
+                        _partKind[i] = PartLinkPort;
+                    }
                     else if (sscanf(s, "round%d", &round) == 1 && round > 0)
                     {
                         _partKind[i] = PartRound + round;
@@ -1038,6 +1046,17 @@ void WeaponType::InitShape() const
                         if (_partKind[i] == next)
                         {
                             _beltRounds.Add(&_parts[i]);
+                        }
+                    }
+                }
+                _beltLinks.Clear();
+                for (int next = 1; next <= BeltReload::Links; next++)
+                {
+                    for (int i = 0; i < n; i++)
+                    {
+                        if (_partKind[i] == -next)
+                        {
+                            _beltLinks.Add(&_parts[i]);
                         }
                     }
                 }
@@ -1201,6 +1220,7 @@ void WeaponType::DeinitShape() const
         _launchCasing.Free();
     }
     _beltRounds.Clear();
+    _beltLinks.Clear();
 }
 
 namespace
@@ -1366,6 +1386,10 @@ void WeaponType::ShowParts(const PartState& state) const
                              (kind == PartModeSwitch && state.mode.GetLength() > 0 && stricmp(state.mode, _partMode[i]) != 0) ||
                              (kind == PartLaunchRound && !state.launchRound) ||
                              (kind == PartLaunchCase && !state.launchCase) ||
+                             (kind == PartLinkPort && !state.portOpen) ||
+                             (kind < 0 && (state.beltByHand ? !state.link[-kind].shown
+                                                            : -kind > state.links ||
+                                                                  -kind + state.linksFallen > _beltLinks.Size() + 0.5f)) ||
                              (kind > PartRound && state.beltByHand && kind <= PartRound + BeltReload::Most &&
                               !state.rounds[kind - PartRound].shown) ||
                              (kind > PartRound && !state.beltByHand &&
@@ -1485,12 +1509,14 @@ void WeaponType::FindFeedCover() const
     Vector3 middle = (low + high) * 0.5f;
     place.box = place.To(middle[0], middle[1], middle[2]);
     place.boxHalf = (high[2] - low[2]) / 2;
+    const float boxFront = low[0];
     if (!reachOf(PartFeedCover, low, high))
     {
         return;
     }
     // (taken by its left rear corner)
     place.cover = place.To(high[0] - 0.028f, (low[1] + high[1]) / 2 - 0.006f, low[2] + 0.011f);
+    const float coverRight = high[2];
     place.rounds = 0;
     for (int n = 1; n <= BeltReload::Most && reachOf(PartRound + n, low, high); n++)
     {
@@ -1501,6 +1527,56 @@ void WeaponType::FindFeedCover() const
     if (place.rounds < BeltReload::Least)
     {
         return;
+    }
+    // a belt from the right, its empty links out of the gun on the left
+    place.links = _beltLinks.Size();
+    place.fromRight = place.links >= 2 && (place.round[place.rounds] - place.round[1]).DotProduct(right) > 0;
+    if (place.fromRight)
+    {
+        place.boxFront = boxFront;
+        place.cover = place.To(place.cover.DotProduct(place.back), place.cover.Y(), coverRight - 0.011f);
+        const int last = place.rounds + place.links - 1;
+        for (int i = 0; i <= last; i++)
+        {
+            BeltReload::Spot& spot = place.spot[i];
+            spot.axis = -place.back;
+            if (i < place.rounds)
+            {
+                spot.at = place.round[place.rounds - i];
+                continue;
+            }
+            // (a link's: its middle, and the way it is longest)
+            Shape* shape = _model->Level(0);
+            const int at = _beltLinks[i - place.rounds]->GetSelection(0);
+            if (at < 0 || shape->NamedSel(at).Size() == 0)
+            {
+                return;
+            }
+            const NamedSelection& sel = shape->NamedSel(at);
+            Vector3 sum = VZero;
+            for (int k = 0; k < sel.Size(); k++)
+            {
+                sum += shape->OrigPos(sel[k]);
+            }
+            spot.at = sum / static_cast<float>(sel.Size());
+            spot.axis = place.spot[i - 1].axis;
+            for (int turn = 0; turn < 12; turn++)
+            {
+                Vector3 next = VZero;
+                for (int k = 0; k < sel.Size(); k++)
+                {
+                    const Vector3 v = shape->OrigPos(sel[k]) - spot.at;
+                    next += v * v.DotProduct(spot.axis);
+                }
+                spot.axis = next.SquareSize() > 0 ? next.Normalized() : spot.axis;
+            }
+        }
+        for (int i = 0; i <= last; i++)
+        {
+            BeltReload::Spot& spot = place.spot[i];
+            const Vector3 on = place.spot[std::min(i + 1, last)].at - place.spot[std::max(i - 1, 0)].at;
+            spot.out = (on - spot.axis * on.DotProduct(spot.axis)).Normalized();
+        }
     }
     if (_feedCoverAngle > 0)
     {
@@ -1541,11 +1617,12 @@ void WeaponType::MoveBelt(const PartState& state) const
     {
         const int kind = _partKind[i], round = kind - PartRound;
         const bool belt = round > 0 && round <= BeltReload::Most;
-        if (!belt && kind != PartFeedCover && kind != PartCoverSight && kind != _beltBoxKind)
+        const bool link = kind < 0 && -kind <= BeltReload::Links;
+        if (!belt && !link && kind != PartFeedCover && kind != PartCoverSight && kind != _beltBoxKind)
         {
             continue;
         }
-        const Matrix4& moved = belt ? state.rounds[round].moved : kind == _beltBoxKind ? state.boxMoved : cover;
+        const Matrix4& moved = belt ? state.rounds[round].moved : link ? state.link[-kind].moved : kind == _beltBoxKind ? state.boxMoved : cover;
         for (int level = 0; level < _model->NLevels(); level++)
         {
             if (_parts[i].GetSelection(level) >= 0)
@@ -1960,7 +2037,7 @@ void WeaponType::KickBarrel(LODShape* shape, int level, float sinceShot) const
     _barrel.Transform(shape, Matrix4(MTranslation, _barrelBack * back), level);
 }
 
-void WeaponType::ShiftBelt(LODShape* shape, int level, float sinceShot) const
+void WeaponType::ShiftBelt(LODShape* shape, int level, float sinceShot, float strength, float fallen) const
 {
     if (_beltRounds.Size() < 2)
     {
@@ -1969,7 +2046,38 @@ void WeaponType::ShiftBelt(LODShape* shape, int level, float sinceShot) const
     // (quicker than the fastest gun fires: each round in place before the next shot)
     constexpr float BeltPullTime = 0.05f;
     const float progress = sinceShot >= 0 ? sinceShot / BeltPullTime : 1.0f;
-    Poseidon::ShiftBelt(shape, level, _beltRounds.Data(), _beltRounds.Size(), progress, false);
+    using namespace BeltReload;
+    const int rounds = _beltRounds.Size();
+    const auto jump = [&](int n, int still, int last)
+    { return Vector3(0, Jump(n, still, last, sinceShot, strength), 0); };
+    if (HasFeedCover() && _beltPlace.fromRight && _beltPlace.rounds == rounds)
+    {
+        // (its empty links go with its rounds, out of the gun)
+        const float back = progress < 1 ? progress - 1 : 0;
+        const auto shift = [&](const Animation* part, int place, float slide, const Vector3& up)
+        {
+            if (part->GetSelection(level) >= 0)
+            {
+                part->Transform(shape, Moved(BeltRight::Moved(_beltPlace, place, slide), up), level);
+            }
+        };
+        for (int n = 1; n <= rounds; n++)
+        {
+            shift(_beltRounds[n - 1], BeltRight::RoundPlace(_beltPlace, n), back, jump(n, StillRounds, rounds));
+        }
+        for (int n = 1; n <= _beltPlace.links; n++)
+        {
+            shift(_beltLinks[n - 1], BeltRight::LinkPlace(_beltPlace, n), fallen > 0 ? fallen : back,
+                  jump(n, StillLinks, _beltPlace.links));
+        }
+        return;
+    }
+    Vector3 up[64];
+    for (int n = 1; n <= std::min(rounds, 64); n++)
+    {
+        up[n - 1] = jump(n, StillRounds, rounds);
+    }
+    Poseidon::ShiftBelt(shape, level, _beltRounds.Data(), rounds, progress, false, up);
 }
 
 void WeaponType::ShapeAddRef() const

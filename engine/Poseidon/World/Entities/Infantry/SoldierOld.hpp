@@ -830,6 +830,7 @@ class Man : public Person
     // a belt gun's reload by hand (BeltReload): its cover opened this time, and how
     // his hand has its box, in the weapon model's frame (LeftArmBelt)
     bool _beltOpen = false;
+    BeltRight::Kind _beltRight = BeltRight::None; // (or a belt from the right, and how)
     mutable Matrix4 _beltBox = MIdentity;
     // the move to go to as the gesture ends (binoculars: he walks until they are up)
     MoveId _switchPending = MoveIdNone;
@@ -1302,7 +1303,8 @@ class Man : public Person
     // of it, his arms and the gun, and its parts and sounds as it goes on
     const WeaponType* BeltWeapon() const;
     const Magazine* FreshMagazine() const; // (the one the reload going on puts in)
-    float BeltTime() const { return _gestureTime * BeltReload::Of(_beltOpen).rest; }
+    float BeltTime() const { return _gestureTime * BeltLength(); }
+    float BeltLength() const { return _beltRight ? BeltRight::Of(_beltRight).rest : BeltReload::Of(_beltOpen).rest; }
     void PoseBelt(Matrix4Array& matrix, const GestureInfo& gesture) const;
     void BeltParts(WeaponType::PartState& state, const WeaponType* weapon) const;
     void SimulateBelt(float deltaT);

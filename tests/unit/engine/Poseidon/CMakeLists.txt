@@ -428,6 +428,7 @@ list(APPEND POSEIDON_TEST_SOURCES
     World/Entities/Weapons/test_weapon_lowering.cpp
     World/Entities/Weapons/test_launcher_reload.cpp
     World/Entities/Weapons/test_belt_reload.cpp
+    World/Entities/Weapons/test_belt_reload_right.cpp
     World/Entities/Weapons/test_pump_action.cpp
     World/Entities/Weapons/test_bolt_action.cpp
     World/Entities/Weapons/test_weapon_handling.cpp

@@ -1,6 +1,6 @@
 #pragma once
 
-#include <Poseidon/World/Entities/Weapons/BeltReload.hpp>
+#include <Poseidon/World/Entities/Weapons/BeltReloadRight.hpp>
 #include <Poseidon/World/Entities/Weapons/PumpAction.hpp>
 #include <Poseidon/World/Entities/Weapons/DoubleMagazine.hpp>
 #include <Poseidon/World/Entities/Weapons/ScopeEyepiece.hpp>
@@ -470,9 +470,11 @@ public:
 	// the second of the pair in the well ("..._position1", "..._position2"):
 	// PartMagazineFirst and PartMagazineSecond, a PartMagazine each, the one shown
 	// as the pair was last turned (magazineFlipped)
+	// (a part less than 0: a belt's Nth empty link, "linkN", there once N rounds of it
+	// are fired; PartLinkPort the cover over their way out, "linkportcover", open)
 	// (PartFeedCover a belt gun's feed cover, "feedcover", and PartCoverSight the
 	// sights on it, "att_optic...": MoveBelt)
-	enum {PartPlain, PartFeedCover, PartCoverSight, PartBipodFolded, PartBipodOpen, PartPouch, PartAmmoBox, PartSpareMagazine, PartModeSwitch, PartMagazine, PartVenturiClosed, PartVenturiOpen, PartCasing, PartChargingForward, PartChargingRear, PartMagazineFirst, PartMagazineSecond, PartBoltHandle, PartBolt, PartLaunchBarrel, PartLaunchSight, PartLaunchRound, PartLaunchCase, PartPump, PartRound};
+	enum {PartPlain, PartFeedCover, PartCoverSight, PartBipodFolded, PartBipodOpen, PartPouch, PartAmmoBox, PartSpareMagazine, PartModeSwitch, PartMagazine, PartVenturiClosed, PartVenturiOpen, PartCasing, PartChargingForward, PartChargingRear, PartMagazineFirst, PartMagazineSecond, PartBoltHandle, PartBolt, PartLaunchBarrel, PartLaunchSight, PartLaunchRound, PartLaunchCase, PartPump, PartLinkPort, PartRound};
 	mutable AutoArray<int> _partKind;
 	// where a magazine is held (model space) and half its thickness there
 	struct MagazineHold {Vector3 spot = VZero; float half = 0.01f;};
@@ -508,6 +510,7 @@ public:
 	mutable Vector3 _barrelBack;
 	// a belt's round parts from the feed outward (round4, round5...: ShiftBelt)
 	mutable AutoArray<const Animation *> _beltRounds;
+	mutable AutoArray<const Animation *> _beltLinks; // (and its links: link1, link2...)
 	float _barrelRecoil = 0, _barrelReturn = 0.1f;
 	// how far (degrees) each shot throws the aim to one side or the other
 	// (recoilShiftSide; the rifle twisting under a heavy recoil)
@@ -584,6 +587,13 @@ public:
 		float coverAngle = 0;
 		Matrix4 boxMoved = MIdentity;
 		BeltReload::Round rounds[BeltReload::Most + 1];
+		// a belt that stays in one piece: its empty links that are out of the gun, how
+		// far they have slid from it (places: the belt fired), each as a reload has it,
+		// and the cover over their way out, open
+		int links = 0;
+		float linksFallen = 0;
+		BeltReload::Round link[BeltReload::Links + 1];
+		bool portOpen = false;
 		float pumpBack = 0; // its pump drawn back, 0 to 1 (HasPump)
 		bool magazineFlipped = false; // its double magazine the other way round (the second one in)
 	};
@@ -609,7 +619,9 @@ public:
 	void FindMagazines() const; // (both, from the model, once)
 	// its belt's rounds pulled one round towards the feed by a shot (sinceShot
 	// seconds ago; less than 0: none), over BeltPullTime (Poseidon::ShiftBelt)
-	void ShiftBelt(LODShape *shape, int level, float sinceShot) const;
+	// and its rounds and links thrown up by it, as hard as `strength` (0 to 1); an empty
+	// belt `fallen` places out of the gun
+	void ShiftBelt(LODShape *shape, int level, float sinceShot, float strength, float fallen) const;
 	// a loaded weapon's venturi and spent case as they are `progress` through
 	// its reload (0 to 1; -1: none, closed), in `level`
 	void AnimateLoad(LODShape *shape, int level, float progress) const;

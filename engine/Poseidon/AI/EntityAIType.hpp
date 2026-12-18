@@ -227,6 +227,10 @@ public:
 	// a round that does not cycle the action (subsonic, unsuppressed:
 	// MagazineType::_cyclesSuppressedOnly) was fired: no more until reloaded
 	bool _uncycled = false;
+	// the rounds it had when it was loaded (a belt's: those fired since have left their
+	// links by the gun, WeaponType::PartState::links); -1: all it holds
+	int _loadedWith = -1;
+	int Fired() const;
 
 	int _creator;
 	int _id;

@@ -20,6 +20,7 @@ constexpr int Few = 5;    // fewer rounds than this left: the cover opened
 constexpr int Tray = 5;   // the rounds that stay when it is not, 1 to this
 constexpr int Most = 13;  // rounds that show at all, at the most (the M249's; Place::rounds)
 constexpr int Least = 8;  // and at the least (the M240's)
+constexpr int Links = 18; // links of an empty belt that stays in one piece, at the most (the PKM's)
 
 constexpr float CoverAngle = 95 * 3.14159265f / 180;
 constexpr float SightDown = 0.012f; // metres a sight on the cover may go under its hinge, ahead of it
@@ -60,6 +61,13 @@ inline const Times& Of(bool open)
     return open ? Open : Quick;
 }
 
+// A place along a belt: where, the way its round or link points and the way on to the
+// next one (across it).
+struct Spot
+{
+    Vector3 at, axis, out;
+};
+
 // The gun: the way back along the bore, the cover's hinge and where it is taken,
 // the cocking handle's tip, the box's middle and half its width, its rounds.
 struct Place
@@ -69,6 +77,12 @@ struct Place
     float open = CoverAngle;  // how far the cover goes (less where its sight would meet the barrel: Opens)
     int rounds = Least;       // of its belt that show
     Vector3 round[Most + 1];  // (from 1)
+    // a belt fed from the right that stays in one piece (BeltReloadRight.hpp): its empty
+    // links, and the places from its last round to its last link
+    bool fromRight = false;
+    int links = 0;
+    float boxFront = 0; // the box's front, along `back`
+    Spot spot[Most + Links];
 
     // the rounds of a new belt drawn out of the box, 1 to this: the rest stick out of
     // it as it comes
@@ -267,11 +281,18 @@ inline Matrix4 LeftHand(const Place& at, bool open, const Matrix4& rest, const M
                                 : way(k.shut + 0.05f, k.rest, cover(0), rest, left * 0.04f);
 }
 
-// The right hand, from `rest` as it has the pistol grip: palm up, the fingers round
-// the handle from below, back and forward with it.
+// The right hand `there` (0 to 1) of the way from `rest`, as it has the pistol grip, to
+// the handle: palm up, the fingers round it from below, `back` metres behind its place.
+inline Matrix4 AtHandle(const Place& at, const Matrix4& rest, float there, float back);
+
+// Drawing the handle and pushing it forward again.
 inline Matrix4 RightHand(const Place& at, bool open, const Matrix4& rest, float t)
 {
-    const float there = open ? Smooth(0, Handle, t) * (1 - Smooth(Forward, Grip, t)) : 0;
+    return AtHandle(at, rest, open ? Smooth(0, Handle, t) * (1 - Smooth(Forward, Grip, t)) : 0, Pulled(open, t));
+}
+
+inline Matrix4 AtHandle(const Place& at, const Matrix4& rest, float there, float back)
+{
     if (there <= 0)
     {
         return rest;
@@ -284,7 +305,7 @@ inline Matrix4 RightHand(const Place& at, bool open, const Matrix4& rest, float 
         return at.back * x + up * (y * c + z * s) + right * (z * c - y * s);
     };
     const Vector3 fist = at.back * Fist - up * 0.02f;
-    const Vector3 to = fist * (1 - there) + (at.tip + right * PastTip + at.back * Pulled(open, t)) * there +
+    const Vector3 to = fist * (1 - there) + (at.tip + right * PastTip + at.back * back) * there +
                        right * (0.28f * there * (1 - there));
     Matrix4 hand = rest;
     hand.SetDirectionAside(turn(rest.DirectionAside()));
@@ -292,6 +313,20 @@ inline Matrix4 RightHand(const Place& at, bool open, const Matrix4& rest, float 
     hand.SetDirection(turn(rest.Direction()));
     hand.SetPosition(turn(rest.Position() - fist) + to);
     return hand;
+}
+
+// How far a round (or link) jumps as a shot pulls the belt on, `since` it: not at all
+// to the `still`th from the feed, the more the further out, the `last`th the most.
+constexpr float JumpMost = 0.007f, JumpTime = 0.07f;
+constexpr int StillRounds = 4, StillLinks = 2;
+inline float Jump(int n, int still, int last, float since, float strength)
+{
+    if (n <= still || since < 0 || since >= JumpTime)
+    {
+        return 0;
+    }
+    return JumpMost * strength * std::min(static_cast<float>(n - still) / std::max(last - still, 1), 1.0f) *
+           std::sin(3.14159265f * since / JumpTime);
 }
 
 // Whether a box is there to see, and whether it goes with the hand.

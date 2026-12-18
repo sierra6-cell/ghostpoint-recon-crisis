@@ -558,6 +558,12 @@ bool EntityAI::DoubleMagFlipNext(int s) const
            slot._muzzle == weapon->_muzzles[0];
 }
 
+// Rounds fired from it since it was loaded.
+int Magazine::Fired() const
+{
+    return (_loadedWith >= 0 ? _loadedWith : _type->_maxAmmo) - static_cast<int>(_ammo);
+}
+
 bool EntityAI::ReloadMagazineTimed(int s, int m, bool afterAnimation)
 {
     if (m >= NMagazines() || s >= NMagazineSlots())
@@ -614,6 +620,7 @@ bool EntityAI::ReloadMagazineTimed(int s, int m, bool afterAnimation)
     }
 
     // prepare magazine
+    magazine->_loadedWith = magazine->_ammo;
     // (faster with a crew-served weapon's assistant: CrewServed)
     magazine->_reloadMagazine = afterAnimation ? 0
                                                : muzzle->_magazineReloadTime * GetInvAbility() *
