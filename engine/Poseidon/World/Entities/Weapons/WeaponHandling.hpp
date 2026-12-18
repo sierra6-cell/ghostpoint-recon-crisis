@@ -76,6 +76,28 @@ constexpr float LauncherKg = 17;
 constexpr float CompactPart = 0.6f;
 constexpr float LauncherLeastKg = 4;
 
+// How much quicker than the rows have it every weapon turns: the rows' inertia
+// left it behind the aim for twice as long as it should be.
+constexpr float QuickerAccel = 2.5f, QuickerSpeed = 1.5f;
+
+// The middle of a weapon's weight, metres ahead of its pistol grip, and the arms'
+// and shoulder's behind it that it turns about: the further out, the harder it is
+// to turn and to stop (as the square). A foregrip gives the left hand more of a hold.
+constexpr float UsualBalance = 0.15f, TurnedAbout = 0.35f;
+constexpr float ForegripQuicker = 1.25f;
+float Quickness(float balance, bool foregrip);
+
+// What a shot's kick does with a weapon of `weight` kg: how much of it goes up (a
+// rifle's: all of it), the rest to either side at random; a foregrip keeps some
+// more of it down, none of that to the sides. `seen`, `back`: how far the weapon is
+// seen to jump and to be pushed back.
+struct Kick
+{
+    float up = 1, aside = 0, seen = 1, back = 1;
+};
+constexpr float KickLeast = 0.4f, KickMost = 1.1f, ForegripKick = 0.85f;
+Kick KickOf(float weight, bool foregrip);
+
 // What a weapon like it weighs, for one with no weight in its config.
 float TypicalWeight(const WeaponTraits& traits, HandlingClass handling);
 
@@ -114,6 +136,7 @@ struct ClassTuning
     float minGroupMoa;  // tightest group the weapon shoots, MOA (0 = none)
     float accelRampDeg; // how far from the aim the gun gets its full acceleration, degrees; closer in
                         // it has less (down to a quarter on the aim), so it eases onto it (0 = always full)
+    float quickness = 1; // what its balance makes of its acceleration (Quickness; not saved)
 };
 
 struct WeaponTuning
@@ -170,7 +193,8 @@ void RemoveOverride(const char* weapon);
 // `row` with the inertia and breathing of a weapon of `weight` kg.
 ClassTuning MotionByWeight(const ClassTuning& row, HandlingClass handling, float weight);
 // What the weapon handles with: its class's row (or its own), moved by its weight.
-ClassTuning ForWeapon(HandlingClass handling, const char* weapon, float weight);
+// `quickness`: Quickness's.
+ClassTuning ForWeapon(HandlingClass handling, const char* weapon, float weight, float quickness = 1);
 
 // Writes / reads the tuning file. Reading starts from the built-in values, so
 // a file may list only what it changes; unknown keys are ignored.
@@ -303,7 +327,7 @@ struct AimShift
     float elevation;
     float turn;
 };
-AimShift RecoilShift(float recoilFactor, float random);
+AimShift RecoilShift(float recoilFactor, float random, const Kick& kick = {});
 
 // Multiplier on recoil: the stance's factor, or the bipod's when one rests on
 // the ground or on cover.

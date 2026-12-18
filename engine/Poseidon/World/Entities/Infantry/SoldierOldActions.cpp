@@ -2191,7 +2191,8 @@ void Man::RecalcGunTransform()
 
     if (_recoil)
     {
-        _recoil->ApplyRecoil(_recoilTime, _gunTrans, _recoilFactor);
+        const WeaponHandling::Kick kick = RecoilKick();
+        _recoil->ApplyRecoil(_recoilTime, _gunTrans, _recoilFactor, kick.seen, kick.back);
         _gunTransIdent = false;
     }
 }
@@ -2311,6 +2312,25 @@ bool Man::MoveHead(float deltaT)
     return forceRecalcMatrix;
 }
 
+constexpr float JogBob = 0.012f, SprintBob = 0.045f; // rad
+float Man::StrideBob() const
+{
+    constexpr float JogSpeed = 2.5f, SprintSpeed = 5.8f; // m/s
+    const float speed = sqrtf(Speed().X() * Speed().X() + Speed().Z() * Speed().Z());
+    if (speed <= 0.5f || IsDown())
+    {
+        return 0;
+    }
+    return speed < JogSpeed ? JogBob * (speed - 0.5f) / (JogSpeed - 0.5f)
+                            : JogBob + (SprintBob - JogBob) * floatMin((speed - JogSpeed) / (SprintSpeed - JogSpeed), 1);
+}
+
+WeaponHandling::Kick Man::RecoilKick() const
+{
+    const WeaponType* weapon = GetCurrentWeaponType();
+    return weapon ? weapon->RecoilKick() : WeaponHandling::Kick();
+}
+
 void Man::MoveWeapons(float deltaT, bool forceRecalcMatrix)
 {
     float f = GetLimitGunMovement();
@@ -2364,16 +2384,7 @@ void Man::MoveWeapons(float deltaT, bool forceRecalcMatrix)
         // a lot at a sprint (up and down with each step, side to side each cycle).
         if (!IsDown())
         {
-            constexpr float JogSpeed = 2.5f, SprintSpeed = 5.8f; // m/s
-            constexpr float JogBob = 0.012f, SprintBob = 0.045f; // rad
-            const float speed = sqrtf(Speed().X() * Speed().X() + Speed().Z() * Speed().Z());
-            float bob = 0;
-            if (speed > 0.5f)
-            {
-                bob = speed < JogSpeed
-                          ? JogBob * (speed - 0.5f) / (JogSpeed - 0.5f)
-                          : JogBob + (SprintBob - JogBob) * floatMin((speed - JogSpeed) / (SprintSpeed - JogSpeed), 1);
-            }
+            const float bob = StrideBob();
             const float angle = 2 * H_PI * _stridePhase;
             gunXRotWanted += bob * sinf(2 * angle);
             gunYRotWanted += bob * 0.6f * sinf(angle);

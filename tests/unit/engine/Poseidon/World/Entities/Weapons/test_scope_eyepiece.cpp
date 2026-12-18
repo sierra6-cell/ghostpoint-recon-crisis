@@ -319,3 +319,42 @@ TEST_CASE("the thick rubber eyecups show a little more than the others", "[weapo
         CHECK(ScopeEyepiece::Ring(0.36f, cup) < 0.5f); // (all of it on the screen)
     }
 }
+
+TEST_CASE("the scope's shadow shows with an ordinary turn and at a walk, never all of it", "[weapons][scope]")
+{
+    using namespace ScopeEyepiece;
+    constexpr float Height = 0.16f, dt = 1.0f / 60; // (a 4x scope's view)
+    const auto after = [&](float rate)
+    {
+        float drift = 0;
+        for (int i = 0; i < 60; i++)
+        {
+            drift = EyeDrift(drift, rate, Height, dt);
+        }
+        return ShadowOff(0, drift);
+    };
+    // (what it must be off for some of the picture to go dark)
+    constexpr float Glass = 0.36f, Shows = Glass - ShadowFrom * Glass;
+    CHECK(std::fabs(after(0.06f)) > Shows);
+    CHECK(after(0.06f) < 0); // left behind
+    CHECK(after(-0.06f) == Approx(-after(0.06f)));
+    CHECK(std::fabs(after(0.2f)) > 2 * Shows);
+    CHECK(std::fabs(after(20)) < ShadowMost);
+    CHECK(std::fabs(after(0.002f)) < Shows); // (steady aim: none)
+    CHECK(std::fabs(ShadowOff(KickMost, EyeMost)) < ShadowMost);
+    // it settles as he holds still
+    float first = EyeFirst[1];
+    CHECK(std::fabs(ShadowOff(0, first)) > 2 * Shows);
+    for (int i = 0; i < 36; i++)
+    {
+        first = EyeDrift(first, 0, Height, dt);
+    }
+    CHECK(std::fabs(ShadowOff(0, first)) < Shows);
+    float most = 0;
+    for (int i = 0; i < 100; i++)
+    {
+        most = std::max(most, std::fabs(ShadowOff(Stride(0.5f, i / 100.0f).first, 0)));
+    }
+    CHECK(most > 0.9f * Shows);
+    CHECK(Stride(0, 0.2f).first == 0);
+}

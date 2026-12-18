@@ -745,6 +745,8 @@ class Man : public Person
     float _sprintWinded = 0;
     bool _sprintBlown = false;
     float _stridePhase = 0; // 0..1 through the gait cycle, for the weapon's bob on the move
+    float StrideBob() const; // how far it bobs now (rad)
+    float _proneRaise = 0, _stockHold = 0; // (0..1: WeaponHold)
     // Standing still the aim may twist the torso up to a limit; past it the legs
     // step round under it: the body turns to face the aim and the twist is taken
     // back as it does (KeyboardPilot sets it, SimulateAnimations runs it).
@@ -1162,6 +1164,8 @@ class Man : public Person
     WeaponHandling::Stance GetHandlingStance() const;
     float GetWinded() const { return _winded; }
     float GetTired() const { return _tired; }
+    // what his weapon makes of a shot's kick
+    WeaponHandling::Kick RecoilKick() const;
     bool IsNearCover() const { return _nearCover; }
     // Whether `weapon`'s bipod is unfolded: the one in his hands, resting (prone
     // or on cover, where it steadies the weapon).
@@ -1189,6 +1193,7 @@ class Man : public Person
     float _scopeAt[2] = {0, 0};  // (off the middle of the screen, screen heights)
     float _scopeLag[2] = {0, 0}; // (of it, what a turn leaves behind)
     float _scopeTurn[2] = {0, 0}; // (the view's turn, smoothed)
+    float _scopeEye[2] = {0, 0};  // (his eye off the scope's middle line, for its shadow)
     Vector3 _scopeSeenDir = VForward;
     Foundation::UITime _scopeSeenAt = UITIME_MIN;
     void GetFloatZone(float& minTurn, float& maxTurn) const;
@@ -1335,10 +1340,14 @@ class Man : public Person
     bool CanLowerWeapon() const;
     void SimulateLowering(float deltaT);
     void LowerArms(Matrix4Array& matrix) const;
+    // Prone, the weapon up and ahead of where the animation has it (the player's);
+    // and a machine gun's stock held from below on its bipod (WeaponHold)
+    void SimulateHold(float deltaT);
+    void RaiseProne(Matrix4Array& matrix) const;
     void BendCuffs(int level, const Matrix4Array& matrix) const;
     // (what PrepareMoveMatrices does with the moves' own matrices)
     void LayerGesture(Matrix4Array& matrix) const;
-    bool PoseLayered() const { return ActiveGesture() || _lowering > 0; }
+    bool PoseLayered() const { return ActiveGesture() || _lowering > 0 || _proneRaise > 0; }
     void ToggleWeaponLowered();
     void RaiseWeapon() { _weaponLowered = false; }
     bool WeaponLowered() const { return _weaponLowered || _lowering > WeaponLowering::Ready; }

@@ -1189,7 +1189,7 @@ void Soldier::OnRecoilStart(float recoilFactor)
 {
     // The kick wears off, but not all the way: the aim is left a little higher
     // and to one side, and the gun drifts there as the recoil fades.
-    WeaponHandling::AimShift shift = WeaponHandling::RecoilShift(recoilFactor, GRandGen.RandomValue());
+    WeaponHandling::AimShift shift = WeaponHandling::RecoilShift(recoilFactor, GRandGen.RandomValue(), RecoilKick());
     _gunXRotWanted += shift.elevation;
     _gunYRotWanted += shift.turn;
     // A heavy rifle twists as it kicks (recoilShiftSide): the aim thrown to one
@@ -1218,7 +1218,9 @@ void Soldier::OnRecoilStart(float recoilFactor)
 
 void Soldier::OnRecoilAbort()
 {
-    float rotX = _recoil->GetRecoilRotX(_recoilTime) * _recoilFactor;
+    // (as far up as it is seen now, for the next kick to go on from there: not the
+    // whole factor, which threw a machine gun up by degrees with each shot)
+    const float rotX = _recoil->GetRecoilRotX(_recoilTime, _recoilFactor, RecoilKick().seen);
     _gunXRot += rotX;
     _gunXRotWanted += rotX;
     // this does not happen very often

@@ -67,7 +67,7 @@ constexpr float Stuffed = 0.035f; // and pushes it into the box
 constexpr float Hook = 0.022f;    // the hand on the handle, behind the belt that hangs by it
 constexpr float Out = 2;          // the new belt's rounds that stick out of its box
 // how far ahead of the box the left wrist is, and how far it may be moved for it
-constexpr float Clear = 0.06f, ClearHeld = 0.045f, ForwardMost = 0.08f, BackMost = 0.05f;
+constexpr float Clear = 0.06f, ClearHeld = 0.045f, ForwardMost = 0.12f, BackMost = 0.05f;
 // how the box leaves the gun: down, back and out to the right, as far as his arm goes
 constexpr float BoxDown = 0.11f, BoxBack = 0.05f, BoxOut = 0.03f;
 

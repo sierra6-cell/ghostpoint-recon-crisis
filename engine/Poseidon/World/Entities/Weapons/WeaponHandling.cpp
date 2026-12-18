@@ -366,13 +366,36 @@ ClassTuning MotionByWeight(const ClassTuning& row, HandlingClass handling, float
     return out;
 }
 
-ClassTuning ForWeapon(HandlingClass handling, const char* weapon, float weight)
+float Quickness(float balance, bool foregrip)
 {
+    const float out = (TurnedAbout + balance) / (TurnedAbout + UsualBalance);
+    return std::clamp(1 / (out * out), 0.65f, 1.8f) * (foregrip ? ForegripQuicker : 1.0f);
+}
+
+Kick KickOf(float weight, bool foregrip)
+{
+    Kick kick;
+    const float share = std::clamp(std::sqrt(RifleKg / std::max(weight, 0.1f)), KickLeast, KickMost);
+    kick.aside = std::max(1 - share, 0.0f);
+    kick.up = share * (foregrip ? ForegripKick : 1.0f);
+    kick.seen = kick.up * std::min(share, 1.0f);
+    kick.back = std::min(share, 1.0f);
+    return kick;
+}
+
+ClassTuning ForWeapon(HandlingClass handling, const char* weapon, float weight, float quickness)
+{
+    ClassTuning row;
     if (const WeaponTuning* entry = weapon && Live.weaponCount > 0 ? FindWeapon(Live, weapon) : nullptr)
     {
-        return entry->ownMotion ? entry->params : MotionByWeight(entry->params, handling, weight);
+        row = entry->ownMotion ? entry->params : MotionByWeight(entry->params, handling, weight);
     }
-    return MotionByWeight(Get(handling), handling, weight);
+    else
+    {
+        row = MotionByWeight(Get(handling), handling, weight);
+    }
+    row.quickness = quickness;
+    return row;
 }
 
 void RemoveOverride(const char* weapon)
@@ -601,7 +624,8 @@ bool InstantFollow(HandlingClass handling)
 
 FollowLimits Follow(const ClassTuning& params)
 {
-    return {params.accel, params.maxSpeed, params.accelRampDeg * DegToRad};
+    return {params.accel * QuickerAccel * params.quickness,
+            params.maxSpeed * QuickerSpeed * std::sqrt(params.quickness), params.accelRampDeg * DegToRad};
 }
 
 FollowLimits Follow(HandlingClass handling)
@@ -790,12 +814,14 @@ float MovingRecoil(float speed)
     return 1 + (Live.recoilMoving - 1) * t;
 }
 
-AimShift RecoilShift(float recoilFactor, float random)
+AimShift RecoilShift(float recoilFactor, float random, const Kick& kick)
 {
     // bigger or smaller by up to a third, to the left or right
     float side = random * 2 - 1;
     float size = recoilFactor * (0.67f + 0.66f * std::fabs(side));
-    return {Live.recoilShiftUp * DegToRad * size, Live.recoilShiftSide * DegToRad * recoilFactor * side};
+    // (what a heavy one does not go up goes to the side)
+    const float aside = Live.recoilShiftSide + kick.aside * Live.recoilShiftUp;
+    return {Live.recoilShiftUp * DegToRad * size * kick.up, aside * DegToRad * recoilFactor * side};
 }
 } // namespace Poseidon::WeaponHandling
 

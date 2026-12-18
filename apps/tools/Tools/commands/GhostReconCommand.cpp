@@ -6046,7 +6046,7 @@ const WeaponPlan WeaponPlans[] = {
     // belt, the stock M60's report and its slower rate (M60Rate)
     {"m240.gun", "GR_M60", "M60", "M60", true, GR::SightKind::M60, nullptr, nullptr,
      // (its feed cover opens as far as the rear sight just ahead of it)
-     "\t\thandling=\"machineGun\";\n\t\tfeedCoverAngle=88;\n", 100},
+     "\t\thandling=\"machineGun\";\n\t\tfeedCoverAngle=88;\n\t\tsightRangeMax=1000;\n", 100},
     // the PKM: Desert Siege's model (which shipped without its texture: the
     // stock PK's is projected onto it, ProjectTexture) on the RPK-74's data,
     // with a 100-round belt and the 7.62x54R's muzzle velocity
@@ -20517,7 +20517,9 @@ AttachmentFamily AttachmentFamilies[] = { // (OfferDoubleMagazine adds to them)
      {{"GR_M240NV", "n"}}, // (Island Thunder's M240G with its night sight)
      {},
      false},
-    // the M249: the same on its feed cover, and an Aimpoint
+    // the M249: the same on its feed cover, and an Aimpoint; its solid stock or a
+    // light one, and the barrel's heat shield on or off, each a little lighter
+    // (the light stock's underside is 2 cm higher where the left hand holds it)
     {"GR_M249",
      "o",
      "receiver",
@@ -20525,7 +20527,12 @@ AttachmentFamily AttachmentFamilies[] = { // (OfferDoubleMagazine adds to them)
        {{"o", "Iron sights", {}, SightRange1000},
         {"c", "CCO", {"att_optic_cco"}, NoSightRange},
         {"a", "ACOG", {"att_optic_acog"}, NoSightRange},
-        {"n", "AN/PVS-4", {"att_optic_anpvs4"}, NoSightRange}}}},
+        {"n", "AN/PVS-4", {"att_optic_anpvs4"}, NoSightRange}}},
+      {"Stock",
+       {{"", "Solid stock", {"stock_solid"}},
+        {"h", "Light stock", {"stock_light"}, "\t\tunderStockRaise=0.02;\n"}}},
+      {"Barrel",
+       {{"", "Heat shield", {"barrelheatshield"}}, {"b", "No heat shield", {}}}}},
      {},
      {},
      false},
@@ -20778,7 +20785,7 @@ AttachmentFamily AttachmentFamilies[] = { // (OfferDoubleMagazine adds to them)
        {{"", "Standard", {"m60_barrel_standard"}},
         {"m", "Commando", {"m60_barrel_e3"},
          "\t\tmuzzlePos=\"usti hlavne e3\";\n\t\tmuzzleEnd=\"konec hlavne e3\";\n"
-         "\t\tforegripPoint=\"e3_foregrip\";\n\t\tforegripLean=18;\n\t\trecoilAutoCoef=1.15;\n",
+         "\t\tforegripPoint=\"e3_foregrip\";\n\t\tforegripLean=18;\n\t\tforegrip=1;\n\t\trecoilAutoCoef=1.15;\n",
          nullptr, nullptr, 1.25f}}},
       {"Underbarrel",
        {{"", "Bipod", {"bipod_left", "bipod_right", "bipod_left.open", "bipod_right.open", "e3_bipod_left_collapsed",
@@ -20973,7 +20980,9 @@ float OptionWeight(const std::string& weapon, const AttachmentOption& option)
         {"PBS-1", 0.6f},        {"PBS-4", 0.6f},         {"Foregrip", 0.2f},       {"M203", 1.6f},
         {"GP-25", 1.7f},        {"MasterKey", 2.4f},     {"PEQ-2", 0.2f},          {"IR laser", 0.15f},
         {"LTSU (IR laser)", 0.25f}, {"Flashlight", 0.25f}, {"Flashlight (red)", 0.25f}, {"Flashlight (IR)", 0.25f},
-        {"Double", 0.5f},       {"Drum", 1.2f},          {"Bipod", 0.4f},          {"Covers", 0.2f}};
+        {"Double", 0.5f},       {"Drum", 1.2f},          {"Bipod", 0.4f},          {"Covers", 0.2f},
+        // (the M249's: what it saves)
+        {"Light stock", -0.5f}, {"No heat shield", -0.2f}};
     if (std::find_if(option.parts.begin(), option.parts.end(),
                      [](const char* p) { return std::string(p) == "att_carryhandle"; }) != option.parts.end())
     {
@@ -20994,7 +21003,36 @@ float OptionWeight(const std::string& weapon, const AttachmentOption& option)
     return found != kg.end() ? found->second : 0;
 }
 
-// A combination's weight line, or none for a weapon not known.
+// How far ahead of the pistol grip the middle of their weight is (m; loaded, bare
+// as BareWeight), and an attachment's own: how hard one is to turn.
+float BareBalance(const std::string& weapon)
+{
+    static const std::map<std::string, float> ahead = {
+        {"GR_M16", 0.17f},   {"GR_M4", 0.13f},    {"GR_M4CCO", 0.13f}, {"GR_M16GL", 0.21f}, {"GR_SA80", -0.02f},
+        {"GR_AK47", 0.15f},  {"GR_AK74", 0.15f},  {"GR_AK74GL", 0.19f}, {"GR_AKS74U", 0.09f}, {"GR_RPK74", 0.20f},
+        {"GR_MP5", 0.08f},   {"GR_MP5SD", 0.11f}, {"GR_Uzi", 0.02f},   {"GR_UziSD", 0.07f}, {"GR_9A91", 0.07f},
+        {"GR_ASVal", 0.11f}, {"GR_VSS", 0.11f},   {"GR_M14", 0.18f},   {"GR_M24", 0.18f},   {"GR_SR25", 0.17f},
+        {"GR_M82", 0.24f},   {"GR_SVD", 0.19f},   {"GR_HuntingRifle", 0.17f}, {"GR_M249", 0.14f}, {"GR_M240", 0.17f},
+        {"GR_M240NV", 0.16f}, {"GR_M60", 0.20f},  {"GR_PKM", 0.18f}};
+    const auto found = ahead.find(weapon);
+    return found != ahead.end() ? found->second : 0.15f;
+}
+float OptionBalance(const AttachmentOption& option)
+{
+    static const std::map<std::string, float> ahead = {
+        {"Suppressor", 0.55f}, {"Suppressed", 0.50f}, {"PBS-1", 0.55f}, {"PBS-4", 0.40f}, {"Foregrip", 0.33f},
+        {"M203", 0.30f}, {"GP-25", 0.28f}, {"MasterKey", 0.30f}, {"PEQ-2", 0.40f}, {"IR laser", 0.35f},
+        {"LTSU (IR laser)", 0.35f}, {"Flashlight", 0.35f}, {"Flashlight (red)", 0.35f}, {"Flashlight (IR)", 0.35f},
+        {"Double", 0.13f}, {"Drum", 0.13f}, {"Bipod", 0.45f}, {"Covers", 0.25f},
+        // (the M60's: what it loses, its barrel and bipod)
+        {"Commando", 0.55f}, {"No bipod", 0.50f},
+        // (and the M249's, its stock and its barrel's heat shield)
+        {"Light stock", -0.22f}, {"No heat shield", 0.35f}};
+    const auto found = ahead.find(option.label);
+    return found != ahead.end() ? found->second : 0.07f; // (an optic)
+}
+
+// A combination's weight line and its balance's, or none for a weapon not known.
 std::string WeightLine(const std::string& weapon, const std::vector<const AttachmentOption*>& pick)
 {
     float kg = BareWeight(weapon);
@@ -21002,12 +21040,15 @@ std::string WeightLine(const std::string& weapon, const std::vector<const Attach
     {
         return "";
     }
+    float balance = BareBalance(weapon);
     for (const AttachmentOption* o : pick)
     {
-        kg += OptionWeight(weapon, *o);
+        const float more = OptionWeight(weapon, *o);
+        balance = (balance * kg + OptionBalance(*o) * more) / (kg + more);
+        kg += more;
     }
     std::ostringstream line;
-    line << "\t\tweight=" << std::round(kg * 100) / 100 << ";\n";
+    line << "\t\tweight=" << std::round(kg * 100) / 100 << ";\n\t\tbalance=" << std::round(balance * 1000) / 1000 << ";\n";
     return line.str();
 }
 
@@ -22976,7 +23017,7 @@ std::string BuildAttachmentFamilies(const fs::path& staging, const std::vector<s
                 }
                 if (chose("f"))
                 {
-                    cfg << "\t\trecoilAutoCoef=" << ForegripRecoil << ";\n";
+                    cfg << "\t\trecoilAutoCoef=" << ForegripRecoil << ";\n\t\tforegrip=1;\n";
                 }
                 if (chose("d"))
                 {
@@ -27135,6 +27176,13 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
                 if (std::string(plan.className) == "GR_M14")
                 {
                     toHand = {-0.025f, 0, 0};
+                    MoveModel(mine, toHand, true);
+                }
+                // (the PKM's and the M60's grips stand well behind their frames' middle:
+                // the right hand was round the trigger guard, ahead of them)
+                if (std::string(plan.className) == "GR_PKM" || std::string(plan.className) == "GR_M60")
+                {
+                    toHand = {0, 0.085f, 0};
                     MoveModel(mine, toHand, true);
                 }
                 if (gripAligned.count(plan.className))

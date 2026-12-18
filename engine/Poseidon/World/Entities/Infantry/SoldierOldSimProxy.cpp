@@ -760,11 +760,17 @@ void Man::FollowScope(const Matrix4& camera)
         _scopeTurn[1] = ScopeEyepiece::TurnRate(_scopeTurn[1], turned * camera.DirectionUp(), dt);
         _scopeLag[0] = ScopeEyepiece::Lag(_scopeLag[0], _scopeTurn[0], dt);
         _scopeLag[1] = ScopeEyepiece::Lag(_scopeLag[1], _scopeTurn[1], dt);
+        Poseidon::AspectSettings aspect;
+        GEngine->GetAspectSettings(aspect);
+        const float height = 2 * GWorld->GetOpticsFov() * aspect.topFOV;
+        _scopeEye[0] = ScopeEyepiece::EyeDrift(_scopeEye[0], _scopeTurn[0], height, dt);
+        _scopeEye[1] = ScopeEyepiece::EyeDrift(_scopeEye[1], _scopeTurn[1], height, dt);
     }
     else if (dt != 0)
     {
         _scopeLag[0] = _scopeLag[1] = 0;
         _scopeTurn[0] = _scopeTurn[1] = 0;
+        _scopeEye[0] = ScopeEyepiece::EyeFirst[0], _scopeEye[1] = ScopeEyepiece::EyeFirst[1];
     }
     _scopeSeenAt = Glob.uiTime;
     _scopeSeenDir = camera.Direction();
@@ -788,10 +794,13 @@ bool Man::AimScopeWeapon(const Matrix4& camera)
     FollowScope(camera);
     // (and the weapon being worked: the scope pushed off his eye with it)
     float right = _scopeLag[0] + 0.7f * _handling.At().right, up = _scopeLag[1] + 0.7f * _handling.At().up;
+    const auto stride = ScopeEyepiece::Stride(StrideBob() / 0.012f, _stridePhase);
+    right += stride.first, up += stride.second;
     if (_recoil)
     {
         Matrix4 kick = MIdentity;
-        _recoil->ApplyRecoil(_recoilTime, kick, _recoilFactor);
+        const WeaponHandling::Kick taken = RecoilKick();
+        _recoil->ApplyRecoil(_recoilTime, kick, _recoilFactor, taken.seen, taken.back);
         using ScopeEyepiece::KickMost;
         const float pitch = std::atan2(kick.Direction().Y(), kick.Direction().Z());
         up += std::clamp(1.5f * pitch + 2 * kick.Position().Y(), -KickMost, KickMost);
@@ -1540,7 +1549,7 @@ void Man::DrawBinoculars(LODShapeWithShadow* picture, PackedColor color, bool pr
     black(0.5f * w + right + Reach * across * h - 2, 0, w, h);
     black(0, 0, w, 0.5f * h + down - Reach * h + 2);
     black(0, 0.5f * h + down + Reach * h - 2, w, h);
-    GEngine->DrawEyeShadow(0.5f * aspect + x * (1 + ShadowShift), 0.5f - y * (1 + ShadowShift), Apart * across,
+    GEngine->DrawEyeShadow(0.5f * aspect + x + ShadowOff(x, _scopeEye[0]), 0.5f - y - ShadowOff(y, _scopeEye[1]), Apart * across,
                            RadiusX * across, RadiusY, ShadowFrom, ShadowTo);
 }
 
@@ -1709,8 +1718,8 @@ void Man::Draw(int level, ClipFlags clipFlags, const FrameBase& pos)
                             // has left, over the reticle too)
                             using namespace ScopeEyepiece;
                             const float glass = weapon->_scopeGlass;
-                            const float lit[4] = {0.5f * aspect + _scopeAt[0] * (1 + ShadowShift),
-                                                  0.5f - _scopeAt[1] * (1 + ShadowShift), glass * ShadowFrom,
+                            const float lit[4] = {0.5f * aspect + _scopeAt[0] + ShadowOff(_scopeAt[0], _scopeEye[0]),
+                                                  0.5f - _scopeAt[1] - ShadowOff(_scopeAt[1], _scopeEye[1]), glass * ShadowFrom,
                                                   glass * ShadowTo};
                             GEngine->DrawScopeEyepiece(0.5f * aspect + _scopeAt[0], 0.5f - _scopeAt[1], glass,
                                                        glass + Edge, lit);
@@ -2516,6 +2525,7 @@ void Man::PrepareMoveMatrices(Matrix4Array& matrix) const
         }
     }
 
+    RaiseProne(matrix);
     LayerGesture(matrix);
     LowerArms(matrix);
 }

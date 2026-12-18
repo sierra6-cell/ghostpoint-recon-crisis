@@ -35,8 +35,9 @@ class RecoilFunction: public RefCount
 	void AddItem(const RecoilItem &item);
 	void AddItem(float time, float offset, float angle);
 
-	float GetRecoilRotX( float time) const;
-	void ApplyRecoil(float time, Matrix4 &mat, float factor=1) const;
+	// (`seen`, `back`: how much of its turn up and of its push back a weapon takes)
+	float GetRecoilRotX( float time, float factor=1, float seen=1) const;
+	void ApplyRecoil(float time, Matrix4 &mat, float factor=1, float seen=1, float back=1) const;
 	bool GetTerminated( float time ) const;
 
 	void GetFFEdge(int index, float &time, float &amplitude) const;

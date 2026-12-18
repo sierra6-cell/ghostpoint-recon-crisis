@@ -58,10 +58,10 @@ const RStringB& RecoilFunction::GetName() const
     return _name;
 }
 
-float RecoilFunction::GetRecoilRotX(float time) const
+float RecoilFunction::GetRecoilRotX(float time, float factor, float seen) const
 {
     Matrix4 mat = MIdentity;
-    ApplyRecoil(time, mat);
+    ApplyRecoil(time, mat, factor, seen);
     return atan2(mat.Direction().Y(), mat.Direction().Z());
 }
 
@@ -108,7 +108,7 @@ bool RecoilFunction::GetFFRamp(int index, RecoilFFRamp& ramp) const
     return true;
 }
 
-void RecoilFunction::ApplyRecoil(float time, Matrix4& mat, float factor) const
+void RecoilFunction::ApplyRecoil(float time, Matrix4& mat, float factor, float seen, float back) const
 {
     if (_queue.Size() <= 1)
     {
@@ -137,6 +137,13 @@ void RecoilFunction::ApplyRecoil(float time, Matrix4& mat, float factor) const
     Matrix4 res;
     res.SetMultiply(prevItem._mat, 1 - pFactor);
     res.AddMultiply(nextItem._mat, pFactor);
+    if (seen != 1 || back != 1)
+    {
+        const float up = atan2(res.Direction().Y(), res.Direction().Z()) * seen;
+        const Vector3 push = res.Position() * back;
+        res.SetRotationX(-up);
+        res.SetPosition(push);
+    }
     if (factor < 1)
     {
         mat = res * mat * factor + mat * (1 - factor);
