@@ -20517,7 +20517,9 @@ AttachmentFamily AttachmentFamilies[] = { // (OfferDoubleMagazine adds to them)
      {{"GR_M240NV", "n"}}, // (Island Thunder's M240G with its night sight)
      {},
      false},
-    // the M249: the same on its feed cover, and an Aimpoint
+    // the M249: the same on its feed cover, and an Aimpoint; its solid stock or a
+    // light one, and the barrel's heat shield on or off, each a little lighter
+    // (the light stock's underside is 2 cm higher where the left hand holds it)
     {"GR_M249",
      "o",
      "receiver",
@@ -20525,7 +20527,12 @@ AttachmentFamily AttachmentFamilies[] = { // (OfferDoubleMagazine adds to them)
        {{"o", "Iron sights", {}, SightRange1000},
         {"c", "CCO", {"att_optic_cco"}, NoSightRange},
         {"a", "ACOG", {"att_optic_acog"}, NoSightRange},
-        {"n", "AN/PVS-4", {"att_optic_anpvs4"}, NoSightRange}}}},
+        {"n", "AN/PVS-4", {"att_optic_anpvs4"}, NoSightRange}}},
+      {"Stock",
+       {{"", "Solid stock", {"stock_solid"}},
+        {"h", "Light stock", {"stock_light"}, "\t\tunderStockRaise=0.02;\n"}}},
+      {"Barrel",
+       {{"", "Heat shield", {"barrelheatshield"}}, {"b", "No heat shield", {}}}}},
      {},
      {},
      false},
@@ -20973,7 +20980,9 @@ float OptionWeight(const std::string& weapon, const AttachmentOption& option)
         {"PBS-1", 0.6f},        {"PBS-4", 0.6f},         {"Foregrip", 0.2f},       {"M203", 1.6f},
         {"GP-25", 1.7f},        {"MasterKey", 2.4f},     {"PEQ-2", 0.2f},          {"IR laser", 0.15f},
         {"LTSU (IR laser)", 0.25f}, {"Flashlight", 0.25f}, {"Flashlight (red)", 0.25f}, {"Flashlight (IR)", 0.25f},
-        {"Double", 0.5f},       {"Drum", 1.2f},          {"Bipod", 0.4f},          {"Covers", 0.2f}};
+        {"Double", 0.5f},       {"Drum", 1.2f},          {"Bipod", 0.4f},          {"Covers", 0.2f},
+        // (the M249's: what it saves)
+        {"Light stock", -0.5f}, {"No heat shield", -0.2f}};
     if (std::find_if(option.parts.begin(), option.parts.end(),
                      [](const char* p) { return std::string(p) == "att_carryhandle"; }) != option.parts.end())
     {
@@ -21016,7 +21025,9 @@ float OptionBalance(const AttachmentOption& option)
         {"LTSU (IR laser)", 0.35f}, {"Flashlight", 0.35f}, {"Flashlight (red)", 0.35f}, {"Flashlight (IR)", 0.35f},
         {"Double", 0.13f}, {"Drum", 0.13f}, {"Bipod", 0.45f}, {"Covers", 0.25f},
         // (the M60's: what it loses, its barrel and bipod)
-        {"Commando", 0.55f}, {"No bipod", 0.50f}};
+        {"Commando", 0.55f}, {"No bipod", 0.50f},
+        // (and the M249's, its stock and its barrel's heat shield)
+        {"Light stock", -0.22f}, {"No heat shield", 0.35f}};
     const auto found = ahead.find(option.label);
     return found != ahead.end() ? found->second : 0.07f; // (an optic)
 }

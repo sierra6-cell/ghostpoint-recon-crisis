@@ -1459,6 +1459,12 @@ const WeaponHold::Stock& WeaponType::HeldStock() const
     if (!_stockFound && _model && _boltHandleBack.SquareSize() > 0.5f)
     {
         _stockFound = true;
+        if (_model->MemoryPointExists("understock"))
+        {
+            _stock.found = true;
+            _stock.under = _model->MemoryPoint("understock") + VUp * (WeaponHold::HandHalf + _underStockRaise);
+            return _stock;
+        }
         Shape* shape = _model->Level(0);
         shape->SaveOriginalPos();
         std::vector<Vector3> points;
@@ -2327,6 +2333,8 @@ void WeaponType::Init(const char* name)
     // (metres its middle is ahead of the pistol grip, loaded; and held by a foregrip)
     entry = cls.FindEntry("balance");
     _balance = entry ? static_cast<float>(*entry) : WeaponHandling::UsualBalance;
+    entry = cls.FindEntry("underStockRaise");
+    _underStockRaise = entry ? static_cast<float>(*entry) : 0;
     entry = cls.FindEntry("foregrip");
     _steadied = entry && static_cast<int>(*entry) != 0;
     _handheld = (_weaponType & (MaskSlotPrimary | MaskSlotHandGun)) != 0;

@@ -22,6 +22,9 @@ inline float Step(float share, bool on, float dt)
 }
 
 // Where the left hand holds the stock from below: its underside this far from its end.
+// Or where the model says, as the middle of the hand there (its point
+// "understock"): the palm this much above.
+constexpr float HandHalf = 0.02f;
 constexpr float FromEnd = 0.09f, Around = 0.05f, Narrow = 0.04f;
 struct Stock
 {

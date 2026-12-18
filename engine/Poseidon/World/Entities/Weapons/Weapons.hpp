@@ -494,6 +494,7 @@ public:
 	bool HasForegrip() const {FindMagazines(); return _hasForegrip;}
 	mutable bool _stockFound = false;
 	mutable WeaponHold::Stock _stock;
+	float _underStockRaise = 0; // (m: a stock higher than the one the model's point is for)
 	// a pump under it (PumpAction): where the hand is round it, half its thickness
 	mutable bool _hasPump = false, _pumpMoved = false;
 	mutable Vector3 _pump = VZero;
