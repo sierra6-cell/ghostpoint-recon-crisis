@@ -161,7 +161,7 @@ void main() {
     vec2 bend = (n1 * 1.3 + n2 * 0.9) * vAmp * mask;
     bend.x *= uTarget.y / uTarget.x; // (screen heights to the picture's own)
     // (blended in by the same mask: sheets that overlap keep each other's bend)
-    vec3 c = uBlur > 0.0 ? soft(uv + bend, 1.0 + 2.5 * uBlur * mask) : texture(scene, uv + bend).rgb;
+    vec3 c = uBlur > 0.0 ? soft(uv + bend, 1.0 + 4.5 * uBlur * mask) : texture(scene, uv + bend).rgb;
     fragColor = vec4(c, smoothstep(0.0, 0.35, mask));
 }
 )";

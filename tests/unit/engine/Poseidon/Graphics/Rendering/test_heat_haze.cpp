@@ -126,3 +126,25 @@ TEST_CASE("Heat haze: a shockwave swells fast then slows, and stays its own sphe
     const auto out = Select({fire, shock}, cam, 8);
     CHECK(out.size() == 2);
 }
+
+TEST_CASE("Heat haze: a far shockwave is kept when hot air that far is not, and goes first", "[graphics][heathaze]")
+{
+    Source fire;
+    fire.radius = 3;
+    fire.strength = 1;
+    fire.pos[2] = 1500;
+    Source shock = fire;
+    shock.shock = 0.3f;
+    shock.radius = 20;
+    const float cam[3] = {0, 0, 0};
+    auto out = Select({fire, shock}, cam, 8);
+    REQUIRE(out.size() == 1);
+    CHECK(out[0].shock >= 0);
+    Source nearFire;
+    nearFire.radius = 3;
+    nearFire.strength = 1;
+    nearFire.pos[2] = 10;
+    out = Select({nearFire, shock}, cam, 1);
+    REQUIRE(out.size() == 1);
+    CHECK(out[0].shock >= 0);
+}

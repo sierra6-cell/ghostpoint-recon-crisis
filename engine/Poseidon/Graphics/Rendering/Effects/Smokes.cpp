@@ -319,6 +319,11 @@ bool SmokeSource::Simulate(Vector3Par pos, Vector3Par speed, float deltaT, Simul
                 // only a little jitter, Yev 12-19; fed as often far off too,
                 // or its flames stop overlapping and it flickers out)
                 _nextTime = std::min(_nextTime, _interval * 1.2f);
+                // (one batch a step, each flame living past the step, so a
+                // wreck simulated only now and then keeps burning instead of
+                // its batch going out all at once: the popping, Yev 12-19)
+                const float keepDuration = GetDuration();
+                CloudletSource::SetTimes(std::max(keepDuration, deltaT * 1.6f), GetAnimPeriod());
                 if (_spotOffsets.empty())
                 {
                     for (int k = 0; k < _fixedSpots; k++)
@@ -342,7 +347,9 @@ bool SmokeSource::Simulate(Vector3Par pos, Vector3Par speed, float deltaT, Simul
                     flame->SetSpeed(lick + windSpeed * 0.2f);
                     GLOB_WORLD->AddCloudlet(flame);
                 }
-                continue;
+                CloudletSource::SetTimes(keepDuration, GetAnimPeriod());
+                _nextTime = std::max(_nextTime, _interval * 0.5f);
+                break;
             }
             Vector3 speed((GRandGen.RandomValue() * (1 + _sourceSize) - (0.5 + size05)) * _spread * _across + _speed[0],
                           (GRandGen.RandomValue() - 0.5) * _spread + _speed[1],
@@ -460,7 +467,7 @@ SmokeSourceVehicle::SmokeSourceVehicle(LODShapeWithShadow* shape, float density,
     _embers.SetClimbRate(0.0f, 0.0f, 0.0f); // (standing where they burn, not drifting up)
     // (in one to three places that stay put, not flaring up anywhere over the
     // wreck and going out again, Yev 12-19)
-    _embers.SetFixedSpots(1 + (GRandGen.RandomValue() < 0.65f ? 1 : 0) + (GRandGen.RandomValue() < 0.35f ? 1 : 0));
+    _embers.SetFixedSpots(2 + (GRandGen.RandomValue() < 0.5f ? 1 : 0)); // (several fires on the wreck, Yev 12-19)
 }
 
 void SmokeSourceVehicle::Sound(bool inside, float deltaT) {}
@@ -615,6 +622,14 @@ void SmokeSourceVehicle::SimulateExplosion()
             {
                 GLOB_LAND->ExplosionDammage(_owner, nullptr, GetObject(), Position(), VUp, &type);
             }
+        }
+        else if (GetObject())
+        {
+            // (a wreck with little in it to blow up: a smaller shockwave all
+            // the same, so every vehicle that blows has one, Yev 12-19)
+            const Vector3 at = Position() + VUp * 1.0f;
+            const float p[3] = {at.X(), at.Y(), at.Z()};
+            Poseidon::HeatHaze::AddShock(p, 12.0f, 0.7f, Glob.time.toFloat(), 0.8f);
         }
     }
 }
@@ -2466,6 +2481,12 @@ void Explosion::Simulate(float deltaT, SimulationImportance prec)
             _fire.SetFades(growUp, fadeIn, fadeOut);
             _fire.SetTemperatures(EffectTuning::FireInitT, EffectTuning::FireDeltaT);
             _fire.SetColor(tint);
+        }
+        else if (_big)
+        {
+            // (far off: no fire or smoke, but its shockwave still seen, Yev 12-19)
+            const float at[3] = {pos.X(), pos.Y(), pos.Z()};
+            Poseidon::HeatHaze::AddShock(at, 18.0f + 14.0f * floatMin(_exSize, 1.5f), 0.85f, Glob.time.toFloat());
         }
     }
 

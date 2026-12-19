@@ -39,6 +39,7 @@ inline float ShockRadius(float maxRadius, float age)
 // Merges sources close together (within half the larger's radius: a fire's
 // many flames one wide column), then keeps the `max` that matter most from
 // `cam` (strong, big, near), most first. Pure: unit-tested.
+constexpr float kShockRange = 2500.0f;
 inline std::vector<Source> Select(std::vector<Source> in, const float cam[3], int max, float maxRange = 400.0f)
 {
     std::vector<Source> merged;
@@ -50,7 +51,10 @@ inline std::vector<Source> Select(std::vector<Source> in, const float cam[3], in
             continue;
         }
         const float dx = s.pos[0] - cam[0], dy = s.pos[1] - cam[1], dz = s.pos[2] - cam[2];
-        if (dx * dx + dy * dy + dz * dz > maxRange * maxRange)
+        // (a shockwave seen from much farther: artillery bursts are rarely
+        // within the hot air's range, Yev 12-19)
+        const float range = s.shock >= 0 ? std::max(maxRange, kShockRange) : maxRange;
+        if (dx * dx + dy * dy + dz * dz > range * range)
         {
             continue;
         }
@@ -90,7 +94,8 @@ inline std::vector<Source> Select(std::vector<Source> in, const float cam[3], in
         const float dx = s.pos[0] - cam[0], dy = s.pos[1] - cam[1], dz = s.pos[2] - cam[2];
         const float d = std::sqrt(dx * dx + dy * dy + dz * dz);
         // (how big it looks, times how hot)
-        return s.strength * s.radius / std::max(d, 0.5f);
+        // (a shockwave first: one, big and brief, never crowded out)
+        return s.strength * s.radius / std::max(d, 0.5f) + (s.shock >= 0 ? 1000.0f : 0.0f);
     };
     std::stable_sort(merged.begin(), merged.end(), [&](const Source& a, const Source& b) { return weight(a) > weight(b); });
     if (static_cast<int>(merged.size()) > max)
