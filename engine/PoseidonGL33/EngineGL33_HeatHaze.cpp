@@ -49,7 +49,16 @@ void main() {
         vFreq = 1.0;
         vAmp = uShape.x * clamp(rScreen * 0.02, 0.0, 0.005);
         if (dist < r * 1.05 + 0.3) {
-            gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+            // the eye inside it: the front just gone past, the whole view
+            // softened a moment, fading as the front runs on
+            float passing = 1.0 - smoothstep(0.0, 8.0, r - dist);
+            if (passing < 0.01) {
+                gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+                return;
+            }
+            vLocal = vec2(0.0);
+            vFreq = passing;
+            gl_Position = vec4(float(gl_VertexID & 1) * 2.0 - 1.0, (gl_VertexID & 2) != 0 ? 1.0 : -1.0, -1.0, 1.0);
             return;
         }
         vec3 side = cross(vec3(0.0, 1.0, 0.0), e);
@@ -116,7 +125,7 @@ void main() {
         // all fading as it spreads
         float age = uShock;
         float d = length(vLocal);
-        float fade = (1.0 - age) * (1.0 - age);
+        float fade = pow(1.0 - age, 1.3) * vFreq; // (vFreq: the eye inside it, the front just past)
         float w = 0.05 + 0.1 * age;
         float ring = exp(-((d - 1.0) * (d - 1.0)) / (w * w));
         float inside = 1.0 - smoothstep(0.7, 1.0, d);
@@ -128,7 +137,8 @@ void main() {
         bend.x *= uTarget.y / uTarget.x;
         float b = inside * fade;
         vec3 c = b > 0.02 ? soft(uv - bend, 1.0 + 2.5 * b) : texture(scene, uv - bend).rgb;
-        float halo = ring * fade * 0.12 * uShape.x;
+        // (Yev 12-19: soft and whitish, seen well at first, fading as it spreads)
+        float halo = (ring * 0.22 + inside * 0.025) * fade * uShape.x;
         c = mix(c, vec3(0.93, 0.95, 0.98), halo);
         fragColor = vec4(c, clamp(mask * 1.6, 0.0, 1.0));
         return;
