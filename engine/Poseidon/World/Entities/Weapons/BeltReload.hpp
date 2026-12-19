@@ -317,17 +317,37 @@ inline Matrix4 AtHandle(const Place& at, const Matrix4& rest, float there, float
 }
 
 // How far a round (or link) jumps as a shot pulls the belt on, `since` it: not at all
-// to the `still`th from the feed, the more the further out, the `last`th the most.
-constexpr float JumpMost = 0.007f, JumpTime = 0.07f;
+// to the `still`th from the feed, the more the further out, the `last`th the most. The
+// jump travels down the belt, WaveStep seconds later at each further from the feed.
+constexpr float JumpMost = 0.015f, JumpTime = 0.07f, WaveStep = 0.008f;
 constexpr int StillRounds = 4, StillLinks = 2;
 inline float Jump(int n, int still, int last, float since, float strength)
 {
+    since -= WaveStep * n;
     if (n <= still || since < 0 || since >= JumpTime)
     {
         return 0;
     }
     return JumpMost * strength * std::min(static_cast<float>(n - still) / std::max(last - still, 1), 1.0f) *
            std::sin(3.14159265f * since / JumpTime);
+}
+
+// The last shots, the latest first: how long since each (less than 0: none), and how
+// hard it threw the belt. The waves of several are still going down a long one.
+struct Shots
+{
+    static constexpr int Count = 4;
+    float since[Count] = {-1, -1, -1, -1};
+    float strength[Count] = {};
+};
+inline float Jump(int n, int still, int last, const Shots& shots)
+{
+    float most = 0;
+    for (int i = 0; i < Shots::Count; i++)
+    {
+        most = std::max(most, Jump(n, still, last, shots.since[i], shots.strength[i]));
+    }
+    return most;
 }
 
 // Whether a box is there to see, and whether it goes with the hand.

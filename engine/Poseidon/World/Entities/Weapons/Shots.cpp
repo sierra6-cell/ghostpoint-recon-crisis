@@ -894,6 +894,7 @@ struct HitBox
     int index;
     Vector3 min, max;
     bool engine;
+    bool rotor = false; // (a helicopter's main or tail one)
 };
 const std::vector<HitBox>& HitBoxes(const EntityAI* vehicle)
 {
@@ -923,7 +924,8 @@ const std::vector<HitBox>& HitBoxes(const EntityAI* vehicle)
         {
             continue;
         }
-        HitBox box{i, hitpoints->Pos(sel[0]), hitpoints->Pos(sel[0]), strstr(n, "motor") || strstr(n, "engine")};
+        HitBox box{i, hitpoints->Pos(sel[0]), hitpoints->Pos(sel[0]), strstr(n, "motor") || strstr(n, "engine"),
+                   strstr(n, "vrtule") != nullptr};
         for (int p = 1; p < sel.Size(); p++)
         {
             const Vector3 at = hitpoints->Pos(sel[p]);
@@ -982,6 +984,7 @@ bool TraceInside(Transport* vehicle, Vector3Par entry, Vector3Par dir, float dep
         Person* man;  // a crewman,
         int hitPoint; // or a part
         bool engine;
+        bool rotor;
     };
     AUTO_STATIC_ARRAY(Struck, struck, 32);
     auto add = [&](const Struck& s)
@@ -1005,7 +1008,7 @@ bool TraceInside(Transport* vehicle, Vector3Par entry, Vector3Par dir, float dep
         const float along = rel * dir;
         if (along >= 0 && along <= depth && (rel - dir * along).SquareSize() <= Square(EffectTuning::CrewHitRadius))
         {
-            add({along, p, -1, false});
+            add({along, p, -1, false, false});
         }
     };
     for (Person* p : {vehicle->Driver(), vehicle->Gunner(), vehicle->Commander()})
@@ -1024,7 +1027,7 @@ bool TraceInside(Transport* vehicle, Vector3Par entry, Vector3Par dir, float dep
         const float along = EnterBox(from, modelDir, box.min, box.max, depth);
         if (along >= 0)
         {
-            add({along, nullptr, box.index, box.engine});
+            add({along, nullptr, box.index, box.engine, box.rotor});
         }
     }
     const HitPointList& hitPoints = vehicle->GetType()->GetHitPoints();
@@ -1038,7 +1041,9 @@ bool TraceInside(Transport* vehicle, Vector3Par entry, Vector3Par dir, float dep
         else
         {
             const HitPoint& point = *hitPoints[s.hitPoint];
-            vehicle->ChangeHit(s.hitPoint, vehicle->GetHitCont(point) + hit * point.GetInvArmor());
+            // (a rotor: a hole through a blade)
+            const float most = s.rotor ? EffectTuning::HeliRotorPerRound : FLT_MAX;
+            vehicle->ChangeHit(s.hitPoint, vehicle->GetHitCont(point) + std::min(hit * point.GetInvArmor(), most));
             if (s.engine)
             {
                 return true;
@@ -1243,8 +1248,9 @@ float ShotShell::DamageFactor() const
     const float share = std::clamp(_speed.Size() / _muzzleSpeed, 0.0f, 1.0f);
     // (a slow, heavy round whose hit falls off faster than its speed, the
     // VSS's 9x39: the hit times share^hitFalloff; Yev 11-30)
+    // (or as its magazine says, a sniper rifle's match rounds: bulletHitFalloff)
     const ParamEntry* falloff = Type()->GetParamEntry().FindEntry("hitFalloff");
-    const float power = falloff ? static_cast<float>(*falloff) : 1.0f;
+    const float power = _hitFalloff >= 0 ? _hitFalloff : falloff ? static_cast<float>(*falloff) : 1.0f;
     return std::clamp(power == 1.0f ? share : std::pow(share, power), EffectTuning::MinBulletDamage, 1.0f);
 }
 

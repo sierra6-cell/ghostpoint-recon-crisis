@@ -711,8 +711,14 @@ void Man::PoseWeapon(const WeaponType* weapon, LODShapeWithShadow* pshape, int p
         {
             // (not thrown up the same by every shot)
             const WeaponType::PartState belt = PartStateOf(weapon);
-            const float turn = std::max(belt.ammo, 0) * 0.618f;
-            weapon->ShiftBelt(pshape, pLevel, sinceShot, 0.6f + 0.4f * (turn - std::floor(turn)), belt.linksFallen);
+            BeltReload::Shots shots;
+            for (int i = 0; i < BeltReload::Shots::Count && sinceShot >= 0; i++)
+            {
+                const float turn = (std::max(belt.ammo, 0) + i) * 0.618f;
+                shots.since[i] = Glob.uiTime - _lastBulletTimes[i];
+                shots.strength[i] = 0.6f + 0.4f * (turn - std::floor(turn));
+            }
+            weapon->ShiftBelt(pshape, pLevel, sinceShot, shots, belt.linksFallen);
         }
     }
 }
@@ -2121,6 +2127,7 @@ void Man::Animate(int level)
 
         AnimationRT::ApplyMatrices(type->GetWeights(), _shape, level, matrix);
         BendCuffs(level, matrix);
+        FlutterClothes(level, matrix);
     }
 
     BasicAnimation(level);

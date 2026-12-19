@@ -1328,9 +1328,32 @@ void WriteLitReticle(const fs::path& staging, const std::string& file, const Pos
     std::cout << "  sight " << file << ": its lit reticle, " << lit << " pixels" << std::endl;
 }
 
-std::string WriteSight(const fs::path& staging, GR::SightKind kind, float zoom, const std::string& file,
-                       bool opaqueSurround = false)
+// The user's picture for sight `file` in <mod>\sights: <file>.png, whatever spaces its
+// name has in it; a path that does not exist without one.
+fs::path EditedSight(const std::string& file)
 {
+    fs::path edited = GSightFolder / (file + ".png");
+    std::error_code ec;
+    if (GSightFolder.empty() || fs::exists(edited))
+    {
+        return edited;
+    }
+    for (const auto& entry : fs::directory_iterator(GSightFolder, ec))
+    {
+        std::string name = Lower(entry.path().filename().string());
+        name.erase(std::remove(name.begin(), name.end(), ' '), name.end());
+        if (name == Lower(file) + ".png")
+        {
+            return entry.path();
+        }
+    }
+    return edited;
+}
+
+std::string WriteSight(const fs::path& staging, GR::SightKind kind, float zoom, const std::string& file,
+                       bool opaqueSurround = false, const std::string& users = "")
+{
+    // (`users`: the user's picture by a name other than `file`, too long for a model's texture)
     // sights over the whole screen 2048 pixels, about the screen's own (crisp at
     // 1080p and up); scopes, drawn in the engine's picture-in-picture, 1024
     const int size = zoom <= Poseidon::WeaponHandling::ScopeZoomMax ? 1024 : 2048;
@@ -1339,7 +1362,7 @@ std::string WriteSight(const fs::path& staging, GR::SightKind kind, float zoom, 
     {
         fs::create_directories(GSightFolder / "default" / "drawn");
         img.Save((GSightFolder / "default" / "drawn" / (file + ".png")).string());
-        fs::path edited = GSightFolder / (file + ".png");
+        fs::path edited = EditedSight(users.empty() ? file : users);
         // (or named the other way round: sight_<weapon>.png for <weapon>_sight,
         // Yev's sight_m14.png 12-11)
         if (const std::string tail = "_sight"; !fs::exists(edited) && file.size() > tail.size() &&
@@ -6645,8 +6668,10 @@ const WeaponPool WeaponPools[] = {
     {"West", "Sniper",
      R"("GR_M24","GR_M14","GR_SR25","GR_M82","GR_M16","GR_M4_c")",
      GR_WEST_PISTOLS, ""},
-    // (the Black Ops: the suppressed MP5 first, any of its combinations theirs)
-    {"West", "BlackOps", R"("GR_MP5_s","GR_Uzi","GR_M4","GR_M4_c","GR_M16","GR_SR25")", GR_WEST_PISTOLS,
+    // (the Black Ops: the suppressed MP5 first, any of its combinations theirs; and
+    // all their side's weapons, the machine guns and sniper rifles too)
+    {"West", "BlackOps", R"("GR_MP5_s","GR_Uzi","GR_M4","GR_M4_c","GR_M16","GR_SR25","GR_M16_igl","GR_SA80","GR_MP5","GR_MP5SD",)"
+     R"("GR_M249","GR_M240","GR_M240NV","GR_M60","GR_M24","GR_M14","GR_M82")", GR_WEST_PISTOLS,
      GR_WEST_LAUNCHERS},
     {"East", "Rifleman", R"("GR_AK74","GR_AK47","GR_AKS74U","GR_AK74_ig","GR_9A91")",
      GR_EAST_PISTOLS, ""},
@@ -6656,9 +6681,11 @@ const WeaponPool WeaponPools[] = {
      GR_EAST_PISTOLS, GR_EAST_LAUNCHERS},
     {"East", "Sniper", R"("GR_SVD","GR_VSS","GR_AK74")", GR_EAST_PISTOLS, ""},
     // (the AKM theirs as the AKMS, its folding stock: GR_AK47_ix; every
-    // attachment theirs, AttachmentOption::forWho; the AS Val theirs alone, the VSS the snipers')
+    // attachment theirs, AttachmentOption::forWho; the AS Val theirs alone; and all their side's
+    // weapons, as the Black Ops)
     {"East", "Spetsnaz",
-     R"("GR_AKS74U","GR_AK47_ix","GR_AK74","GR_9A91","GR_ASVal")",
+     R"("GR_AKS74U","GR_AK47_ix","GR_AK74","GR_9A91","GR_ASVal","GR_AK47","GR_AK74_ig",)"
+     R"("GR_PKM","GR_RPK74","GR_SVD","GR_VSS")",
      GR_EAST_PISTOLS, GR_EAST_LAUNCHERS},
     {"Resistance", "Rifleman", R"("GR_AK47","GR_AK74","GR_AKS74U","GR_M16","GR_Uzi")",
      GR_RES_PISTOLS, ""},
@@ -6700,6 +6727,9 @@ struct Calibre
     float airFriction;
     std::vector<const char*> magazines;
     float penetration = 0;
+    // how its damage falls as it slows, (v/v0)^this (ShotShell::DamageFactor): a
+    // sniper rifle's heavier match bullet keeps most of it (1: in step with its speed)
+    float hitFalloff = 1;
 };
 const std::vector<Calibre> Calibres = {
     // 5.56x45 M855: 948 m/s, 543 m/s at 500 m
@@ -6709,13 +6739,14 @@ const std::vector<Calibre> Calibres = {
     // 7.62x39 M43: 715 m/s, 340 m/s
     {-0.00149f, {"GR_AK47", "AK47", "AK47CZ"}, 6.0f},
     // 7.62x51 M80 ball: 853 m/s, 540 m/s
-    {-0.00091f, {"GR_M240", "GR_M240NV", "GR_M60", "GR_M14", "M60"}, 9.0f},
+    {-0.00091f, {"GR_M240", "GR_M240NV", "GR_M60", "M60"}, 9.0f},
+    {-0.00091f, {"GR_M14"}, 9.0f, 0.5f},
     // 7.62x51 M118 match (the sniper rifles): 790 m/s, 560 m/s
-    {-0.00069f, {"GR_M24", "GR_SR25", "M21"}, 9.0f},
+    {-0.00069f, {"GR_M24", "GR_SR25", "M21"}, 9.0f, 0.35f},
     // 7.62x54R LPS: 830 m/s, 530 m/s
     {-0.00090f, {"GR_PKM", "PK"}, 9.0f},
     // 7.62x54R 7N1 sniper (SVD): 823 m/s, 555 m/s
-    {-0.00078f, {"GR_SVD", "SVDDragunov"}, 9.0f},
+    {-0.00078f, {"GR_SVD", "SVDDragunov"}, 9.0f, 0.35f},
     // 9x39 SP-5 (the VSS's ball, a heavy steel-cored bullet): 290 m/s, 245 m/s
     // at 300 m
     {-0.00056f, {"GR_VSS"}, 4.5f},
@@ -6723,7 +6754,7 @@ const std::vector<Calibre> Calibres = {
     // flight, a hardened core (8 mm of steel at 100 m)
     {-0.00056f, {"GR_ASVal", "GR_9A91"}, 8.5f},
     // 12.7x99 M33: 890 m/s, 690 m/s
-    {-0.00051f, {"GR_M82"}, 20.0f},
+    {-0.00051f, {"GR_M82"}, 20.0f, 0.35f},
     // 9x19: 400 m/s, 335 m/s at 100 m
     {-0.00170f, {"GR_MP5", "GR_MP5SD", "GR_M92FS", "GR_M92FSSD", "HK", "CZ75", "GR_CZ75", "GR_Glock17", "GR_Glock17SD", "GR_Uzi", "GR_UziSD"}},
     // 9x18, .380, .45 ACP, 7.62x25: slower, blunter pistol rounds
@@ -6745,6 +6776,10 @@ std::string BulletDragLine(const std::string& magazine)
                 if (c.penetration > 0)
                 {
                     o << "\t\tbulletPenetration=" << c.penetration << ";\n";
+                }
+                if (c.hitFalloff != 1)
+                {
+                    o << "\t\tbulletHitFalloff=" << c.hitFalloff << ";\n";
                 }
                 return o.str();
             }
@@ -7060,7 +7095,7 @@ struct ScopeSpec
 
 const ScopeSpec WeaponScopes[] = {
     // Leupold Mark 4 M3A, fixed 10x (M24 SWS); a heavy recoil twists it a little
-    {"GR_M24", 10, nullptr, "\t\trecoilShiftSide=0.4;\n"},
+    {"GR_M24", 10, nullptr, "\t\trecoilShiftSide=0.4;\n\t\trecoilShiftSideBipod=0.5;\n"},
     {"GR_SVD", 4, nullptr, nullptr},  // PSO-1, 4x
     // SUSAT, 4x; no bipod and a plain rifle's handling despite the scope
     {"GR_SA80", 4, nullptr, "\t\thandling=\"rifle\";\n\t\tbipod=0;\n"},
@@ -7069,7 +7104,7 @@ const ScopeSpec WeaponScopes[] = {
     {"GR_M82", 10, nullptr,
      "\t\tbarrelRecoil=0.0254;\n\t\tbarrelReturn=0.1;\n\t\trecoilShiftSide=0.8;\n\t\tammo=\"GR_Bullet50\";\n"
      "\t\theavySway=1;\n"},
-    {"GR_SR25", 10, nullptr, nullptr},  // Leupold Mark 4 10x
+    {"GR_SR25", 10, nullptr, "\t\trecoilShiftSideBipod=0.4;\n"}, // Leupold Mark 4 10x
     {"GR_VSS", 4, "optika_snpiere", nullptr}, // PSO-1-1, 4x (the SVD's picture)
 };
 
@@ -19387,7 +19422,8 @@ void WriteViewIcon(const OrthoView& view, const fs::path& file)
 // side only one tube shows, from above how many it holds, Yev 12-11); the
 // `hidden` selections are left out (the launcher's open venturi and rounds).
 void WriteModelIcon(const std::vector<MLODW::WriterLod>& lods, const fs::path& cwaDir, const fs::path& staging,
-                    const std::string& className, int axis = 1, const std::set<std::string>& hidden = {})
+                    const std::string& className, int axis = 1, const std::set<std::string>& hidden = {},
+                    bool turned = false)
 {
     const MLODW::WriterLod* visual = FirstVisualLod(lods);
     if (GIconFolder.empty() || !visual)
@@ -19417,6 +19453,13 @@ void WriteModelIcon(const std::vector<MLODW::WriterLod>& lods, const fs::path& c
         {
             const float x = p.x;
             p.x = p.z, p.z = -x;
+        }
+    }
+    if (turned) // (half round, as seen from above)
+    {
+        for (auto& p : lod.points)
+        {
+            p.x = -p.x, p.z = -p.z;
         }
     }
     static std::unique_ptr<StockTextures> stock;
@@ -20480,7 +20523,7 @@ AttachmentFamily AttachmentFamilies[] = { // (OfferDoubleMagazine adds to them)
       {"Underbarrel",
        {{"", "None", {}, "\t\tbipod=0;\n"},
         {"b", "Bipod", {"bipodbase", "bipodleft", "bipodright", "bipodleftopen", "bipodrightopen"},
-         "\t\tbipod=1;\n\t\thandheldSwayCoef=1.15;\n\t\thandheldRecoilCoef=1.1;\n"}}},
+         "\t\tbipod=1;\n\t\thandheldSwayCoef=1.15;\n\t\thandheldRecoilCoef=1.1;\n\t\trecoilShiftSideBipod=0.4;\n"}}},
       Covers},
      {},
      {{"scopecover", "scope"}}},
@@ -20530,7 +20573,15 @@ AttachmentFamily AttachmentFamilies[] = { // (OfferDoubleMagazine adds to them)
         {"n", "AN/PVS-4", {"att_optic_anpvs4"}, NoSightRange}}},
       {"Stock",
        {{"", "Solid stock", {"stock_solid"}},
-        {"h", "Light stock", {"stock_light"}, "\t\tunderStockRaise=0.02;\n"}}},
+        {"h",
+         "Light stock",
+         {"stock_light"},
+         // (lighter behind the gun and not as firm on the shoulder: it kicks a
+         // little to the sides, and spreads a little wider)
+         "\t\tunderStockRaise=0.02;\n\t\trecoilShiftSide=0.14;\n\t\trecoilShiftSideBipod=0.08;\n",
+         nullptr,
+         nullptr,
+         1.25f}}},
       {"Barrel",
        {{"", "Heat shield", {"barrelheatshield"}}, {"b", "No heat shield", {}}}}},
      {},
@@ -22882,7 +22933,22 @@ std::string BuildAttachmentFamilies(const fs::path& staging, const std::vector<s
             }
             else if (code == "c")
             {
-                unmagnified("\\gr\\w\\m4cco_sight");
+                // (the MP5, the M249 and the M14 have a front sight of their own behind it)
+                static const std::set<std::string> otherPost = {"GR_MP5", "GR_M249", "GR_M14"};
+                constexpr const char* Other = "mp5m249m14_cco_sight";
+                if (otherPost.count(weapon) && !GSightFolder.empty() && fs::exists(EditedSight(Other)))
+                {
+                    static std::string picture; // (once)
+                    if (picture.empty())
+                    {
+                        picture = WriteSight(staging, GR::SightKind::Aimpoint, std::stof(zoom), "cco_post_sight", false, Other);
+                    }
+                    unmagnified(picture);
+                }
+                else
+                {
+                    unmagnified("\\gr\\w\\m4cco_sight");
+                }
             }
             else if (code == "a" || code == "n")
             {
@@ -26125,7 +26191,10 @@ std::map<std::string, std::string> BuildM2Parts(const fs::path& cwaDir, const fs
             .write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
         models[part.weapon] = std::string("\\gr\\w\\") + part.file;
         // (the Carl Gustav's rounds case from above: its rounds side by side)
-        WriteModelIcon(lods, cwaDir, staging, part.weapon, std::string(part.weapon) == "GR_CarlGustavRounds" ? 2 : 1);
+        // (and the M2's barrel bag, flat and edge on from the side, its handle up)
+        const bool bag = std::string(part.weapon) == "GR_M2Ammo";
+        WriteModelIcon(lods, cwaDir, staging, part.weapon, bag || std::string(part.weapon) == "GR_CarlGustavRounds" ? 2 : 1,
+                       {}, bag);
         std::cout << "  " << part.weapon << ": " << blend.filename().string() << " (" << mesh.tris.size()
                   << " triangles, " << (mhi.z - mlo.z) << " m long)" << std::endl;
     }
@@ -27286,14 +27355,45 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
                             Poseidon::PAAEncoder::WritePAA((staging / (holedName + ".paa")).string(), img,
                                                            Poseidon::PixelFormat::DXT5);
                         }
-                        std::vector<uint8_t> px = img.data();
-                        for (size_t i = 3; i < px.size(); i += 4)
+                        const auto writeSolid = [&](const Poseidon::Image& from, const std::string& name)
                         {
-                            px[i] = 255;
+                            std::vector<uint8_t> px = from.data();
+                            for (size_t i = 3; i < px.size(); i += 4)
+                            {
+                                px[i] = 255;
+                            }
+                            Poseidon::PAAEncoder::WritePAA((staging / (name + ".paa")).string(),
+                                                           Poseidon::Image::FromRGBA(from.width(), from.height(), px),
+                                                           Poseidon::PixelFormat::DXT1);
+                        };
+                        writeSolid(img, stemName);
+                        // (a sheet with a winter repaint, <mod>\gr\<sheet>_winter.paa, the
+                        // M24's and its cover's: under this texture's names too, which the
+                        // engine looks for it by)
+                        std::string sheet = lower;
+                        if (const size_t tail = sheet.find("_upscaled"); tail != std::string::npos)
+                        {
+                            sheet.resize(tail);
                         }
-                        Poseidon::PAAEncoder::WritePAA((staging / (stemName + ".paa")).string(),
-                                                       Poseidon::Image::FromRGBA(img.width(), img.height(), px),
-                                                       Poseidon::PixelFormat::DXT1);
+                        if (const fs::path winter = GModelFolder.parent_path() / "gr" / (sheet + "_winter.paa");
+                            fs::exists(winter))
+                        {
+                            const Poseidon::DecodedImage snow = Poseidon::DecodePAAFile(winter.string());
+                            if (snow.valid())
+                            {
+                                const auto white = Poseidon::Image::FromRGBA(snow.width, snow.height, snow.rgba);
+                                writeSolid(white, stemName + "_winter");
+                                if (const auto own = holes.find(static_cast<int>(mine.textures.size()) - 1);
+                                    own != holes.end() && own->second.second == n)
+                                {
+                                    const std::string holed = fs::path(own->second.first.substr(3)).stem().string();
+                                    Poseidon::PAAEncoder::WritePAA((staging / (holed + "_winter.paa")).string(), white,
+                                                                   Poseidon::PixelFormat::DXT5);
+                                }
+                                std::cout << "  " << blend.filename().string() << ": " << stemName
+                                          << " in winter too" << std::endl;
+                            }
+                        }
                     }
                     if (engine.size() > 31)
                     {
@@ -32254,6 +32354,13 @@ void SetupMod(CLI::App& gr)
                             {
                                 plan->seatShift.x += plan->seatShift.x >= 0 ? 0.35f : -0.35f;
                                 plan->seatShift.z += 0.25f;
+                            }
+                            // (both howitzers': still in the breech; a metre further back and
+                            // half a metre up)
+                            if (eg.plan == &GM198 || eg.plan == &GD30)
+                            {
+                                plan->seatShift.z += 1.0f;
+                                plan->seatShift.y += 0.5f;
                             }
                             if (eg.plan == &GNsv && plan->hasPivot)
                             {

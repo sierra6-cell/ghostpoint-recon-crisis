@@ -142,6 +142,7 @@ protected:
 	// bulletPenetration): a soldier takes 1, a vehicle its armour / 30; and
 	// what it has just gone through (not hit again on its way out)
 	float _penetration = 0;
+	float _hitFalloff = -1; // (its magazine's bulletHitFalloff: DamageFactor; less than 0: none)
 	OLink<Object> _passed;
 	// whether it goes through what it is striking now (WillPierce, before its
 	// damage: its sparks and the smoke off the metal by it)
@@ -170,6 +171,7 @@ protected:
 public:
 	ShotShell( EntityAI *parent, const AmmoType *type );
 	void SetPenetration(float penetration) {_penetration = penetration;}
+	void SetHitFalloff(float falloff) {_hitFalloff = falloff;}
 	// (what it can still go through, mm of steel, as it is slowed: 0 none set)
 	float Penetration() const {return _penetration * EnergyFactor();}
 	bool Piercing() const {return _piercing;}

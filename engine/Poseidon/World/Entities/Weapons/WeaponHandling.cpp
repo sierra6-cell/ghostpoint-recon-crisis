@@ -699,6 +699,14 @@ void StepFollow(float& pos, float& speed, float target, float targetSpeed, const
     }
 }
 
+// Down on a knee, his elbow on the other one: steadier again than the tuning's own share
+// for the stance (the player's tuning file may have that one)
+constexpr float KneelingSteady = 0.65f; // (no steadier than lying down)
+static float StanceSteady(Stance stance)
+{
+    return stance == Stance::Kneeling ? KneelingSteady : 1.0f;
+}
+
 float SwayFactor(const ClassTuning& params, Stance stance, bool bipod, bool cover)
 {
     stance = Rested(stance, cover);
@@ -706,7 +714,7 @@ float SwayFactor(const ClassTuning& params, Stance stance, bool bipod, bool cove
     {
         return 0;
     }
-    return params.sway * Live.swayStance[StanceIndex(stance)];
+    return params.sway * Live.swayStance[StanceIndex(stance)] * StanceSteady(stance);
 }
 
 float HeavyStandingFactor()
@@ -731,7 +739,7 @@ SwayOffset BreathingSway(const ClassTuning& params, Stance stance, bool bipod, b
     float breathless = std::sqrt(std::clamp(winded, 0.0f, 1.0f));
     float amplitude =
         Live.breathAmplitude * (params.breathRested + (params.breathWinded - params.breathRested) * breathless);
-    amplitude *= Live.breathStance[StanceIndex(stance)];
+    amplitude *= Live.breathStance[StanceIndex(stance)] * StanceSteady(stance);
     float angle = 2 * Pi * phase;
     // A slow figure of eight: up and down with each breath, side to side twice.
     return {amplitude * std::sin(angle), amplitude * Live.breathTurnRatio * std::sin(2 * angle)};

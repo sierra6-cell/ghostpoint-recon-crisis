@@ -2373,6 +2373,10 @@ bool EntityAI::FireMGun(int weapon, Vector3Par offset, Vector3Par direction, Tar
         {
             bullet->SetPenetration(*penetration);
         }
+        if (const ParamEntry* falloff = aInfo->_parClass->FindEntry("bulletHitFalloff"))
+        {
+            bullet->SetHitFalloff(*falloff);
+        }
     }
     if (ShotBullet* bullet = dyn_cast<ShotBullet>(shell))
     {

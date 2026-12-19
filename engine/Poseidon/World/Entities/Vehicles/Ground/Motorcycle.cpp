@@ -581,8 +581,8 @@ void Motorcycle::SimulateOneIter(float deltaT, SimulationImportance prec)
     }
 
     if (
-        // tank is going to explode
-        GetHit(Type()->_fuelHit) >= 0.9 || GetHit(Type()->_engineHit) >= 0.9)
+        // it is going to explode (not for its engine: that stops it, TankOrCar::Simulate)
+        GetHit(Type()->_fuelHit) >= 0.9)
     {
         if (IsLocal() && _explosionTime > Glob.time + 60)
         {

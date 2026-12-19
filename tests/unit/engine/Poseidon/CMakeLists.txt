@@ -420,6 +420,7 @@ list(APPEND POSEIDON_TEST_SOURCES
     World/Entities/Weapons/test_weapon_displayname_lang_switch.cpp
     World/Entities/Weapons/test_double_magazine.cpp
     World/Entities/Infantry/test_leg_wounds.cpp
+    World/Entities/Infantry/test_cloth_flutter.cpp
     World/Entities/Weapons/test_magazine_grip.cpp
     World/Entities/Weapons/test_burst_fire.cpp
     World/Entities/Weapons/test_reload_pace.cpp

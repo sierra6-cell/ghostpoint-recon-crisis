@@ -1259,7 +1259,19 @@ void AnimationRT::SmoothHeldFrames()
         {
             return false;
         }
-        return x.Size() == 0 || std::memcmp(x.Data(), y.Data(), sizeof(Matrix4) * x.Size()) == 0;
+        // (but for rounding: the kneel to prone's held frames differ in the last digits)
+        for (int b = 0; b < x.Size(); b++)
+        {
+            const Matrix4 &p = x[b], &q = y[b];
+            if ((p.Position() - q.Position()).SquareSize() > 1e-8f ||
+                (p.DirectionAside() - q.DirectionAside()).SquareSize() > 1e-8f ||
+                (p.DirectionUp() - q.DirectionUp()).SquareSize() > 1e-8f ||
+                (p.Direction() - q.Direction()).SquareSize() > 1e-8f)
+            {
+                return false;
+            }
+        }
+        return true;
     };
     int smoothed = 0;
     for (int i = 0; i < n;)

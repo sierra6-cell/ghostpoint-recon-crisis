@@ -146,6 +146,10 @@ class TankOrCar: public Transport
 
 	void SimulateExhaust( float deltaT, SimulationImportance prec );
 
+	// its engine shot to pieces: it stops, and does not start again till repaired
+	bool EngineWrecked() const { return GetHit(Type()->_engineHit) >= 0.9f; }
+	void EngineOn() override;
+
 	float GetSteerAheadSimul() const override;
 	float GetSteerAheadPlan() const override;
 

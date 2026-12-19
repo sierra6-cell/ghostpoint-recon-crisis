@@ -1303,13 +1303,29 @@ float AircraftHitScale(RString ammo)
     return hit <= HeliRifleHit ? HeliRifleScale : hit <= HeliMediumHit ? HeliMediumScale : HeliHeavyScale;
 }
 
+// a bullet that does not burst
+static bool SolidRound(RString ammo)
+{
+    const ParamEntry* cls = ammo.GetLength() > 0 ? (Pars >> "CfgAmmo").FindEntry(ammo) : nullptr;
+    const ParamEntry* sim = cls ? cls->FindEntry("simulation") : nullptr;
+    const ParamEntry* explosive = cls ? cls->FindEntry("explosive") : nullptr;
+    return sim && !stricmp(RStringB(*sim), "shotBullet") && !(explosive && static_cast<int>(*explosive) != 0);
+}
+
 void Helicopter::DoDammage(EntityAI* owner, Vector3Par pos, float val, float valRange, RString ammo)
 {
     using namespace EffectTuning;
     const bool aa = !stricmp(ammo, "AA") || !stricmp(ammo, "9K32");
     const float scale = aa ? HeliAAStructural : AircraftHitScale(ammo);
     const float before = GetTotalDammage();
+    const bool solid = SolidRound(ammo);
+    const int tailRotor = Type()->_rotorVHit.GetIndex();
+    const float tailRotorBefore = tailRotor >= 0 ? GetHitCont(Type()->_rotorVHit) : 0;
     base::DoDammage(owner, pos, val * scale, valRange, ammo);
+    if (solid && tailRotor >= 0 && GetHitCont(Type()->_rotorVHit) > tailRotorBefore + HeliRotorPerRound)
+    {
+        ChangeHit(tailRotor, tailRotorBefore + HeliRotorPerRound);
+    }
     // a part struck hard enough breaking away while it still flies: a pod, a
     // pylon, a skid, a blade, its tail (and its tail rotor with it, the
     // aircraft spinning); Yev 11-22
@@ -1329,10 +1345,10 @@ void Helicopter::DoDammage(EntityAI* owner, Vector3Par pos, float val, float val
             {
                 continue;
             }
-            _pieceHurt[i] += val * scale;
             // (the tail a good deal more than a pod or a blade: not off to a few
             // 12.7 mm rounds; Yev 11-24)
             const bool tail = strstr(static_cast<const char*>(r.selection), "tail") != nullptr;
+            _pieceHurt[i] += solid && tail ? std::min(val * scale, HeliTailPerRound) : val * scale;
             if (_pieceHurt[i] >= (tail ? HeliTailOffDamage : HeliPieceOffDamage) && ShedPart(i))
             {
                 if (strstr(static_cast<const char*>(r.selection), "tail") && Type()->_rotorVHit.GetIndex() >= 0)

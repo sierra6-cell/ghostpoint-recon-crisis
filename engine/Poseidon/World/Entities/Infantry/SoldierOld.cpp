@@ -725,6 +725,7 @@ Man::Man(VehicleType* name, bool fullCreate)
     _mGunFireFrames = 0;
     _mGunFireTime = UITIME_MIN;
     _lastBulletTime = UITIME_MIN;
+    std::fill(std::begin(_lastBulletTimes), std::end(_lastBulletTimes), UITIME_MIN);
     _mGunFirePhase = 0;
 
     _head.SetMimicMode("neutral");

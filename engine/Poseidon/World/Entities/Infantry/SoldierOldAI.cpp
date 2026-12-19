@@ -1192,17 +1192,16 @@ void Soldier::OnRecoilStart(float recoilFactor)
     _gunXRotWanted += shift.elevation;
     _gunYRotWanted += shift.turn;
     // A heavy rifle twists as it kicks (recoilShiftSide): the aim thrown to one
-    // side or the other, half as far off a resting bipod. The player's aim is
+    // side or the other, less off a resting bipod (recoilShiftSideBipod). The player's aim is
     // his cursor, moved with it.
     const WeaponType* weapon = GetCurrentWeaponType();
-    if (weapon && weapon->_recoilShiftSide > 0)
+    const float most = !weapon                ? 0
+                       : BipodOpen(weapon) ? weapon->_recoilShiftSideBipod
+                                           : weapon->_recoilShiftSide;
+    if (most > 0)
     {
         const float side = GRandGen.RandomValue() * 2 - 1;
-        float angle = weapon->_recoilShiftSide * H_PI / 180 * (side < 0 ? -1 : 1) * (0.4f + 0.6f * fabs(side));
-        if (BipodOpen(weapon))
-        {
-            angle *= 0.5f;
-        }
+        float angle = most * H_PI / 180 * (side < 0 ? -1 : 1) * (0.4f + 0.6f * fabs(side));
         if (QIsManual() && GWorld->UI() && this == GWorld->PlayerOn())
         {
             AbstractUI* ui = GWorld->UI();
@@ -1288,6 +1287,12 @@ void Soldier::FireWeaponEffects(int weapon, const Magazine* magazine, EntityAI* 
         case AmmoShotBullet:
         {
             _mGunFireWeapon = slot._weapon;
+            if (_lastBulletWeapon != slot._weapon)
+            {
+                std::fill(std::begin(_lastBulletTimes), std::end(_lastBulletTimes), UITIME_MIN);
+            }
+            std::copy_backward(std::begin(_lastBulletTimes), std::end(_lastBulletTimes) - 1, std::end(_lastBulletTimes));
+            _lastBulletTimes[0] = Glob.uiTime;
             _lastBulletWeapon = slot._weapon;
             _lastBulletTime = Glob.uiTime;
             if (weapon == _currentWeapon && BoltWeapon())

@@ -1073,7 +1073,21 @@ void Tank::SimulateOptimized(float deltaT, SimulationImportance prec)
 
 void Tank::PlaceOnSurface(Matrix4& trans)
 {
+    // (a mortar is set up level, its legs and base plate dug in or let out, however
+    // the ground slopes)
+    const Vector3 ahead(trans.Direction().X(), 0, trans.Direction().Z());
+    const bool level = Type()->_highAngle && ahead.SquareSize() > 1e-6f;
+    Matrix3 upright;
+    if (level)
+    {
+        upright.SetUpAndDirection(VUp, ahead);
+        trans.SetOrientation(upright);
+    }
     base::PlaceOnSurface(trans);
+    if (level)
+    {
+        trans.SetOrientation(upright);
+    }
 
     Vector3 pos = trans.Position();
 
@@ -1108,6 +1122,17 @@ void Tank::PlaceOnSurface(Matrix4& trans)
         nPos[1] += normalizedOffset;
 
         pos[1] += nPos[1] - oPos[1];
+        if (level)
+        {
+            // (neither end in the air: down to the lower one, by no more than its feet)
+            float lowest = 0;
+            for (const float z : {lcLevel->Min().Z(), lcLevel->Max().Z()})
+            {
+                const Vector3 end = trans.FastTransform(Vector3(comDown.X(), comDown.Y(), z));
+                lowest = std::min(lowest, GLandscape->RoadSurfaceYAboveWater(end) + normalizedOffset - nPos[1]);
+            }
+            pos[1] += std::max(lowest, -0.12f);
+        }
     }
     trans.SetPosition(pos);
 }
@@ -1288,10 +1313,9 @@ void Tank::Simulate(float deltaT, SimulationImportance prec)
         _rpmWanted = 0;
     }
 
-    // tank is going to explode (one with its own components, the T-72's: not
-    // for its engine alone, wrecked and maybe burning on the deck, the tank
-    // stopped but not lost; its ammunition or fuel inside decide that)
-    if ((Type()->_components.empty() && GetHit(Type()->_engineHit) >= 0.9f) || GetHit(Type()->_hullHit) >= 0.9f)
+    // tank is going to explode (not for its engine alone, wrecked and maybe
+    // burning on the deck, the tank stopped but not lost: TankOrCar::Simulate)
+    if (GetHit(Type()->_hullHit) >= 0.9f)
     {
         if (IsLocal() && _explosionTime > Glob.time + 60)
         {

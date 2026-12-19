@@ -36,7 +36,8 @@ inline Kind KindOf(int left)
 
 // `cover` on the cover, `opened` it open; `take` on the first round, `cleared` the
 // rest out of the gun, `stowed` and all of it in the box; then as BeltReload's, and
-// the handle: on it, drawn, back, pushed, forward, the hand home.
+// the handle: on it, drawn, back, pushed, forward, the hand home on the grip (`rest`);
+// and only then the left one back to its own place (`done`).
 struct Times
 {
     float cover, opened;
@@ -44,14 +45,15 @@ struct Times
     float box, off, gone, out, under, in;
     float belt, laid;
     float top, shut;
-    float handle, draw, drawn, push, forward, rest;
+    float handle, draw, drawn, push, forward, rest, done;
 };
 
 constexpr Times From(float take, float cleared, float stowed, float box)
 {
     return {0.50f,       1.05f,       take,        cleared,     stowed,      box,         box + 0.30f,
             box + 0.75f, box + 0.95f, box + 1.45f, box + 1.70f, box + 2.10f, box + 2.75f, box + 3.20f,
-            box + 3.55f, box + 4.00f, box + 4.08f, box + 4.36f, box + 4.44f, box + 4.68f, box + 5.20f};
+            box + 3.55f, box + 4.00f, box + 4.08f, box + 4.36f, box + 4.44f, box + 4.68f, box + 5.20f,
+            box + 5.68f};
 }
 constexpr Times Steps[] = {From(0, 0, 0, 1.55f), From(0, 0, 0, 1.55f), From(1.45f, 1.90f, 1.90f, 2.40f),
                            From(1.45f, 2.25f, 2.90f, 3.20f)};
@@ -141,7 +143,7 @@ inline float Pulled(Kind kind, float t)
 
 inline float Held(Kind kind, float t)
 {
-    return Smooth(0, 0.45f, t) * (1 - Smooth(Of(kind).rest - 0.5f, Of(kind).rest, t));
+    return Smooth(0, 0.45f, t) * (1 - Smooth(Of(kind).rest, Of(kind).done, t));
 }
 
 // Places the old belt has slid on (the new one, once it is there, short of its own).
