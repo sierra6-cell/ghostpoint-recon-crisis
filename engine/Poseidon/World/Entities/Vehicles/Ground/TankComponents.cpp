@@ -869,7 +869,7 @@ void Tank::SimulateComponents(float deltaT)
     }
     if (_wreckFireLeft > 0 && (_cookOffLeft < 0 || _cookOffAge > _cookOffStart[2] + 2))
     {
-        _wreckFireLeft -= deltaT;
+        _wreckFireLeft = floatMax(_wreckFireLeft - deltaT, 0.0f); // (0: burnt out; -1: not lit yet)
         const float strength = floatMin(1.0f, _wreckFireLeft / 40.0f); // (dying down over its last 40 s)
         const TankType* type = Type();
         for (_wreckFireNext -= deltaT; _wreckFireNext <= 0; _wreckFireNext += 0.18f + 0.3f * (1 - strength))
