@@ -1976,8 +1976,31 @@ bool Missile::HazeAllowed()
     return _hazeAllowed > 0;
 }
 
+// the motor's hot exhaust shimmering, the view through it soft, and the gas
+// it leaves behind for a moment (HeatHaze.hpp)
+void Missile::AddExhaustHaze(Vector3Par backPos, float deltaT)
+{
+    const float now = Glob.time.toFloat();
+    const float at[3] = {backPos.X(), backPos.Y(), backPos.Z()};
+    Poseidon::HeatHaze::AddBlast(at, 0.45f, 0.9f, 0.12f, now, 1.0f, 1.2f);
+    _hazeTravel += Speed().Size() * deltaT;
+    if (_hazeTravel >= 2.5f)
+    {
+        _hazeTravel = 0;
+        Poseidon::HeatHaze::AddBlast(at, 0.7f, 0.55f, 0.7f, now, 0.6f, 1.2f);
+    }
+}
+
 void Missile::Simulate(float deltaT, SimulationImportance prec)
 {
+    // (a soldier's rocket whose motor burns out as it leaves the tube, the LAW's,
+    // the RPG's, the Carl Gustav's: no thrust phase here, so its few moments of
+    // hot gas from launch)
+    _hazeAge += deltaT;
+    if (Type()->thrustTime <= 0 && _hazeAge < 0.35f && HazeAllowed() && _parent && dyn_cast<Man>(_parent.GetLink()))
+    {
+        AddExhaustHaze(PositionModelToWorld(Vector3(0, 0, -0.5)), deltaT);
+    }
     if (std::getenv("GPDBG_MISSILEPATH"))
     {
         static int frame = 0;
@@ -2086,17 +2109,7 @@ void Missile::Simulate(float deltaT, SimulationImportance prec)
             }
             if (HazeAllowed())
             {
-                // the motor's hot exhaust shimmering, the view through it soft,
-                // and the gas it leaves behind for a moment (HeatHaze.hpp)
-                const float now = Glob.time.toFloat();
-                const float at[3] = {backPos.X(), backPos.Y(), backPos.Z()};
-                Poseidon::HeatHaze::AddBlast(at, 0.45f, 0.9f, 0.12f, now, 1.0f, 1.2f);
-                _hazeTravel += Speed().Size() * deltaT;
-                if (_hazeTravel >= 2.5f)
-                {
-                    _hazeTravel = 0;
-                    Poseidon::HeatHaze::AddBlast(at, 0.7f, 0.55f, 0.7f, now, 0.6f, 1.2f);
-                }
+                AddExhaustHaze(backPos, deltaT);
             }
             if (_jets.empty())
             {

@@ -777,7 +777,8 @@ void EntityAI::WarmBarrel(const WeaponType* weapon, const AmmoType* ammo, int ro
     {
         if (dyn_cast<const Man>(this))
         {
-            barrel = magazineSize >= 75 ? BT::Barrel::MachineGun : BT::Barrel::Rifle;
+            // (belt and drum guns, and the RPK's 45: a heavy barrel)
+            barrel = magazineSize >= 45 ? BT::Barrel::MachineGun : BT::Barrel::Rifle;
         }
         else
         {

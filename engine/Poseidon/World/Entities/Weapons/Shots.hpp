@@ -297,8 +297,9 @@ private:
 	// (heat haze over its motor and the trail behind it: a soldier's rocket or
 	// an ATGM only, not a helicopter's salvo of rockets, Yev 12-19)
 	int _hazeAllowed = -1;
-	float _hazeTravel = 0;
+	float _hazeTravel = 0, _hazeAge = 0;
 	bool HazeAllowed();
+	void AddExhaustHaze(Vector3Par at, float deltaT);
 	public:
 	Object* Target() const {return _target;}
 	// (its guidance gone: the launcher's lock let go, the Su-25's; on unguided)

@@ -186,7 +186,10 @@ out vec3 vLocalTint; // what local lights tint (the material; 0 = not lit by the
 
 void main() {
     vec4 worldPos    = worldArr[gl_InstanceID] * vec4(pos, 1.0);
-    vec3 worldNormal = normalize(mat3(worldArr[gl_InstanceID]) * normal);
+    // (a model with no normal on some faces, zero (the ZSU's muzzle flash): up,
+    // not normalize(0)'s NaN, which drew them black)
+    vec3 worldNormal = mat3(worldArr[gl_InstanceID]) * normal;
+    worldNormal = dot(worldNormal, worldNormal) > 1e-12 ? normalize(worldNormal) : vec3(0.0, 1.0, 0.0);
     // the near sea's grid (round the camera, flat in pos.xz): at sea level,
     // raised and lowered by the simulated waves, calmer in the shallows and
     // flat by its edge, where the stock sea takes over
