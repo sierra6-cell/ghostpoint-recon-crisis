@@ -43,6 +43,16 @@ inline Push Slap(float since)
     return {0.020f * hit, -0.008f * hit, 0.014f * hit};
 }
 
+// A fire selector turned, `since` seconds ago (below 0: not): as a bolt catch
+// struck, but by a finger.
+inline Push Click(float since)
+{
+    using MagazineGripping::BoltCatch::Smooth;
+    constexpr float Pressed = 0.05f, Over = 0.15f;
+    const float hit = since < 0 ? 0 : Smooth(0, Pressed, since) * (1 - Smooth(Pressed, Over, since));
+    return {-0.009f * hit, -0.004f * hit, -0.007f * hit};
+}
+
 // A double magazine's flip, `t` of it done: pulled down out of the well between
 // `reach` and `down`, the weapon lighter and tipped while it is turned, and
 // pushed up into the well at `in`.

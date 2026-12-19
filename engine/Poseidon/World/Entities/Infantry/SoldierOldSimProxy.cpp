@@ -120,6 +120,12 @@ WeaponType::PartState Man::PartStateOf(const WeaponType* weapon) const
                 state.magazineAway = _gestureTime >= at.away && _gestureTime < at.out;
                 state.magazineFlipped = state.magazineFlipped && _gestureTime < at.away;
             }
+            if (PistolReloaded() == weapon)
+            {
+                const PistolAction::Pouch& pouch = PistolAction::AtPouch[std::clamp(_gestureStance, 0, 2)];
+                state.magazineByHand = true;
+                state.magazineAway = _gestureTime >= pouch.from && _gestureTime < pouch.to;
+            }
             // (an empty MP5's handle: up in its notch until it is slapped)
             if (CockingWeapon() == weapon)
             {
@@ -689,6 +695,18 @@ void Man::PoseWeapon(const WeaponType* weapon, LODShapeWithShadow* pshape, int p
         // (its bolt handle in his right one, or going with the bolt as it fires)
         weapon->ShiftBoltHandle(pshape, pLevel,
                                 std::max(BoltHandlePulled(weapon), BoltHandleCycled(weapon, sinceShot)));
+        if (weapon->_hasSlide || weapon->_hasHammer || weapon->_hasSelector)
+        {
+            const float held = SlideHeld(weapon);
+            const bool uncycled = _currentWeapon >= 0 && _currentWeapon < NMagazineSlots() &&
+                                  GetMagazineSlot(_currentWeapon)._weapon == weapon &&
+                                  GetMagazineSlot(_currentWeapon)._magazine &&
+                                  GetMagazineSlot(_currentWeapon)._magazine->_uncycled;
+            const float slide = uncycled ? 0.0f : held > 0 && held < 1 ? held : PistolAction::Slide(sinceShot, held > 0);
+            const float cocked = uncycled ? 0.0f : PistolAction::Hammer(sinceShot);
+            weapon->PoseAction(pshape, pLevel, weapon->_slideTravel * slide, weapon->_hammerAngle * cocked,
+                               SelectorAngle(weapon));
+        }
         if (weapon->_hasCocking)
         {
             using namespace MagazineGripping;
@@ -2345,6 +2363,8 @@ bool Man::StartGesture(int action, int stance, ActionContextBase* context)
     _gestureTime = 0;
     _gestureElapsed = 0;
     _gestureContext = context;
+    _slideOpen = action == GestureHandGunReload && _currentWeapon >= 0 && _currentWeapon < NMagazineSlots() &&
+                 (!GetMagazineSlot(_currentWeapon)._magazine || GetMagazineSlot(_currentWeapon)._magazine->_ammo <= 0);
     _boltCatchTime =
         action == ManActReloadMagazine && context && context->function == MFReload && BoltHeldBack(_currentWeapon) ? 0.0f
                                                                                                                   : -1.0f;
@@ -2552,6 +2572,10 @@ void Man::LayerGesture(Matrix4Array& matrix) const
         const float f = info.factor * weight;
         const Matrix4 layered = rebase * layer[bone];
         matrix[bone] = f >= 0.999f ? layered : matrix[bone] * (1 - f) + layered * f;
+    }
+    if (_gestureAction == GestureHandGunReload)
+    {
+        CarryPistolMagazine(anim);
     }
     const float onForegrip = LeftArmShortFront(matrix);
     if (_gestureAction == ManActReloadMagazine)

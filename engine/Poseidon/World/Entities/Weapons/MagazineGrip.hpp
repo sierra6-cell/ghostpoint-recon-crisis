@@ -341,16 +341,16 @@ inline Matrix4 Roll(const Vector3& back, const Vector3& up, const Vector3& pivot
     return roll;
 }
 
-inline float Pulled(float since, bool optic = false)
+inline float Pulled(float since, bool optic = false, float travel = Travel)
 {
     const Times at = TimesOf(optic);
-    return since < at.release ? Travel * BoltCatch::Smooth(at.pull, at.back, since)
-                              : Travel * std::clamp(1 - (since - at.release) / BoltHandle::Home, 0.0f, 1.0f);
+    return since < at.release ? travel * BoltCatch::Smooth(at.pull, at.back, since)
+                              : travel * std::clamp(1 - (since - at.release) / BoltHandle::Home, 0.0f, 1.0f);
 }
 
 // (`handle`: its middle; `back`: the way back along the bore; as Grip's frame)
 inline Matrix4 Hand(const Matrix4& hold, const Vector3& wrist, const Vector3& up, const Matrix4& grip,
-                    const Vector3& handle, const Vector3& back, float since)
+                    const Vector3& handle, const Vector3& back, float since, float travel = Travel)
 {
     const Vector3 right = back.CrossProduct(up);
     const Vector3 fingers = (right * 0.85f - back * 0.5f - up * 0.12f).Normalized();
@@ -370,7 +370,7 @@ inline Matrix4 Hand(const Matrix4& hold, const Vector3& wrist, const Vector3& up
     hand.SetDirection(aside1.CrossProduct(up1) * way);
     hand.SetPosition(Vector3(0, 0, 0));
     // its hold of the handle, and its wrist at the magazine
-    const Vector3 at = handle + back * (Travel * BoltCatch::Smooth(Pull, Back, since)) +
+    const Vector3 at = handle + back * (travel * BoltCatch::Smooth(Pull, Back, since)) +
                        up * (Over * (1 - BoltCatch::Smooth(0.6f * Grab, Grab, since)));
     const Vector3 there = at - fingers * Along - palm * Thick;
     const Vector3 from = grip.FastTransform(wrist);
@@ -382,7 +382,7 @@ inline Matrix4 Hand(const Matrix4& hold, const Vector3& wrist, const Vector3& up
 // As Hand, with an optic over the handle (Round). The fingers stay along the
 // weapon until it is past the optic, the hand rolling round with its way.
 inline Matrix4 HandRound(const Matrix4& hold, const Vector3& wrist, const Vector3& up, const Matrix4& grip,
-                         const Vector3& handle, const Vector3& back, float since)
+                         const Vector3& handle, const Vector3& back, float since, float travel = Travel)
 {
     using BoltCatch::Smooth;
     const Vector3 right = back.CrossProduct(up);
@@ -396,7 +396,7 @@ inline Matrix4 HandRound(const Matrix4& hold, const Vector3& wrist, const Vector
     palm = (palm - fingers * palm.DotProduct(fingers)).Normalized();
     // its wrist at the magazine and at the handle: round the line along the bore
     // through the handle, from under the weapon's left, over its top, to its right
-    const float pulled = Travel * Smooth(Round::Pull, Round::Back, since) * (1 - Smooth(Round::Release, Round::Time, since));
+    const float pulled = travel * Smooth(Round::Pull, Round::Back, since) * (1 - Smooth(Round::Release, Round::Time, since));
     const Vector3 from = grip.FastTransform(wrist) - handle;
     const Vector3 there = back * pulled - fingers * Round::Along - palm * Round::Thick;
     constexpr float Circle = 2 * 3.14159265f;

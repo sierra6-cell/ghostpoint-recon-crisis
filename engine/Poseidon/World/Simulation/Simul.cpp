@@ -634,6 +634,21 @@ void Entity::ApplyForces(float deltaT, Vector3Par force, Vector3Par torque, Vect
     _angVelocity = _invAngInertia * _angMomentum;
 }
 
+void Entity::SetAngVelocity(Vector3Par val)
+{
+    if (!_shape)
+    {
+        return;
+    }
+    _invAngInertia = Transform().Orientation() * InvInertia() * InvTransform().Orientation();
+    const Vector3 momentum = _invAngInertia.InverseGeneral() * val;
+    if (std::isfinite(momentum.X()) && std::isfinite(momentum.Y()) && std::isfinite(momentum.Z()))
+    {
+        _angMomentum = momentum;
+        _angVelocity = val;
+    }
+}
+
 inline float fFric(float x)
 {
     x *= 2;

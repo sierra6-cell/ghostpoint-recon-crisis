@@ -847,6 +847,16 @@ class Man : public Person
     bool _pumpCase = false;
     // the magazine as his left hand has it, on the gun's bone (LeftArmReload)
     mutable Matrix4 _magazineHeld = MIdentity;
+    // a pistol's likewise, in its model's frame; whether its slide stood back as the
+    // reload began
+    mutable Matrix4 _pistolMagazine = MIdentity;
+    bool _slideOpen = false;
+    // the fire selector: its lever's angle now, the weapon it is on, the mode
+    // chosen, and the seconds since it was (HandlingMotion::Click)
+    float _selectorAngle = 0, _selectorTime = -1;
+    const WeaponType* _selectorWeapon = nullptr;
+    int _selectorMode = -1;
+    bool _selectorSafe = false;
     // a launcher's round likewise (LeftArmLaunch), and how far up its sight is
     mutable Matrix4 _launchHeld = MIdentity;
     float _launchSight = 0;
@@ -1278,6 +1288,14 @@ class Man : public Person
     float BoltHandlePulled(const WeaponType* weapon) const;
     // or by itself, as the weapon fires (`sinceShot` seconds after the last one)
     float BoltHandleCycled(const WeaponType* weapon, float sinceShot) const;
+    // a pistol's slide held back by an empty magazine (1; let go in the reload: to
+    // 0); the pistol he changes the magazine of (null: none), and that as his hand has it
+    float SlideHeld(const WeaponType* weapon) const;
+    const WeaponType* PistolReloaded() const;
+    void CarryPistolMagazine(AnimationRT* anim) const;
+    // the fire selector, turned to the mode chosen (safe: lowered or not in his hands)
+    float SelectorAngle(const WeaponType* weapon) const;
+    void SimulateSelector(float deltaT);
     void LeftArmCock(Matrix4Array& matrix) const;
     void CantWeapon(Matrix4Array& matrix) const; // (to the left hand, for a handle over the top)
     // (a short weapon: ShortFront; a belt-fed one's box: BeltFront; a foregrip:

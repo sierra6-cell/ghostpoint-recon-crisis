@@ -340,6 +340,7 @@ class Entity: public Object
 	Vector3Val Acceleration() const {return _acceleration;}
 	Vector3Val AngMomentum() const {return _angMomentum;}
 	void SetAngMomentum( Vector3Par val ) {_angMomentum=val;}
+	void SetAngVelocity(Vector3Par val); // (and the momentum it takes)
 
 	NetworkId GetNetworkId() const override;
 	void SetNetworkId(NetworkId &id) override {_networkId = id;}

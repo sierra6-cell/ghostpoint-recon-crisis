@@ -715,7 +715,7 @@ Matrix4 Man::HandOnBoltCatch(const LeftArmRig& arm, const WeaponType* weapon, co
     {
         const auto hand = weapon->_opticFitted ? MagazineGripping::OverTop::HandRound : MagazineGripping::OverTop::Hand;
         return hand(arm.hold, arm.wrist, on.Rotate(VUp), grip, on.FastTransform(weapon->_boltHandleTip),
-                    on.Rotate(weapon->_boltHandleBack), _boltCatchTime);
+                    on.Rotate(weapon->_boltHandleBack), _boltCatchTime, weapon->_boltHandleTravel);
     }
     if (weapon->_hasCocking)
     {
@@ -1011,7 +1011,7 @@ float Man::BoltHandlePulled(const WeaponType* weapon) const
     {
         return 0;
     }
-    return weapon->_boltHandleOver ? MagazineGripping::OverTop::Pulled(_boltCatchTime, weapon->_opticFitted)
+    return weapon->_boltHandleOver ? MagazineGripping::OverTop::Pulled(_boltCatchTime, weapon->_opticFitted, weapon->_boltHandleTravel)
                                    : MagazineGripping::BoltHandle::Pulled(_boltCatchTime, weapon->_boltHandleTravel);
 }
 
@@ -1039,6 +1039,152 @@ float Man::BoltHandleCycled(const WeaponType* weapon, float sinceShot) const
         }
     }
     return MagazineGripping::BoltHandle::Cycled(sinceShot, interval, weapon->_boltHandleTravel);
+}
+
+float Man::SlideHeld(const WeaponType* weapon) const
+{
+    if (!weapon || !weapon->_hasSlide || weapon->_muzzles.Size() == 0)
+    {
+        return 0;
+    }
+    if (_gestureAction == GestureHandGunReload && _gestureContext && _gestureContext->function == MFReload &&
+        _currentWeapon >= 0 && _currentWeapon < NMagazineSlots() && GetMagazineSlot(_currentWeapon)._weapon == weapon)
+    {
+        return _slideOpen
+                   ? PistolAction::Released(_gestureTime - PistolReload::Of[std::clamp(_gestureStance, 0, 2)].slide)
+                   : 0.0f;
+    }
+    for (int i = 0; i < NMagazineSlots(); i++)
+    {
+        const MagazineSlot& slot = GetMagazineSlot(i);
+        if (slot._weapon == weapon && slot._muzzle == weapon->_muzzles[0])
+        {
+            const Magazine* magazine = slot._magazine;
+            return !magazine || (magazine->_ammo <= 0 && !magazine->_uncycled) ? 1.0f : 0.0f;
+        }
+    }
+    return 0;
+}
+
+const WeaponType* Man::PistolReloaded() const
+{
+    if (_gestureAction != GestureHandGunReload || !_gestureContext || _gestureContext->function != MFReload ||
+        _currentWeapon < 0 || _currentWeapon >= NMagazineSlots() || Type()->_handGunIndex < 0)
+    {
+        return nullptr;
+    }
+    const WeaponType* weapon = GetMagazineSlot(_currentWeapon)._weapon;
+    return weapon && weapon->_model && (weapon->_weaponType & MaskSlotHandGun) && weapon->_hasSlide &&
+                   weapon->HasMagazinePart()
+               ? weapon
+               : nullptr;
+}
+
+// The magazine goes with the left hand of the reload's own animation, from where
+// it is in the pistol as that hand has it (`out`) and puts the next one in (`in`).
+void Man::CarryPistolMagazine(AnimationRT* anim) const
+{
+    _pistolMagazine = MIdentity;
+    const WeaponType* weapon = PistolReloaded();
+    const int left = Type()->_moveType->GetLeftArm().hand, right = Type()->_moveType->GetRightArm().hand;
+    if (!weapon || !anim || left < 0 || right < 0)
+    {
+        return;
+    }
+    const int stance = std::clamp(_gestureStance, 0, 2);
+    const PistolReload::Times& at = PistolReload::Of[stance];
+    const PistolAction::Pouch& pouch = PistolAction::AtPouch[stance];
+    const bool old = _gestureTime < (pouch.from + pouch.to) / 2;
+    const float seated = old ? at.out : at.in, off = old ? _gestureTime - seated : seated - _gestureTime;
+    if (off <= 0)
+    {
+        return;
+    }
+    // (the pistol is in the right hand: the left one as that has it)
+    const auto hand = [&](float t, Matrix4& to)
+    {
+        MATRIX_4_ARRAY(pose, 128);
+        anim->PrepareMatrices(pose, std::clamp(t, 0.0f, 0.999f), 1);
+        if (pose.Size() <= std::max(left, right))
+        {
+            return false;
+        }
+        to = pose[right].InverseGeneral() * pose[left];
+        return true;
+    };
+    Matrix4 now, then;
+    if (!hand(_gestureTime, now) || !hand(seated, then))
+    {
+        return;
+    }
+    const ProxyObject& proxy = _shape->MemoryLevel()->Proxy(Type()->_handGunIndex);
+    Matrix4 on = proxy.obj->Transform();
+    on.SetPosition(on.FastTransform(proxy.obj->GetShape()->BoundingCenter()));
+    if (weapon->_model->Remarks() & REM_REVERSED)
+    {
+        on = on * Matrix4(MScale, -1, +1, -1);
+    }
+    on = on * HandForward(weapon->_model);
+    _pistolMagazine =
+        PistolAction::Magazine(on.InverseGeneral() * now * then.InverseGeneral() * on, weapon->_magazineWay, off);
+}
+
+float Man::SelectorAngle(const WeaponType* weapon) const
+{
+    return weapon == _selectorWeapon ? _selectorAngle : weapon->_selectorAngles[PistolAction::Safe];
+}
+
+void Man::SimulateSelector(float deltaT)
+{
+    const WeaponType* weapon = nullptr;
+    const MuzzleType* muzzle = nullptr;
+    if (_currentWeapon >= 0 && _currentWeapon < NMagazineSlots())
+    {
+        weapon = GetMagazineSlot(_currentWeapon)._weapon;
+        muzzle = GetMagazineSlot(_currentWeapon)._muzzle;
+    }
+    if (!weapon || !weapon->_model || weapon->_muzzles.Size() == 0)
+    {
+        _selectorWeapon = nullptr;
+        return;
+    }
+    if (_selectorTime >= 0)
+    {
+        _selectorTime = _selectorTime > 1 ? -1 : _selectorTime + deltaT;
+    }
+    // (its launcher chosen: the rifle's stays as it was)
+    const bool rifle = muzzle == weapon->_muzzles[0];
+    const bool taken = _selectorWeapon != weapon;
+    const bool safe = weapon->_hasSelector && WeaponLowered();
+    const bool turned = !taken && ((rifle && _selectorMode >= 0 && _selectorMode != _currentWeapon) ||
+                                   safe != _selectorSafe);
+    _selectorWeapon = weapon;
+    _selectorSafe = safe;
+    if (taken)
+    {
+        _selectorMode = -1;
+        _selectorTime = -1;
+    }
+    if (rifle)
+    {
+        _selectorMode = _currentWeapon;
+    }
+    // (heard and felt by the one whose finger it is, not every soldier's AI)
+    if (turned && GWorld->PlayerOn() == this && !_isDead)
+    {
+        _selectorTime = 0;
+        PlayBoltSound(weapon->_selectorSound);
+    }
+    if (!weapon->_hasSelector)
+    {
+        return;
+    }
+    const WeaponModeType* mode = _selectorMode >= 0 && _selectorMode < NMagazineSlots() ? GetWeaponMode(_selectorMode) : nullptr;
+    const int place = safe                                          ? PistolAction::Safe
+                      : mode && (mode->_autoFire || mode->_mult > 1) ? PistolAction::Auto
+                                                                     : PistolAction::Single;
+    const float to = weapon->_selectorAngles[place];
+    _selectorAngle = taken ? to : PistolAction::Toward(_selectorAngle, to, PistolAction::SelectorSpeed * deltaT);
 }
 
 bool Man::ReloadInParts(int weapon) const
@@ -1920,6 +2066,7 @@ void Man::SimulateBelt(float deltaT)
 
 void Man::SimulateHandlingMotion(float deltaT)
 {
+    SimulateSelector(deltaT);
     HandlingMotion::Push to;
     const WeaponType* weapon =
         _currentWeapon >= 0 && _currentWeapon < NMagazineSlots() ? GetMagazineSlot(_currentWeapon)._weapon : nullptr;
@@ -1928,7 +2075,8 @@ void Man::SimulateHandlingMotion(float deltaT)
         using namespace MagazineGripping;
         to = HandlingMotion::Bolt(BoltNow(weapon)) +
              HandlingMotion::Handle(std::clamp(BoltHandlePulled(weapon) / weapon->_boltHandleTravel, 0.0f, 1.0f)) +
-             HandlingMotion::Handle(PumpWeapon() == weapon ? PumpAction::Back(_pumpTime) : 0);
+             HandlingMotion::Handle(PumpWeapon() == weapon ? PumpAction::Back(_pumpTime) : 0) +
+             HandlingMotion::Click(_selectorTime);
         if (_gestureAction == GestureMagFlip)
         {
             const bool turns = weapon->DoubleMagazineMove().turns;
@@ -1963,6 +2111,10 @@ Matrix4 Man::MagazineInHand(const WeaponType* weapon) const
     {
         const Matrix4 on = WeaponOnGun(weapon);
         return on.InverseGeneral() * _magazineHeld * on;
+    }
+    if (weapon && weapon == PistolReloaded())
+    {
+        return _pistolMagazine;
     }
     return MagazineFlipOffset(weapon);
 }
