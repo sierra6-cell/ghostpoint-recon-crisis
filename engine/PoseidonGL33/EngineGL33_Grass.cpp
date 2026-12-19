@@ -138,8 +138,9 @@ void main() {
     if (u16(hk) >= keep) { hide(); return; }
     vec4 gd = gridAt(base);
     float noise = patchNoise(base);
-    // thinning out gradually towards the far edge rather than stopping at a line
-    float thin = 1.0 - 0.85 * smoothstep(range * 0.45, range, dist);
+    // thinning out gradually over the far part of its reach, to nothing at
+    // the edge, rather than stopping at a line (Yev 12-19)
+    float thin = 1.0 - 0.97 * smoothstep(range * 0.4, range, dist);
     float cover = gd.y * (0.65 + 0.55 * noise) * thin;
     // (the season: thinner and shorter in the fall, none in winter)
     float seasonGrass = uWashK.w > 0.5 ? uWashK.z : 1.0;
@@ -155,12 +156,16 @@ void main() {
     uint h2 = hash2(h1, 0x165667b1u);
     float a1 = u16(h1), a2 = u16hi(h1), a3 = u16(h2), a4 = u16hi(h2);
     float ang = a1 * 6.2831853;
-    float rr = 0.13 * uRing.w * sqrt(a2);
+    // (the clumps' size going smoothly with the distance, the same either side
+    // of a ring's edge, not stepping up where one ring hands over to the next;
+    // Yev 12-19)
+    float clumpScale = mix(1.0, 2.0, smoothstep(range * 0.15, range * 0.85, dist));
+    float rr = 0.13 * clumpScale * sqrt(a2);
     vec2 rootW = base + vec2(cos(ang), sin(ang)) * rr;
     float bh = height * (0.6 + 0.7 * a3);
     float face = a4 * 6.2831853;
     vec2 across = vec2(cos(face), sin(face));
-    float halfW = (0.012 + 0.014 * a2) * uRing.w * (0.6 + 0.4 * grow);
+    float halfW = (0.012 + 0.014 * a2) * clumpScale * (0.6 + 0.4 * grow);
     vec2 leanDir = rr > 0.01 ? (rootW - base) / rr : vec2(-across.y, across.x);
     float lean = (0.12 + 0.35 * a3) * bh;
     float t = aBlade.y;
@@ -580,7 +585,8 @@ void EngineGL33::DrawGrass(const GrassFrame& frame)
 
     const float range = frame.range;
     const float nearOuter = std::max(12.0f, range * 0.4f);
-    const float band = 4.0f;
+    // (a wider hand-over between the rings at long reaches: no visible edge)
+    const float band = std::max(4.0f, range * 0.08f);
     struct Ring
     {
         const ClumpMesh* mesh;
