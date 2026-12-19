@@ -376,6 +376,10 @@ bool VertexBufferGL33::Init(const Shape& src, VBType type)
                     saturateMin(minV, vi);
                     saturateMax(maxV, vi);
                 }
+                if (!cloth.split.empty() && !cloth.split[faceNumber[o]].empty())
+                {
+                    saturateMax(maxV, _vertexCount - 1); // (the points it was cut finer by come last)
+                }
             }
             _sections[i].beg = start;
             _sections[i].end = start + size;
