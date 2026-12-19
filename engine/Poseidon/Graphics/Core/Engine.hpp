@@ -376,6 +376,9 @@ class Engine : public IGraphicsEngine
     void SetDrawHotspots(const float hot[24]) { memcpy(_drawHot, hot, sizeof(_drawHot)); }
     // a section's warmth against the whole's (a track's links cooler than the hull)
     virtual void SetSectionHeat(float factor) {}
+    // the warmth of what is drawn next without a vertex buffer (the marks rounds leave;
+    // 0: as it is lit, back to that after)
+    virtual void SetFlatHeat(float heat) {}
     // Vegetation swaying (the vertex shader bends it): what is drawn, its
     // model's foot (y), one over its height, how far its top sways (m; 0: not
     // vegetation), how fast (Hz)

@@ -2,11 +2,11 @@
 
 #include <algorithm>
 
-// Dry windy weather: now and then a gust lifts dust off bare ground, or the loose
-// snow where it lies, in a low veil that drifts some way downwind and thins out.
+// Dry weather with some wind: its gusts (AirMoves) lift dust off bare ground, or the
+// loose snow where it lies, in a low veil that drifts some way downwind and thins out.
 namespace Poseidon::WindDust
 {
-constexpr float From = 4.5f, Full = 10.0f; // m/s: the first is lifted; as much as ever
+constexpr float From = 3.0f, Full = 8.5f; // m/s, in a gust: the first is lifted; as much as ever
 constexpr float DryAfter = 900.0f;         // s after the rain before the ground gives any
 
 // How much a wind of `speed` m/s lifts, 0 to 1: `rain` falling now (0 to 1), `sinceRain`

@@ -6,7 +6,7 @@
 #include <Poseidon/World/Entities/Infantry/SoldierOldCommon.hpp>
 #include <Poseidon/World/Entities/Infantry/ClothFlutter.hpp>
 #include <Poseidon/World/Entities/Infantry/GloveCuff.hpp>
-#include <Poseidon/Graphics/Rendering/Effects/Downwash.hpp>
+#include <Poseidon/Graphics/Rendering/Effects/AirMoves.hpp>
 #include <Poseidon/World/Entities/Weapons/MagazineGrip.hpp>
 #include <Poseidon/World/Entities/Weapons/ReloadHeight.hpp>
 #include <Poseidon/World/World.hpp>
@@ -317,8 +317,8 @@ const std::vector<ManType::ClothPoint>& ManType::ClothPoints(int level) const
     name.erase(0, name.find_last_of("\\/") + 1); // (npos + 1: 0)
     name.resize(std::min(name.size(), name.rfind(".p3d")));
     const bool boonie = name.size() > 3 && name.compare(name.size() - 3, 3, "_it") == 0;
-    // (bare from the elbow down: Island Thunder's, the rebels' and the militia's)
-    const bool shortSleeves = boonie || name.rfind("rs_", 0) == 0 || name.rfind("res_rebel", 0) == 0;
+    // (bare from the elbow down: Island Thunder's, the rebels' and the militia's, the US officer)
+    const bool shortSleeves = boonie || name == "us_gordon" || name.rfind("rs_", 0) == 0 || name.rfind("res_rebel", 0) == 0;
     const auto shareOf = [&](int point, int bone)
     {
         float share = 0;
@@ -445,9 +445,11 @@ void Man::FlutterClothes(int level, const Matrix4Array& matrix) const
     const float now = Glob.time.toFloat();
     if (now != _clothTime)
     {
-        const Vector3 air = GLandscape->GetWind() + Downwash::Velocity(Position() + VUp * 1.2f, now) - Speed();
+        const Vector3 air = AirMoves::At(Position() + VUp * 1.2f, GLandscape->GetWind(), now) - Speed();
         const float passed = now - _clothTime;
-        _clothAir += (air - _clothAir) * (passed > 0 && passed < 1 ? std::min(passed * 3, 1.0f) : 1.0f);
+        // (taken at once by a blast, slower to settle)
+        const float follows = air.SquareSize() > Square(_clothAir.Size() + 5) ? 14.0f : 4.0f;
+        _clothAir += (air - _clothAir) * (passed > 0 && passed < 1 ? std::min(passed * follows, 1.0f) : 1.0f);
         _clothTime = now;
     }
     const float blowing = _clothAir.Size(), quick = ClothFlutter::Quick(blowing);

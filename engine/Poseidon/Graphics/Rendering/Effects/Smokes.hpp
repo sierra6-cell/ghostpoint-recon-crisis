@@ -158,6 +158,13 @@ class Cloudlet: public Smoke
 	bool _still = false;
 	void SetStill() {_still = _exact = true;}
 	bool StandsStill() const override {return _still;}
+	// (a column of smoke standing on a burning wreck: still, `height` m tall from
+	// `foot`, its sheet going round; leaning as the wind blows, `lean` of it, and
+	// further as that freshens)
+	float _height = 0, _windLean = 0;
+	Vector3 _foot = VZero, _leanNow = VZero;
+	float _belowLean = 0; // (it goes on from another so far down: m above that one's foot)
+	void SetStanding(Vector3Par foot, float height, float lean) {_foot = foot; _height = height; _windLean = lean; SetStill();}
 	void SetLean(Vector3Par lean) {_lean = lean;}
 	bool FlameLean(Vector3& lean) const override { lean = _lean; return _lean.SquareSize() > 1e-6f; }
 	void SetTemperature(float t, float dt, CloudletTTable *table);
@@ -191,6 +198,9 @@ class Cloudlet: public Smoke
 // A mod's own particle model (CfgGRParticles >> key: "spark"), loaded once; none
 // when the mod has none
 LODShapeWithShadow *GRParticleShape( const char *key );
+// One of a mod's scorched craters (CfgGRParticles >> crater1, crater2...), by `pick` (any
+// number); none when it has none. Lies on the ground, 1 m across.
+LODShapeWithShadow *GRCraterShape( int pick );
 // The colour of the dust a wheel, a track or a rotor raises at `pos`: the ground's
 // own (its texture's), dulled toward dry earth (grass gives a brownish, not a green, cloud)
 Color GroundDustColor( Vector3Par pos );
@@ -418,6 +428,9 @@ class SmokeSource: public CloudletSource
 	// (its puffs' burst dying into the wind's drift, 1/s: Cloudlet::SetDrag)
 	void SetDrag(float drag) {_drag = drag;}
 	float _drag = 0;
+	// (a wreck's: one standing column, so many metres tall, not puffs, where the mod has its sheet)
+	void SetStandingColumn(float height) {_standing = height;}
+	float _standing = 0, _standingNext = 0;
 	float GetSize() const {return _size;}
 	float GetSourceSize() const {return _sourceSize;}
 	void SetSourceSize(float sourceSize)
@@ -472,6 +485,7 @@ class SmokeSourceVehicle: public Entity,public SmokeSource
 	float _cookOffTime = 0;   // seconds left
 	float _cookOffNext = 0, _sparkNext = 0;
 	float _cookOffSize = 1;
+	float _jetSize = 0;       // m: a jet of fire to come (0: none)
 	bool _burning = false;    // the flames at the smoke's foot
 	float _minExplosionFactor,_maxExplosionFactor;
 	Poseidon::Foundation::Time _explosionTime;
@@ -590,6 +604,9 @@ public:
 		bool smoke = true, bool blood = false, bool water = false
 	);
 	void Simulate( float deltaT, SimulationImportance prec ) override;
+	// (scorched ground: it stays though nobody is near)
+	bool _scorched = false;
+	void SetScorched() {_scorched = true;}
 	// a rapid-fire cannon's shell: a small puff of smoke, soon gone
 	void SetCannonShell();
 	// a heavy round (12.7 mm) on a vehicle's armour: a puff of grey smoke off
@@ -601,7 +618,7 @@ public:
 
 	void Animate( int level ) override{} // no texture animation
 	// FLIR: the ground an explosion scorched, still warmer than round it
-	float ThermalHeat() const override {return 0.4f;}
+	float ThermalHeat() const override;
 	void Deanimate( int level ) override{}
 
 	LSError Serialize(ParamArchive &ar) override;

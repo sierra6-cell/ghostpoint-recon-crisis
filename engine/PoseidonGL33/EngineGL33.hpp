@@ -1053,6 +1053,7 @@ class EngineGL33 : public Engine
     void UploadVSCloth(const float cloth[4]);
     void UploadVSHot(const float hot[24]);
     void SetSectionHeat(float factor) override;
+    void SetFlatHeat(float heat) override;
     // the seasons' colours (Season.hpp): what the mesh being drawn is (its
     // _drawSeason, kept as it is prepared, its sections drawn after), the
     // texture bound a conifer's needles; uploaded (c31, c32) when they change

@@ -2,6 +2,7 @@
 
 #include <Poseidon/World/Entities/Vehicles/TankOrCar.hpp>
 
+#include <Poseidon/World/Entities/Vehicles/Ground/LauncherRound.hpp>
 #include <Poseidon/World/Entities/Vehicles/Transport.hpp>
 #include <Poseidon/World/Entities/Weapons/Shots.hpp>
 
@@ -70,6 +71,8 @@ class CarType: public TankOrCarType
 	// "missile_fired<n>" shown then; all back once reloaded
 	AutoArray<Vector3> _missileStations;
 	AutoArray<AnimationSection> _stationMissiles, _stationFired;
+	// a launcher on its roof loaded round by round (the Humvee's TOW)
+	LauncherRoundType _loadRound;
 	TurretType _turret;
 	bool _hasTurret;
 
@@ -140,6 +143,7 @@ class Car: public TankOrCar
 	Vector3 _scudSpeed;
 
 	Turret _turret;
+	LauncherRound _loadRound; // (a round changed: CarType::_loadRound)
 
 	WeaponLightSource _mGunFire;
 	int _mGunFireFrames;
@@ -263,6 +267,7 @@ class Car: public TankOrCar
 	bool FireWeapon( int weapon, TargetType *target ) override;
 	// (the slot of its missiles: -1 none)
 	int MissileSlot() const;
+	const Magazine* LoadMagazine() const; // (CarType::_loadRound's)
 	void FireWeaponEffects(int weapon, const Magazine *magazine,EntityAI *target) override;
 
 	Vector3 GetCameraDirection( CameraType camType ) const override;

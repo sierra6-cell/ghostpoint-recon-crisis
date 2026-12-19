@@ -1,3 +1,4 @@
+#include <array>
 #include <Poseidon/AI/UnderFire.hpp>
 #include <Poseidon/AI/SquadControl.hpp>
 #include <Poseidon/Core/Application.hpp>
@@ -1056,6 +1057,17 @@ void Landscape::ExplosionDammageEffects(EntityAI* owner, Shot* shot, Object* dir
                 transform.SetOrientation(Matrix3(MRotationY, azimut));
                 transform.SetScale(scale * 0.5);
                 LODShapeWithShadow* shape = GLOB_SCENE->Preloaded(CraterShell);
+                // (a mod's own: the ground torn up and scorched, each another way, as
+                // large as the charge; not in water, nor under a roof or a vehicle's
+                // side a round struck high up)
+                LODShapeWithShadow* scorch =
+                    water || y > 2.5f ? nullptr : GRCraterShape(toIntFloor(GRandGen.RandomValue() * 600));
+                if (scorch)
+                {
+                    shape = scorch;
+                    transform.SetScale(EffectTuning::ScorchSize(type->indirectHit, type->indirectHitRange) *
+                                       (0.85f + 0.3f * GRandGen.RandomValue()));
+                }
                 // small/big explosion
 
                 Vector3 offset = shape ? transform.Rotate(shape->BoundingCenter()) : VZero;
@@ -1070,6 +1082,23 @@ void Landscape::ExplosionDammageEffects(EntityAI* owner, Shot* shot, Object* dir
                     new Crater(shape, VehicleTypes.New("crater"), timeToLive, scale * 0.5, true, false, water);
                 crater->SetTransform(transform);
                 crater->SetAlpha(alpha);
+                if (scorch)
+                {
+                    crater->SetAlpha(0.95f);
+                    crater->SetScorched();
+                    crater->SetFades(0.1f, 0.2f * EffectTuning::ScorchTime);
+                    crater->SetTimeToLive(0.8f * EffectTuning::ScorchTime);
+                    // (so many at once: the oldest goes, not the frame rate, in a long barrage)
+                    static auto& scorched = *new std::array<OLink<Crater>, EffectTuning::MostScorched>();
+                    static size_t next = 0;
+                    if (Crater* oldest = scorched[next])
+                    {
+                        oldest->SetFadeOut(4.0f);
+                        oldest->SetTimeToLive(0);
+                    }
+                    scorched[next] = crater;
+                    next = (next + 1) % scorched.size();
+                }
                 const bool cannonShell = EffectTuning::IsCannonShell(*type);
                 if (cannonShell)
                 {

@@ -148,14 +148,18 @@ void main() {
         // ripples running aft over it, broad and slow in a breeze, short and
         // quick in a gale or a rotor's wash; mostly blown out, now and then in
         const vec3 k1 = vec3(2.1, 0.5, 4.2), k2 = vec3(-3.4, 0.7, 5.6), k3 = vec3(3.0, 0.8, 6.0), k4 = vec3(-5.2, 1.0, 4.0);
+        // (a gun's cover: short ripples, and only off it, never into it)
+        bool cover = aCloth.w > 0.5;
+        float fine = cover ? 6.0 : 1.0;
+        vec3 at = pos * fine;
         float t = 6.2831853 * cloth.z;
-        float a1 = dot(pos, k1) + cloth.w + t * 1.1, a2 = dot(pos, k2) + cloth.w * 1.7 + t * 1.7;
-        float a3 = dot(pos, k3) + cloth.w + t * 4.3, a4 = dot(pos, k4) + cloth.w * 1.7 + t * 6.1;
+        float a1 = dot(at, k1) + cloth.w + t * 1.1, a2 = dot(at, k2) + cloth.w * 1.7 + t * 1.7;
+        float a3 = dot(at, k3) + cloth.w + t * 4.3, a4 = dot(at, k4) + cloth.w * 1.7 + t * 6.1;
         float wave = mix(0.6 * sin(a1) + 0.4 * sin(a2), 0.6 * sin(a3) + 0.4 * sin(a4), cloth.y);
         vec3 slope = mix(0.6 * cos(a1) * k1 + 0.4 * cos(a2) * k2, 0.6 * cos(a3) * k3 + 0.4 * cos(a4) * k4, cloth.y);
-        madePos += aCloth.xyz * cloth.x * (0.35 + 0.65 * wave);
+        madePos += aCloth.xyz * cloth.x * (cover ? 0.5 + 0.5 * wave : 0.35 + 0.65 * wave);
         // (the light on it, on either of its sides)
-        slope *= 0.65 * cloth.x * mayGo * (dot(normal, aCloth.xyz) < 0.0 ? -1.0 : 1.0);
+        slope *= 0.65 * fine * cloth.x * mayGo * (dot(normal, aCloth.xyz) < 0.0 ? -1.0 : 1.0);
         slope -= normal * dot(slope, normal);
         madeNormal = normalize(normal - slope);
     }

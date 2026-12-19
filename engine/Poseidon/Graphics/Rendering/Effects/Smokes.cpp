@@ -13,6 +13,7 @@
 #include <Poseidon/AI/VehicleAI.hpp>
 #include <Poseidon/AI/AI.hpp>
 #include <Poseidon/Core/Global.hpp>
+#include <Poseidon/World/Season.hpp>
 #include <Random/randomGen.hpp>
 #include <Poseidon/World/Entities/Weapons/Weapons.hpp>
 #include <Poseidon/Network/Network.hpp>
@@ -121,8 +122,113 @@ static bool BurstAt(Vector3Par pos, float size, float seconds)
     return true;
 }
 
+// A puff put at `pos` to stay there, its sheet played once over `seconds`, then
+// `lingering` as it fades; none if the mod has no such sheet.
+static Cloudlet* StandingPuff(const char* key, Vector3Par pos, float size, float seconds, float lingering)
+{
+    LODShapeWithShadow* sheet = GRParticleShape(key);
+    if (!sheet || !GLOB_WORLD)
+    {
+        return nullptr;
+    }
+    static auto& white = *new Ref<CloudletTTable>(); // (never freed, as the shapes)
+    if (!white)
+    {
+        white = new CloudletTTable();
+        white->Add(10000, HWhite);
+    }
+    Cloudlet* puff = new Cloudlet(sheet, 1.0f, 0.5f);
+    puff->SetStill();
+    puff->SetFades(0.02f, lingering);
+    puff->SetTimeToLive(seconds);
+    puff->SetFlipbookRate((0.02f + seconds + lingering) / (seconds + 0.5f * lingering));
+    puff->SetGrowUp(seconds + lingering, size);
+    puff->SetGrowFrom(0.85f);
+    puff->SetAlpha(1.0f);
+    puff->SetSpeed(VZero);
+    puff->SetClimbRate(0, 0, 0);
+    puff->SetColor(Color(1, 1, 1, 0));
+    puff->SetTemperature(300, 0, white);
+    puff->SetPosition(pos);
+    return puff;
+}
+
+// Sparks flung up and out in a fan, falling in arcs.
+static void SparkFan(Vector3Par pos, int count, float speed)
+{
+    static CloudletSource* sparks = nullptr; // (never freed, as Shots' SparkBurst)
+    if (!sparks)
+    {
+        sparks = new CloudletSource();
+        sparks->Load(Pars >> "CfgCloudlets" >> "Explosion");
+        EffectTuning::SetupSparks(*sparks);
+    }
+    for (int i = 0; i < count; i++)
+    {
+        const float azimuth = GRandGen.RandomValue() * 2 * H_PI, tilt = 1.45f * std::sqrt(GRandGen.RandomValue());
+        const Vector3 dir(std::sin(tilt) * std::cos(azimuth), std::cos(tilt), std::sin(tilt) * std::sin(azimuth));
+        sparks->SetSize(EffectTuning::FanSparkSize * (0.5f + GRandGen.RandomValue()));
+        sparks->SetTimes(0.35f + 0.9f * GRandGen.RandomValue(), 0.2f);
+        GLOB_WORLD->AddCloudlet(sparks->Drop(pos, dir * (speed * (0.3f + 0.9f * GRandGen.RandomValue()))));
+    }
+}
+
+// A big explosion all of one piece (CfgGRParticles blastSmoke, blastFire, blastDust: two
+// pictures of the same simulated fireball, its smoke and its fire, and the dust driven out
+// along the ground): the fire burns out inside the smoke it makes, which hangs on as the
+// crater's thin smoke (Crater) takes over. `size` m across, its foot at `pos`.
+static bool StandingBlast(Vector3Par pos, float size, bool onGround)
+{
+    const float seconds = 1.8f + 0.16f * size, lingering = 3.0f + 0.15f * size;
+    const Vector3 middle = pos + VUp * (0.5f * size);
+    Cloudlet* smoke = StandingPuff("blastSmoke", middle, size, seconds, lingering);
+    if (!smoke)
+    {
+        return false;
+    }
+    const float shade = EffectTuning::BlastSmokeShade * (0.8f + 0.5f * GRandGen.RandomValue());
+    smoke->SetColor(Color(shade, shade * 0.97f, shade * 0.93f, 0));
+    Ref<CloudletTTable> plain = new CloudletTTable();
+    plain->Add(10000, HWhite);
+    smoke->SetTemperature(1500, -1500 / seconds, plain); // (a thermal sight's: hot, cooling)
+    GLOB_WORLD->AddCloudlet(smoke);
+    // (the fire a little toward the eye, so drawn over its smoke)
+    Vector3 toward = VZero;
+    if (GLOB_SCENE && GLOB_SCENE->GetCamera())
+    {
+        toward = GLOB_SCENE->GetCamera()->Position() - middle;
+        toward = toward.SquareSize() > 1 ? toward.Normalized() * 0.3f : VZero;
+    }
+    if (Cloudlet* fire = StandingPuff("blastFire", middle + toward, size, seconds, lingering))
+    {
+        fire->SetTemperature(1900, -1300 / seconds, plain);
+        GLOB_WORLD->AddCloudlet(fire);
+    }
+    if (onGround)
+    {
+        // (behind it, so seen to either side: before it, it hid the fire)
+        const float wide = EffectTuning::BlastDustWide * size;
+        if (Cloudlet* dust = StandingPuff("blastDust", pos + VUp * (0.42f * wide) - toward * 2, wide, seconds * 1.2f, lingering * 1.3f))
+        {
+            const float snow = Season().snow;
+            Color tint = snow > 0.3f ? Color(0.92f, 0.94f, 0.97f) : GroundDustColor(pos);
+            tint.SetA(0);
+            dust->SetColor(tint);
+            dust->SetAlpha(EffectTuning::BlastDustThick);
+            GLOB_WORLD->AddCloudlet(dust);
+        }
+    }
+    SparkFan(pos + VUp * 0.5f, toInt(EffectTuning::FanSparks * std::min(size / 12.0f, 1.8f)), 7 + 0.9f * size);
+    return true;
+}
+
 bool AnchoredBlast(Vector3Par pos, float size)
 {
+    const float ground = GLandscape ? GLandscape->RoadSurfaceY(pos.X(), pos.Z()) : pos.Y();
+    if (StandingBlast(pos, size * EffectTuning::BlastSheetSize, pos.Y() - ground < 2.5f))
+    {
+        return true;
+    }
     if (!BurstAt(pos, size, 1.9f + 0.3f * GRandGen.RandomValue()))
     {
         return false;
@@ -239,6 +345,20 @@ LODShapeWithShadow* GRParticleShape(const char* key)
     return shape;
 }
 
+LODShapeWithShadow* GRCraterShape(int pick)
+{
+    static int count = -1;
+    const auto shape = [](int i) { return GRParticleShape(("crater" + std::to_string(i + 1)).c_str()); };
+    if (count < 0)
+    {
+        for (count = 0; count < 16 && shape(count); count++)
+        {
+            shape(count)->OrSpecial(OnSurface);
+        }
+    }
+    return count > 0 ? shape(std::abs(pick) % count) : nullptr;
+}
+
 // (its whole life: faded in, lived, faded out; a looped one by its loop)
 float Smoke::FlipbookPhase() const
 {
@@ -298,7 +418,38 @@ bool SmokeSource::Simulate(Vector3Par pos, Vector3Par speed, float deltaT, Simul
     {
         return true;
     }
-    if (EnableVisualEffects(pos, prec))
+    if (_standing > 0 && EnableVisualEffects(pos, prec))
+    {
+        // one column, each stretch of it fading into the next, and a thinner one
+        // carrying it on above, further downwind
+        using namespace EffectTuning;
+        _standingNext -= deltaT;
+        if (_standingNext <= 0 && GLOB_WORLD)
+        {
+            _standingNext = ColumnTime;
+            const float height = _standing * (0.55f + 0.45f * _inOutDensity);
+            const float loop = GRandGen.RandomValue();
+            for (const bool upper : {false, true})
+            {
+                const float tall = upper ? ColumnUpperSize * height : height;
+                Cloudlet* column = StandingPuff("smokeColumn", pos, tall, ColumnTime, ColumnFade);
+                if (!column)
+                {
+                    break;
+                }
+                column->SetFadeIn(ColumnFade);
+                column->SetFlipbookLoop(upper ? 1.5f * ColumnLoop : ColumnLoop, upper ? loop + 0.4f : loop);
+                column->SetGrowUp(0, tall);
+                column->SetStanding(upper ? pos + VUp * (ColumnUpperFrom * height) : pos - VUp * 0.5f, tall,
+                                    upper ? 1.5f : 1.0f);
+                column->_belowLean = upper ? ColumnUpperFrom * height : 0.0f;
+                column->SetColor(Color(_cloudletColor.R(), _cloudletColor.G(), _cloudletColor.B(), 0));
+                column->SetAlpha((upper ? ColumnUpperThick : 1.0f) * std::min(0.35f + _inOutDensity, 1.0f));
+                GLOB_WORLD->AddCloudlet(column);
+            }
+        }
+    }
+    else if (EnableVisualEffects(pos, prec))
     {
         _nextTime -= deltaT;
         while (_nextTime <= 0)
@@ -562,6 +713,16 @@ void SmokeSourceVehicle::SimulateExplosion()
             SetDrag(EffectTuning::VehicleSmokeDrag);
             SetFlipbookRate(EffectTuning::VehicleSmokeFlip);
             SmokeSource::SetInterval(SmokeSource::GetInterval() * EffectTuning::VehicleSmokeInterval);
+            if (GRParticleShape("smokeColumn"))
+            {
+                SetColor(EffectTuning::ColumnColor * (0.8f + 0.5f * GRandGen.RandomValue()));
+                SetStandingColumn(EffectTuning::ColumnHeight * (0.8f + 0.6f * fireSize) * (0.9f + 0.2f * GRandGen.RandomValue()));
+            }
+            // (much aboard: it burns out in one tall jet of fire)
+            if (fireSize > EffectTuning::JetFrom)
+            {
+                _jetSize = EffectTuning::JetHeight * (0.7f + 0.4f * fireSize) * (0.8f + 0.4f * GRandGen.RandomValue());
+            }
             // with flames still licking at its foot
             _burning = true;
             _embers.SetSize(EffectTuning::EmberSize * 0.2f, 0.5f * _sourceSize);
@@ -598,6 +759,24 @@ void SmokeSourceVehicle::Simulate(float deltaT, SimulationImportance prec)
     if (_cookOffDelay > 0)
     {
         _cookOffDelay -= deltaT;
+        if (_cookOffDelay <= 0 && _jetSize > 0)
+        {
+            const float lasts = EffectTuning::JetTime * (0.6f + 0.8f * GRandGen.RandomValue());
+            if (Cloudlet* jet = StandingPuff("fireJet", Position(), _jetSize, lasts, 1.2f))
+            {
+                jet->SetFadeIn(0.25f);
+                jet->SetGrowUp(0.35f, _jetSize);
+                jet->SetGrowFrom(0.3f);
+                jet->SetFlipbookLoop(EffectTuning::JetLoop, GRandGen.RandomValue());
+                jet->SetStanding(Position() + VUp * 0.8f, _jetSize, 0.25f);
+                Ref<CloudletTTable> plain = new CloudletTTable();
+                plain->Add(10000, HWhite);
+                jet->SetTemperature(1900, 0, plain);
+                GLOB_WORLD->AddCloudlet(jet);
+                _cookOffTime = std::max(_cookOffTime, lasts);
+            }
+            _jetSize = 0;
+        }
     }
     else if (_cookOffTime > 0)
     {
@@ -1178,6 +1357,23 @@ void Cloudlet::Simulate(float deltaT, SimulationImportance prec)
     }
     SetOrientScaleOnly(_growSize * _size);
     SetPosition(Position() + _speed * deltaT);
+    if (_height > 0 && GLandscape)
+    {
+        // (smoke rising as fast as EffectTuning::ColumnRise, carried as far as the wind
+        // goes meanwhile; a gust bends it slowly)
+        const Vector3 air = GLandscape->GetWind();
+        const auto leaning = [&](float share)
+        {
+            Vector3 lean = VUp + Vector3(air.X(), 0, air.Z()) * (share / EffectTuning::ColumnRise);
+            return lean.Normalized();
+        };
+        const Vector3 lean = leaning(_windLean);
+        _leanNow = _leanNow.SquareSize() < 0.5f ? lean : (_leanNow + (lean - _leanNow) * std::min(0.4f * deltaT, 1.0f)).Normalized();
+        _lean = _leanNow;
+        const Vector3 below = _belowLean > 0 ? leaning(1.0f) : VUp;
+        const Vector3 foot = _foot + Vector3(below.X(), 0, below.Z()) * (_belowLean / std::max(below.Y(), 0.2f));
+        SetPosition(foot + _leanNow * (0.5f * _height * _growSize));
+    }
 
     _t += _dt * deltaT;
     _constantColor = PackedColor(_cloudletColor * _cloudletTTable->GetColor(_t));
@@ -1819,6 +2015,11 @@ void Crater::Init(float timeToLive, float size, bool smoke, bool blood, bool wat
     }
 }
 
+float Crater::ThermalHeat() const
+{
+    return _scorched ? 0.4f * std::exp(-std::max(Glob.time.toFloat() - _born, 0.0f) / EffectTuning::ScorchCool) : 0.4f;
+}
+
 void Crater::SetCannonShell()
 {
     if (!_isSmoke)
@@ -1854,7 +2055,7 @@ void Crater::SetMetalStrike(float smoke)
 void Crater::Simulate(float deltaT, SimulationImportance prec)
 {
     // consider: server-side simulation?
-    if (prec > SimulateVisibleFar)
+    if (prec > SimulateVisibleFar && !_scorched)
     {
         _delete = true;
         return;

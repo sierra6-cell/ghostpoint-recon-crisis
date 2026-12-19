@@ -158,32 +158,8 @@ void TankType::InitShape()
         }
     }
     _ammoBox.Init(_shape, "ammobox", nullptr);
-    // a launcher loaded round by round (the TOW): its clamp, its round (its
-    // length the longest side of its box, in the first LOD), its spent case
-    _loadLockOpen.Init(_shape, "lock_open", nullptr);
-    _loadLockClosed.Init(_shape, "lock_closed", nullptr);
-    _loadRound.Init(_shape, "load_round", nullptr);
-    _loadFired.Init(_shape, "fired_round", nullptr);
-    _loadRoundClosed.Init(_shape, "load_round_closed", nullptr);
-    _loadCasingSide = par.FindEntry("loadCasingSide") ? static_cast<int>(par >> "loadCasingSide") : 0;
-    _loadRoundLength = 0;
-    if (_shape->NLevels() > 0 && _loadRound.GetSelection(0) >= 0)
-    {
-        const Shape* first = _shape->Level(0);
-        const NamedSelection& sel = first->NamedSel(_loadRound.GetSelection(0));
-        Vector3 lo(1e9f, 1e9f, 1e9f), hi(-1e9f, -1e9f, -1e9f);
-        for (int i = 0; i < sel.Size(); i++)
-        {
-            const Vector3 p = first->Pos(sel[i]);
-            lo = Vector3(std::min(lo.X(), p.X()), std::min(lo.Y(), p.Y()), std::min(lo.Z(), p.Z()));
-            hi = Vector3(std::max(hi.X(), p.X()), std::max(hi.Y(), p.Y()), std::max(hi.Z(), p.Z()));
-        }
-        if (sel.Size() > 0)
-        {
-            _loadRoundLength = std::max(hi.X() - lo.X(), std::max(hi.Y() - lo.Y(), hi.Z() - lo.Z()));
-            _loadRoundCentre = (lo + hi) * 0.5f;
-        }
-    }
+    // a launcher loaded round by round (the TOW)
+    _loadRound.Init(_shape, par, false);
     _highAngle = par.FindEntry("highAngle") && static_cast<bool>(par >> "highAngle");
     _charges.Clear();
     if (const ParamEntry* charges = par.FindEntry("mortarCharges"))
@@ -222,10 +198,6 @@ void TankType::InitShape()
                 }
             }
         }
-    }
-    if (const ParamEntry* casing = par.FindEntry("loadCasing"))
-    {
-        _loadCasing = *casing;
     }
 
     // the commander's machine gun's muzzle and bore; the infrared searchlights

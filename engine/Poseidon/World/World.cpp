@@ -4,6 +4,7 @@
 #include <Poseidon/Core/Config/EngineConfig.hpp>
 #include <Poseidon/Core/Config/UserConfig.hpp>
 #include <Poseidon/World/World.hpp>
+#include <Poseidon/Graphics/Rendering/Effects/AirMoves.hpp>
 #include <Poseidon/Graphics/Rendering/Effects/WindDust.hpp>
 #include <Poseidon/World/Entities/Weapons/WeaponHandling.hpp>
 #include <Poseidon/World/WorldChatInput.hpp>
@@ -1288,6 +1289,16 @@ void World::UpdateMapScreen(EntityAI* vehicle, bool show)
 // grenades (the rifles have their recoil).
 void World::ShakeFromShot(const EntityAI* shooter, const AmmoType* ammo)
 {
+    // (and the cloth round a tank's or a howitzer's gun, a mounted machine gun: pushed by its muzzle blast)
+    if (shooter && ammo && !dyn_cast<const Person>(shooter))
+    {
+        const bool big = ammo->_simulation != AmmoShotBullet && ammo->hit >= 100;
+        if (big || ammo->_simulation == AmmoShotBullet || ammo->_simulation == AmmoShotShell)
+        {
+            AirMoves::NoteShot(shooter, shooter->Position() + VUp * 1.5f + shooter->Direction() * (big ? 4.0f : 1.0f), big,
+                               Glob.time.toFloat());
+        }
+    }
     if (!shooter || !ammo || shooter != CameraOn())
     {
         return;
@@ -1329,6 +1340,7 @@ void World::ShakeFromExplosion(Vector3Par pos, const AmmoType* ammo)
     {
         return;
     }
+    AirMoves::NoteExplosion(pos, energy, ammo->indirectHitRange, Glob.time.toFloat());
     const float d = pos.Distance(_scene.GetCamera()->Position());
     const float reach = 10 + 2 * ammo->indirectHitRange;
     // (the bushes and trees round it thrown back, springing upright again)

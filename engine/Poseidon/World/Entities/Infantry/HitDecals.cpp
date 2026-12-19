@@ -549,7 +549,7 @@ void HitDecals::Draw(Object& man, int level, const Matrix4& transform, const Mat
             const float age = std::max(0.0f, Glob.time.toFloat() - decal.born);
             const float fresh = EffectTuning::MarkHeatFresh[decal.kind - Scuff];
             markHeat = own + EffectTuning::MarkHeatResidual +
-                       std::max(0.0f, fresh - own - EffectTuning::MarkHeatResidual) * std::exp(-age / EffectTuning::MarkCoolTime);
+                       std::max(0.0f, fresh - own - EffectTuning::MarkHeatResidual) * std::exp(-age / EffectTuning::MarkCoolTime[decal.kind - Scuff]);
         }
         for (const LevelMesh& levelMesh : decal.levels)
         {
@@ -605,12 +605,14 @@ void HitDecals::Draw(Object& man, int level, const Matrix4& transform, const Mat
             shape->PrepareTextures(z2, spec);
             if (markHeat >= 0)
             {
-                GEngine->OverrideHeat(true, markHeat);
+                // (its mesh, posed anew each frame, has no vertex buffer: OverrideHeat
+                // alone never reached it, and it showed cold, as black as it is painted)
+                GEngine->SetFlatHeat(markHeat);
             }
             shape->Draw(&man, lights, ClipAll, spec, transform, invTransform);
             if (markHeat >= 0)
             {
-                GEngine->OverrideHeat(false);
+                GEngine->SetFlatHeat(0);
             }
         }
     }

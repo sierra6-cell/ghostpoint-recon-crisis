@@ -4,7 +4,8 @@
 // are coarse, a point at each hoop and corner, so the cloth is cut finer as its vertex
 // buffer is made, and each of its points told how far it may move and which way: not at
 // all at what holds it up (poles, ropes, hoops, the truck's bed, the crates under a net,
-// the ground), the more the further from that. One measure for all the cloth of a model,
+// the ground), the more the further from that (a gun's camouflage cover: a little, all
+// over, and only outwards, so the gun never shows through it). One measure for all the cloth of a model,
 // by place alone: a net and the tent under it move as one. The vertex shader does the rest.
 
 #include <Poseidon/Foundation/Math/Math3D.hpp>
@@ -26,6 +27,7 @@ struct Face
     bool cloth = false;
     bool net = false;  // (hung over poles: its folds hold nothing)
     bool solid = true; // (something a cloth may rest on: not a light, a proxy)
+    bool cover = false; // (wrapped round a gun)
 };
 
 struct Source
@@ -41,10 +43,14 @@ struct Mesh
     std::vector<std::pair<int, int>> middles;
     // each face's triangles (none: the face as it is)
     std::vector<std::vector<std::array<int, 3>>> split;
-    // all points' way and how far they go at most (x, y, z: metres; 0)
+    // all points' way and how far they go at most (x, y, z: metres; 1: a cover, its
+    // ripples short and only that way)
     std::vector<float> moves;
     bool Empty() const { return moves.empty(); }
 };
+
+constexpr float CoverReach = 0.007f; // m a gun's cover lifts off it in a gale
+constexpr float CoverCut = 0.08f;    // and how long its edges may be
 
 constexpr float FarEnough = 2.2f; // m from what holds it: as free as it gets
 // How far (m) cloth goes `away` metres from what holds it.
@@ -65,7 +71,10 @@ Mesh Build(const Source& source, float longest);
 // extension): the truck's bed wears the cover's texture too, some buildings a tent's.
 struct Kind
 {
-    bool cloth = false, net = false, truck = false;
+    bool cloth = false, net = false, cover = false;
+    // (a truck's or a jeep's: the canvas begins this share of the way up what wears this
+    // texture; under it the same picture is the bed's or the body's; less than 0: no telling)
+    float hem = -1;
 };
 std::vector<Kind> KindsOf(const std::vector<std::string>& textures);
 

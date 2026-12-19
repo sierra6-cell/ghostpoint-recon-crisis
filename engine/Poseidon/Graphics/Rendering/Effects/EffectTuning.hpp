@@ -595,9 +595,34 @@ constexpr float WreckShedAfterBlast = 0.15f;
 // hot when fresh, by kind (scuff, gouge, scorch, soot), cooling over a minute
 // to a little over the hull round it
 inline constexpr float MarkHeatFresh[4] = {0.75f, 0.95f, 1.15f, 1.0f};
-constexpr float MarkCoolTime = 25.0f;   // s: its warmth over the hull's down to 1/e
+// s: its warmth over the hull's down to 1/e (a shell's or a missile's burst the longest)
+inline constexpr float MarkCoolTime[4] = {12.0f, 30.0f, 75.0f, 45.0f};
 constexpr float MarkHeatResidual = 0.08f;
 constexpr float CookOffTimeMin = 1.2f;       // seconds
+// A big blast of one piece and what it leaves (Smokes: StandingBlast, SmokeSource's
+// standing column, the jet of fire from a wreck with much aboard)
+constexpr float BlastSheetSize = 1.35f;      // x the old sheet's size (the fireball fills less of this one)
+constexpr float BlastSmokeShade = 0.17f;     // its smoke's colour
+constexpr float BlastDustWide = 1.8f;        // x the blast's own size
+constexpr float BlastDustThick = 0.8f;
+constexpr int FanSparks = 46;                // at 12 m
+constexpr float FanSparkSize = 0.2f;         // m
+constexpr float ColumnHeight = 27.0f;        // m, a wreck's
+constexpr float ColumnTime = 14.0f, ColumnFade = 5.0f; // s: each stretch of it, and fading into the next
+constexpr float ColumnLoop = 7.0f;           // s its sheet takes to go round
+constexpr float ColumnUpperSize = 1.7f, ColumnUpperFrom = 0.55f, ColumnUpperThick = 0.6f;
+constexpr float ColumnRise = 8.0f;           // m/s: how fast it rises against the wind
+inline const Color ColumnColor(0.1f, 0.097f, 0.093f);
+constexpr float JetFrom = 0.45f;             // (of fireSize 0.25 to 1.25)
+constexpr float JetHeight = 9.0f, JetTime = 4.5f, JetLoop = 2.6f; // m, s, s
+// Scorched ground round a crater (GRCraterShape): m across by charge
+constexpr float ScorchTime = 600.0f;         // s
+constexpr int MostScorched = 64;
+constexpr float ScorchCool = 90.0f;          // s, to a thermal sight
+inline float ScorchSize(float indirectHit, float range)
+{
+    return std::clamp(0.36f * std::sqrt(std::max(indirectHit * range, 0.0f)), 1.2f, 16.0f);
+}
 constexpr float CookOffTimeMax = 2.0f;
 constexpr float CookOffInterval = 0.09f;     // seconds between flames (0.07 at 4.2 m, 0.025 at 3.4 m; Yev 12-09/10)
 constexpr float CookOffBurstInterval = 0.32f; // seconds between its bursts of fire, where they stay
