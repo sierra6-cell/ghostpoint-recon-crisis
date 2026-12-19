@@ -1,5 +1,7 @@
 #ifdef _MSC_VER
 #pragma once
+
+#include <unordered_map>
 #endif
 
 #ifndef __ENGINE_GL33_HPP
@@ -87,14 +89,8 @@ struct alignas(16) PSConstants
         SlotScreenRectA = 28, // a cockpit screen's part of the texture bound
         SlotScreenRectB = 29,
         SlotScreenLit = 30, // {on, brightness}
-        SlotSeasonScene = 31, // the seasons' colours: {leaves turned, leaves gone, spring green, grass browned}
-        SlotSeasonObj = 32,   // what is drawn: {kind of tree, its own number, how its green browns, needles}
-        SlotSeasonSnow = 33,  // the snow: {lying, melting now, the spring thaw, on}
-        SlotSnowObj = 34,     // what is drawn: {takes snow, bottom, top, kind}
-        SlotSnowDirt = 35,    // a man's or vehicle's dirt
-        SlotSeasonSnow2 = 36, // men and vehicles late in the winter: {tops gone, slush, mud, storm at start}
-        SlotSnowMove = 37,    // a man's or vehicle's snow: {at the start, settled since}
-        SlotObjFade = 38      // objects near as far as they are drawn: {gone from here, to here}
+        SlotBump = 31, // relief/metal/water code (bumpCtl, see BindBump)
+        SlotObjFade = 32 // objects near as far as they are drawn: {gone from here, to here} (campaign's far dissolve)
     };
 
     float fogColor[4] = {0, 0, 0, 1};
@@ -248,6 +244,9 @@ class EngineGL33 : public Engine
     // changes — otherwise a draw sharing a material with a prior lamp-less draw
     // reuses its empty light list and renders unlit (black road under a lamp).
     uint64_t _materialSetLightsSig = 0;
+    float _materialSetCam[3] = {};       // the camera the cached light upload was relative to
+    float _materialSetLightBlk[33 * 4] = {}; // the light slots as that upload left them
+    float _materialSetMatSlots[20] = {};     // and the material's
 #ifndef NDEBUG
     // Debug tripwire: signature of the frame-constant lighting inputs DoSetMaterial
     // folds in but leaves OUT of the per-draw cache key. Asserts on a cache hit
@@ -390,9 +389,13 @@ class EngineGL33 : public Engine
     // the same texture leaves GL bound to the just-uploaded handle while
     // the cache still claims the previous draw's binding — the next
     // `ApplyPassState` skips the rebind ("nothing changed") and the draw
-    // samples the wrong texture.  GL 3.3 guarantees ≥16 fragment image
-    // units; the engine uses 0 and 1, leaving 2..15 free.
-    static constexpr unsigned int kUploadUnit = 0x84C7; // GL_TEXTURE7
+    // samples the wrong texture.  (It was unit 7 while the engine used only
+    // 0 and 1; the lit shaders now sample units up to 17, unit 7 the rain's
+    // wet map, and every texture streaming in while the camera turned
+    // replaced the wet map for a frame or two: the wet ground and the lamps'
+    // reflections in it blinked out. Unit 31: no shader samples it; GL 3.3
+    // guarantees at least 48 combined units.)
+    static constexpr unsigned int kUploadUnit = 0x84DF; // GL_TEXTURE31
   protected:
     bool _lastClampU, _lastClampV;
     bool _pointSampling;
@@ -470,8 +473,51 @@ class EngineGL33 : public Engine
     // Latches so an unusable target is not rebuilt every frame.
     bool _gammaUnavailable = false;
 
+    // Scene grade: tone curve + soft glow on the 3D picture before the HUD
+    // (EngineGL33_Shaders.cpp). Env GHOSTPOINT_NO_GRADE turns it off.
+    void ApplySceneGrade() override;
+    void ApplyScreenRain(const ScreenRainFrame& frame) override;
+    void DrawHeatHaze(const HeatHazeSpot* spots, int n, float time) override;
+    void SetCockpitPass(bool on) override { _cockpitPass = on; }
+    bool _cockpitPass = false;
+    // (a cockpit's glass about to be drawn: its pixels marked in the stencil for the rain on it)
+    bool BeginGlassMark();
+    void EndGlassMark(bool marked);
+    void ApplyAmbientOcclusion() override;
+    void CaptureReflections() override;
+    void UploadReflectionConstants(bool allowed);
+    bool DrawSkyBackground() override;
+    // the sea's refraction: the scene under the sea, copied before its first draw each frame
+    void CopyWaterRefraction();
+    bool _waterRefrPending = false;
+    bool _seaGridArmed = false;   // this scene has a near sea grid (DrawSkyBackground)
+    bool _seaGridPending = false; // the near sea's grid still to draw in this scene (DrawSeaGrid)
+    void DrawSeaGrid();
+    bool _waterRefrAllowed = false;
+    void BeginWaterDraws() override;
+    bool BuildSceneGradePrograms();
+    bool EnsureSceneGradeTargets(int w, int h);
+    void DestroySceneGradeTargets();
+    void DestroySceneGrade();
+    unsigned int _gradeTex[3] = {};  // full-size copy, two quarter-size glow
+    unsigned int _gradeFbo[3] = {};
+    unsigned int _gradeProg[5] = {}; // bright pass, blur, composite, sun-shaft mask, sun-shaft rays
+    unsigned int _gradeVao = 0;
+    int _gradeW = 0;
+    int _gradeH = 0;
+    int _gradeLocTexel = -1;
+    int _gradeLocThr = -1;
+    int _gradeLocDir = -1;
+    int _gradeLocGrade = -1;
+    int _gradeLocShaftSun = -1;  // mask: sun on screen (uv) + aspect
+    int _gradeLocRaySun = -1;    // rays: sun on screen (uv)
+    int _gradeLocRayCol = -1;    // rays: colour x strength
+    bool _gradeUnavailable = false;
+
     // Scope picture-in-picture (EngineGL33_Scope.cpp).
     void CaptureScopeBackground(float depthNear = 0) override;
+    void CaptureNightBackgroundFromFrame(float scale) override;
+    void CaptureScopeCopy(bool clearAfter, float scale, float depthNear = 0);
     void PrepareScreenPrograms() override;
     bool MakeThermalProgram();
     void DrawBlastHalos(const Poseidon::BlastHalo::Spot* spots, int n) override; // (EngineGL33_BlastHalo.cpp)
@@ -485,7 +531,7 @@ class EngineGL33 : public Engine
                        float to) override;
     // (the frame shrunk to a half, then to a quarter of its size into `target`)
     void ShrinkFrame(int w, int h, unsigned int target, int sw, int sh);
-    void BlurScope(const unsigned int tex[2], const unsigned int fbo[2], int w, int h, float step);
+    void BlurScope(const unsigned int tex[2], const unsigned int fbo[2], int w, int h, float step, float nightScale = 0);
     bool CopyScopeDepth(int w, int h);
     void UseScopeComposite(float centreX, float centreY, float inner, float outer);
     unsigned int _halfTex = 0, _halfFbo = 0;
@@ -567,6 +613,12 @@ class EngineGL33 : public Engine
     unsigned int _scopeWarpProgram = 0;
     unsigned int _scopeFrameTex = 0; // full-size copy of the frame, for the lens warp
     unsigned int _scopeFrameFbo = 0;
+    // night vision halos: the frame's bright points at a quarter size (max of
+    // each 4x4), mipmapped for the tube's auto gain
+    unsigned int _haloProgram = 0;
+    unsigned int _haloTex = 0;
+    unsigned int _haloFbo = 0;
+    int _haloW = 0, _haloH = 0;
     int _scopeFrameW = 0;
     int _scopeFrameH = 0;
     int _scopeW = 0;
@@ -788,9 +840,14 @@ class EngineGL33 : public Engine
     void SetShadowMapTuning(const ShadowMapTuning& tuning) override { _shadowTuning = tuning; }
     void SetShadowMapSunFactor(float f) override { _shadowSunFactor = f < 0.0f ? 0.0f : (f > 1.0f ? 1.0f : f); }
     static constexpr int kShadowCascades = 4;
+    void DrawGrass(const GrassFrame& frame) override;
+    bool DrawRain(const RainFrame& frame) override;
     void RenderShadowDepthScene(const float* lightVPs, const float* splitViewDist, const float* camFwd3,
                                 int numCascades, int omniCount, int res, const ShadowCasterSet& casters) override;
     bool DumpShadowMap(const char* path) override;
+    bool WantRainCover() const override;
+    void RenderRainCover(const ShadowCasterSet& casters, const ShadowCasterSet& moving) override;
+    bool WantRainCoverStatic() const override;
     bool ShadowMapCacheSelfTest() override;
     // Per-pass: bind the cascade depth-map array to unit 2 and upload the per-
     // cascade light-VPs + the shadow control vec4 so the lit shaders darken
@@ -808,6 +865,22 @@ class EngineGL33 : public Engine
     float _shadowMapVP[kShadowCascades * 16] = {}; // per-cascade light view-projections (column-major)
     float _shadowSplits[kShadowCascades] = {};     // per-tier select distance (omni: 3D radius; frustum: eye far)
     float _shadowCamFwd[3] = {};                   // camera forward (for eye-depth cascade select)
+    float _shadowCamPos[3] = {};                   // the camera the depth pass was rendered round (world)
+    bool _shadowReceive = false;                   // this frame's lit draws sample the shadow map
+    // draws that take no sun shadow (the sky, unfogged overlays) switch it off
+    void SetShadowReceive(bool receive);
+    // relief read from the bound texture's brightness (0 = flat), by GL handle
+    void SetBumpStrength(float strength);
+    struct BumpEntry
+    {
+        float strength = 0;
+        unsigned heightMap = 0; // a <name>_bump.paa height map's GL handle (0 = the texture's own brightness)
+        float metal = 0;        // metal glint/sheen on dark grey parts (guns)
+        float fadeEnd = 150;    // m: relief gone by here (ground sooner: blotchy far off)
+        int thermal = 0;        // TextureBump::ThermalClass (how the FLIR sees it)
+    };
+    std::unordered_map<unsigned, BumpEntry> _bumpByHandle;
+    void BindBump(const BumpEntry& bump);
 
     void GetZCoefs(float& zAdd, float& zMult) override;
     void SetBias(int bias) override;
@@ -1050,19 +1123,24 @@ class EngineGL33 : public Engine
     PassState BuildPassState(const FrameState& frame, Poseidon::PassId passId);
     void UploadVSWorldMatrix(const float worldMatrix[16]);
     void UploadVSSway(const float draw[4], const float scene[28]);
+    // grass: a program of its own vertex shader with the lit pixel shader, and
+    // the pixel shader's constants kept round its draws
+    static constexpr int kPSConstantFloats = 132;
+    unsigned LinkWithNormalPixelShader(const char* vsSource, const char* name);
+    void SavePSConstants(float out[kPSConstantFloats]) const;
+    void LoadPSConstants(const float in[kPSConstantFloats]);
     void UploadVSCloth(const float cloth[4]);
     void UploadVSHot(const float hot[24]);
     void SetSectionHeat(float factor) override;
-    // the seasons' colours (Season.hpp): what the mesh being drawn is (its
-    // _drawSeason, kept as it is prepared, its sections drawn after), the
-    // texture bound a conifer's needles; uploaded (c31, c32) when they change
-    float _seasonMesh[3] = {0, 0, 0.45f};
-    float _snowMesh[4] = {1, 0, 0, 0}; // (its _drawSnow, kept as it is prepared)
-    float _snowMoveMesh[4] = {0, 0, 0, 0}, _snowDirtMesh[4] = {0, 0, 0, 0};
-    float _seasonNeedles = 0;
-    void UploadSeason();
+    // the season's per-object constant (PS c6, the grass shader's grassCoef2 slot):
+    // {kind of tree, its own number, snow it takes, 1}; uploaded when it changes
+    float _seasonObjSent[4] = {-1, -1, -1, -1};
+    void UploadSeasonObject(const float v[4]);
+    void UploadSeasonObject2(const float v[4]);
+    float _seasonObj2Sent[4] = {-1, -1, -1, -1};
     void UploadVSMaterialConstants(const Poseidon::TLMaterial& mat, bool sunEnabled);
     void UploadVSLights(const LightList& lights, const Poseidon::TLMaterial& mat, float nightEffect);
+    void InvalidateMaterialCache();
     void UploadVSTexGenConstants(TexGenMode mode);
     void SetShaderFogEnabled(bool enabled);
 

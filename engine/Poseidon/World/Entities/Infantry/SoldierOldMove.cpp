@@ -119,6 +119,11 @@ void Man::ProcessMoveFunction(ActionContextBase* context)
                 break; // once per death (the dead move may be reached again)
             }
             _deadActionDone = true;
+            if (!_ragdoll)
+            {
+                // (where the death animation left his body: drawn and reached there)
+                _bodyCentre = RestingBodyPosition(), _bodyCentreOk = true;
+            }
             if (ENGINE_CONFIG.blood && GRandGen.RandomValue() <= 0.3f)
             {
                 LODShapeWithShadow* shape = GLOB_SCENE->Preloaded(SlopBlood);

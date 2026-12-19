@@ -319,7 +319,10 @@ constexpr float FlashlightGlow = 0.15f;
 // distance beyond, fading out from 1.5 times it and gone by 2.5 times it (the
 // GL33 light loop, for a light with a cone of its own); it reached about 80 m
 // before (Yev 12-09)
-constexpr float GogglesConeInner = 6.0f, GogglesConeOuter = 21.0f;
+// (the graphics build's lights per pixel show the cone's edge plainly: its
+// full strength across the goggles' whole 40-degree view, fading just past
+// it, Yev 12-10)
+constexpr float GogglesConeInner = 17.0f, GogglesConeOuter = 25.0f;
 constexpr float GogglesIRNear = 0.55f;
 constexpr float GogglesIRReach = 10.0f;
 constexpr float FlashlightSeenRange = 600.0f, RedLightSeenRange = 250.0f, IRLightSeenRange = 500.0f;
@@ -487,7 +490,6 @@ constexpr float BlastFlashBurst = 2.0f;      // m/s outward per metre off the mi
 constexpr float BlastFlashDuration = 0.07f;  // seconds each puff lasts (stock 0.2)
 constexpr float BlastFlashFadeOut = 0.1f;    // (stock 0.2)
 constexpr float BlastFlashLight = 0.12f;     // seconds of light (stock 0.2)
-constexpr float BlastFlashBrightness = 16.0f; // x the explosion's size (stock 10)
 // the core: one puff right at the blast point, this many times the stock puff
 // size at the largest explosion (half as large at the smallest), white hot
 // cooling to orange
@@ -852,4 +854,23 @@ inline void TuneBlastDust(DustSource& dust, float craterSize)
     dust.SetInterval(0.2f); // (0.16, 0.08 before)
     dust.SetFlipbookRate(ExplosionFlip);
 }
+// Light thrown by flashes and fires onto the ground, soldiers and vehicles
+// (per pixel). Radius = full strength out to it, then falling off to nothing
+// at 5x. Day = the share still showing in full daylight (on the shaded side).
+constexpr float MuzzleLightRadius = 2.6f;      // m, rifles and MGs carried by soldiers (stock 0.2: none)
+constexpr float VehicleMGunLightRadius = 3.5f; // m, vehicle and aircraft MGs (stock 20: lit 100 m round)
+constexpr float CannonLightRadius = 11.0f;      // m, tank guns at the flash's peak (stock 50)
+constexpr float MuzzleLightDay = 0.35f;
+constexpr float BlastLightRadiusMin = 6.0f;    // m, the smallest explosion (stock 800 m x its size)
+constexpr float BlastLightRadiusPerSize = 10.0f;
+constexpr float BlastLightRadiusMax = 20.0f;
+constexpr float BlastLightDay = 0.5f;
+constexpr float WreckBlastLightRadius = 18.0f; // m, a vehicle blowing up (stock 50)
+constexpr float CookOffLightRadius = 10.0f;     // m, flickering with the ammunition cooking off
+constexpr float WreckFireLightRadius = 7.0f;   // m, the flames at a burning wreck's foot
+constexpr float WreckFireLightLevel = 1.1f;   // their brightness, flickering below it
+constexpr float FireLightDay = 0.3f;
+constexpr float FireLightFlicker = 10.0f;      // how fast the flicker follows the flames (1/s)
+constexpr float FireLightColor[3] = {1.0f, 0.62f, 0.28f};  // flames
+constexpr float FlashLightColor[3] = {1.0f, 0.78f, 0.45f}; // muzzle flashes and blasts, whiter
 } // namespace Poseidon::EffectTuning

@@ -1,3 +1,4 @@
+#include <Poseidon/World/Entities/Infantry/BreathVapour.hpp>
 #include <Poseidon/AI/GhostReconVoice.hpp>
 #include <Poseidon/World/Entities/Infantry/SoldierOldCommon.hpp>
 #include <Poseidon/AI/CrewServed.hpp>
@@ -257,10 +258,13 @@ void Man::BasicSimulationCore(float deltaT, SimulationImportance prec)
             _externalMove = MotionPathItem((MoveId)MoveIdNone);
         }
         _head.SetMimicMode("dead");
+        SimulateRagdoll(deltaT, prec);
     }
     else
     {
         _deathMove = -1; // (brought back to life)
+        _ragdoll.reset();
+        _ragdollTried = false;
         if (_queueMove.Size() == 0 && _primaryFactor >= 0.99f)
         {
             _settledUpDegree = GetActUpDegree();
@@ -482,6 +486,11 @@ void Man::ThrowLoadedCase()
 
 void Man::Simulate(float deltaT, SimulationImportance prec)
 {
+    SimulateBreath(this, deltaT); // (his breath in the cold)
+    if (this == GWorld->PlayerOn())
+    {
+        RunBodyTests();
+    }
     // (tests: GP_TEST_TAKE=<s>: then the player takes, one at a time a second
     // apart, each weapon of the dead men within 5 m, the result logged)
     if (static const char* at = getenv("GP_TEST_TAKE"); at && !_isDead && GWorld && GWorld->PlayerOn() == this)
@@ -553,6 +562,12 @@ void Man::Simulate(float deltaT, SimulationImportance prec)
     }
 
     BasicSimulationCore(deltaT, prec);
+    // (a body still falling limp keeps being simulated and redrawn)
+    if (RagdollActive() && !RagdollSettled())
+    {
+        change = true;
+        IsMoved();
+    }
 
     // if object is frozen, do not simulate it
     if (!CheckPredictionFrozen())

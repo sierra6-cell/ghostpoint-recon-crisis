@@ -1,10 +1,6 @@
 #include <PoseidonGL33/EngineGL33.hpp>
 #include <PoseidonGL33/GL33BindCache.hpp>
 #include <PoseidonGL33/TextureGL33.hpp>
-#include <Poseidon/World/Season.hpp>
-#include <Poseidon/IO/Streams/QBStream.hpp>
-#include <cstdlib>
-#include <string>
 #include <Poseidon/World/Scene/Scene.hpp>
 #include <Poseidon/Graphics/Rendering/Lighting/Lights.hpp>
 #include <Poseidon/Graphics/Core/GLBlendState.hpp>
@@ -14,12 +10,15 @@
 #include <Poseidon/Graphics/Core/GLPipelineState.hpp>
 #include <Poseidon/Graphics/Core/GLSampler.hpp>
 #include <Poseidon/Graphics/Shared/RenderDocCapture.hpp>
+#include <Poseidon/Graphics/Textures/TextureBump.hpp>
+#include <Poseidon/IO/Streams/QBStream.hpp>
+#include <Poseidon/World/Season.hpp>
+#include <cstdlib>
+
+#include <string>
 #include <Poseidon/Graphics/Rendering/ValidateRenderPassDescriptor.hpp>
 
 #include <glad/gl.h>
-#include <cctype>
-#include <string>
-#include <unordered_map>
 
 void EngineGL33::CreateSamplerStates()
 {
@@ -214,6 +213,10 @@ void EngineGL33::ApplyPipeline(const Poseidon::render::RenderPassDescriptor& d)
 
     // -- Fog ------------------------------------------------------------
     SetShaderFogEnabled(d.fog == Poseidon::render::FogMode::Enabled);
+    // the sky (and other unfogged, depth-ignoring draws) take no sun shadow:
+    // drawn round the camera, they sampled the shadow under the player
+    SetShadowReceive(d.fog == Poseidon::render::FogMode::Enabled &&
+                     d.depth != Poseidon::render::DepthMode::Disabled);
 
     // -- Alpha test ----------------------------------------------------
     const bool alphaTest =
@@ -738,7 +741,8 @@ void EngineGL33::SetTexture(const TextureGL33* tex, const Poseidon::render::Lega
         const char* texName = tex ? tex->Name() : nullptr;
         const bool ownScreen = texName && (strncmp(texName, "lit_", 4) == 0 || strstr(texName, "\\lit_") != nullptr);
         const float all[4] = {0, 0, 1, 1};
-        const float lit[4] = {pip || map || ownScreen ? 1.0f : 0.0f, 1.0f, 0, 0};
+        // (z: the cockpit pass, whose glass has ApplyScreenRain's drops, not the window's own)
+        const float lit[4] = {pip || map || ownScreen ? 1.0f : 0.0f, 1.0f, _cockpitPass ? 1.0f : 0.0f, 0};
         auto ordered = [](const float* r, float* out)
         {
             out[0] = std::min(r[0], r[2]), out[2] = std::max(r[0], r[2]);
@@ -751,35 +755,111 @@ void EngineGL33::SetTexture(const TextureGL33* tex, const Poseidon::render::Lega
         UploadPSConstant(PSConstants::SlotScreenRectB, b);
         UploadPSConstant(PSConstants::SlotScreenLit, lit);
     }
-    // (the seasons: a conifer's needles stay green whatever tree they are on)
-    {
-        // (by address and name: a freed texture's address reused by another)
-        static std::unordered_map<const TextureGL33*, std::pair<std::string, bool>> needles;
-        bool isNeedles = false;
-        if (tex)
-        {
-            const char* texName = tex->Name() ? tex->Name() : "";
-            auto it = needles.find(tex);
-            if (it == needles.end() || it->second.first != texName)
-            {
-                std::string n = texName;
-                for (char& c : n)
-                    c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-                bool hit = false;
-                for (const char* w : {"jehl", "smrk", "smrc", "borov", "jedl", "pine", "spruce", "conif", "needle", "kosodrev"})
-                    hit = hit || n.find(w) != std::string::npos;
-                it = needles.insert_or_assign(tex, std::make_pair(std::string(texName), hit)).first;
-            }
-            isNeedles = it->second.second;
-        }
-        _seasonNeedles = isNeedles ? 1.0f : 0.0f;
-        UploadSeason();
-    }
     // Snapshot the GL handle into the next TL draw's record so
     // the frame layer's `EmitDraw` can rebind without crossing the GL33 layering.
     _currentDrawItem.backendTextureHandle = handle;
 
     GL33Bind::Tex2D(0, handle);
+
+    // relief from the texture's brightness (see TextureBump), kept by handle
+    // so queued draws (EmitDraw) find it again
+    BumpEntry bump;
+    if (tex && handle == tex->GetHandle() && tex->_initialized)
+    {
+        if (tex->_bump < 0)
+        {
+            const char* name = tex->GetName();
+            const std::string full = name ? name : "";
+            // a made-ahead height map next to the texture wins over guessing
+            const size_t dot = full.find_last_of('.');
+            const size_t slash = full.find_last_of("\\/");
+            if (dot != std::string::npos && (slash == std::string::npos || dot > slash))
+            {
+                // (generated maps live in the mod folder, mirroring the texture's path)
+                const auto findMap = [](const std::string& stem) -> std::string
+                {
+                    std::string mapName = stem + "_bump.paa";
+                    if (!QIFStreamB::FileExist(mapName.c_str()))
+                    {
+                        mapName = ResolveModOverride(mapName.c_str());
+                    }
+                    return !mapName.empty() && QIFStreamB::FileExist(mapName.c_str()) ? mapName : std::string();
+                };
+                const std::string stem = full.substr(0, dot);
+                std::string mapName = findMap(stem);
+                // (the importer's see-through copies, <name>_a, share their
+                // source texture's height map)
+                if (mapName.empty() && stem.size() > 2 && (stem.compare(stem.size() - 2, 2, "_a") == 0 ||
+                                                           stem.compare(stem.size() - 2, 2, "_A") == 0))
+                {
+                    mapName = findMap(stem.substr(0, stem.size() - 2));
+                }
+                if (!mapName.empty())
+                {
+                    tex->_bumpMap = GlobLoadTexture(RStringB(mapName.c_str()));
+                }
+            }
+            // (Yev's own height maps for the Resistance's camo, deeper: they
+            // read too subtle at the usual strength, Yev 12-09. Their bodies:
+            // GHOSTPOINT_RES_RELIEF
+            // = the factor, default 2)
+            static const float resRelief =
+                std::getenv("GHOSTPOINT_RES_RELIEF") ? float(atof(std::getenv("GHOSTPOINT_RES_RELIEF"))) : 2.0f;
+            std::string base = full.substr(slash == std::string::npos ? 0 : slash + 1);
+            for (char& c : base)
+            {
+                c = char(std::tolower(static_cast<unsigned char>(c)));
+            }
+            // (only the textures Yev made height maps for, not generated ones)
+            static const char* const yevRes[] = {"sp_astra_galinsky_body", "sp_guram_osadze_body",
+                                                 "rb_geo_body_1ver",       "rb_geo_body_2ver",
+                                                 "rb_geo_body_4ver",       "rb_geo_body_5ver",
+                                                 "rb_geo_body_6ver",       "rb_reb_leader_body_1ver"};
+            bool resistance = false;
+            for (const char* n : yevRes)
+            {
+                resistance = resistance || base.rfind(n, 0) == 0;
+            }
+            tex->_bump = tex->_bumpMap ? Poseidon::TextureBump::kHeightMapStrength *
+                                             (Poseidon::TextureBump::IsGroundTexture(full)
+                                                  ? Poseidon::TextureBump::kGroundHeightMapBoost
+                                                  : resistance ? resRelief
+                                                               : 1.0f)
+                                       : Poseidon::TextureBump::StrengthForTexture(full, tex->IsAlpha());
+            tex->_metal = Poseidon::TextureBump::MetalForTexture(full, tex->IsAlpha());
+            tex->_ground = Poseidon::TextureBump::IsGroundTexture(full);
+            tex->_thermal = Poseidon::TextureBump::ThermalClassForTexture(full, tex->IsAlpha());
+            // (one line per texture, for tuning which ones get relief)
+            LOG_INFO(Graphics, "Bump: texture '{}' relief {:.1f}{}{}", full, tex->_bump,
+                     tex->_bumpMap ? " (height map)" : "", tex->_metal > 0 ? " metal" : "");
+        }
+        bump.strength = tex->_bump;
+        bump.metal = tex->_metal;
+        bump.thermal = tex->_thermal;
+        bump.fadeEnd = tex->_ground ? 60.0f : 150.0f;
+        if (tex->_bumpMap)
+        {
+            TextureGL33* map = static_cast<TextureGL33*>(tex->_bumpMap.GetRef());
+            if (_textBank)
+                _textBank->UseMipmap(map, 0, 0);
+            bump.heightMap = map->GetHandle();
+            if (!bump.heightMap)
+                bump.strength = 0; // not loaded yet: flat rather than the wrong relief
+        }
+    }
+    else if (const char* texName = tex ? static_cast<const char*>(tex->GetName()) : nullptr)
+    {
+        // (still loading: no relief yet, but the sea must still be known as
+        // the sea, or its segments drawn meanwhile come out as plain squares)
+        const float metal = Poseidon::TextureBump::MetalForTexture(texName, false);
+        if (metal > Poseidon::TextureBump::kWater - 0.5f)
+            bump.metal = metal;
+    }
+    if (bump.strength > 0 || bump.metal > 0 || bump.thermal > 0)
+        _bumpByHandle[handle] = bump;
+    else if (!_bumpByHandle.empty())
+        _bumpByHandle.erase(handle);
+    BindBump(bump);
 
     const Poseidon::render::Backend backend = spec.backend;
     constexpr Poseidon::render::Backend mtMask = Poseidon::render::Backend::DetailTexture |

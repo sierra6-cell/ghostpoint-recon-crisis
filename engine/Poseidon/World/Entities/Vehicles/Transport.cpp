@@ -204,6 +204,11 @@ ResourceSupply::ResourceSupply()
 }
 
 } // namespace Poseidon
+Vector3 Poseidon::EntityAI::SupplyWorldPosition() const
+{
+    return PositionModelToWorld(GetType()->GetSupplyPoint());
+}
+
 bool CheckSupply(EntityAI* vehicle, EntityAI* parent, SupportCheckF check, float limit, bool now)
 {
     using namespace Poseidon;
@@ -215,7 +220,7 @@ bool CheckSupply(EntityAI* vehicle, EntityAI* parent, SupportCheckF check, float
     if (now)
     {
         // check distance
-        Vector3 supplyPos = parent->PositionModelToWorld(parent->GetType()->GetSupplyPoint());
+        Vector3 supplyPos = parent->SupplyWorldPosition();
         float supplyRadius = parent->GetType()->GetSupplyRadius();
 
         float dist2 = vehicle->Position().Distance2(supplyPos);

@@ -93,9 +93,14 @@ class TextureGL33 : public Texture
     SurfaceInfoGL33 _smallSurface; // small GPU texture
 
     signed char _alphaClass = -1; // cached GetAlphaClass() verdict (-1 = not computed)
-
+    mutable float _bump = -1;     // cached TextureBump strength (-1 = not computed)
+    mutable float _metal = 0;     // TextureBump::MetalForTexture, set with _bump
+    mutable bool _ground = false; // TextureBump::IsGroundTexture, set with _bump
+    mutable int _thermal = 0;     // TextureBump::ThermalClassForTexture, set with _bump
+    mutable Ref<Texture> _bumpMap; // its <name>_bump.paa height map, when one exists
     mutable Ref<Texture> _winterTex; // its <name>_winter.paa (winter camo), when one exists
     mutable bool _winterChecked = false;
+
     signed char _largestUsed;
     signed char _smallLoaded;
     signed char _levelLoaded;
@@ -114,6 +119,7 @@ class TextureGL33 : public Texture
     }
 
   public:
+    int ThermalClass() const { return _thermal; } // (TextureBump: 0 until its first lit draw sets it)
     TextureGL33();
     ~TextureGL33() override;
 

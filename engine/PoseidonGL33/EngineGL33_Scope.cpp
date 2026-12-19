@@ -12,9 +12,13 @@
 #include <PoseidonGL33/GL33BindCache.hpp>
 #include <PoseidonGL33/TextureGL33.hpp>
 #include <glad/gl.h>
+#include <cstdio>
+#include <cstdlib>
 #include <Poseidon/Graphics/Core/GLClear.hpp>
 #include <Poseidon/Graphics/Core/GLDepthStencilState.hpp>
 #include <Poseidon/Foundation/Logging/Logging.hpp>
+#include <Poseidon/World/Scene/Scene.hpp>
+#include <Poseidon/Graphics/Rendering/Lighting/Lights.hpp>
 
 #include <algorithm>
 #include <cstring>
@@ -47,15 +51,37 @@ const char* s_psScopeBlurGLSL = R"(#version 330 core
 in vec2 vUV;
 uniform sampler2D image;
 uniform vec2 step;
+// the naked eye's night from the goggles' frame (w > 0.5, first pass only):
+// x the light's scale (1 / tube gain), y how far the colour goes (night sight
+// sees little colour), z what is left of a light the tube showed at full
+uniform vec4 tone;
 out vec4 fragColor;
+vec4 Tap(vec2 uv)
+{
+    vec4 t = texture(image, uv);
+    vec3 c = t.rgb;
+    if (tone.w > 0.5)
+    {
+        float l = dot(c, vec3(0.30, 0.59, 0.11));
+        // (a lamp or fire the tube clipped at full stays a bright patch)
+        // (and a lamp-lit wall the tube shows bright stays visible, its light
+        // lost to the tube's clipping put back in part)
+        float hot = smoothstep(0.45, 1.0, l);
+        hot = hot * hot * tone.z;
+        c = c * tone.x;
+        float lc = dot(c, vec3(0.30, 0.59, 0.11));
+        c = mix(c, vec3(lc) * vec3(0.85, 0.95, 1.15), tone.y) + vec3(hot) * vec3(1.0, 0.85, 0.6);
+    }
+    return vec4(c, t.a);
+}
 void main()
 {
     const float w[5] = float[](0.227027, 0.1945946, 0.1216216, 0.054054, 0.016216);
-    vec4 c = texture(image, vUV) * w[0];
+    vec4 c = Tap(vUV) * w[0];
     for (int i = 1; i < 5; i++)
     {
-        c += texture(image, vUV + step * float(i)) * w[i];
-        c += texture(image, vUV - step * float(i)) * w[i];
+        c += Tap(vUV + step * float(i)) * w[i];
+        c += Tap(vUV - step * float(i)) * w[i];
     }
     fragColor = c;
 }
@@ -120,6 +146,29 @@ void main()
 }
 )";
 
+// Night vision halos, step one: the frame's bright points at a quarter size,
+// each texel the brightest of its 4 x 4 (a star a pixel wide is kept).
+const char* s_psHaloGLSL = R"(#version 330 core
+uniform sampler2D image;
+uniform vec2 size; // the frame's, pixels
+out vec4 fragColor;
+void main()
+{
+    ivec2 base = ivec2(gl_FragCoord.xy) * 4;
+    ivec2 hi = ivec2(size) - 1;
+    float m = 0.0;
+    for (int y = 0; y < 4; y++)
+        for (int x = 0; x < 4; x++)
+        {
+            vec3 c = texelFetch(image, min(base + ivec2(x, y), hi), 0).rgb;
+            m = max(m, dot(c, vec3(0.30, 0.59, 0.11)));
+        }
+    // (the frame is drawn at NightVisionHeadroom: past ~0.38 the tube is near full)
+    float b = smoothstep(0.36, 0.95, m);
+    fragColor = vec4(b, b, b, 1.0);
+}
+)";
+
 // The weapon round the scope's eyepiece, a thin dark edge round the glass, and in the
 // glass the scope's shadow.
 const char* s_psScopeEyepieceGLSL = R"(#version 330 core
@@ -160,6 +209,8 @@ uniform float blur;     // softness, pixels at the rim (a few percent of it at t
 uniform vec2 shift;     // where the circle's middle is off the view's, pixels
 uniform float relief;   // the eye relief: how dark towards the rim
 uniform float mono;     // a TV's black and white (1), or colour (0)
+uniform sampler2D halo; // night vision: the bright points (unit 1), quarter size
+uniform vec4 haloK;      // on, size (pixels at the smallest ring), strength, auto gain
 out vec4 fragColor;
 float Hash(vec2 p)
 {
@@ -195,6 +246,38 @@ void main()
         // an image intensifier: brightness only, on the phosphor's green
         // (the tube more sensitive to red than the eye: red lights, the red dots, bright)
         float l = dot(c, vec3(0.42, 0.48, 0.10)) * tubeGain;
+        if (haloK.x > 0.5)
+        {
+            // the tube's halo round anything bright: a soft round glow, wider
+            // for brighter (its bright area is bigger), a faint cross of flare
+            vec2 p = centre + d * (1.0 + k);
+            float h = 0.0;
+            const float radii[4] = float[](1.0, 2.6, 5.5, 10.0);
+            const float weights[4] = float[](0.55, 0.32, 0.17, 0.08);
+            for (int ring = 0; ring < 4; ring++)
+            {
+                float rr = haloK.y * radii[ring];
+                float s = 0.0;
+                for (int i = 0; i < 8; i++)
+                {
+                    float a = (float(i) + 0.5 * float(ring)) * 0.7853982;
+                    s += texture(halo, (p + rr * vec2(cos(a), sin(a))) / size).r;
+                }
+                h += weights[ring] * s / 8.0;
+            }
+            float flare = 0.0;
+            for (int i = 1; i <= 4; i++)
+            {
+                float rr = haloK.y * 3.0 * float(i);
+                flare += (texture(halo, (p + vec2(rr, 0.0)) / size).r + texture(halo, (p - vec2(rr, 0.0)) / size).r +
+                          texture(halo, (p + vec2(0.0, rr)) / size).r + texture(halo, (p - vec2(0.0, rr)) / size).r) /
+                         float(i);
+            }
+            h += flare * 0.03;
+            // the tube's auto gain: a bright light in view dims the rest
+            float mean = textureLod(halo, vec2(0.5), 20.0).r;
+            l = l / (1.0 + mean * haloK.w) + h * haloK.z;
+        }
         c = phosphor * min(l, 1.0);
     }
     c = mix(c, vec3(dot(c, vec3(0.30, 0.59, 0.11))), mono);
@@ -309,6 +392,7 @@ bool EngineGL33::PrepareScopeTargets(int w, int h)
         _scopeBlurProgram = Build(s_psScopeBlurGLSL, "scopeBlur");
         _scopeCompositeProgram = Build(s_psScopeCompositeGLSL, "scopeComposite");
         _scopeWarpProgram = Build(s_psScopeWarpGLSL, "scopeWarp"); // optional
+        _haloProgram = Build(s_psHaloGLSL, "nvHalo"); // optional
         _scopeEyepieceProgram = Build(s_psScopeEyepieceGLSL, "scopeEyepiece"); // optional
         _scopeNearProgram = Build(s_psScopeNearGLSL, "scopeNear");             // optional
         _eyeShadowProgram = Build(s_psEyeShadowGLSL, "eyeShadow");             // optional
@@ -383,7 +467,8 @@ void EngineGL33::ShrinkFrame(int w, int h, unsigned int target, int sw, int sh)
 
 // The picture in the first of two like targets blurred, across into the other and
 // down back into it, the samples `step` texels apart.
-void EngineGL33::BlurScope(const unsigned int tex[2], const unsigned int fbo[2], int w, int h, float step)
+void EngineGL33::BlurScope(const unsigned int tex[2], const unsigned int fbo[2], int w, int h, float step,
+                           float nightScale)
 {
     Poseidon::render::depthstencil::Disabled(/*hasStencil*/ false);
     glDisable(GL_BLEND);
@@ -392,11 +477,17 @@ void EngineGL33::BlurScope(const unsigned int tex[2], const unsigned int fbo[2],
     glViewport(0, 0, w, h);
     glUseProgram(_scopeBlurProgram);
     const GLint stepLoc = glGetUniformLocation(_scopeBlurProgram, "step");
+    const GLint toneLoc = glGetUniformLocation(_scopeBlurProgram, "tone");
     glActiveTexture(GL_TEXTURE0);
     glBindSampler(0, 0);
     glBindVertexArray(_scopeVao);
     for (int i = 0; i < 2; i++)
     {
+        // (nightScale > 0: the across pass turns the goggles' frame into the naked eye's night)
+        if (nightScale > 0 && i == 0)
+            glUniform4f(toneLoc, nightScale, 0.75f, 0.45f, 1.0f);
+        else
+            glUniform4f(toneLoc, 1.0f, 0.0f, 0.0f, 0.0f);
         glBindFramebuffer(GL_FRAMEBUFFER, fbo[1 - i]);
         glBindTexture(GL_TEXTURE_2D, tex[i]);
         glUniform2f(stepLoc, i ? 0.0f : step / w, i ? step / h : 0.0f);
@@ -464,6 +555,16 @@ void EngineGL33::UseScopeComposite(float centreX, float centreY, float inner, fl
 
 void EngineGL33::CaptureScopeBackground(float depthNear)
 {
+    CaptureScopeCopy(true, 0, depthNear);
+}
+
+void EngineGL33::CaptureNightBackgroundFromFrame(float scale)
+{
+    CaptureScopeCopy(false, scale);
+}
+
+void EngineGL33::CaptureScopeCopy(bool clearAfter, float scale, float depthNear)
+{
     if (!_glContext)
         return;
     BeginScreenPass(); // flush the wide pass's queues
@@ -477,9 +578,10 @@ void EngineGL33::CaptureScopeBackground(float depthNear)
         if (depthNear <= 0)
         {
             // (the goggles': the same at any distance)
+            // (the goggles' own frame: on the first pass the naked eye's night made of it)
             ShrinkFrame(w, h, _scopeFbo[0], sw, sh);
             for (int pass = 0; pass < ScopeBlurPasses; pass++)
-                BlurScope(_scopeTex, _scopeFbo, sw, sh, 1);
+                BlurScope(_scopeTex, _scopeFbo, sw, sh, 1, scale > 0 && pass == 0 ? scale : 0);
         }
         else
         {
@@ -528,9 +630,12 @@ void EngineGL33::CaptureScopeBackground(float depthNear)
         }
     }
 
-    // back to the frame, cleared for the zoomed pass (same clear colour as the frame)
+    // back to the frame, cleared for the zoomed pass (same clear colour as the
+    // frame); the goggles' own frame is kept
     BindFrameRenderTarget();
-    Poseidon::render::clear::WithMask(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
+    glViewport(0, 0, w, h);
+    if (clearAfter)
+        Poseidon::render::clear::WithMask(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
     _pixelShaderSel = PSNone;
     GL33Bind::Invalidate();
     InvalidatePipelineCache();
@@ -727,10 +832,68 @@ void EngineGL33::WarpFrame(float centreX, float centreY, float outerRadius, floa
             glBindFramebuffer(GL_DRAW_FRAMEBUFFER, _scopeFrameFbo);
             glBlitFramebuffer(0, 0, w, h, 0, 0, w, h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
 
+            // night vision: the bright points for the halos
+            static const bool noHalo = std::getenv("GHOSTPOINT_NO_NV_HALO") != nullptr;
+            const bool halos = GetNightVision() && _haloProgram && !noHalo;
+            if (halos)
+            {
+                const int hw = std::max(1, (w + 3) / 4), hh = std::max(1, (h + 3) / 4);
+                if (!_haloTex)
+                {
+                    glGenTextures(1, &_haloTex);
+                    glGenFramebuffers(1, &_haloFbo);
+                }
+                glActiveTexture(GL_TEXTURE1);
+                glBindTexture(GL_TEXTURE_2D, _haloTex);
+                if (_haloW != hw || _haloH != hh)
+                {
+                    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, hw, hh, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+                    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+                    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+                    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+                    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+                    glGenerateMipmap(GL_TEXTURE_2D);
+                    glBindFramebuffer(GL_FRAMEBUFFER, _haloFbo);
+                    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, _haloTex, 0);
+                    _haloW = hw, _haloH = hh;
+                }
+                glBindTexture(GL_TEXTURE_2D, 0);
+                glBindFramebuffer(GL_FRAMEBUFFER, _haloFbo);
+                glViewport(0, 0, hw, hh);
+                glDisable(GL_BLEND);
+                glUseProgram(_haloProgram);
+                glUniform2f(glGetUniformLocation(_haloProgram, "size"), static_cast<float>(w), static_cast<float>(h));
+                glActiveTexture(GL_TEXTURE0);
+                glBindTexture(GL_TEXTURE_2D, _scopeFrameTex);
+                glBindSampler(0, 0);
+                glBindVertexArray(_scopeVao);
+                glDrawArrays(GL_TRIANGLES, 0, 3);
+                glActiveTexture(GL_TEXTURE1);
+                glBindTexture(GL_TEXTURE_2D, _haloTex);
+                glBindSampler(1, 0);
+                glGenerateMipmap(GL_TEXTURE_2D);
+                glActiveTexture(GL_TEXTURE0);
+            }
+
             glBindFramebuffer(GL_FRAMEBUFFER, frame);
             glViewport(0, 0, w, h);
             glDisable(GL_BLEND);
             glUseProgram(_scopeWarpProgram);
+            {
+                // halos a little bigger and softer in the older (second
+                // generation) tubes: their grain is heavier
+                static float haloTune[2] = {1, 1};
+                static const bool haloRead = [] {
+                    if (const char* e = std::getenv("GHOSTPOINT_NV_HALO"))
+                        std::sscanf(e, "%f,%f", &haloTune[0], &haloTune[1]);
+                    return true;
+                }();
+                (void)haloRead;
+                const float older = std::clamp((tubeNoise - 0.12f) / 0.33f, 0.0f, 1.0f);
+                glUniform1i(glGetUniformLocation(_scopeWarpProgram, "halo"), 1);
+                glUniform4f(glGetUniformLocation(_scopeWarpProgram, "haloK"), halos ? 1.0f : 0.0f,
+                            h * 0.0045f * (1.0f + 0.45f * older) * haloTune[0], 0.9f * haloTune[1], 2.5f);
+            }
             glUniform2f(glGetUniformLocation(_scopeWarpProgram, "centre"), centreX * h, (1.0f - centreY) * h);
             glUniform1f(glGetUniformLocation(_scopeWarpProgram, "radius"), outerRadius * h);
             glUniform2f(glGetUniformLocation(_scopeWarpProgram, "size"), static_cast<float>(w), static_cast<float>(h));
@@ -739,7 +902,15 @@ void EngineGL33::WarpFrame(float centreX, float centreY, float outerRadius, floa
             glUniform1f(glGetUniformLocation(_scopeWarpProgram, "mono"), _warpMono);
             glUniform2f(glGetUniformLocation(_scopeWarpProgram, "shift"), _warpShift[0], _warpShift[1]);
             glUniform1f(glGetUniformLocation(_scopeWarpProgram, "relief"), _warpRelief);
-            glUniform1f(glGetUniformLocation(_scopeWarpProgram, "noise"), tubeNoise);
+            {
+                // a moonlit night gives the tube more light: less grain (down to half)
+                float grain = tubeNoise;
+                if (grain > 0 && GetNightVision() && GScene && GScene->MainLight())
+                {
+                    grain *= 1.0f - 0.5f * std::clamp(GScene->MainLight()->MoonLevel(), 0.0f, 1.0f);
+                }
+                glUniform1f(glGetUniformLocation(_scopeWarpProgram, "noise"), grain);
+            }
             const Color screen = GetNightVision() ? GetNightVisionScreen() : Color(0, 0, 0);
             glUniform3f(glGetUniformLocation(_scopeWarpProgram, "phosphor"), screen.R(), screen.G(), screen.B());
             glUniform1f(glGetUniformLocation(_scopeWarpProgram, "tubeGain"), 1.0f / NightVisionHeadroom);

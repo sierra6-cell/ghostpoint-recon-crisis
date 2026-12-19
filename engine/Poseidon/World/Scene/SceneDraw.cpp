@@ -9,6 +9,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <cmath>
+#include <cstdlib>
 #include <Poseidon/Foundation/Common/FltOpts.hpp>
 #include <Poseidon/Foundation/Containers/BankArray.hpp>
 #include <Poseidon/Foundation/Containers/StaticArray.hpp>
@@ -32,7 +33,7 @@ using Poseidon::Foundation::Time;
 #include <Poseidon/Graphics/Core/Engine.hpp>
 #include <Poseidon/Graphics/Textures/TextureBank.hpp>
 #include <Poseidon/Graphics/Rendering/Lighting/Lights.hpp>
-#include <Poseidon/Graphics/Rendering/Effects/BlastHalo.hpp>
+#include <Poseidon/Graphics/Rendering/Effects/HeatHaze.hpp>
 #include <Poseidon/World/Terrain/Landscape.hpp>
 #include <Poseidon/Graphics/Textures/TexturePreload.hpp>
 #include <Poseidon/World/Scene/Object.hpp>
@@ -363,6 +364,73 @@ void Scene::DrawRain()
         return;
     }
     float density = GetLandscape()->GetRainDensity();
+    // (no rain under the sea)
+    if (GetCamera() && GetCamera()->Position().Y() < GetLandscape()->GetSeaLevel())
+    {
+        return;
+    }
+    // falling drops, lit (GHOSTPOINT_NO_RAIN3D: the old screen overlay)
+    static const bool rain3D = std::getenv("GHOSTPOINT_NO_RAIN3D") == nullptr;
+    if (rain3D && density > 0.02f && GetCamera())
+    {
+        Engine::RainFrame f;
+        f.density = std::min(density, 1.0f);
+        const Vector3 wind = GetLandscape()->GetWind();
+        f.wind[0] = wind.X(), f.wind[1] = wind.Y(), f.wind[2] = wind.Z();
+        const Vector3 cv = GetCamera()->Speed();
+        f.cameraVelocity[0] = cv.X(), f.cameraVelocity[1] = cv.Y(), f.cameraVelocity[2] = cv.Z();
+        if (const LightSun* sun = MainLight())
+        {
+            const Color dif = sun->Diffuse(), amb = sun->Ambient();
+            const Color accom = GEngine->GetAccomodateEye();
+            f.sunDiffuse[0] = dif.R() * accom.R(), f.sunDiffuse[1] = dif.G() * accom.G(), f.sunDiffuse[2] = dif.B() * accom.B();
+            f.ambient[0] = amb.R() * accom.R(), f.ambient[1] = amb.G() * accom.G(), f.ambient[2] = amb.B() * accom.B();
+        }
+        f.time = Glob.time.toFloat();
+        f.snow = Poseidon::Season().snowPrecip;
+        // the lamps, headlights and fires round the camera, nearest first
+        const Vector3 camPos = GetCamera()->Position();
+        LightList work, near;
+        const LightList& found = SelectLights(camPos, 200.0f, work);
+        std::vector<Light*> sorted;
+        for (int i = 0; i < found.Size(); i++)
+        {
+            if (found[i])
+                sorted.push_back(found[i]);
+        }
+        // (fires and flashes first, then the nearest)
+        std::sort(sorted.begin(), sorted.end(), [&](const Light* a, const Light* b)
+                  {
+                      const bool fa = a->DayStrength() > 0, fb = b->DayStrength() > 0;
+                      if (fa != fb)
+                          return fa;
+                      return a->SquareDistance(camPos) < b->SquareDistance(camPos);
+                  });
+        for (Light* l : sorted)
+        {
+            near.Add(l);
+        }
+        f.lights = &near;
+        static const bool dbgRain = std::getenv("GPDBG_RAIN") != nullptr;
+        static float dbgNext = 0;
+        if (dbgRain && Glob.time.toFloat() >= dbgNext)
+        {
+            dbgNext = Glob.time.toFloat() + 2.0f;
+            for (int i = 0; i < near.Size() && i < 10; i++)
+            {
+                LightDescription d;
+                near[i]->GetDescription(d);
+                LOG_INFO(Graphics, "GPDBG rain light {}: type {} at {:.1f} m, start {:.1f}, diffuse {:.2f} {:.2f} {:.2f}, day {:.2f}",
+                         i, static_cast<int>(d.type), std::sqrt(near[i]->SquareDistance(camPos)), d.startAtten,
+                         d.diffuse.R(), d.diffuse.G(), d.diffuse.B(), near[i]->DayStrength());
+            }
+        }
+        GEngine->FlushQueues();
+        if (GEngine->DrawRain(f))
+        {
+            return;
+        }
+    }
     if (density >= 0.1)
     {
         Vector3Val dir = GetCamera()->Direction();
@@ -377,29 +445,6 @@ void Scene::DrawRain()
         float xOffset = atan2(dir.X(), dir.Z()) * 0.3f;
         float yDensity = 0.3f + fabs(dir.Y()) + speed;
         saturate(yDensity, 0.1f, 1);
-        // (winter: snow, ported from the graphics build, Yev 12-08: the rain's
-        // streaks cut into short flakes (the picture tiled many times down),
-        // falling slowly, drifting with the wind and swaying, at three depths,
-        // each at its own pace)
-        if (Poseidon::Season().snowPrecip)
-        {
-            static float snowOffset;
-            snowOffset += deltaRT;
-            const Vector3 wind = GetLandscape()->GetWind();
-            const Vector3 right(dir.Z(), 0, -dir.X());
-            const float across = (wind * right) * 0.02f;
-            const float t = Glob.time.toFloat();
-            const float flake = yDensity * 7.0f;
-            const float a = density * 0.32f;
-            static const float depths[3] = {14, 6, 2.5f}, falls[3] = {0.05f, 0.09f, 0.16f};
-            for (int i = 0; i < 3; i++)
-            {
-                const float sway = 0.04f * std::sin(t * (0.5f + 0.2f * i) + i * 1.7f);
-                DrawRainLevel(a * (i == 2 ? 0.7f : 1.0f), flake, xOffset + across * snowOffset * (i + 1) + sway + i * 0.31f,
-                              -fastFmod(snowOffset * falls[i] + i * 0.37f, 1), depths[i]);
-            }
-            return;
-        }
         // draw all levels
         density *= 0.2f;
         DrawRainLevel(density, yDensity, xOffset, yOffset, 8);
@@ -407,27 +452,38 @@ void Scene::DrawRain()
     }
 }
 
-void Scene::DrawBlastHalos()
+void Scene::DrawHeatHaze()
 {
-    if (!GetCamera() || !GEngine || !MainLight())
+    if (!Poseidon::HeatHaze::Enabled() || !GetCamera() || !GEngine)
     {
         return;
     }
     const Vector3 at = GetCamera()->Position();
-    const float eye[3] = {at.X(), at.Y(), at.Z()};
-    const auto spots = Poseidon::BlastHalo::Take(eye, Glob.time.toFloat(), MainLight()->NightEffect());
-    if (!spots.empty())
+    const float cam[3] = {at.X(), at.Y(), at.Z()};
+    const std::vector<Poseidon::HeatHaze::Source> spots = Poseidon::HeatHaze::Take(cam, Glob.time.toFloat(), 64);
+    if (spots.empty())
     {
-        GEngine->DrawBlastHalos(spots.data(), static_cast<int>(spots.size()));
+        return;
     }
+    std::vector<Engine::HeatHazeSpot> out(spots.size());
+    for (size_t i = 0; i < spots.size(); i++)
+    {
+        const Poseidon::HeatHaze::Source& s = spots[i];
+        out[i] = {{s.pos[0], s.pos[1], s.pos[2]}, s.radius, s.strength, s.rise, s.seed, s.blur, s.shock};
+    }
+    GEngine->FlushQueues();
+    GEngine->DrawHeatHaze(out.data(), static_cast<int>(out.size()), Glob.time.toFloat());
 }
 
 void Scene::ObjectsDrawn()
 {
     // release all references
+    // (rain before the see-through pass: drawn after it, it came over the
+    // inside of the cab seen from a driver's seat)
     DrawRain();
-    // (before the see-through pass: the fire and smoke, the cockpits over them)
-    DrawBlastHalos();
+    // the air over fires, blasts and hot barrels shimmering, before the
+    // cockpits and the player's own gun (HeatHaze.hpp)
+    DrawHeatHaze();
 
     DrawObjectsAndShadowsPass3();
 
@@ -1767,15 +1823,19 @@ void Scene::DrawObjectsAndShadowsPass2()
             // it is fully dark (nothing would be visible, and a stale map is hidden
             // because the darkness factor is 0).
             float sunFactor = 1.0f - _mainLight->NightEffect();
+            // a clear moonlit night casts moon shadows (the main light is then the moon)
+            sunFactor = floatMax(sunFactor, _mainLight->MoonLevel() * 0.85f);
             sunFactor = floatMax(0.0f, floatMin(1.0f, sunFactor));
             if (std::getenv("GPDBG_NOSHADOWMAP")) // (tests: the shadow maps' darkness off)
             {
                 sunFactor = 0;
             }
             GEngine->SetShadowMapSunFactor(sunFactor);
-            if (sunFactor > 0.01f)
+            // (in rain, or while the world is still wet, the casters also make the rain's cover map)
+            const bool rainCover = GEngine->WantRainCover();
+            if (sunFactor > 0.01f || rainCover)
             {
-                RenderShadowMapDepthPass(nDraw);
+                RenderShadowMapDepthPass(nDraw, sunFactor > 0.01f, rainCover);
             }
         }
 
@@ -1865,6 +1925,12 @@ void Scene::DrawObjectsAndShadowsPass3()
 #if DRAW_OBJS
     int i, nDraw = _drawMergers.Size();
     // pass 3 - draw cockpits after all external alpha effects
+    // (their glass marked for the rain on it: EngineGL33::ApplyScreenRain)
+    GEngine->SetCockpitPass(true);
+    struct CockpitPassEnd
+    {
+        ~CockpitPassEnd() { GEngine->SetCockpitPass(false); }
+    } cockpitPassEnd;
     for (i = 0; i < nDraw; i++)
     {
         SortObject* oi = _drawMergers[i];

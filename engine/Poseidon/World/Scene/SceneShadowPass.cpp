@@ -13,6 +13,12 @@
 #include <chrono>
 #include <cstring>
 #include <unordered_map>
+#include <unordered_set>
+#include <algorithm>
+#include <Poseidon/World/Terrain/Landscape.hpp>
+#include <Poseidon/World/Entities/Infantry/SoldierOld.hpp>
+
+#include <cstdlib>
 #include <vector>
 #include <array>
 #include <utility>
@@ -37,6 +43,12 @@ int LastShadowProxyVertCount()
 }
 namespace Poseidon
 {
+// (tests: GPDBG_SHADOW_UNPOSED: vehicles cast from their rest pose, as before)
+static bool GPDBG_SHADOW_UNPOSED()
+{
+    static const bool on = std::getenv("GPDBG_SHADOW_UNPOSED") != nullptr;
+    return on;
+}
 
 // World-space caster-vert cache for STATIC casters. Re-walking every visible
 // caster's faces and re-transforming ~450k verts to camera-relative each frame
@@ -72,13 +84,15 @@ constexpr size_t kStaticCasterCacheCap = 1024;
 // Scene.cpp stays under the file-size limit.  Collects the visible casters
 // (solid + alpha-cutout per texture, camera-relative) plus their proxies, builds
 // the tiered omni+frustum cascades, and renders them.  Off by default.
-void Scene::RenderShadowMapDepthPass(int nDraw)
+void Scene::RenderShadowMapDepthPass(int nDraw, bool sunShadows, bool rainCover)
 {
     namespace sm = Poseidon::shadow;
     extern bool gPerfDumpShadowsOnce;
     extern int gSmDepthCachedCasters;
     const auto depthT0 = std::chrono::steady_clock::now();
     int censusCasters = 0, censusRebuilds = 0, censusCached = 0;
+    [[maybe_unused]] int rainExtraCasters = 0;
+    static std::unordered_set<Object*> s_castThisFrame; // (what the rain's cover still needs)
     // Solid casters (opaque) → xyz; alpha-cutout casters (foliage) → xyz+uv
     // grouped per texture so the depth pass can alpha-discard on the caster
     // texture and cast a leaf silhouette instead of a solid quad blob.
@@ -108,7 +122,8 @@ void Scene::RenderShadowMapDepthPass(int nDraw)
     // object distance (no casters live past where objects draw).
     const Engine::ShadowMapTuning smCap = GEngine->GetShadowMapTuning();
     const float smCamNear = GetCamera()->ClipNear();
-    const float smShadowsZ = ENGINE_CONFIG.shadowsZ;
+    const float smShadowsZ =
+        smCap.maxRange > 0 ? floatMin(ENGINE_CONFIG.shadowsZ, smCap.maxRange) : ENGINE_CONFIG.shadowsZ;
     const float smShadowFar = smCamNear + smCap.distanceCoef * (smShadowsZ - smCamNear);
     const float smCasterMaxDist2 = Square(smShadowFar);
 
@@ -226,12 +241,31 @@ void Scene::RenderShadowMapDepthPass(int nDraw)
         walkShape(s, *obj, cacheSolid, cacheAlpha);
     };
     const float camX = camPos.X(), camY = camPos.Y(), camZ = camPos.Z();
-    auto emitCachedEntry = [&](const StaticCasterCache& e)
+    // The rain's cover map has casters of its own: only what stands still (a
+    // soldier or a vehicle passing over wet ground doesn't dry it)
+    static std::vector<float> s_rainVerts, s_rainAlphaVerts;
+    static std::vector<Engine::ShadowCasterBatch> s_rainBatches;
+    static std::unordered_map<Texture*, std::vector<float>> s_rainAlphaByTex;
+    // (and soldiers and vehicles on their own: they keep the falling drops off,
+    // out of a cab and from under a truck, but don't dry the ground)
+    // (what stands still only when the engine wants it redrawn: it keeps its map)
+    const bool rainStatic = rainCover && GEngine->WantRainCoverStatic();
+    static std::vector<float> s_rainMovingVerts;
+    s_rainMovingVerts.clear();
+    s_rainVerts.clear();
+    s_rainAlphaVerts.clear();
+    s_rainBatches.clear();
+    for (auto& kv : s_rainAlphaByTex)
     {
-        const size_t base = smVerts.size();
-        smVerts.resize(base + e.solidWorld.size());
+        kv.second.clear();
+    }
+    auto emitCachedEntryTo = [&](const StaticCasterCache& e, std::vector<float>& solidOut,
+                                 std::unordered_map<Texture*, std::vector<float>>& alphaOut)
+    {
+        const size_t base = solidOut.size();
+        solidOut.resize(base + e.solidWorld.size());
         const float* src = e.solidWorld.data();
-        float* dst = smVerts.data() + base;
+        float* dst = solidOut.data() + base;
         for (size_t i = 0; i < e.solidWorld.size(); i += 3)
         {
             dst[i] = src[i] - camX;
@@ -240,7 +274,7 @@ void Scene::RenderShadowMapDepthPass(int nDraw)
         }
         for (const StaticCasterCache::AlphaChunk& chunk : e.alphaChunks)
         {
-            std::vector<float>& buf = s_alphaByTex[chunk.tex];
+            std::vector<float>& buf = alphaOut[chunk.tex];
             const size_t b2 = buf.size();
             buf.resize(b2 + static_cast<size_t>(chunk.count) * 5);
             const float* asrc = e.alphaWorld.data() + static_cast<size_t>(chunk.first) * 5;
@@ -256,6 +290,7 @@ void Scene::RenderShadowMapDepthPass(int nDraw)
         }
     };
 
+    auto emitCachedEntry = [&](const StaticCasterCache& e) { emitCachedEntryTo(e, smVerts, s_alphaByTex); };
     for (int i = 0; i < nDraw; i++)
     {
         SortObject* oi = _drawMergers[i];
@@ -309,6 +344,10 @@ void Scene::RenderShadowMapDepthPass(int nDraw)
             continue;
         }
         censusCasters++;
+        if (rainStatic)
+        {
+            s_castThisFrame.insert(oi->object);
+        }
         if (oi->object->Static())
         {
             StaticCasterCache& e = s_staticCasterCache[oi->object];
@@ -323,10 +362,35 @@ void Scene::RenderShadowMapDepthPass(int nDraw)
                 censusCached++;
             }
             emitCachedEntry(e);
+            if (rainStatic)
+            {
+                emitCachedEntryTo(e, s_rainVerts, s_rainAlphaByTex);
+            }
         }
         else
         {
+            const size_t before = smVerts.size();
+            // a vehicle's moving parts as drawn (its turret and gun turned, a
+            // helicopter's rotors spinning, the still blades or the blurred disc
+            // shown as its rotor's speed has it): its shape holds the rest pose
+            // between draws, so it is posed for its shadow too. (A soldier's
+            // pose reaches his shadow without it.)
+            Object* posed = oi->object;
+            const bool pose = !dyn_cast<Man>(posed) && !GPDBG_SHADOW_UNPOSED();
+            if (pose)
+            {
+                posed->Animate(geomLOD);
+            }
             collectShape(s, fb);
+            if (pose)
+            {
+                posed->Deanimate(geomLOD);
+            }
+            if (rainCover && oi->object->Position().DistanceXZ2(camPos) < Square(92.0f))
+            {
+                s_rainMovingVerts.insert(s_rainMovingVerts.end(), smVerts.begin() + static_cast<std::ptrdiff_t>(before),
+                                         smVerts.end());
+            }
         }
 
         // Proxies (the soldier's weapon, vehicle crew, ...) cast from their
@@ -367,6 +431,69 @@ void Scene::RenderShadowMapDepthPass(int nDraw)
         }
         g_lastShadowProxyVerts += static_cast<int>((smVerts.size() - solidBeforeProxy) / 3);
     }
+    // The rain's cover map also wants what is round and above the camera that the
+    // view didn't draw (a camera inside a house leaves its roof out of the list;
+    // a roof behind the camera still keeps the rain off what's in view), and what
+    // casts no sun shadow by choice still keeps the rain off. Static map objects
+    // within the map's reach; cast solid or cut-out as for the sun.
+    if (rainStatic && GLandscape)
+    {
+        constexpr float kCoverReach = 92.0f; // (the 128 m map's corners)
+        int xMin, xMax, zMin, zMax;
+        ObjRadiusRectangle(xMin, xMax, zMin, zMax, camPos, camPos, kCoverReach);
+        for (int x = xMin; x <= xMax; x++)
+        {
+            for (int z = zMin; z <= zMax; z++)
+            {
+                const ObjectList& list = GLandscape->GetObjects(z, x);
+                for (int i = 0; i < list.Size(); i++)
+                {
+                    Object* obj = list[i];
+                    if (!obj || !obj->Static() || s_castThisFrame.count(obj))
+                    {
+                        continue;
+                    }
+                    LODShapeWithShadow* shp = obj->GetShape();
+                    if (!shp || shp->NLevels() <= 0)
+                    {
+                        continue;
+                    }
+                    // (not what lies on the ground itself, roads and the like: a road
+                    // in the cover kept the rain off its own surface, in texel-sized
+                    // dry squares where the depths fought)
+                    if (shp->Special() & (OnSurface | IsOnSurface))
+                    {
+                        continue;
+                    }
+                    const float d2 = obj->Position().DistanceXZ2(camPos);
+                    if (d2 > Square(kCoverReach + shp->BoundingSphere()))
+                    {
+                        continue;
+                    }
+                    int lod = LevelFromDistance2(shp, d2 * Square(std::max(smCap.casterLodBias, 1.0f)), obj->Scale(),
+                                                 obj->Direction(), GetCamera()->Direction());
+                    if (lod == LOD_INVISIBLE)
+                    {
+                        continue;
+                    }
+                    Shape* cs = shp->LevelOpaque(lod);
+                    if (!cs || cs->NPos() <= 0 || (cs->Special() & (OnSurface | IsOnSurface)))
+                    {
+                        continue;
+                    }
+                    StaticCasterCache& e = s_staticCasterCache[obj];
+                    if (e.obj != obj || e.geomLOD != lod || (e.pos - obj->Position()).SquareSize() != 0 ||
+                        (e.dir - obj->Direction()).SquareSize() != 0)
+                    {
+                        buildStaticEntry(e, obj, lod, cs);
+                    }
+                    emitCachedEntryTo(e, s_rainVerts, s_rainAlphaByTex);
+                    rainExtraCasters++;
+                }
+            }
+        }
+    }
+    s_castThisFrame.clear();
     gSmDepthCachedCasters = censusCached;
     // Flatten the per-texture alpha buckets into one buffer + batch ranges.
     for (auto& kv : s_alphaByTex)
@@ -405,7 +532,7 @@ void Scene::RenderShadowMapDepthPass(int nDraw)
     // Pair the cascade reach with the shadow visibility distance (Game-menu Shadows
     // slider, clamped to the object distance), not the camera far-clip: the frustum
     // tiers cover exactly as far as shadows are meant to render.
-    bp.farD = ENGINE_CONFIG.shadowsZ;
+    bp.farD = tune.maxRange > 0 ? floatMin(ENGINE_CONFIG.shadowsZ, tune.maxRange) : ENGINE_CONFIG.shadowsZ;
     bp.sunDir = {sd.X(), sd.Y(), sd.Z()};
     bp.count = tune.cascadeCount;
     bp.distanceCoef = tune.distanceCoef;
@@ -441,7 +568,68 @@ void Scene::RenderShadowMapDepthPass(int nDraw)
     casterSet.alphaVertexCount = static_cast<int>(smAlphaVerts.size() / 5);
     casterSet.alphaBatches = smAlphaBatches.data();
     casterSet.alphaBatchCount = static_cast<int>(smAlphaBatches.size());
-    GEngine->RenderShadowDepthScene(vps, cs.splitViewDist, camFwd, cs.count, cs.omniCount, smRes, casterSet);
+    if (sunShadows)
+    {
+        GEngine->RenderShadowDepthScene(vps, cs.splitViewDist, camFwd, cs.count, cs.omniCount, smRes, casterSet);
+    }
+    // the same casters from the sky: what the rain can't reach (dry under roofs)
+    if (rainCover)
+    {
+        // (cut-outs lying on the ground, a road's or a verge's, keep no rain off
+        // anything: left out, or they dried their own surface in texel squares)
+        static const bool logCover = std::getenv("GPDBG_RAINCOVER_REDRAWS") != nullptr;
+        for (auto& kv : s_rainAlphaByTex)
+        {
+            if (kv.second.empty())
+            {
+                continue;
+            }
+            Engine::ShadowCasterBatch batch;
+            batch.texture = kv.first;
+            batch.firstVertex = static_cast<int>(s_rainAlphaVerts.size() / 5);
+            int dropped = 0;
+            const std::vector<float>& v = kv.second;
+            for (size_t t = 0; t + 15 <= v.size(); t += 15)
+            {
+                bool low = GLandscape != nullptr;
+                for (int k = 0; k < 3 && low; k++)
+                {
+                    const float* q = v.data() + t + k * 5;
+                    const float wx = q[0] + camX, wy = q[1] + camY, wz = q[2] + camZ;
+                    low = wy - GLandscape->SurfaceY(wx, wz) < 0.5f;
+                }
+                if (low)
+                {
+                    dropped++;
+                    continue;
+                }
+                s_rainAlphaVerts.insert(s_rainAlphaVerts.end(), v.begin() + static_cast<std::ptrdiff_t>(t),
+                                        v.begin() + static_cast<std::ptrdiff_t>(t + 15));
+            }
+            batch.vertexCount = static_cast<int>(s_rainAlphaVerts.size() / 5) - batch.firstVertex;
+            if (rainStatic && logCover)
+            {
+                const char* tn = kv.first ? static_cast<const char*>(kv.first->GetName()) : "";
+                LOG_INFO(Graphics, "RainCover: cut-out '{}' {} triangles, {} on the ground left out", tn ? tn : "",
+                         v.size() / 15, dropped);
+            }
+            if (batch.vertexCount >= 3)
+            {
+                s_rainBatches.push_back(batch);
+            }
+        }
+        Engine::ShadowCasterSet rainSet;
+        rainSet.solidXYZ = s_rainVerts.data();
+        rainSet.solidVertexCount = static_cast<int>(s_rainVerts.size() / 3);
+        rainSet.alphaXYZUV = s_rainAlphaVerts.data();
+        rainSet.alphaVertexCount = static_cast<int>(s_rainAlphaVerts.size() / 5);
+        rainSet.alphaBatches = s_rainBatches.data();
+        rainSet.alphaBatchCount = static_cast<int>(s_rainBatches.size());
+        Engine::ShadowCasterSet movingSet;
+        movingSet.solidXYZ = s_rainMovingVerts.data();
+        movingSet.solidVertexCount = static_cast<int>(s_rainMovingVerts.size() / 3);
+        GEngine->RenderRainCover(rainSet, movingSet);
+    }
 }
 
 } // namespace Poseidon

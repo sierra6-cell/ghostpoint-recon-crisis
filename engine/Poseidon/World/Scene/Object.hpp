@@ -586,6 +586,9 @@ class Object: public NetworkObject, public FrameBase, public IAnimator
 
 	// Get shape bounding sphere radius
 	float GetRadius() const {return	(_shape ? _shape->BoundingSphere()*Scale() : 0);}
+	// the sphere it is drawn within about its position (a dead man's body lies
+	// off it: culled by his feet, it vanished close up, its shadow left)
+	virtual float DrawRadius() const {return GetRadius();}
 
 	// Get total dammage (non-clipped). Value may be greater than 1.
 	float GetRawTotalDammage() const

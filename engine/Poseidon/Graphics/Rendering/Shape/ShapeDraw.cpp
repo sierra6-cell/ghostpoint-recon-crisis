@@ -26,6 +26,12 @@
 #include <Poseidon/Core/Data3D.h>
 
 #include <Poseidon/World/MapTypes.hpp>
+#include <Poseidon/World/Season.hpp>
+#include <Poseidon/World/World.hpp>
+#include <Poseidon/World/Entities/Infantry/SoldierOld.hpp>
+#include <Poseidon/World/Terrain/Landscape.hpp>
+#include <Poseidon/AI/EntityAI.hpp>
+#include <Poseidon/AI/EntityAIType.hpp>
 #include <stdio.h>
 #include <cmath>
 #include <memory>
@@ -40,17 +46,9 @@
 #include <Poseidon/Foundation/Types/Pointers.hpp>
 #include <Poseidon/Foundation/Types/RemoveLinks.hpp>
 #include <Poseidon/Foundation/platform.hpp>
-
-#include <Poseidon/World/Season.hpp>
-#include <Poseidon/World/World.hpp>
-#include <Poseidon/World/Entities/Infantry/SoldierOld.hpp>
-#include <Poseidon/World/Terrain/Landscape.hpp>
-#include <Poseidon/AI/EntityAI.hpp>
-#include <Poseidon/AI/EntityAIType.hpp>
-#include <cstdlib>
-#include <algorithm>
-#include <cctype>
 #include <unordered_map>
+#include <cctype>
+#include <cstdlib>
 #include <Poseidon/Dev/Diag/StutterLog.hpp>
 namespace
 {
@@ -203,8 +201,7 @@ int SeasonKindOf(const Poseidon::LODShape* lod)
 {
     using namespace Poseidon;
     // (by the model's address and name: a model freed with the last mission
-    // or the menu's scene leaves its address to another, a tree's kind to a
-    // tank; its green paint then dropped as winter leaves, Yev 12-10)
+    // or the menu's scene leaves its address to another)
     static std::unordered_map<const LODShape*, std::pair<std::string, int>> cache;
     const char* lodName = lod->Name() ? lod->Name() : "";
     if (auto it = cache.find(lod); it != cache.end() && it->second.first == lodName)
@@ -280,9 +277,26 @@ int SeasonKindOf(const Poseidon::LODShape* lod)
         }
     }
     cache[lod] = {lodName, kind};
+    static const bool log = std::getenv("GPDBG_SEASON") != nullptr;
+    if (log && (kind > 0 || tree || type == MapBush))
+    {
+        std::string textures;
+        if (lod->NLevels() > 0 && lod->Level(0))
+        {
+            const Shape* s0 = lod->Level(0);
+            for (int i = 0; i < s0->NSections() && i < 6; i++)
+            {
+                const Texture* t = s0->GetSection(i).properties.GetTexture();
+                textures += t ? static_cast<const char*>(t->GetName()) : "-";
+                textures += " ";
+            }
+        }
+        LOG_INFO(Graphics, "Season: model {} map type {} kind {} textures {}", name, static_cast<int>(type), kind, textures);
+    }
     return kind;
 }
 } // namespace
+
 
 extern bool DisableTextures;
 
@@ -383,6 +397,10 @@ void Shape::Draw(class IAnimator* matSource, const LightList& lights, ClipFlags 
         if (BeginFaces() < EndFaces() && NSections() > 0)
         {
             engine->SetDrawHeat(engine->ThermalScene() ? engine->HeatOf(matSource->ThermalHeat()) : 0.0f);
+            {
+                const Object* so = dynamic_cast<const Object*>(matSource);
+                engine->SetDrawStatic(so && so->Static());
+            }
             // trees, bushes and forests sway (their tops the most), the bigger the
             // slower; a little even in a calm, more with the wind
             {
@@ -402,6 +420,55 @@ void Shape::Draw(class IAnimator* matSource, const LightList& lights, ClipFlags 
                 else
                 {
                     engine->SetDrawSway(0, 0, 0, 0);
+                }
+            }
+            // the season: which kind of tree, how far along it is, the snow it takes
+            {
+                const Object* obj = dynamic_cast<const Object*>(matSource);
+                const LODShape* lod = obj ? obj->GetShape() : nullptr;
+                const int kind = lod ? SeasonKindOf(lod) : 0;
+                float own = 0;
+                if (obj && kind > 0)
+                {
+                    const Vector3 pos = obj->Position();
+                    const float h = std::sin(pos.X() * 12.9898f + pos.Z() * 78.233f) * 43758.5453f;
+                    own = h - std::floor(h);
+                }
+                // (the ground's own meshes have no object: they take the snow too;
+                // what moves (vehicles, men) takes it too, men a little, by its
+                // texture's pattern, its lowest part caked (wheels, tracks, boots),
+                // the height of its bottom passed in place of a tree's number; a
+                // vehicle's insides are marked on its vertices: ComputeSnowInside)
+                if (!obj || obj->Static())
+                {
+                    // (the flowering cherry's blossom, mid April to early May,
+                    // passed in its kind's fraction: 7 + 0.45 * blossom)
+                    float kindF = static_cast<float>(kind);
+                    if (kind == 7)
+                    {
+                        const float d = Season().day;
+                        const float in = std::clamp((d - 98.0f) / 6.0f, 0.0f, 1.0f);
+                        const float out = std::clamp((d - 118.0f) / 10.0f, 0.0f, 1.0f);
+                        kindF += 0.45f * in * (1.0f - out);
+                    }
+                    engine->SetDrawSeason(kindF, own, 1.0f);
+                }
+                else
+                {
+                    const bool man = dynamic_cast<const Man*>(obj) != nullptr;
+                    const float bottom = obj->Position().Y() + lod->Min().Y();
+                    // (the snow it had at the mission's start, for the whole
+                    // mission; more settling on its top only while it stands
+                    // still in falling snow; Yev 11-30)
+                    const SeasonState& season = Season();
+                    const float settled = SnowSettledOn(obj, season);
+                    engine->SetDrawSeason(man ? -1.0f : 0.0f, bottom, season.snowStart, 0.45f * settled);
+                    float dirt[4];
+                    if (man)
+                        StanceDirtOn(static_cast<const Man*>(obj), season, dirt);
+                    else
+                        VehicleDirtOn(obj, season, dirt);
+                    engine->SetDrawSeason2(dirt[0], dirt[1], dirt[2], dirt[3]);
                 }
             }
             // tents, nets and truck covers stir in the wind, its own speed's and a rotor's wash
@@ -427,74 +494,12 @@ void Shape::Draw(class IAnimator* matSource, const LightList& lights, ClipFlags 
                 }
                 engine->SetDrawHotspots(hot);
             }
-            // the season's colours: which kind of tree, how far along it is; the
-            // ground's own meshes (no object) brown with the grass, nothing else
-            {
-                const Object* obj = dynamic_cast<const Object*>(matSource);
-                const LODShape* lod = obj ? obj->GetShape() : nullptr;
-                const int kind = lod ? SeasonKindOf(lod) : 0;
-                float own = 0;
-                float kindF = static_cast<float>(kind);
-                if (obj && kind > 0)
-                {
-                    const Vector3 pos = obj->Position();
-                    const float h = std::sin(pos.X() * 12.9898f + pos.Z() * 78.233f) * 43758.5453f;
-                    own = h - std::floor(h);
-                    // (the flowering cherry's blossom, mid April to early May,
-                    // passed in its kind's fraction: 7 + 0.45 * blossom)
-                    if (kind == 7)
-                    {
-                        const float d = Season().day;
-                        const float in = std::clamp((d - 98.0f) / 6.0f, 0.0f, 1.0f);
-                        const float out = std::clamp((d - 118.0f) / 10.0f, 0.0f, 1.0f);
-                        kindF += 0.45f * in * (1.0f - out);
-                    }
-                }
-                engine->SetDrawSeason(kindF, own, obj ? 0.0f : 0.45f);
-                // the snow: on the ground's own meshes (no object) and what stands
-                // still (trees, buildings, walls, roads), not on what moves (men,
-                // vehicles; later); a building's on its roof, not its floors
-                if (!obj)
-                {
-                    engine->SetDrawSnow(1, 0, 0, 0);
-                }
-                else if (obj->Static() && lod)
-                {
-                    const float y = obj->Position().Y();
-                    engine->SetDrawSnow(1, y + lod->Min().Y(), y + lod->Max().Y(), kind > 0 ? 1.0f : 2.0f);
-                }
-                else if (lod && dynamic_cast<const EntityAI*>(obj) != nullptr)
-                {
-                    // (men and vehicles (not smoke, shots or wrecks' bits), seasons step 3, Yev 12-09: the snow
-                    // they had at the mission's start, more on top while they
-                    // stand still in falling snow, their lowest parts caked;
-                    // a man's knees and elbows from lying and kneeling, a
-                    // military vehicle's mud low down; by the model's own data)
-                    const bool man = dynamic_cast<const Man*>(obj) != nullptr;
-                    const SeasonState& season = Season();
-                    const float bottom = obj->Position().Y() + lod->Min().Y();
-                    engine->SetDrawSnow(1, bottom, 0, man ? 3.0f : 4.0f);
-                    engine->SetDrawSnowMove(season.snowStart, SnowSettledOn(obj, season));
-                    float dirt[4];
-                    if (man)
-                        StanceDirtOn(static_cast<const Man*>(obj), season, dirt);
-                    else
-                        VehicleDirtOn(obj, season, dirt);
-                    engine->SetDrawSnowDirt(dirt[0], dirt[1], dirt[2], dirt[3]);
-                }
-                else
-                {
-                    engine->SetDrawSnow(0, 0, 0, 0);
-                }
-            }
             GEngine->PrepareMeshTL(lights, transform, render::SplitLegacy(spec));
             // (uploaded: nothing drawn another way after it sways or is hot)
             engine->SetDrawSway(0, 0, 0, 0);
+            engine->SetDrawSeason(0, 0, 1);
+            engine->SetDrawSeason2(0, 0, 0, 0);
             engine->SetDrawCloth(0, 0, 0, 0);
-            engine->SetDrawSeason(0, 0, 0.45f);
-            engine->SetDrawSnow(1, 0, 0, 0);
-            engine->SetDrawSnowMove(0, 0);
-            engine->SetDrawSnowDirt(0, 0, 0, 0);
             {
                 const float none[24] = {};
                 engine->SetDrawHotspots(none);

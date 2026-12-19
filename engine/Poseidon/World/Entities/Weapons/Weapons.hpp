@@ -436,6 +436,11 @@ public:
 	mutable bool _takesMagazines = false; // (another weapon's too: PartSpareMagazine)
 	SoundPars _beltCockSound, _coverOpenSound, _coverShutSound, _beltBoxSound, _beltLinkSound;
 	void FindFeedCover() const;
+	// a heat shield over its barrel, fitted (Yev 12-18: less heat haze over
+	// it): a shown part named "...heatshield..." (the M249's BarrelHeatShield),
+	// or the M60's standard barrel, whose shield is part of it
+	mutable int _heatShieldFound = -1;
+	bool HeatShielded() const;
 	// whether its bolt handle goes with the bolt as it fires (not a belt gun's, nor the
 	// one over the Uzi, whose magazine is in its grip)
 	bool HandleReciprocates() const {return _hasBoltHandle && _leftHandBack <= 0 && !HasFeedCover();}

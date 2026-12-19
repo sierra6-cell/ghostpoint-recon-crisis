@@ -1,3 +1,4 @@
+#include <Poseidon/World/Terrain/GroundClutter.hpp>
 #include <Poseidon/AI/GhostReconVoice.hpp>
 #include <Poseidon/AI/SquadControl.hpp>
 #include <Poseidon/AI/SquadControl.hpp>
@@ -916,7 +917,7 @@ void EntityAI::TrackTargets(TargetList& res, AIUnit* unit, int canSee, bool init
     float night = sun->NightEffect();
     if (night > 0)
     {
-        float dark = 1.02 - sun->Ambient().Brightness() - sun->Diffuse().Brightness();
+        float dark = 1.02 - sun->AmbientNoMoon().Brightness() - sun->DiffuseNoMoon().Brightness(); // (moonlight: AI night sight unchanged)
         saturateMin(night, dark);
 
         Person* person = unit->GetPerson();
@@ -1242,6 +1243,8 @@ void EntityAI::TrackTargets(TargetList& res, AIUnit* unit, int canSee, bool init
         }
         float delayCoef = 1;
         float hidden = ai->GetHidden(); // 1 = fully visible; lower = concealed
+        // lying (or crouched) in long grass, seen low across it
+        hidden *= GroundClutter::HiddenFactor(this, ai, ai->Position().Distance(Position()));
         // camouflage pattern is less effective at close range
         const float patternFullDistance = 60;
         if (dist2 < Square(patternFullDistance) && hidden < 1)

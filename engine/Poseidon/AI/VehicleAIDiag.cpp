@@ -3,6 +3,9 @@
 #include <Poseidon/World/World.hpp>
 #include <Poseidon/World/Entities/Vehicles/Transport.hpp>
 #include <Poseidon/World/Terrain/Landscape.hpp>
+#include <Poseidon/World/Entities/Weapons/BarrelTemperature.hpp>
+#include <Poseidon/World/Entities/Infantry/SoldierOld.hpp>
+#include <Poseidon/World/Season.hpp>
 #include <Poseidon/World/Terrain/Visibility.hpp>
 #include <Poseidon/World/Scene/Camera/Camera.hpp>
 #include <Poseidon/World/Scene/Thing.hpp>
@@ -746,6 +749,94 @@ float EntityAI::ThermalHeat() const
     // (its engine off: still warm, the sun and the last run, it still shows;
     // its engine, exhaust and gun warmer still: ThermalHotspots)
     return EngineIsOn() ? 0.62f : 0.48f;
+}
+
+// the air's temperature now (C): the season's (the day's), or a mild day
+float EntityAI::AirTemperature()
+{
+    return Poseidon::Season().on ? Poseidon::Season().airTemp : 15.0f;
+}
+
+void EntityAI::WarmBarrel(const WeaponType* weapon, const AmmoType* ammo, int rounds, int magazineSize)
+{
+    namespace BT = Poseidon::BarrelTemperature;
+    if (!weapon || !ammo || rounds <= 0)
+    {
+        return;
+    }
+    BT::Barrel barrel;
+    if (ammo->_simulation == AmmoShotMissile)
+    {
+        if (!dyn_cast<const Man>(this))
+        {
+            return;
+        }
+        barrel = BT::Barrel::Launcher; // (the hot gas still in his tube, Yev 12-19)
+    }
+    else if (ammo->_simulation == AmmoShotShell)
+    {
+        if (dyn_cast<const Man>(this))
+        {
+            return; // (a soldier's grenade or rocket launcher: no barrel to speak of)
+        }
+        barrel = BT::Barrel::TankGun;
+    }
+    else if (ammo->_simulation == AmmoShotBullet)
+    {
+        if (dyn_cast<const Man>(this))
+        {
+            // (belt and drum guns, and the RPK's 45: a heavy barrel)
+            barrel = magazineSize >= 45 ? BT::Barrel::MachineGun : BT::Barrel::Rifle;
+        }
+        else
+        {
+            barrel = ammo->explosive || ammo->hit >= 30 ? BT::Barrel::AutoCannon : BT::Barrel::MachineGun;
+        }
+    }
+    else
+    {
+        return;
+    }
+    const float now = Glob.time.toFloat();
+    const float air = AirTemperature();
+    BarrelTemp* found = nullptr;
+    for (BarrelTemp& b : _barrelTemps)
+    {
+        if (b.weapon == weapon)
+        {
+            found = &b;
+        }
+    }
+    if (!found)
+    {
+        _barrelTemps.push_back(BarrelTemp{weapon, air, now, static_cast<int>(barrel)});
+        found = &_barrelTemps.back();
+    }
+    found->temp = BarrelTemperatureOf(weapon);
+    found->at = now;
+    found->barrel = static_cast<int>(barrel);
+    found->temp = std::min(BT::Hottest(), found->temp + BT::PerRound(ammo->hit, barrel) * static_cast<float>(rounds));
+}
+
+float EntityAI::BarrelTemperatureOf(const WeaponType* weapon) const
+{
+    namespace BT = Poseidon::BarrelTemperature;
+    const float air = AirTemperature();
+    for (const BarrelTemp& b : _barrelTemps)
+    {
+        if (b.weapon == weapon)
+        {
+            const float wet = GLandscape ? GLandscape->GetRainDensity() : 0.0f;
+            return BT::Cooled(b.temp, air, Glob.time.toFloat() - b.at,
+                              BT::CoolingTime(static_cast<BT::Barrel>(b.barrel), wet));
+        }
+    }
+    return air;
+}
+
+float EntityAI::BarrelShimmerOf(const WeaponType* weapon) const
+{
+    return Poseidon::BarrelTemperature::Shimmer(BarrelTemperatureOf(weapon), AirTemperature());
 }
 
 float EntityAI::BarrelHeat() const

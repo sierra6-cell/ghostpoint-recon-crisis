@@ -1,4 +1,5 @@
 
+#include <algorithm>
 #include <Poseidon/Dev/Diag/StutterLog.hpp>
 #include <Poseidon/Core/Application.hpp>
 #include <Poseidon/Dev/Diag/FrameProfiler.hpp>
@@ -17,6 +18,7 @@
 #include <Poseidon/World/Terrain/TerrainProfile.hpp>
 
 #include <Poseidon/World/Terrain/LandscapeShared.hpp>
+#include <Poseidon/World/Terrain/GroundClutter.hpp>
 
 #include <mutex>
 #include <float.h>
@@ -48,6 +50,18 @@ static std::mutex GSegTextureRegMutex;
 
 namespace Poseidon
 {
+void GpDbgLightsTrack(const void* key, int n, const char* what, int level, const char* why); // (Scene.cpp)
+// GPDBG_LIGHTS: a ground piece that lost its lamps since last frame
+static void GpDbgGroundLights(const void* key, int n, Vector3Par c, const char* what)
+{
+    static const bool dbg = std::getenv("GPDBG_LIGHTS") != nullptr;
+    if (!dbg)
+        return;
+    char name[96];
+    std::snprintf(name, sizeof(name), "%s at %.0f %.0f", what, c.X(), c.Z());
+    GpDbgLightsTrack(key, n, name, -1, "segment");
+}
+
 TerrainProfile GTerrainProfile = {};
 } // namespace Poseidon
 namespace Poseidon
@@ -81,6 +95,7 @@ void Landscape::DrawMesh(Scene& scene, TLVertexTable& table, const Shape& vMesh,
     // select lights on per-segment basis
     LightList work(true);
     const LightList& lights = scene.SelectLights(bCenter, bRadius, work);
+    GpDbgGroundLights(&vMesh, lights.Size(), bCenter, isWater ? "sea (CPU path)" : "ground (CPU path)");
 
     table.DoLightingColorized(lights, _colorizePalette, vMesh, 0);
 
@@ -316,7 +331,19 @@ __forceinline float Bilint(float y00, float y01, float y10, float y11, float xf,
     return y0z * (1 - xf) + y1z * xf;
 }
 
-static Vector3 WaterNormal(0, -1, 0);
+// The ground's height under a water vertex, for the shader's shore (foam,
+// lighter shallows): carried in the normal's x as height * kShoreCode
+// (clamped to -8..16 m, a tilt of under 5 degrees, which the water's own
+// shading ignores). Signed, so between a land and a sea corner it crosses
+// the sea level exactly at the visible waterline; the shader compares it
+// with the current sea level (tide). See GpWater.
+static constexpr float kShoreCode = 0.005f;
+static Vector3 ShoreWaterNormal(float terrainY)
+{
+    return Vector3(std::clamp(terrainY, -8.0f, 16.0f) * kShoreCode, -1, 0);
+}
+// (open sea, segments with no land: as deep as the code goes)
+static const Vector3 DeepWaterNormal(-8.0f * kShoreCode, -1, 0);
 
 // const int WaterFlags = IsWater|SpecularTexture;
 
@@ -411,10 +438,11 @@ void Landscape::GenerateSegmentInto(LandSegment* seg, const LandBegEnd& rect, bo
         {
             seg->_someWater = true;
         }
-        if (lMax >= -(maxTide + maxWave))
-        {
-            seg->_onlyWater = false;
-        }
+        // The sea bed is drawn under every segment on the map. Skipping it where a whole
+        // segment was deeper than the tide left a straight-edged patch of different-looking
+        // water wherever such a segment met one with shallower ground.
+        (void)lMax;
+        seg->_onlyWater = false;
     }
     else
     {
@@ -859,25 +887,25 @@ void Landscape::GenerateSegmentInto(LandSegment* seg, const LandBegEnd& rect, bo
                             xv1 = t0->VToPhysical(xR + invEffSubdivCount);
                         }
                         bool reused;
-                        int v10 = seg->_wTable.AddVertex(wPos[vo10], WaterNormal, ClipAll, zu0, xv0,
+                        int v10 = seg->_wTable.AddVertex(wPos[vo10], ShoreWaterNormal(pos[vo10].Y() + seg->_offset.Y()), ClipAll, zu0, xv0,
                                                          wCandidates[vo10].Data(), wCandidates[vo10].Size(), reused);
                         if (!reused)
                         {
                             wCandidates[vo10].AddUnique(v10);
                         }
-                        int v00 = seg->_wTable.AddVertex(wPos[vo00], WaterNormal, ClipAll, zu0, xv1,
+                        int v00 = seg->_wTable.AddVertex(wPos[vo00], ShoreWaterNormal(pos[vo00].Y() + seg->_offset.Y()), ClipAll, zu0, xv1,
                                                          wCandidates[vo00].Data(), wCandidates[vo00].Size(), reused);
                         if (!reused)
                         {
                             wCandidates[vo00].AddUnique(v00);
                         }
-                        int v01 = seg->_wTable.AddVertex(wPos[vo01], WaterNormal, ClipAll, zu1, xv0,
+                        int v01 = seg->_wTable.AddVertex(wPos[vo01], ShoreWaterNormal(pos[vo01].Y() + seg->_offset.Y()), ClipAll, zu1, xv0,
                                                          wCandidates[vo01].Data(), wCandidates[vo01].Size(), reused);
                         if (!reused)
                         {
                             wCandidates[vo01].AddUnique(v01);
                         }
-                        int v11 = seg->_wTable.AddVertex(wPos[vo11], WaterNormal, ClipAll, zu1, xv1,
+                        int v11 = seg->_wTable.AddVertex(wPos[vo11], ShoreWaterNormal(pos[vo11].Y() + seg->_offset.Y()), ClipAll, zu1, xv1,
                                                          wCandidates[vo11].Data(), wCandidates[vo11].Size(), reused);
                         if (!reused)
                         {
@@ -969,25 +997,25 @@ void Landscape::GenerateSegmentInto(LandSegment* seg, const LandBegEnd& rect, bo
                 }
 
                 bool reused;
-                int v10 = seg->_wTable.AddVertex(wPos[vo10], WaterNormal, ClipAll, zu0, xv0, wCandidates[vo10].Data(),
+                int v10 = seg->_wTable.AddVertex(wPos[vo10], DeepWaterNormal, ClipAll, zu0, xv0, wCandidates[vo10].Data(),
                                                  wCandidates[vo10].Size(), reused);
                 if (!reused)
                 {
                     wCandidates[vo10].AddUnique(v10);
                 }
-                int v00 = seg->_wTable.AddVertex(wPos[vo00], WaterNormal, ClipAll, zu0, xv1, wCandidates[vo00].Data(),
+                int v00 = seg->_wTable.AddVertex(wPos[vo00], DeepWaterNormal, ClipAll, zu0, xv1, wCandidates[vo00].Data(),
                                                  wCandidates[vo00].Size(), reused);
                 if (!reused)
                 {
                     wCandidates[vo00].AddUnique(v00);
                 }
-                int v01 = seg->_wTable.AddVertex(wPos[vo01], WaterNormal, ClipAll, zu1, xv0, wCandidates[vo01].Data(),
+                int v01 = seg->_wTable.AddVertex(wPos[vo01], DeepWaterNormal, ClipAll, zu1, xv0, wCandidates[vo01].Data(),
                                                  wCandidates[vo01].Size(), reused);
                 if (!reused)
                 {
                     wCandidates[vo01].AddUnique(v01);
                 }
-                int v11 = seg->_wTable.AddVertex(wPos[vo11], WaterNormal, ClipAll, zu1, xv1, wCandidates[vo11].Data(),
+                int v11 = seg->_wTable.AddVertex(wPos[vo11], DeepWaterNormal, ClipAll, zu1, xv1, wCandidates[vo11].Data(),
                                                  wCandidates[vo11].Size(), reused);
                 if (!reused)
                 {
@@ -1215,6 +1243,7 @@ void Landscape::DrawWater(const LandBegEnd& bigRect, Scene& scene)
                         }
                         LightList work(true);
                         const LightList& lights = scene.SelectLights(bCenter, bRadius, work);
+                        GpDbgGroundLights(shape, lights.Size(), bCenter, "sea");
                         static const bool dbgWater = std::getenv("GPDBG_WATERSEG") != nullptr;
                         if (dbgWater)
                         {
@@ -1340,6 +1369,7 @@ void Landscape::DrawGround(const LandBegEnd& bigRect, Scene& scene, const Ground
                         // select only most important light
                         LightList work(true);
                         const LightList& lights = scene.SelectLights(bCenter, bRadius, work);
+                        GpDbgGroundLights(shape, lights.Size(), bCenter, "ground");
                         float z = scene.GetCamera()->Position().Distance(bCenter) - bRadius;
                         float z2 = Square(floatMax(z, 0));
                         shape->PrepareTextures(z2, 0);
@@ -1555,6 +1585,11 @@ void Landscape::DrawRect(Scene& scene, const LandBegEnd& bigRect)
 #endif
         if (!ENGINE_CONFIG.noLandscape)
         {
+            // (the ground first, all of it, then the sea: the sea's refraction
+            // copies the ground drawn under it, and the sea floor shares the
+            // sea's texture, so reordered queues would mix the two)
+            GEngine->FlushQueues();
+            GEngine->BeginWaterDraws();
             GEngine->EnableReorderQueues(true);
             DrawWater(bigRect, scene);
 
@@ -1610,6 +1645,18 @@ void Landscape::DrawRect(Scene& scene, const LandBegEnd& bigRect)
 #endif
 #endif
     GEngine->FlushQueues();
+
+    // grass round the camera, after the opaque objects (and this frame's sun
+    // shadow depth pass) and before the alpha ones, which test against it
+    if (!ENGINE_CONFIG.noLandscape)
+    {
+        GroundClutter::DrawForScene(*this, scene);
+    }
+    GEngine->FlushQueues();
+    // corners and contact darkened, before the alpha objects and smoke
+    GEngine->ApplyAmbientOcclusion();
+    // (and the scene so far kept for next frame's reflections in the sea and puddles)
+    GEngine->CaptureReflections();
 
     // draw alpha objects and shadows
     scene.DrawObjectsAndShadowsPass2();
@@ -1702,7 +1749,9 @@ void Landscape::DrawSky(Scene& scene)
     float clipLevel = skyPosition.Y();
     scene.GetCamera()->SetUserClipPars(VUp, -clipLevel);
 
-    _skyObject->Draw(0, ClipAll & ~ClipBack | ClipUser0, *_skyObject);
+    // the shader sky when the renderer has one, else the stock dome
+    if (!GEngine->DrawSkyBackground())
+        _skyObject->Draw(0, ClipAll & ~ClipBack | ClipUser0, *_skyObject);
     float starsVisibility = (
         // see TLVertexMesh::DoStarLighting
         // overcast limitation

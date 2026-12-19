@@ -8,6 +8,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <cmath>
+#include <cstdlib>
 #include <Poseidon/Foundation/Common/FltOpts.hpp>
 #include <Poseidon/Foundation/Containers/BankArray.hpp>
 #include <Poseidon/Foundation/Containers/StaticArray.hpp>
@@ -62,6 +63,7 @@ RString GetUserParams();
 
 namespace Poseidon
 {
+void GpDbgLightsTrack(const void* key, int n, const char* what, int level, const char* why); // (GPDBG_LIGHTS)
 Scene* GScene;
 } // namespace Poseidon
 
@@ -334,24 +336,33 @@ static int CmpALight(const ActiveLightPointer* l0, const ActiveLightPointer* l1)
 const LightList& Scene::SelectLights(Vector3Par pos, float radius, LightList& work)
 {
     // select only the nearest lights to make lighting faster
+    // (by day only the flashes and fires that still show then)
+    const bool day = MainLight()->NightEffect() < 0.01;
+    // (a wet world shows a lamp in the road far beyond its pool of light: reach
+    // further then, so the road pieces between it and the eye get it too)
+    const float k = !day && GEngine && GEngine->WantRainCover() ? 0.006f : 0.02f;
     int i;
     for (i = 0; i < _aLights.Size(); i++)
     {
         // select only light which can add something to object lighting
         Light* light = _aLights[i];
+        if (day && light->DayStrength() <= 0)
+        {
+            continue;
+        }
         float dist2 = light->SquareDistance(pos);
         if (Square(radius) > dist2 * Square(0.1))
         {
             float dist = dist2 * InvSqrt(dist2) - radius;
             saturateMax(dist, 0);
-            if (light->Brightness() > 0.02 * Square(dist))
+            if (light->Brightness() > k * Square(dist))
             {
                 work.Add(light);
             }
         }
         else
         {
-            if (light->Brightness() > 0.02 * dist2)
+            if (light->Brightness() > k * dist2)
             {
                 work.Add(light);
             }
@@ -374,7 +385,47 @@ const LightList& Scene::SelectLights(Vector3Par pos, float radius, LightList& wo
 
 #define DIAG_LIGHT_SELECT
 
+// GPDBG_LIGHTS: an object or ground piece that had local lights last frame and
+// has none (or under half as many) now, at night: which, and by what path
+void Poseidon::GpDbgLightsTrack(const void* key, int n, const char* what, int level, const char* why)
+{
+    static const bool dbg = std::getenv("GPDBG_LIGHTS") != nullptr;
+    if (!dbg || !GEngine || !GScene || !GScene->MainLight() || GScene->MainLight()->NightEffect() < 0.01)
+        return;
+    struct Seen
+    {
+        uint32_t frame;
+        int n;
+    };
+    static std::map<const void*, Seen> seen;
+    static int logged = 0;
+    const uint32_t frame = GEngine->GetFrameCounter();
+    auto it = seen.find(key);
+    if (it != seen.end() && it->second.frame + 1 == frame && it->second.n > 0 && n * 2 < it->second.n && logged < 400)
+    {
+        logged++;
+        LOG_INFO(Graphics, "lights: {} lost its lights ({} -> {}) frame {} level {} path {}", what ? what : "?",
+                 it->second.n, n, frame, level, why ? why : "?");
+    }
+    if (it != seen.end() && it->second.frame == frame)
+        it->second.n = std::max(it->second.n, n);
+    else
+        seen[key] = Seen{frame, n};
+    if (seen.size() > 20000)
+        seen.clear();
+}
+
 const LightList& Scene::SelectLights(Matrix4Par objPos, const Object* object, int level, LightList& work)
+{
+    const char* why = "nearest";
+    const LightList& r = SelectLightsImpl(objPos, object, level, work, why);
+    static const bool dbg = std::getenv("GPDBG_LIGHTS") != nullptr;
+    if (dbg && object)
+        GpDbgLightsTrack(object, r.Size(), object->GetDebugName().Data(), level, why);
+    return r;
+}
+
+const LightList& Scene::SelectLightsImpl(Matrix4Par objPos, const Object* object, int level, LightList& work, const char*& why)
 {
     work.Clear();
     // no lights used - full day light
@@ -382,11 +433,13 @@ const LightList& Scene::SelectLights(Matrix4Par objPos, const Object* object, in
     const bool sunDisabled = render::Has(render::SplitLegacy(spec).material, render::Material::DisableSun);
     if (sunDisabled)
     {
+        why = "sunDisabled";
         return _aLights;
     }
 
-    if (!sunDisabled && MainLight()->NightEffect() < 0.01)
+    if (!sunDisabled && MainLight()->NightEffect() < 0.01 && !_anyDayLights)
     {
+        why = "day";
         return work;
     }
     // may return work or something else
@@ -396,6 +449,7 @@ const LightList& Scene::SelectLights(Matrix4Par objPos, const Object* object, in
     // no light selection for sky, clouds ... etc.
     if (spec & IsShadow)
     {
+        why = "isShadow";
         return work;
     }
     ClipFlags globalLight = oShape->GetAndHints() & ClipLightMask;
@@ -408,6 +462,7 @@ const LightList& Scene::SelectLights(Matrix4Par objPos, const Object* object, in
         case ClipLightCloud:
         case ClipLightSky:
         case ClipLightStars:
+            why = "skyHints";
             return work;
     }
 
@@ -437,11 +492,13 @@ LightList::LightList(const LightList& src)
 void Scene::SetActiveLights(const LightList& lights)
 {
     _aLights.Resize(0);
+    _anyDayLights = false;
     // copy all lights from the list
     for (int i = 0; i < lights.Size(); i++)
     {
         Light* light = lights[i];
         _aLights.Add(light);
+        _anyDayLights = _anyDayLights || (light && light->DayStrength() > 0);
     }
 }
 
@@ -472,23 +529,67 @@ void Scene::SelectActiveLights(Object* dimmed)
             _aLights.Add(light);
         }
     }
+    _anyDayLights = false;
+    for (int i = 0; i < _aLights.Size(); i++)
+    {
+        _anyDayLights = _anyDayLights || _aLights[i]->DayStrength() > 0;
+    }
 
     // we need to know the strongest light source
-    QSort(_aLights.Data(), _aLights.Size(), CmpALight);
-    if (_aLights.Size() > ENGINE_CONFIG.maxLights)
+    // (the strongest by brightness over distance squared; those used last
+    // frame count half as strong again, so two lamps near the cut don't trade
+    // places every frame as the head turns and bobs, each going out for a
+    // frame: its pool of light, its glints and its reflection in a wet road
+    // flickered. Pointers from last frame are only compared, never followed.)
+    static std::vector<const Light*> s_lastUsed;
+    const int maxLights = std::max(ENGINE_CONFIG.maxLights, 24);
+    if (_aLights.Size() > maxLights)
     {
+        std::vector<std::pair<float, Light*>> keyed;
+        keyed.reserve(_aLights.Size());
+        for (int i = 0; i < _aLights.Size(); i++)
+        {
+            Light* light = _aLights[i];
+            const float d2 = std::max(light->Position().Distance2(camPos), 1.0f);
+            const bool was = std::find(s_lastUsed.begin(), s_lastUsed.end(), light) != s_lastUsed.end();
+            keyed.emplace_back(light->SortBrightness() / d2 * (was ? 1.5f : 1.0f), light);
+        }
+        std::stable_sort(keyed.begin(), keyed.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+        for (int i = 0; i < _aLights.Size(); i++)
+            _aLights[i] = keyed[i].second;
         // use only strongest lights
-        _aLights.Resize(ENGINE_CONFIG.maxLights);
+        _aLights.Resize(maxLights);
     }
+    else
+    {
+        QSort(_aLights.Data(), _aLights.Size(), CmpALight);
+    }
+    // GPDBG_LIGHTS: log each frame a light was used last frame and not now
+    static const bool dbg = std::getenv("GPDBG_LIGHTS") != nullptr;
+    if (dbg)
+    {
+        int dropped = 0;
+        for (const Light* l : s_lastUsed)
+        {
+            bool still = false;
+            for (int i = 0; i < _aLights.Size() && !still; i++)
+                still = _aLights[i] == l;
+            dropped += still ? 0 : 1;
+        }
+        if (dropped > 0)
+            LOG_INFO(Graphics, "lights: {} dropped from the active set ({} active of {} on)", dropped, _aLights.Size(),
+                     _lights.Size());
+    }
+    s_lastUsed.clear();
+    for (int i = 0; i < _aLights.Size(); i++)
+        s_lastUsed.push_back(_aLights[i]);
 }
 
 void Scene::MainLightChanged()
 {
     if (GetLandscape())
     {
-        Color sunColor = _mainLight->GetColorFull() * (GetLandscape()->SkyThrough() * 0.8f + 0.2f);
-        sunColor.SaturateMinMax();
-        _mainLight->SetDiffuse(sunColor);
+        _mainLight->ApplySkyThrough(GetLandscape()->SkyThrough());
     }
     // recalculate background color
     // calculate fog color from sky texture
@@ -808,7 +909,7 @@ void Scene::ObjectForDrawing(Object* obj, int forceLOD, ClipFlags clip)
     {
         return; // nothing to draw
     }
-    float radius = obj->GetRadius();
+    float radius = obj->DrawRadius();
     // get object position in clipping coordinates
 
     if (obj != GWorld->CameraOn())

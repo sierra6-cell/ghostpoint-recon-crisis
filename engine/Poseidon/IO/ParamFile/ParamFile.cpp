@@ -1346,8 +1346,9 @@ bool ParamClass::IsDerivedFrom(const ParamClass& parent) const
 
 void ParamClass::Add(const RStringB& name, float val)
 {
-    // (its own entry only: one found through the base class would be the
-    // base's, overwritten for every class that inherits it; graphics 647c424)
+    // (this class's own entry only: one a class inherits is its base's, and
+    // setting it here changed the base class itself; the winter officer's
+    // subclass rewrote OfficerW's model, Yev 12-02)
     ParamEntry* entry = FindEntryNoInheritance(name, DefaultAccess);
     if (!entry)
     {
@@ -1361,8 +1362,9 @@ void ParamClass::Add(const RStringB& name, float val)
 
 void ParamClass::Add(const RStringB& name, int val)
 {
-    // (its own entry only: one found through the base class would be the
-    // base's, overwritten for every class that inherits it; graphics 647c424)
+    // (this class's own entry only: one a class inherits is its base's, and
+    // setting it here changed the base class itself; the winter officer's
+    // subclass rewrote OfficerW's model, Yev 12-02)
     ParamEntry* entry = FindEntryNoInheritance(name, DefaultAccess);
     if (!entry)
     {
@@ -1412,8 +1414,9 @@ void ParamClass::Add(const RStringB& name, const RStringB& val)
         AccessDenied(name);
         return;
     }
-    // (its own entry only: one found through the base class would be the
-    // base's, overwritten for every class that inherits it; graphics 647c424)
+    // (this class's own entry only: one a class inherits is its base's, and
+    // setting it here changed the base class itself; the winter officer's
+    // subclass rewrote OfficerW's model, Yev 12-02)
     ParamEntry* entry = FindEntryNoInheritance(name, DefaultAccess);
     if (!entry)
     {
@@ -1468,8 +1471,9 @@ ParamEntry* ParamClass::AddArray(const RStringB& name)
         AccessDenied(name);
         return nullptr;
     }
-    // (its own entry only: one found through the base class would be the
-    // base's, overwritten for every class that inherits it; graphics 647c424)
+    // (this class's own entry only: one a class inherits is its base's, and
+    // setting it here changed the base class itself; the winter officer's
+    // subclass rewrote OfficerW's model, Yev 12-02)
     ParamEntry* entry = FindEntryNoInheritance(name, DefaultAccess);
     if (!entry)
     {

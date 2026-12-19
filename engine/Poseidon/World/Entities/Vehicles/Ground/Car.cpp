@@ -1,4 +1,5 @@
 #include <Poseidon/Graphics/Rendering/Effects/EffectTuning.hpp>
+#include <Poseidon/Graphics/Rendering/Effects/VehicleSnowSpray.hpp>
 #include <Poseidon/Core/Global.hpp>
 #include <Poseidon/Core/Application.hpp>
 #include <Poseidon/Input/InputSubsystem.hpp>
@@ -19,6 +20,7 @@
 #include <Poseidon/World/Simulation/FrameInv.hpp>
 
 #include <Poseidon/Foundation/Strings/Mbcs.hpp>
+#include <cstdlib>
 #include <float.h>
 #include <stdio.h>
 #include <string.h>
@@ -386,6 +388,10 @@ Car::Car(VehicleType* name, Person* driver)
     _rightDust.SetAlpha(0.25);
     EffectTuning::TuneVehicleDust(_leftDust);
     EffectTuning::TuneVehicleDust(_rightDust);
+    EffectTuning::TuneVehicleSnowMist(_leftSnow);
+    EffectTuning::TuneVehicleSnowMist(_rightSnow);
+    EffectTuning::TuneVehicleSnowClumps(_leftClumps);
+    EffectTuning::TuneVehicleSnowClumps(_rightClumps);
 
     _head.SetPars("Land");
     _head.Init(Type()->_pilotPos - Vector3(0, 0.2, 0), Type()->_pilotPos, this);
@@ -1269,13 +1275,49 @@ void Car::Simulate(float deltaT, SimulationImportance prec)
             GroundCollisionBuffer gCollision;
             float softFactor = floatMin(4000 / GetMass(), 2.0f);
 
+            // Suspension: each wheel's contact a spring and a damper, tuned from the
+            // vehicle's own weight (it settles by `sag` on its wheels, bounces
+            // about 1.5 times a second, the dampers taking most of it out in one
+            // swing), the tyres' grip following the load on them. So the body
+            // pitches under braking and acceleration, rolls in a turn, a heavy
+            // truck settles stiffly, a light jeep bounces over a bump, and a
+            // wheel lifted off the ground hangs down and grips nothing.
+            // GHOSTPOINT_STOCK_SUSPENSION: the old stiff contacts. Far off the old ones too.
+            static const bool stockSuspension = std::getenv("GHOSTPOINT_STOCK_SUSPENSION") != nullptr;
+            bool springs = !stockSuspension && prec < SimulateVisibleFar && _shape->FindLandContactLevel() >= 0;
+            int nWheelPts = 0;
+            for (int i = 0; springs && i < Type()->_whichWheelContact.Size(); i++)
+            {
+                if (Type()->_whichWheelContact[i] < MaxWheels)
+                {
+                    nWheelPts++;
+                }
+            }
+            if (nWheelPts < 3)
+            {
+                springs = false;
+            }
+            const float sag = Interpolativ(GetMass(), 3000.0f, 12000.0f, 0.13f, 0.10f);
+            const float wShare = GetMass() * G_CONST / floatMax(nWheelPts, 1);
+            const float kSpring = wShare / sag;
+            const float cDamp = 2.0f * 0.35f * sqrtf(kSpring * wShare / G_CONST);
+            int nSpringContacts = 0;
+            float dampersUsed[MaxWheels];
+            float wheelComp[MaxWheels];
+            for (int w = 0; w < MaxWheels; w++)
+            {
+                dampersUsed[w] = _dampers[w];
+                wheelComp[w] = -1e9f;
+            }
+
             if (prec >= SimulateVisibleFar)
             {
                 GLOB_LAND->GroundCollisionPlane(gCollision, this, moveTrans, 0.05f, softFactor);
             }
             else
             {
-                GLOB_LAND->GroundCollision(gCollision, this, moveTrans, 0.05f, softFactor);
+                // (the wheels' points looked for as far as their springs reach)
+                GLOB_LAND->GroundCollision(gCollision, this, moveTrans, springs ? sag : 0.05f, softFactor);
             }
 
             _landContact = false;
@@ -1296,6 +1338,10 @@ void Car::Simulate(float deltaT, SimulationImportance prec)
                 for (int i = 0; i < gCollision.Size(); i++)
                 {
                     UndergroundInfo& info = gCollision[i];
+                    if (springs && info.type == GroundWater)
+                    {
+                        info.under -= sag - 0.05f; // (looked for further: the water as before)
+                    }
                     if (info.under < 0)
                     {
                         continue;
@@ -1351,14 +1397,6 @@ void Car::Simulate(float deltaT, SimulationImportance prec)
                     }
                     else
                     {
-                        _landContact = true;
-                        if (maxUnder < info.under)
-                        {
-                            maxUnder = info.under;
-                        }
-                        under = floatMin(info.under, MAX_UNDER_FORCE);
-                        totalUnder += under;
-
                         CarWheel wheel = MaxWheels;
 
                         if (info.level == _shape->FindLandContactLevel())
@@ -1373,6 +1411,31 @@ void Car::Simulate(float deltaT, SimulationImportance prec)
                             PoseidonAssert(info.vertex < Type()->_whichWheelGeometry.Size());
                             wheel = Type()->_whichWheelGeometry[info.vertex];
                         }
+                        // (a wheel on its spring: how far the spring is pressed in, the
+                        // wheel's own travel taken back out; anything else as before)
+                        const bool spring = springs && wheel < MaxWheels && info.level == _shape->FindLandContactLevel();
+                        float uIn = info.under;
+                        if (springs && !spring)
+                        {
+                            uIn -= sag - 0.05f;
+                            if (uIn <= 0)
+                            {
+                                continue;
+                            }
+                        }
+                        if (spring)
+                        {
+                            uIn += dampersUsed[wheel];
+                            saturateMax(wheelComp[wheel], uIn);
+                        }
+                        _landContact = true;
+                        const float uHard = spring ? uIn - sag : uIn;
+                        if (maxUnder < uHard)
+                        {
+                            maxUnder = uHard;
+                        }
+                        under = floatMin(floatMax(uHard, 0.0f), MAX_UNDER_FORCE);
+                        totalUnder += under;
                         if (wheel < MaxWheels)
                         {
                             saturateMax(damperForces[wheel], info.under * adaptDamper);
@@ -1389,8 +1452,49 @@ void Car::Simulate(float deltaT, SimulationImportance prec)
 
                         // one is ground "pushing" everything out - causing some momentum
                         Vector3 dirOut = Vector3(0, info.dZ, 1).CrossProduct(Vector3(1, info.dX, 0)).Normalized();
-                        pForce = dirOut * GetMass() * 40.0f * contactCoef * under;
                         pCenter = info.pos - wCenter;
+                        float load = 1;
+                        if (spring)
+                        {
+                            const float comp = floatMax(uIn, 0.0f);
+                            const Vector3 vPt = _speed + _angVelocity.CrossProduct(pCenter);
+                            // (dampers take the rebound harder than the bump, and stiffen
+                            // near the end of their travel: a hard landing is soaked up
+                            // instead of throwing the vehicle back into the air)
+                            const float vn = vPt.DotProduct(dirOut);
+                            const float cNow = cDamp * (vn > 0 ? 1.6f : 0.8f) * (comp > sag + 0.05f ? 2.0f : 1.0f);
+                            float n = kSpring * comp - cNow * vn;
+                            // (an anti-roll bar: pressed in more than the wheel across
+                            // the axle, it pushes harder; that one less)
+                            const int across = static_cast<int>(wheel) ^ 1;
+                            n += kSpring * 0.4f * (dampersUsed[wheel] - dampersUsed[across]);
+                            // (the bump stop at the end of its travel)
+                            if (comp > sag + 0.08f)
+                            {
+                                n += kSpring * 6.0f * (comp - sag - 0.08f);
+                            }
+                            saturateMax(n, 0.0f);
+                            pForce = dirOut * n;
+                            load = n / wShare;
+                            saturate(load, 0.0f, 2.5f);
+                        }
+                        else
+                        {
+                            float n = GetMass() * 40.0f * contactCoef * under;
+                            // (a wreck on its side, roof or belly: the body's contact a
+                            // stiff spring with no damper bounced it for seconds (Yev
+                            // 12-19); crushed metal doesn't spring back: a damper both
+                            // ways, harder on the rebound, the spring left alone so it
+                            // doesn't tremble at rest)
+                            if (_isDead)
+                            {
+                                const Vector3 vPt = _speed + _angVelocity.CrossProduct(pCenter);
+                                const float vn = vPt.DotProduct(dirOut);
+                                n -= GetMass() * contactCoef * 2.5f * vn * (vn > 0 ? 1.5f : 1.0f);
+                                saturateMax(n, 0.0f);
+                            }
+                            pForce = dirOut * n;
+                        }
                         torque += pCenter.CrossProduct(pForce);
                         landForce += pForce;
 
@@ -1421,17 +1525,29 @@ void Car::Simulate(float deltaT, SimulationImportance prec)
                             pForce[2] = 0;
                         }
 
-                        pForce = DirectionModelToWorld(pForce) * (GetMass() * (1.0 / 40000) * contactCoef);
+                        pForce = DirectionModelToWorld(pForce) * (GetMass() * (1.0 / 40000) * contactCoef * load);
 #if ARROWS
                         AddForce(wCenter + pCenter, -pForce * InvMass(), Color(0.5, 0, 0.5));
 #endif
 
-                        friction += LimitFriction(pForce, speed, deltaT, InvMass());
-
-                        torqueFriction += _angMomentum * 0.5f * contactCoef;
+                        const Vector3 grip = LimitFriction(pForce, speed, deltaT, InvMass());
+                        friction += grip;
+                        if (spring)
+                        {
+                            nSpringContacts++;
+                            // (spin about the up axis damped as before; the springs'
+                            // dampers settle the roll and pitch)
+                            const Vector3 up = moveTrans.DirectionUp();
+                            const Vector3 yaw = up * up.DotProduct(_angMomentum);
+                            torqueFriction += yaw * (0.5f * contactCoef) + (_angMomentum - yaw) * (0.1f * contactCoef);
+                        }
+                        else
+                        {
+                            torqueFriction += _angMomentum * 0.5f * contactCoef;
+                        }
                         tfCount++;
 
-                        float landMoved = info.under;
+                        float landMoved = under;
                         saturateMin(landMoved, 0.1);
                         pForce[0] = speed[0] * 4500;
                         pForce[1] = 0;
@@ -1447,6 +1563,25 @@ void Car::Simulate(float deltaT, SimulationImportance prec)
                     }
                 }
 
+                // weight transfer: the tyres push the body round a turn and slow it
+                // at the ground, below the centre of mass, so it rolls out of the
+                // turn and pitches forward under braking. From how the vehicle is
+                // actually accelerating (last step), sideways and lengthways only,
+                // at about half the centre of mass's height (the roll centre sits
+                // above the ground): grip acting at each wheel had fed back into the
+                // roll and tipped them over on a straight road
+                if (springs && nSpringContacts >= 2)
+                {
+                    const Vector3 up = moveTrans.DirectionUp();
+                    Vector3 aFlat = _acceleration - up * up.DotProduct(_acceleration);
+                    const float aMax = 8.0f;
+                    if (aFlat.SquareSize() > Square(aMax))
+                    {
+                        aFlat = aFlat.Normalized() * aMax;
+                    }
+                    const float h = 0.8f * floatMax(wCenter.Y() - GLOB_LAND->SurfaceY(wCenter.X(), wCenter.Z()), 0.3f);
+                    torque += (up * -h).CrossProduct(aFlat * GetMass());
+                }
                 for (int w = 0; w < MaxWheels; w++)
                 {
                     damperForces[w] += _dampers[w] * initDamper;
@@ -1504,6 +1639,25 @@ void Car::Simulate(float deltaT, SimulationImportance prec)
                 }
             }
 
+            // GPDBG_SUSPENSION: four times a second, each car near by: speed, pitch,
+            // roll (deg), the wheels' travel (m, + pressed in) and whether on its springs
+            static const bool dbgSusp = std::getenv("GPDBG_SUSPENSION") != nullptr;
+            if (dbgSusp && prec < SimulateVisibleFar)
+            {
+                _dbgSuspT += deltaT;
+                if (_dbgSuspT >= 0.25f)
+                {
+                    _dbgSuspT = 0;
+                    const float pitch = asinf(floatMax(-1.0f, floatMin(moveTrans.Direction().Y(), 1.0f))) * (180.0f / H_PI);
+                    const float roll = asinf(floatMax(-1.0f, floatMin(moveTrans.DirectionAside().Y(), 1.0f))) * (180.0f / H_PI);
+                    LOG_INFO(Physics,
+                             "Suspension {} t {:.2f} v {:.1f} pitch {:.2f} roll {:.2f} FL {:.3f} FR {:.3f} BL {:.3f} BR "
+                             "{:.3f} springs {} sag {:.2f} k {:.0f} c {:.0f}",
+                             (const char*)GetType()->GetName(), Glob.time.toFloat(), speedSize, pitch, roll,
+                             _dampers[FLWheel], _dampers[FRWheel], _dampers[BLWheel], _dampers[BRWheel], springs ? 1 : 0,
+                             sag, kSpring, cDamp);
+                }
+            }
 #define DIAG_DAMPERS 0
 #if DIAG_DAMPERS
             RString dampers = "Dampers ";
@@ -1511,6 +1665,15 @@ void Car::Simulate(float deltaT, SimulationImportance prec)
 
             for (int w = 0; w < MaxWheels; w++)
             {
+                if (springs)
+                {
+                    // (the wheel where its spring holds it: up when pressed in, hanging
+                    // down off the ground)
+                    float target = wheelComp[w] > -1e8f ? wheelComp[w] - sag : -sag;
+                    saturate(target, -sag, sag + 0.12f);
+                    _dampers[w] += (target - _dampers[w]) * floatMin(1.0f, deltaT * 30.0f);
+                    continue;
+                }
                 _dampers[w] += damperForces[w] * deltaT;
                 saturate(_dampers[w], -MaxDamper, +MaxDamper);
 #if DIAG_DAMPERS
@@ -1626,8 +1789,18 @@ void Car::Simulate(float deltaT, SimulationImportance prec)
                 // color.SetA(0.3);
                 _leftDust.SetColor(color);
                 _rightDust.SetColor(color);
+                // (in the snow: little dust, powder and clumps behind the wheels; Yev 12-02)
+                const float snowK = EffectTuning::VehicleSnowGround();
+                density *= 1.0f - snowK; // (no dust from snow)
                 _leftDust.Simulate(lPos + _speed * 0.2f, _speed * 0.5f, density, deltaT);
                 _rightDust.Simulate(rPos + _speed * 0.2f, _speed * 0.5f, density, deltaT);
+                if (snowK > 0.01f)
+                {
+                    const Vector3 lBack = PositionModelToWorld(_track.BackLeftPos() + Vector3(-0.2f, 0.1f, -0.3f));
+                    const Vector3 rBack = PositionModelToWorld(_track.BackRightPos() + Vector3(+0.2f, 0.1f, -0.3f));
+                    EffectTuning::SimulateVehicleSnow(_leftSnow, _leftClumps, lBack, _speed, speedSize, snowK, deltaT);
+                    EffectTuning::SimulateVehicleSnow(_rightSnow, _rightClumps, rBack, _speed, speedSize, snowK, deltaT);
+                }
             }
 
             SimulateExhaust(deltaT, prec);
@@ -2399,6 +2572,22 @@ Vector3 Car::GetWeaponDirection(int weapon) const
 
     Vector3 dir = Type()->_turret._dir;
     return Transform().Rotate(GunTurretTransform().Rotate(dir));
+}
+
+// (as FireWeapon fires it: the coax from its own muzzle, the turret's gun from
+// the turret's)
+void Car::GetMuzzleWorld(int weapon, Vector3& pos, Vector3& dir) const
+{
+    if (!HasTurret())
+    {
+        EntityAI::GetMuzzleWorld(weapon, pos, dir);
+        return;
+    }
+    Matrix4Val shoot = GunTurretTransform();
+    const WeaponType* w = weapon >= 0 && weapon < NMagazineSlots() ? GetMagazineSlot(weapon)._weapon.GetRef() : nullptr;
+    const bool coax = Type()->_coaxWeapon.GetLength() > 0 && w && stricmp(w->GetName(), Type()->_coaxWeapon) == 0;
+    pos = PositionModelToWorld(shoot.FastTransform(coax ? Type()->_coaxPos : Type()->_turret._pos));
+    dir = DirectionModelToWorld(shoot.Rotate(coax ? Type()->_coaxDir : Type()->_turret._dir)).Normalized();
 }
 
 Vector3 Car::GetWeaponCenter(int weapon) const

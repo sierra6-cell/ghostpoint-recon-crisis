@@ -51,6 +51,7 @@
 #include <Poseidon/Foundation/Enums/EnumNames.hpp>
 #include <Poseidon/Game/Commands/GameStateExt.hpp>
 #include <Poseidon/Foundation/Strings/Mbcs.hpp>
+#include <Poseidon/Graphics/Rendering/Effects/HeatHaze.hpp>
 
 extern void SDLGamepad_PlayRamp(float beg, float end, float dur);
 
@@ -1890,6 +1891,12 @@ Vector3 EntityAI::GetWeaponPoint(int weapon) const
     return GetWeaponCenter(weapon);
 }
 
+void EntityAI::GetMuzzleWorld(int weapon, Vector3& pos, Vector3& dir) const
+{
+    pos = PositionModelToWorld(GetWeaponPoint(weapon));
+    dir = GetWeaponDirection(weapon);
+}
+
 void EntityAI::ThrowCartridge(int weapon, const AmmoType* type)
 {
     const WeaponType* thrower =
@@ -2943,6 +2950,26 @@ bool EntityAI::FireWeapon(int weapon, TargetType* target)
     {
         _barrelHeat = std::min(1.0f, BarrelHeat() + std::min(0.7f, mode->_ammo->hit * 0.0012f * burst));
         _barrelHeatAt = Glob.time.toFloat();
+        WarmBarrel(slot._weapon, mode->_ammo, burst, magazine->_type ? magazine->_type->_maxAmmo : 0);
+    }
+    else if (mode->_ammo && mode->_ammo->_simulation == AmmoShotMissile && dyn_cast<Man>(this))
+    {
+        // a soldier's rocket launcher: the hot gas shimmering at its muzzle for
+        // a few seconds (World::AddHotBarrels), the backblast's behind him,
+        // left where it blew (Yev 12-19)
+        WarmBarrel(slot._weapon, mode->_ammo, 1, 0);
+        if (Poseidon::HeatHaze::Enabled())
+        {
+            Vector3 muzzle, dir;
+            GetMuzzleWorld(weapon, muzzle, dir);
+            for (const float back : {1.4f, 2.4f})
+            {
+                const Vector3 at = muzzle - dir * back;
+                const float p[3] = {at.X(), at.Y(), at.Z()};
+                Poseidon::HeatHaze::AddBlast(p, back < 2 ? 0.6f : 0.9f, back < 2 ? 0.8f : 0.55f, 1.1f,
+                                             Glob.time.toFloat(), 0.45f, 1.3f);
+            }
+        }
     }
     // a subsonic round fired without the suppressor: too little gas to cycle
     // the action, so the next is not chambered until he reloads

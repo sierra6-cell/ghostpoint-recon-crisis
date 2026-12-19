@@ -9,6 +9,7 @@
 #include <Poseidon/World/World.hpp>
 #include <Poseidon/IO/ParamFileExt.hpp>
 #include <cmath>
+#include <cstdlib>
 #include <Poseidon/Foundation/Common/FltOpts.hpp>
 #include <Poseidon/Foundation/Math/Math3D.hpp>
 #include <Poseidon/Foundation/Math/MathDefs.hpp>
@@ -23,7 +24,44 @@ static const Color BackgroundColor(0.55, 0.6, 0.8);
 static const Color FullSunColor(0.85, 0.75, 0.4);
 
 static const Color SunsetColor(0.8, 0.30, 0.23); // color of sun light before sunset
-static const Color MoonColor(HBlack);
+static const Color MoonColor(HBlack); // (moonless night: no main light)
+// Clear full moon high in the sky: a dim cool blue-grey light, and the ambient it
+// adds from the moonlit sky. Scaled by phase and elevation, hidden by clouds.
+static const Color FullMoonColor(0.10, 0.12, 0.17);
+static const Color FullMoonAmbient(0.035, 0.04, 0.055);
+
+// GHOSTPOINT_MOON=<strength> scales moonlight (1 default, 0 = stock dark nights).
+static float MoonStrength()
+{
+    static float k = -1;
+    if (k < 0)
+    {
+        const char* e = getenv("GHOSTPOINT_MOON");
+        k = e ? (float)atof(e) : 1.0f;
+        if (!(k >= 0))
+        {
+            k = 1;
+        }
+    }
+    return k;
+}
+
+// GHOSTPOINT_MOON_FLIP=1: moonlight from the opposite side (a check of which way it lights)
+static bool MoonFlip()
+{
+    static int f = -1;
+    if (f < 0)
+    {
+        const char* e = getenv("GHOSTPOINT_MOON_FLIP");
+        f = e && atoi(e) != 0 ? 1 : 0;
+    }
+    return f != 0;
+}
+
+static float Luma(ColorVal c)
+{
+    return c.R() * 0.3f + c.G() * 0.59f + c.B() * 0.11f;
+}
 
 static const Color SunsetSkyColor(1.0, 0.2, 0.1);        // color of sky around sun before sunset
 static const Color SunsetObjectColor(1.0, 0.8, 0.1);     // color of sun before sunset
@@ -62,6 +100,21 @@ LightSun::LightSun()
     _sunSkyColor = _colorFull;
     _ambientPrecalc = _ambient;
     _diffusePrecalc = _diffuse;
+    _ambientBase = _ambient;
+    _moonAmbient = Color(HBlack);
+}
+
+void LightSun::ApplySkyThrough(float skyThrough)
+{
+    saturate(skyThrough, 0, 1);
+    // sunlight keeps a fifth through full overcast; moonlight goes with the clouds
+    float k = skyThrough * 0.8f + 0.2f;
+    k *= 1 + (skyThrough - 1) * _moonShare;
+    _diffuse = _colorFull * k;
+    _diffuse.SaturateMinMax();
+    _ambient = _ambientBase + _moonAmbient * (0.2f + 0.8f * skyThrough);
+    _ambient.SaturateMinMax();
+    _moonLevel = _moonK * _moonShare * skyThrough;
 }
 
 Color LightSun::AmbientResult() const
@@ -152,8 +205,28 @@ void LightSun::Recalculate(World* world)
     // cos==0 -> full moon, cos==-1 -> dark moon
     _moonPhase = 0.5 + acos(cosMoonPhase) / (2 * H_PI); // D moon
 
+    const Vector3 trueSunDirection = _direction; // (_direction may become the moon's below)
+    Vector3 moonLightDir = _moonDirection;
+    if (MoonFlip())
+    {
+        moonLightDir = Vector3(-moonLightDir.X(), moonLightDir.Y(), -moonLightDir.Z());
+    }
     float sinSun = -_direction.Y();
     float absSinSun = fabs(sinSun);
+
+    // moonlight: phase (1 full .. 0 new, brightness falls faster than the lit part),
+    // fades in over the first ~12 degrees above the horizon
+    const float sinMoonNow = -_moonDirection.Y();
+    float moonUp = sinMoonNow * (1 / 0.2f);
+    saturate(moonUp, 0, 1);
+    moonUp = moonUp * moonUp * (3 - 2 * moonUp);
+    const float moonIllum = floatMax(moonHaloIntensity, 0);
+    const float moonK = moonIllum * sqrt(moonIllum) * moonUp * MoonStrength();
+    const Color moonLight = FullMoonColor * moonK;
+    _moonAmbient = FullMoonAmbient * moonK;
+    _moonK = floatMin(moonK, 1);
+    _moonShare = 0;
+    Color skyLight = Color(HBlack); // the main light's part in the sky colour (moon counts less)
 
     if (sinSun < 0)
     {
@@ -161,15 +234,34 @@ void LightSun::Recalculate(World* world)
         if (absSinSun > sinEndSunset)
         {
             _sunSkyColor = Color(HBlack);
-            _colorFull = MoonColor;
+            _colorFull = MoonColor + moonLight;
+            skyLight = moonLight * 0.4f;
+            if (moonK > 0)
+            {
+                _direction = moonLightDir;
+                _moonShare = 1;
+            }
         }
         else
         {
             // sunset or sunrise
             // interpolate between moon and sunset colors
             float sunset = 1 - absSinSun * invSinEndSunset;
-            _colorFull = MoonColor + (SunsetColor - MoonColor) * sunset;
+            const Color moonPart = (MoonColor + moonLight) * (1 - sunset);
+            const Color sunPart = SunsetColor * sunset;
+            _colorFull = moonPart + sunPart;
+            skyLight = sunPart + moonPart * 0.4f;
             _sunSkyColor = SunsetSkyColor * sunset;
+            // the light swings from the set sun to the moon as the dusk fades
+            const float lm = Luma(moonPart), ls = Luma(sunPart);
+            if (lm > 0)
+            {
+                float f = lm / (lm + ls);
+                _moonShare = f;
+                f = f * f * (3 - 2 * f);
+                Vector3 d = _direction * (1 - f) + moonLightDir * f;
+                _direction = d.SquareSize() > 0.01f ? d.Normalized() : moonLightDir;
+            }
         }
         if (absSinSun > sinEndSunset)
         {
@@ -199,6 +291,8 @@ void LightSun::Recalculate(World* world)
             _colorFull = FullSunColor + (SunsetColor - FullSunColor) * sunset;
             _sunSkyColor = _colorFull + (SunsetSkyColor - _colorFull) * sunset;
         }
+        skyLight = _colorFull;
+        _moonAmbient = Color(HBlack); // the sun outshines it
 
         if (absSinSun > sinSunSunset)
         {
@@ -253,7 +347,9 @@ void LightSun::Recalculate(World* world)
     saturate(ambientI, MIN_BACK_INTENSITY, 1);
     saturate(backgroundI, MIN_SKY_INTENSITY, 1);
     _ambient = BackgroundColor * ambientI;
-    _skyColor = BackgroundColor * backgroundI + _colorFull * 0.5;
+    _ambientBase = _ambient;
+    _ambient = _ambient + _moonAmbient; // (clear sky; ApplySkyThrough adds the clouds)
+    _skyColor = BackgroundColor * backgroundI + skyLight * 0.5;
 
     // enable lights when night effects are on
 
@@ -264,8 +360,9 @@ void LightSun::Recalculate(World* world)
     _ambient.SaturateMinMax();
     _direction.Normalize();
 
-    _shadowDirection = _direction;
-    _sunDirection = _direction;
+    _shadowDirection = _direction; // (the moon's, on a moonlit night)
+    _sunDirection = trueSunDirection;
+    _sunDirection.Normalize();
 
     const float maxShadowDer = -0.2;
     if (_shadowDirection[1] > maxShadowDer)
@@ -328,7 +425,9 @@ int Light::Compare(const Light& with) const
 
 float Light::SortBrightness() const
 {
-    return Brightness();
+    // flashes and fires first: brief, and right where the fighting is, they
+    // would otherwise lose their place to the street lamps all round
+    return Brightness() * (_dayStrength > 0 ? 400.0f : 1.0f);
 }
 
 bool Light::Visible(const Object* obj) const
@@ -410,8 +509,12 @@ Color LightPoint::Apply(Vector3Par point, Vector3Par normal)
     // calculate distance from pointlight
     Vector3Val relPos = point - _modelPos;
     // calculate surface lighting factor
-    float startAtten = Square(_startAtten);
-    float endAtten = startAtten * 100;
+    // (a street lamp as the GPU lights it, UploadVSLights / LocalLighting:
+    // full to 14 m, gone by 5x that. Its legacy 50 m, reaching 10x, lit the
+    // guns and whatever else is lit here from half a kilometre away.)
+    const float start = _downward ? floatMin(_startAtten, 14.0f) : _startAtten;
+    float startAtten = Square(start);
+    float endAtten = startAtten * (_downward ? 25 : 100);
     float size2 = relPos.SquareSize();
     if (size2 >= endAtten)
     {
@@ -422,6 +525,10 @@ Color LightPoint::Apply(Vector3Par point, Vector3Par normal)
     if (size2 >= startAtten)
     {
         atten = startAtten * invSize * invSize;
+    }
+    if (_downward)
+    {
+        atten *= 1 - size2 / endAtten; // (fading out, not a ring)
     }
     // not cosFi is actualy cosFi*size
     float cosFi = relPos * normal;
@@ -604,7 +711,7 @@ float LightPoint::SortBrightness() const
 {
     // point lights have bigger chance of affecting result
     // increase their brightness for sorting purposes
-    return Brightness() * 5;
+    return Brightness() * 5 * (_dayStrength > 0 ? 400.0f : 1.0f); // (flashes and fires first, as above)
 }
 
 Color LightPoint::GetObjectColor() const

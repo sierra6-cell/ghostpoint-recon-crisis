@@ -69,26 +69,6 @@ void EngineGL33::Queue2DPoly(const TLVertex* v0, int n)
 void EngineGL33::FlushQueue(QueueGL33& queue, int index)
 {
     TriQueue& triq = queue._tri[index];
-    // (the queued draws, the ground among them: no tree, its green browning
-    // with the grass; the mesh being drawn its own again after)
-    struct SeasonGround
-    {
-        EngineGL33* e;
-        float saved[3], savedSnow[4];
-        SeasonGround(EngineGL33* engine, bool ground) : e(engine)
-        {
-            memcpy(saved, e->_seasonMesh, sizeof(saved));
-            memcpy(savedSnow, e->_snowMesh, sizeof(savedSnow));
-            e->_seasonMesh[0] = e->_seasonMesh[1] = 0, e->_seasonMesh[2] = ground ? 0.45f : 0.0f;
-            // (the snow: on the ground's own, as the ground)
-            e->_snowMesh[0] = ground ? 1.0f : 0.0f, e->_snowMesh[1] = e->_snowMesh[2] = e->_snowMesh[3] = 0;
-        }
-        ~SeasonGround()
-        {
-            memcpy(e->_seasonMesh, saved, sizeof(saved));
-            memcpy(e->_snowMesh, savedSnow, sizeof(savedSnow));
-        }
-    } seasonGround(this, triq._passId != Poseidon::PassId::ScreenSpace); // (the 2D screen: none)
     int n = triq._triangleQueue.Size();
     if (n > 0)
     {
@@ -100,6 +80,13 @@ void EngineGL33::FlushQueue(QueueGL33& queue, int index)
 
         ApplyPassState(triq._texture, triq._level, Poseidon::render::SplitLegacy(triq._special), triq._passId,
                        PipelineVertexInput::Screen);
+        // (the queued draws, the ground among them: no tree, takes the snow)
+        {
+            static const float ground[4] = {0, 0, 1, 1};
+            UploadSeasonObject(ground);
+            static const float clean[4] = {0, 0, 0, 0};
+            UploadSeasonObject2(clean);
+        }
 
         if (!_vaoScreen || !_vbo || !_ibo)
         {
@@ -148,7 +135,10 @@ void EngineGL33::FlushQueue(QueueGL33& queue, int index)
         FlushVSConstants();
         FlushPSConstants();
 
+        const bool glassMark = _cockpitPass && BeginGlassMark();
         glDrawElements(GL_TRIANGLES, n, GL_UNSIGNED_SHORT, (void*)(intptr_t)(indexOffset * sizeof(WORD)));
+        if (glassMark)
+            EndGlassMark(true);
         ++Poseidon::gPerfDrawCalls;
 
         // Record DrawItem

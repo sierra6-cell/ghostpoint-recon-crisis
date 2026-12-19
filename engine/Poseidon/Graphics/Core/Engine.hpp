@@ -28,6 +28,8 @@
 
 namespace Poseidon
 {
+class LightList;
+
 // Night vision: where unlit ground sits (of full brightness) before the
 // goggles' shader brings the picture up by 1 / this, the room left for lights.
 constexpr float NightVisionHeadroom = 0.42f;
@@ -312,6 +314,7 @@ class Engine : public IGraphicsEngine
     Color _thermalScreen = Color(1, 1, 1);
     Color _thermalGain = Color(1, 1, 1);
     float _drawHeat = 0;
+    bool _drawStatic = false;
     bool _heatOverridden = false; // (a sight's overlay: not warm, whatever it is drawn with)
     float _heatOverride = 0;
     bool _thermalApplied = false; // the frame's FLIR picture made: what follows is not seen through it
@@ -361,6 +364,7 @@ class Engine : public IGraphicsEngine
     bool GetNightVision() const { return _nightVision; }
     // The colour night vision multiplies light by (the tube's gain and phosphor).
     void SetNightVisionTint(ColorVal tint) { _nightVisionTint = tint; }
+    ColorVal GetNightVisionTint() const { return _nightVisionTint; }
     void SetNightVisionScreen(ColorVal screen) { _nightVisionScreen = screen; }
     ColorVal GetNightVisionScreen() const { return _nightVisionScreen; }
     void SetThermal(int mode) { _thermal = mode; }
@@ -370,6 +374,8 @@ class Engine : public IGraphicsEngine
     void SetThermalGain(ColorVal gain) { _thermalGain = gain; }
     ColorVal GetThermalGain() const { return _thermalGain; }
     void SetDrawHeat(float heat) { _drawHeat = heat; }
+    /// what is drawn stands still (buildings, walls, trees): the rain runs down it in streaks
+    void SetDrawStatic(bool s) { _drawStatic = s; }
     float GetDrawHeat() const { return _drawHeat; }
     // what is drawn, its hot spots (IAnimator::ThermalHotspots; warmth 0: none)
     float _drawHot[24] = {};
@@ -391,37 +397,24 @@ class Engine : public IGraphicsEngine
     {
         _drawCloth[0] = strength, _drawCloth[1] = quick, _drawCloth[2] = time, _drawCloth[3] = phase;
     }
-    // Seasons' colours (Season.hpp): what is drawn, its kind of tree (0 not one,
-    // 1 conifer, 2 turning yellow, 3 brown, 4 orange-red, 5 mixed, 6 bush, 7
-    // the flowering cherry, its blossom in the fraction), a number of its own
-    // 0..1 (trees turn at their own pace), how much its green browns with the
-    // grass (the ground's 0.45; men, vehicles and buildings 0)
-    float _drawSeason[3] = {0, 0, 0.45f};
-    // the snow (Season.hpp) on what is drawn: whether it takes any (the ground
-    // and what stands still; not men or vehicles), its bottom and top (world
-    // y; a building's snow on its roof, not its floors), its kind (0 the
-    // ground, 1 a tree or bush, 2 another object)
-    float _drawSnow[4] = {1, 0, 0, 0};
-    void SetDrawSnow(float take, float bottom, float top, float kind)
+    // Seasons (Season.hpp): what is drawn, its kind of tree (0 not one, 1 conifer,
+    // 2 turning yellow, 3 brown, 4 orange-red, 5 mixed, 6 bush), a number of its
+    // own 0..1 (trees turn and lose their leaves at their own pace), how much
+    // snow it takes on (1 the ground and what stands still and vehicles, 0.35 men,
+    // 0 a vehicle's insides), 1 when it stands still (0: men (kind -1) and
+    // vehicles, their own number then the height of their bottom)
+    float _drawSeason[4] = {0, 0, 1, 1};
+    void SetDrawSeason(float kind, float own, float snow, float still = 1)
     {
-        _drawSnow[0] = take, _drawSnow[1] = bottom, _drawSnow[2] = top, _drawSnow[3] = kind;
+        _drawSeason[0] = kind, _drawSeason[1] = own, _drawSeason[2] = snow, _drawSeason[3] = still;
     }
-    // a man's or vehicle's own snow (kind 3 man, 4 vehicle): {its snow at the
-    // mission's start, settled since} and its dirt (a man's {snow lying,
-    // kneeling, mud lying, kneeling}; a vehicle's {mud, 0, 0, 0})
-    float _drawSnowMove[4] = {0, 0, 0, 0};
-    float _drawSnowDirt[4] = {0, 0, 0, 0};
-    void SetDrawSnowMove(float start, float settled)
+    // and its dirt (PS c5): a man's, from lying and kneeling in the snow or mud
+    // (snow lying, kneeling; mud lying, kneeling: 0..1 each); a vehicle's (mud
+    // on its running gear and low down, its wheels' snow turned slush, 0, 0)
+    float _drawSeason2[4] = {0, 0, 0, 0};
+    void SetDrawSeason2(float a, float b, float c, float d)
     {
-        _drawSnowMove[0] = start, _drawSnowMove[1] = settled;
-    }
-    void SetDrawSnowDirt(float a, float b, float c, float d)
-    {
-        _drawSnowDirt[0] = a, _drawSnowDirt[1] = b, _drawSnowDirt[2] = c, _drawSnowDirt[3] = d;
-    }
-    void SetDrawSeason(float kind, float own, float grass)
-    {
-        _drawSeason[0] = kind, _drawSeason[1] = own, _drawSeason[2] = grass;
+        _drawSeason2[0] = a, _drawSeason2[1] = b, _drawSeason2[2] = c, _drawSeason2[3] = d;
     }
     // the scene's: the wind (x, z m/s) and the game time (s)
     float _swayScene[4] = {0, 0, 0, 0};
@@ -485,6 +478,52 @@ class Engine : public IGraphicsEngine
     /// matching the projected path + OFP/ArmA/FP). The Scene computes it each frame
     /// from the sun's NightEffect; the lit shaders fade the shadow darkness by it.
     virtual void SetShadowMapSunFactor(float /*factor01*/) {}
+
+    /// The finished 3D picture graded (tone curve, soft glow) before the HUD.
+    virtual void ApplySceneGrade() {}
+    /// Rain on the glass the player looks through (a vehicle's windows, marked
+    /// as the cockpit pass draws them) or in his own view (on foot: a few
+    /// drops, more looking up), drawn over the finished 3D picture.
+    struct ScreenRainFrame
+    {
+        float eye = 0;           // drops in the soldier's own view, 0..1
+        float glass = 0;         // drops on the vehicle's glass, 0..1
+        float flow[2] = {0, -1}; // which way they run on the screen (screen heights a second)
+        float speed = 0;         // how fast the glass moves (m/s): drops streak
+        float time = 0;          // (s)
+        float coverHeight = 0.5; // above the camera, where the rain must reach for new drops (m)
+        // the glass's drops sit on the vehicle, not the screen: the camera's
+        // aside, up and forward in the vehicle's own frame, and the view's
+        // half-width and half-height (tangents); flow is then in the vehicle's
+        // frame too (the windscreen's), and how far the runs have gone so far
+        // on the windscreen and on the other windows (screen heights)
+        bool vehicleFrame = false;
+        float camAside[3] = {1, 0, 0}, camUp[3] = {0, 1, 0}, camFwd[3] = {0, 0, 1};
+        float tanX = 1, tanY = 0.75f;
+        float travelFront = 0, travelSide = 0;
+    };
+    virtual void ApplyScreenRain(const ScreenRainFrame& /*frame*/) {}
+    /// Heat haze: the view behind hot air bent, shimmering (HeatHaze.hpp), over
+    /// the world drawn so far. Each: world position xyz, radius (m), strength
+    /// 0..1, rise (radii above it), seed, blur.
+    struct HeatHazeSpot
+    {
+        float pos[3];
+        float radius, strength, rise, seed;
+        float blur; // (0..1: the view through it softened too)
+        float shock = -1; // (a blast's shockwave, how far through its run 0..1; -1 hot air)
+    };
+    virtual void DrawHeatHaze(const HeatHazeSpot* /*spots*/, int /*n*/, float /*time*/) {}
+    /// The cockpit pass (Scene pass 3): its glass is marked for ApplyScreenRain.
+    virtual void SetCockpitPass(bool /*on*/) {}
+    // after the opaque world: darken corners and contact (GL33 only)
+    virtual void ApplyAmbientOcclusion() {}
+    // a copy of the opaque scene for next frame's screen-space reflections
+    virtual void CaptureReflections() {}
+    /// Draws the sky behind everything (and sets the fog's sky colours); false = the stock sky dome.
+    virtual bool DrawSkyBackground() { return false; }
+    // the landscape is about to draw the sea, with all the ground already drawn
+    virtual void BeginWaterDraws() {}
 
   private:
     Engine(const Engine& src); // no copy
@@ -943,6 +982,9 @@ class Engine : public IGraphicsEngine
     struct ShadowMapTuning
     {
         bool enabled = false;
+        // shadows reach no further than this (m; 0: the Shadows distance), so the
+        // tiers' texels stay small with a long view distance
+        float maxRange = 0.0f;
         float darkness = 0.35f;
         int cascadeCount = 4;
         float distanceCoef = 1.00f; // shadows reach the full view distance (frustum tiers)
@@ -962,6 +1004,51 @@ class Engine : public IGraphicsEngine
         // wasted on shadows. 1.0 = cast the draw LOD.
         float casterLodBias = 3.0f;
     };
+
+    /// Ground clutter (grass): a camera-centred grid of the ground under the
+    /// grass, `size`x`size` texels of `cell` metres from world (originX,
+    /// originZ), four floats each: surface height (m), cover (0..1), blade
+    /// height (m), tint (0 green .. 1 straw). `version` changes whenever the
+    /// texels do. The backend grows instanced blade clumps on it out to `range`
+    /// metres, swaying with the vegetation's wind and blasts.
+    struct GrassFrame
+    {
+        const float* texels = nullptr;
+        int size = 0;
+        float cell = 1;
+        float originX = 0, originZ = 0;
+        unsigned version = 0;
+        float range = 0;
+        float sunDiffuse[3] = {0, 0, 0};
+        float ambient[3] = {0, 0, 0};
+        const LightList* lights = nullptr; // the lamps, headlights and flashes near the camera
+        // what stands or drives in the grass (soldiers, vehicles), nearest the
+        // camera first: where (world), how far it parts the blades (m), how
+        // flat it lays them (0 bent aside .. 1 flat, under tracks and wheels)
+        static constexpr int MaxPushers = 40;
+        float pushers[MaxPushers][5] = {};
+        int pusherCount = 0;
+    };
+    virtual void DrawGrass(const GrassFrame& /*frame*/) {}
+    /// Rain as falling drops round the camera, lit by the sun, the sky and the
+    /// lamps, headlights and fires near it (they glint in it, brightest with
+    /// the light beyond them). False: not drawn here (the old screen overlay then).
+    struct RainFrame
+    {
+        float density = 0;                   // 0..1, the weather's
+        float wind[3] = {0, 0, 0};           // m/s, world
+        float cameraVelocity[3] = {0, 0, 0}; // m/s, world
+        float sunDiffuse[3] = {0, 0, 0};
+        float ambient[3] = {0, 0, 0};
+        float time = 0; // s
+        const LightList* lights = nullptr; // nearest the camera first
+        bool snow = false; // winter (Season.hpp): flakes, drifting, not drops
+    };
+    virtual bool DrawRain(const RainFrame& /*frame*/) { return false; }
+    /// How far grass is drawn (m; 0 none) — from the Terrain Detail tier.
+    void SetGrassRange(float metres) { _grassRange = metres; }
+    float GetGrassRange() const { return _grassRange; }
+    float _grassRange = 45;
 
     /// Shadow-map (depth-buffer) shadows — durable replacement for the projected
     /// path. Default OFF; enabling it makes the
@@ -1003,6 +1090,19 @@ class Engine : public IGraphicsEngine
     /// 3D-distance radius for the first `omniCount` omni tiers, a far eye-depth for
     /// the frustum tiers), and the camera forward (`camFwd3`, eye-depth select) —
     /// and keep the array + splits + forward + omniCount for the lit pass.
+    /// Rain: the same casters seen from the sky along the rain's fall, into a
+    /// depth map round the camera, so what lies under a roof, a tree or a
+    /// vehicle stays dry and no rain falls through roofs. WantRainCover: it is
+    /// raining or the world is still wet (the caster pass runs for it even at
+    /// night without shadows). `still`: what stands still (it also decides how
+    /// wet the ground has got); `moving`: soldiers and vehicles (solid only),
+    /// which keep the falling drops off (out of a cab, no splashes under a
+    /// truck) but don't dry the ground they pass over.
+    virtual bool WantRainCover() const { return false; }
+    /// The `still` casters are wanted this frame (drawn now and then and kept;
+    /// otherwise pass none and the kept ones are used).
+    virtual bool WantRainCoverStatic() const { return true; }
+    virtual void RenderRainCover(const ShadowCasterSet& /*still*/, const ShadowCasterSet& /*moving*/) {}
     virtual void RenderShadowDepthScene(const float* /*lightVPs*/, const float* /*splitViewDist*/,
                                         const float* /*camFwd3*/, int /*numCascades*/, int /*omniCount*/, int /*res*/,
                                         const ShadowCasterSet& /*casters*/)
@@ -1018,6 +1118,12 @@ class Engine : public IGraphicsEngine
     /// With `depthNear` (the view's near plane, m), what is near is blurred more than
     /// what is far, by the frame's depth, and all of it more than without.
     virtual void CaptureScopeBackground(float /*depthNear*/ = 0) {}
+    /// Night vision goggles: the naked-eye night round the tube made from the
+    /// goggles' own frame (no second scene pass): the frame drawn so far, its
+    /// light scaled by `scale` (1 / the tube's gain), desaturated and blurred
+    /// into the copy DrawScopeBackground draws outside the circle. The frame
+    /// itself is left as it is.
+    virtual void CaptureNightBackgroundFromFrame(float /*scale*/) {}
     /// Big blasts' soft whitish halos over the world drawn so far (BlastHalo.hpp).
     virtual void DrawBlastHalos(const Poseidon::BlastHalo::Spot* /*spots*/, int /*n*/) {}
     /// The weapon round a scope's eyepiece: `PaintScopeBackground` puts the

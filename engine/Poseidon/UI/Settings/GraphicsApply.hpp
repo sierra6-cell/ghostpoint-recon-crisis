@@ -22,6 +22,19 @@
 namespace Poseidon
 {
 float TerrainGridForTier(GraphicsConfig::Tier tier);
+
+// Shadow Quality tier -> sun shadow maps (the cascaded depth-map shadows;
+// Off falls back to no object shadows at all).  Low trades sharpness and
+// reach for speed; High is the full set the shadow pass was tuned for.
+struct ShadowTierParams
+{
+    bool enabled = false;
+    int resolution = 2048;    // per-cascade depth-map size
+    int cascadeCount = 4;     // tiers (the first two camera-centred)
+    float distanceCoef = 1.0f; // reach as a fraction of the shadow distance
+    float maxRange = 500.0f;   // and no further than this (m)
+};
+ShadowTierParams ShadowParamsForTier(GraphicsConfig::Tier tier);
 void ApplyGraphicsConfigToEngine(const GraphicsConfig& cfg);
 
 } // namespace Poseidon
