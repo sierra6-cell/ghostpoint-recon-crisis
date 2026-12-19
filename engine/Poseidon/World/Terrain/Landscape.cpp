@@ -9,6 +9,7 @@
 #include <Poseidon/World/World.hpp>
 #include <Poseidon/Graphics/Core/Engine.hpp>
 #include <Poseidon/World/Terrain/Landscape.hpp>
+#include <Poseidon/World/Terrain/Precipitation.hpp>
 #include <Poseidon/IO/ParamFileExt.hpp>
 #include <Poseidon/Core/Global.hpp>
 #include <Random/randomGen.hpp>
@@ -563,26 +564,29 @@ void Weather::MoveClouds(float deltaT)
     _cloudsPos += _cloudsSpeed * deltaT;
 
     // simulate rain
-    float maxRain = _overcastSetClouds * 1.5 - 1;
-    if (maxRain > 0.01)
+    const float maxRain = Poseidon::Precipitation::Most(_overcastSetClouds);
+    if (maxRain > 0.01f)
     {
         if (fabs(_rainDensityWanted - _rainDensity) < 1e-6)
         {
-            saturate(maxRain, 0, 1);
-            _rainDensityWanted = _rainDensity + (GRandGen.RandomValue() - 0.5) * 0.5 * maxRain;
-            saturate(_rainDensityWanted, 0, maxRain);
-            _rainDensitySpeed = (GRandGen.RandomValue() + 0.1) * 0.01;
+            const float pick = GRandGen.RandomValue();
+            _rainDensityWanted = Poseidon::Precipitation::Spell(maxRain, pick, GRandGen.RandomValue());
+            _rainDensitySpeed = Poseidon::Precipitation::SpellSpeed(GRandGen.RandomValue());
         }
         float delta = _rainDensityWanted - _rainDensity;
         Limit(delta, -_rainDensitySpeed * deltaT, +_rainDensitySpeed * deltaT);
         _rainDensity += delta;
+        // (clouds thinning: no harder than they allow)
+        saturateMin(_rainDensity, floatMax(maxRain, _rainDensity - Poseidon::Precipitation::Clearing * deltaT));
         saturate(_rainDensity, 0, 1);
-        const float thold = 0.4;
+        // thunder under the blackest sky, and some with any downpour
+        const float thold = 0.4f;
+        const float thunderBoltDensity = floatMax((_overcastSetClouds * 1.5f - 1 - thold) * (1 / (1 - thold)),
+                                                  Poseidon::Precipitation::Thunder(_rainDensity));
         // (winter: snow, and a snowstorm brings no thunder)
-        if (maxRain >= thold && !Poseidon::Season().snowPrecip)
+        if (thunderBoltDensity > 0 && !Poseidon::Season().snowPrecip)
         {
             // there is a chance of thunderbolt
-            float thunderBoltDensity = (maxRain - thold) * (1 / (1 - thold));
             if (Glob.time > _thunderBoltTime)
             {
                 // do thunderbolt effect

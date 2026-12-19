@@ -1012,7 +1012,7 @@ float Man::BoltHandlePulled(const WeaponType* weapon) const
         return 0;
     }
     return weapon->_boltHandleOver ? MagazineGripping::OverTop::Pulled(_boltCatchTime, weapon->_opticFitted)
-                                   : MagazineGripping::BoltHandle::Pulled(_boltCatchTime);
+                                   : MagazineGripping::BoltHandle::Pulled(_boltCatchTime, weapon->_boltHandleTravel);
 }
 
 float Man::BoltHandleCycled(const WeaponType* weapon, float sinceShot) const
@@ -1038,7 +1038,7 @@ float Man::BoltHandleCycled(const WeaponType* weapon, float sinceShot) const
             interval = std::min(interval, mode->_reloadTime);
         }
     }
-    return MagazineGripping::BoltHandle::Cycled(sinceShot, interval);
+    return MagazineGripping::BoltHandle::Cycled(sinceShot, interval, weapon->_boltHandleTravel);
 }
 
 bool Man::ReloadInParts(int weapon) const
@@ -1348,7 +1348,7 @@ void Man::RightArmRack(Matrix4Array& matrix) const
     const Matrix4 rest = on.InverseGeneral() * matrix[arm.hand];
     ReachLeftArm(arm, matrix,
                  on * MagazineGripping::BoltHandle::Hand(rest, weapon->_boltHandleTip, weapon->_boltHandleBack,
-                                                         _boltCatchTime),
+                                                         _boltCatchTime, weapon->_boltHandleTravel),
                  1);
 }
 
@@ -1927,7 +1927,7 @@ void Man::SimulateHandlingMotion(float deltaT)
     {
         using namespace MagazineGripping;
         to = HandlingMotion::Bolt(BoltNow(weapon)) +
-             HandlingMotion::Handle(std::clamp(BoltHandlePulled(weapon) / BoltHandle::Travel, 0.0f, 1.0f)) +
+             HandlingMotion::Handle(std::clamp(BoltHandlePulled(weapon) / weapon->_boltHandleTravel, 0.0f, 1.0f)) +
              HandlingMotion::Handle(PumpWeapon() == weapon ? PumpAction::Back(_pumpTime) : 0);
         if (_gestureAction == GestureMagFlip)
         {

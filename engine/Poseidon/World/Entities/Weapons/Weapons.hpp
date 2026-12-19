@@ -400,6 +400,7 @@ public:
 	float _feedCoverAngle = 0; // how far its feed cover opens (feedCoverAngle, degrees; 0: BeltReload's)
 	mutable bool _hasBoltHandle = false;
 	mutable Vector3 _boltHandleTip = VZero, _boltHandleBack = VZero;
+	mutable float _boltHandleTravel = 0.09f; // metres (point "bolt_handle_rear": the tip all the way back)
 	mutable bool _boltHandleShifted = false;
 	void ShiftBoltHandle(LODShape* shape, int level, float pulled) const;
 	// or a cocking handle that locks back (CockingHandle: the MP5's), slapped to

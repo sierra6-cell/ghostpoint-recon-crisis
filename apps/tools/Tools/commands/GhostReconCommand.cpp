@@ -5815,11 +5815,14 @@ struct BoltHandlePlace
 {
     const char* source;
     GR::Vec3 lo, hi;
+    float stroke = 0; // how far back it goes, where it is the whole bolt carrier (0: the engine's)
 };
-const BoltHandlePlace BoltHandles[] = {{"ak47", {-0.004f, 0.308f, 0.086f}, {0.020f, 0.318f, 0.098f}},
-                                       {"ak74", {-0.004f, 0.308f, 0.086f}, {0.020f, 0.318f, 0.098f}},
-                                       {"aks74u", {-0.004f, 0.308f, 0.086f}, {0.020f, 0.318f, 0.098f}},
-                                       {"rpk74", {-0.004f, 0.308f, 0.086f}, {0.020f, 0.318f, 0.098f}},
+// (an AK's: its handle nearly to the end of the slot in the cover)
+constexpr float AkStroke = 0.125f;
+const BoltHandlePlace BoltHandles[] = {{"ak47", {-0.004f, 0.308f, 0.086f}, {0.020f, 0.318f, 0.098f}, AkStroke},
+                                       {"ak74", {-0.004f, 0.308f, 0.086f}, {0.020f, 0.318f, 0.098f}, AkStroke},
+                                       {"aks74u", {-0.004f, 0.308f, 0.086f}, {0.020f, 0.318f, 0.098f}, AkStroke},
+                                       {"rpk74", {-0.004f, 0.308f, 0.086f}, {0.020f, 0.318f, 0.098f}, AkStroke},
                                        {"vss", {0.004f, -0.296f, -0.012f}, {0.023f, -0.283f, -0.002f}},
                                        {"m14", {0.0115f, 0.2505f, 0.0915f}, {0.026f, 0.2555f, 0.1025f}},
                                        {"m82", {0.008f, 0.324f, 0.080f}, {0.043f, 0.329f, 0.092f}},
@@ -6089,6 +6092,20 @@ void AddBoltPoints(GR::Model& model, const std::string& source)
                       << (modelled ? "its own part" : handle ? "taken out of the rifle" : "not modelled") << ", its tip at ("
                       << tip.x << ", " << tip.y << ", " << tip.z << ")" << std::endl;
             add("Bolt_Handle_Tip", tip);
+            if (modelled && h.stroke > 0)
+            {
+                float front = -1e9f, rear = 1e9f;
+                for (const auto& p : own->positions)
+                {
+                    front = std::max(front, p.y), rear = std::min(rear, p.y);
+                }
+                if (front - rear > 0.05f)
+                {
+                    add("Bolt_Handle_Rear", {tip.x, tip.y - h.stroke, tip.z});
+                    std::cout << "  " << source << ": its whole bolt carrier, " << h.stroke * 100 << " cm back"
+                              << std::endl;
+                }
+            }
             if (over)
             {
                 add("Bolt_Handle_Over", tip);

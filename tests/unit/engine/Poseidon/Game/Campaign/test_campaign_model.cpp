@@ -1,5 +1,6 @@
 #include <catch2/catch_test_macros.hpp>
 #include <Poseidon/Game/Campaign/CampaignModel.hpp>
+#include <Poseidon/World/Terrain/Precipitation.hpp>
 
 #include <algorithm>
 #include <iterator>
@@ -1018,7 +1019,52 @@ TEST_CASE("Campaign: the weather comes in fronts on the clock, not at random", "
     CHECK(rain);
     CHECK(steepest < 0.15f); // never from clear to storm in an hour
     CHECK(WeatherText({0.1f, 0, 0}) == "clear");
-    CHECK(WeatherText({0.9f, 0.3f, 0.8f}) == "rain, mist");
+    CHECK(WeatherText({0.9f, 0.3f, 0.5f}) == "rain, mist");
+    CHECK(WeatherText({0.9f, 0.3f, 0.8f}) == "heavy rain, mist");
+    CHECK(WeatherText({0.7f, 0, 0.2f}) == "overcast, showers");
+}
+
+TEST_CASE("Precipitation: none under light cloud, showers and downpours under heavy", "[campaign]")
+{
+    namespace Rain = Poseidon::Precipitation;
+    CHECK(Rain::Most(0.5f) == 0);
+    CHECK(Rain::Most(0.62f) == 0);
+    CHECK(Rain::Most(0.9f) > 0.999f);
+    CHECK(Rain::Most(1.0f) == 1);
+    int showers = 0, downpours = 0;
+    for (int i = 0; i < 100; i++)
+    {
+        for (int k = 0; k <= 10; k++)
+        {
+            const float rain = Rain::Spell(1, (i + 0.5f) / 100, k / 10.0f);
+            CHECK(rain > 0.1f);
+            CHECK(rain <= 1);
+            // never more than the clouds allow
+            CHECK(Rain::Spell(0.3f, (i + 0.5f) / 100, k / 10.0f) <= 0.3f);
+            showers += rain <= 0.401f, downpours += rain >= 0.749f;
+        }
+    }
+    CHECK(showers >= 300);
+    CHECK(downpours >= 400);
+    CHECK(Rain::Downpour(0.3f) == 0);
+    CHECK(Rain::Downpour(0.95f) == 1);
+    CHECK(Rain::Thunder(0.6f) == 0);
+    CHECK(Rain::Thunder(1) > 0.2f);
+    // the campaign's skies: dry most of the time, yet downpours in any month
+    CampaignState s;
+    for (int seed : {12345, 777001, 998877})
+    {
+        s.seed = seed;
+        int dry = 0, heavy = 0, light = 0, all = 0;
+        for (int64_t m = 0; m < 30 * 24 * 60; m += 30, all++)
+        {
+            const Weather w = WeatherAt(s, m);
+            dry += w.rain < 0.1f, heavy += w.rain >= 0.65f, light += w.rain >= 0.1f && w.rain < 0.35f;
+        }
+        CHECK(dry > all / 2);
+        CHECK(heavy > all / 25);
+        CHECK(light > all / 25);
+    }
 }
 
 TEST_CASE("Campaign: a saved loadout's removed weapons become what replaced them", "[campaign]")

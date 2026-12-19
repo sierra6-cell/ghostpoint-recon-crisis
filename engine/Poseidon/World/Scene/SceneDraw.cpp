@@ -28,6 +28,7 @@ using Poseidon::Foundation::IsOutOfMemory;
 using Poseidon::Foundation::MStorage;
 using Poseidon::Foundation::Time;
 #include <Poseidon/World/Scene/Scene.hpp>
+#include <Poseidon/World/Terrain/Precipitation.hpp>
 #include <Poseidon/Foundation/Platform/AppConfig.hpp>
 #include <Poseidon/UI/Settings/GameSettingsConfig.hpp>
 #include <Poseidon/Graphics/Core/Engine.hpp>
@@ -446,9 +447,17 @@ void Scene::DrawRain()
         float yDensity = 0.3f + fabs(dir.Y()) + speed;
         saturate(yDensity, 0.1f, 1);
         // draw all levels
-        density *= 0.2f;
+        // (a downpour: both thicker, and two more sheets between and beyond them,
+        // falling a little out of step)
+        const float heavy = Poseidon::Precipitation::Downpour(density);
+        density *= 0.2f + 0.06f * heavy;
         DrawRainLevel(density, yDensity, xOffset, yOffset, 8);
         DrawRainLevel(density, yDensity, xOffset, yOffset, 2);
+        if (heavy > 0)
+        {
+            DrawRainLevel(density * heavy, yDensity, xOffset + 0.37f, -fastFmod(rainOffset * 0.93f + 0.4f, 1), 14);
+            DrawRainLevel(density * heavy * 0.8f, yDensity, xOffset + 0.61f, -fastFmod(rainOffset * 1.07f + 0.7f, 1), 4);
+        }
     }
 }
 
