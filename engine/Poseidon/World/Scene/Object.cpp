@@ -1027,6 +1027,7 @@ struct Flipbook
     bool upright = false;
     bool streak = false; // (*_streak.paa: a spark, drawn along its flight)
     bool own = false;    // (*_own.paa: in its own colours, a fireball's fire and smoke)
+    bool glow = false;   // (*_glow.paa: so added too, a fire's own light, its sheet going out by itself)
     bool add = false;    // (*_add.paa: in its own colours, added to what is behind it: a fireball, a flash)
     void Frame(int i, float uv[4]) const
     {
@@ -1064,6 +1065,11 @@ Flipbook FlipbookOf(Texture* texture)
         book.streak = true;
         known.emplace(texture, book);
         return book;
+    }
+    if (name.size() > 5 && name.compare(name.size() - 5, 5, "_glow") == 0)
+    {
+        book.add = book.glow = true;
+        name.resize(name.size() - 5);
     }
     if (name.size() > 4 && name.compare(name.size() - 4, 4, "_add") == 0)
     {
@@ -1305,7 +1311,7 @@ void Object::DrawDecal(int forceLOD, ClipFlags clipFlags, const FrameBase& pos)
             // is end-on to the eye, seen down the barrel a burst, not a tall
             // flame standing on the screen; Yev 12-03)
             float foreshorten = 1.0f;
-            if (Vector3 lean; book.upright && FlameLean(lean))
+            if (Vector3 lean; (book.upright || StandsStill()) && FlameLean(lean))
             {
                 const Vector3 base = GScene->ScaledInvTransform() * pos.Position();
                 const Vector3 tip = GScene->ScaledInvTransform() * (pos.Position() + lean);
@@ -1328,7 +1334,7 @@ void Object::DrawDecal(int forceLOD, ClipFlags clipFlags, const FrameBase& pos)
                 }
             }
             // (smoke swelling as it spreads, a puff half again its size by its end)
-            const float swell = book.frames > 1 && !book.upright && !book.own && !book.add ? 0.7f + 0.8f * phase : 1.0f;
+            const float swell = book.frames > 1 && !book.upright && !book.own && !book.add && !StandsStill() ? 0.7f + 0.8f * phase : 1.0f;
             sizeX *= swell;
             const float halfY = sizeY * swell * book.aspect * foreshorten;
             // (a flame's sheet added to what is behind it, a glow, not painted over it)
@@ -1339,7 +1345,7 @@ void Object::DrawDecal(int forceLOD, ClipFlags clipFlags, const FrameBase& pos)
             {
                 const Color eye = GEngine->GetAccomodateEye();
                 colorI = Color(eye.R(), eye.G(), eye.B(), colorI.A());
-                if (book.add)
+                if (book.add && !book.glow)
                 {
                     // (a fireball, a flash: bright, but not blinding, a little see-through)
                     const float left = std::max(1.0f - phase, 0.0f);
@@ -1355,11 +1361,12 @@ void Object::DrawDecal(int forceLOD, ClipFlags clipFlags, const FrameBase& pos)
             {
                 const float day = 1.0f - std::clamp(GScene->MainLight()->NightEffect(), 0.0f, 1.0f);
                 const float shade = book.frames > 1 ? 0.4f : 1.0f;
-                const float age = book.frames > 1 ? 0.82f + 0.18f * phase : 1.0f;
+                const float age = book.frames > 1 && !StandsStill() ? 0.82f + 0.18f * phase : 1.0f;
                 const float up = (1.0f + 0.14f * day * shade) * age, under = (1.0f - 0.34f * day * shade) * age;
                 top = Color(colorI.R() * up, colorI.G() * up, colorI.B() * up, colorI.A());
                 bottom = Color(colorI.R() * under, colorI.G() * under, colorI.B() * under, colorI.A());
-                const float glow = std::clamp(ThermalHeat(), 0.0f, 1.0f) * (0.5f + 0.5f * (1.0f - day));
+                // (not a standing blast's: its fire is a sheet of its own)
+                const float glow = StandsStill() ? 0.0f : std::clamp(ThermalHeat(), 0.0f, 1.0f) * (0.5f + 0.5f * (1.0f - day));
                 if (glow > 0.01f)
                 {
                     bottom = Color(bottom.R() + 0.9f * glow, bottom.G() + 0.38f * glow, bottom.B() + 0.1f * glow,

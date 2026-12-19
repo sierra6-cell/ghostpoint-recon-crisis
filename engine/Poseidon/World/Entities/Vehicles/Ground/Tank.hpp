@@ -1,6 +1,7 @@
 #pragma once
 
 #include <Poseidon/World/Entities/Vehicles/TankOrCar.hpp>
+#include <Poseidon/World/Entities/Vehicles/Ground/LauncherRound.hpp>
 #include <Poseidon/World/Entities/Weapons/Shots.hpp>
 
 #include <Poseidon/IO/ParamFile/ParamFile.hpp>
@@ -86,24 +87,8 @@ class TankType: public TankOrCarType
 	// its belt's box ("ammobox"), hidden while a box is changed, and the
 	// belt's rounds as the belt runs out (roundN while N or more are left)
 	AnimationSection _ammoBox;
-	// a launcher loaded round by round (the TOW): its bridge clamp opened
-	// ("lock_open" shown, "lock_closed" hidden) while a round is changed; the
-	// spent one (the selection "load_round") thrown out (config loadCasing, a
-	// thing), then the new one slid in along the bore its own length, the clamp
-	// closed again
-	AnimationSection _loadLockOpen, _loadLockClosed, _loadRound;
-	// (the TOW's fired missile's tube, in the launcher from the shot till it is
-	// thrown out at the change: "fired_round")
-	AnimationSection _loadFired;
-	// (the Fagot's: the new round as it is carried, its front closed,
-	// "load_round_closed": shown sliding in instead of "load_round", which
-	// shows once it is seated)
-	AnimationSection _loadRoundClosed;
-	// the spent case thrown to the side (config loadCasingSide: 1 the right,
-	// -1 the left; 0 back over the tripod, the TOW's)
-	int _loadCasingSide = 0;
-	float _loadRoundLength = 0;
-	Vector3 _loadRoundCentre = VZero;
+	// a launcher loaded round by round (the TOW, the Fagot)
+	LauncherRoundType _loadRound;
 	// a mortar (config dropFireDelay, s): fired, a round dropped down the tube
 	// tail first and the shot that long after; the dropped round shown sliding
 	// in at the muzzle, the selection dropRounds[] gives for the magazine loaded
@@ -119,7 +104,6 @@ class TankType: public TankOrCarType
 	// (its charges: fractions of its rounds' full speed, the least first;
 	// config mortarCharges[]; none: the full one alone)
 	AutoArray<float> _charges;
-	RStringB _loadCasing;
 
 	// the commander's own machine gun (config commanderWeapon: the T-72's NSVT
 	// on its cupola), fired from "usti nsv" along "konec nsv" to "usti nsv",
@@ -257,10 +241,7 @@ class Tank: public TankOrCar
 	Foundation::UITime _barrelRecoilStart; // the last shot's recoil
 	float _launcherElev = 0; // (the launcher's elevation, rad: TankType::_launcher)
 	Foundation::UITime _comFireStart = UITIME_MIN; // (the commander's machine gun's last shot)
-	// (a round changed: TankType::_loadRound; the change's whole time, the
-	// spent round thrown out)
-	float _loadTotal = 0;
-	bool _loadCaseThrown = false;
+	LauncherRound _loadRound; // (a round changed: TankType::_loadRound)
 	// (a mortar's round on its way down the tube: since when, s; -1 none)
 	float _dropTime = -1;
 	// (the charge the tube is laid for, its speed, m/s: HighAngleElevation)
@@ -394,11 +375,9 @@ class Tank: public TankOrCar
 	// (the launcher's: TankType::_launcher, turned with the turret, elevated on its own)
 	Matrix4 LauncherTransform() const;
 	bool LauncherWanted() const; // (a missile the weapon selected: the launcher raised)
-	// how far a round's change has got (0 to 1; -1 none: TankType::_loadRound)
-	float LoadProgress() const;
+	// the slot, the magazine whose round is changed (TankType::_loadRound)
 	int LoadSlot() const;
-	// (its spent round thrown out, once it is out of the clamp)
-	void ThrowLoadCase();
+	const Magazine* LoadMagazine() const;
 	Matrix4 ObsTransform() const;
 	Matrix4 ObsGunTurretTransform() const;
 	// (the CITV's frame: the main turret's, the CITV's own turning and elevation)

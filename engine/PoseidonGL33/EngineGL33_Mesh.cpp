@@ -207,6 +207,17 @@ void EngineGL33::SetSectionHeat(float factor)
     }
 }
 
+void EngineGL33::SetFlatHeat(float heat)
+{
+    if (!ThermalScene())
+        return;
+    BeginScreenPass(); // (it sets none)
+    FlushAndFreeAllQueues(_queueNo, true); // (what is queued keeps its own)
+    const float thermal[4] = {heat, 1.0f, 0.0f, 1.0f};
+    memcpy(_psConstants.thermal, thermal, sizeof(thermal));
+    UploadPSConstant(PSConstants::SlotThermal, _psConstants.thermal);
+}
+
 void EngineGL33::BeginMeshTL(const Shape& sMesh, int spec, bool dynamic)
 {
     sMesh.GetVertexBuffer()->Update(sMesh, dynamic);

@@ -1,6 +1,6 @@
 
 #include <Poseidon/Graphics/Rendering/Shape/ClothMesh.hpp>
-#include <Poseidon/Graphics/Rendering/Effects/Downwash.hpp>
+#include <Poseidon/Graphics/Rendering/Effects/AirMoves.hpp>
 #include <Poseidon/Core/Application.hpp>
 #include <Poseidon/Core/Config/EngineConfig.hpp>
 #include <Poseidon/Dev/Diag/ScopedTimer.hpp>
@@ -475,11 +475,13 @@ void Shape::Draw(class IAnimator* matSource, const LightList& lights, ClipFlags 
             if (_buffer->HasCloth())
             {
                 const Object* obj = dynamic_cast<const Object*>(matSource);
-                Vector3 air(engine->_swayScene[0], 0, engine->_swayScene[1]);
+                // (where it is drawn: a gun in a man's hands has no place of its own)
+                Vector3 air = AirMoves::At(transform.Position() + VUp * 1.5f,
+                                           Vector3(engine->_swayScene[0], 0, engine->_swayScene[1]), Glob.time.toFloat());
                 float phase = 0;
                 if (obj)
                 {
-                    air += Downwash::Velocity(obj->Position() + VUp * 1.5f, Glob.time.toFloat()) - obj->ObjectSpeed();
+                    air -= obj->ObjectSpeed();
                     phase = static_cast<float>((reinterpret_cast<uintptr_t>(obj) >> 6) % 64) * 0.1f;
                 }
                 const float speed = air.Size();

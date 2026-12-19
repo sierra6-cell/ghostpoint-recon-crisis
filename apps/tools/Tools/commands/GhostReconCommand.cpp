@@ -5746,18 +5746,24 @@ bpy.ops.wm.save_as_mainfile(filepath=out, relative_remap=False, copy=True)
 // another centimetre, 12-12).
 constexpr float PistolGripDrop = 0.010f;
 constexpr float PistolGripForward = 0.015f;
+// (the CZ 75's its own: 2 cm higher in the hand than the others, 12-19)
+constexpr float Cz75GripDrop = -0.010f;
+float PistolDrop(const std::string& className)
+{
+    return className.rfind("GR_CZ75", 0) == 0 ? Cz75GripDrop : PistolGripDrop;
+}
 
-// A pistol's .blend model moved down by PistolGripDrop and forward (y, to the
+// A pistol's .blend model moved down by `drop` (PistolDrop) and forward (y, to the
 // muzzle) by PistolGripForward: its meshes, and its
 // empties (muzzle, ejection) with them when `points`.
-void LowerInHand(GR::Model& model, bool points)
+void LowerInHand(GR::Model& model, bool points, float drop)
 {
     for (auto& object : model.objects)
     {
         for (auto& p : object.positions)
         {
             p.y += PistolGripForward;
-            p.z -= PistolGripDrop;
+            p.z -= drop;
         }
     }
     if (points)
@@ -5765,7 +5771,7 @@ void LowerInHand(GR::Model& model, bool points)
         for (auto& p : model.points)
         {
             p.position.y += PistolGripForward;
-            p.position.z -= PistolGripDrop;
+            p.position.z -= drop;
         }
     }
 }
@@ -7413,6 +7419,14 @@ std::vector<std::pair<std::string, std::string>> GrenadeSightValues(const fs::pa
     {
         return {};
     }
+    // (each launcher's pictures once: every variant of a rifle asks for them,
+    // some 200 times a build)
+    static std::map<std::pair<std::string, std::string>, std::vector<std::pair<std::string, std::string>>> written;
+    auto& sight = written[{staging.string(), prefix}];
+    if (!sight.empty())
+    {
+        return sight;
+    }
     std::string ranges, models, first;
     for (int range = 50; range <= 400; range += 50)
     {
@@ -7427,12 +7441,13 @@ std::vector<std::pair<std::string, std::string>> GrenadeSightValues(const fs::pa
         ranges += (ranges.empty() ? "" : ",") + std::to_string(range);
         models += (models.empty() ? "\"" : ",\"") + picture + "\"";
     }
-    return {{"optics", "1"},
-            {"opticsZoomMin", "0.35"},
-            {"opticsZoomMax", "0.35"},
-            {"modelOptics", "\"" + first + "\""},
-            {"opticsRanges[]", "{" + ranges + "}"},
-            {"modelOpticsRanges[]", "{" + models + "}"}};
+    sight = {{"optics", "1"},
+             {"opticsZoomMin", "0.35"},
+             {"opticsZoomMax", "0.35"},
+             {"modelOptics", "\"" + first + "\""},
+             {"opticsRanges[]", "{" + ranges + "}"},
+             {"modelOpticsRanges[]", "{" + models + "}"}};
+    return sight;
 }
 
 // Converts every planned weapon into staging/w (models and sight pictures),
@@ -27465,7 +27480,7 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
                 const bool lowerInHand = std::string(plan.base) == PistolBase;
                 if (lowerInHand)
                 {
-                    LowerInHand(mine, true);
+                    LowerInHand(mine, true, PistolDrop(plan.className));
                 }
                 // a rifle with a Grip empty (Yev's, 12-11: the 9A-91, VSS and SVD,
                 // left where the stock models had them, half a metre back): set
@@ -27678,16 +27693,16 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
                 own.objectSelections = true;
                 // the muzzle and case ejection the Ghost Recon model's, or the
                 // .blend's own empties' (a model of another make: the PKM's
-                // "Muzzle", and "Ejection_Port" with "Ejection_Port_End" the way
-                // the cases fly)
+                // "Muzzle", and "Ejection_Port" or "EjectionPort", with
+                // "Ejection_Port_End" the way the cases fly, else to the right)
                 GR::Model pointsModel = model;
                 for (const auto& e : mine.points)
                 {
                     const std::string name = Lower(e.name);
                     const char* as = name == "muzzle" || name == "muzzlestandard" ? "MuzzleFlashPoint"
-                                     : name == "ejection_port"     ? "BrassEjectionPoint"
-                                     : name == "ejection_port_end" ? "BrassEjectionEnd"
-                                                                   : nullptr;
+                                     : name == "ejection_port" || name == "ejectionport" ? "BrassEjectionPoint"
+                                     : name == "ejection_port_end" || name == "ejectionport_end" ? "BrassEjectionEnd"
+                                                                                                 : nullptr;
                     if (!as)
                     {
                         continue;
@@ -27814,7 +27829,7 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
                         GR::Model lowModel = ReadBlend(low, work, lowImages, true);
                         if (lowerInHand)
                         {
-                            LowerInHand(lowModel, false);
+                            LowerInHand(lowModel, false, PistolDrop(plan.className));
                         }
                         MoveModel(lowModel, toHand, false);
                         lowModel.points = mine.points;
@@ -34364,7 +34379,8 @@ void SetupMod(CLI::App& gr)
                                      "\t\tmagazines[]={\"GR_TOWLauncher\",\"GR_TOWLauncher\",\"GR_TOWLauncher\"};\n"
                                      // (its gunner's sight the static TOW's, as he
                                      // stands as the M2's gunner: Yev 11-22)
-                                     "\t\tfireControl=6;\n\t\tlaserRangeMax=3750;\n\t\tthermalOptics=1;\n"
+                                  << (GTowCasing.find("GR_TOWCase") != std::string::npos ? "\t\tloadCasing=\"GR_TOWCase\";\n" : "")
+                                  << "\t\tfireControl=6;\n\t\tlaserRangeMax=3750;\n\t\tthermalOptics=1;\n"
                                      "\t\tthermalColor[]={0.92,0.92,0.92};\n\t\tgunnerOpticsColor[]={1,1,1,1};\n"
                                      "\t\tclass ViewOptics\n\t\t{\n\t\t\tinitAngleX=0;\n\t\t\tminAngleX=-30;\n"
                                      "\t\t\tmaxAngleX=30;\n\t\t\tinitAngleY=0;\n\t\t\tminAngleY=-100;\n\t\t\tmaxAngleY=100;\n"
@@ -34744,7 +34760,12 @@ void SetupMod(CLI::App& gr)
                             if (*hmmwv)
                             {
                                 final << "\tclass " << hmmwv << ": Default\n\t{\n\t\tsections[]={\"clan\",\"l svetlo\","
-                                         "\"p svetlo\",\"zasleh\",\"zadni svetlo\",\"brzdove svetlo\"};\n\t};\n";
+                                         "\"p svetlo\",\"zasleh\",\"zadni svetlo\",\"brzdove svetlo\""
+                                      // (the TOW's round and clamp, shown and hidden as it is reloaded)
+                                      << (std::string(hmmwv) == "gr_hmmwv_tow"
+                                              ? ",\"lock_open\",\"lock_closed\",\"tow_missile\",\"tow_missile_fired\""
+                                              : "")
+                                      << "};\n\t};\n";
                             }
                         }
                         if (GM6Built)

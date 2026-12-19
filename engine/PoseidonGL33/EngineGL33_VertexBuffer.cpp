@@ -173,7 +173,7 @@ Poseidon::ClothMesh::Mesh ClothOf(const Shape& src)
         names.push_back(name);
     }
     const std::vector<ClothMesh::Kind> kinds = ClothMesh::KindsOf(names);
-    if (std::none_of(kinds.begin(), kinds.end(), [](const ClothMesh::Kind& k) { return k.cloth; }))
+    if (std::none_of(kinds.begin(), kinds.end(), [](const ClothMesh::Kind& k) { return k.cloth || k.cover; }))
     {
         return {};
     }
@@ -183,30 +183,33 @@ Poseidon::ClothMesh::Mesh ClothOf(const Shape& src)
         source.pos.push_back(src.Pos(i));
     }
     size_t f = 0;
-    float low = FLT_MAX, high = -FLT_MAX;
+    // (how low and high what wears each texture with a hem goes)
+    std::vector<std::pair<float, float>> spans(names.size(), {FLT_MAX, -FLT_MAX});
     for (Offset o = src.BeginFaces(); o < src.EndFaces(); src.NextFace(o), f++)
     {
         const Poly& poly = src.Face(o);
         const ClothMesh::Kind& kind = kinds[textureOf[f]];
         const std::string& name = names[textureOf[f]];
         ClothMesh::Face face;
-        face.cloth = kind.cloth, face.net = kind.net;
+        face.cloth = kind.cloth, face.net = kind.net, face.cover = kind.cover;
         face.solid = !name.empty() && name != "clear_empty" && name != "bis_klan";
-        const bool sides = kind.truck && (name == "5t_plachta_str" || name == "ural_kisna_s");
         for (int i = 0; i < poly.N(); i++)
         {
             const int v = poly.GetVertex(i);
             face.v.push_back(v);
-            if (sides)
-            {
-                low = std::min(low, src.Pos(v).Y()), high = std::max(high, src.Pos(v).Y());
-            }
+            auto& [low, high] = spans[textureOf[f]];
+            low = std::min(low, src.Pos(v).Y()), high = std::max(high, src.Pos(v).Y());
         }
         source.faces.push_back(std::move(face));
     }
-    if (low < high)
+    for (size_t t = 0; t < names.size(); t++)
     {
-        source.rigidBelow = low + 0.36f * (high - low); // (the cover's sides go on down over the bed's)
+        const auto [low, high] = spans[t];
+        if (kinds[t].cloth && kinds[t].hem >= 0 && low < high)
+        {
+            // (the cover's sides go on down over the bed's)
+            source.rigidBelow = std::max(source.rigidBelow, low + kinds[t].hem * (high - low));
+        }
     }
     ClothMesh::Mesh mesh = ClothMesh::Build(source, 0.35f);
     if (source.pos.size() + mesh.middles.size() > 65000) // (an index's most)

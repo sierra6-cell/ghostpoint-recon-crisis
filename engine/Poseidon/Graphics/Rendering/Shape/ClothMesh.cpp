@@ -94,7 +94,7 @@ void HeldByOthers(const Source& source, const std::vector<Triangle>& cloth, cons
     std::vector<Vector3> along;
     for (const Face& face : source.faces)
     {
-        if (face.cloth || !face.solid)
+        if (face.cloth || face.cover || !face.solid)
         {
             continue;
         }
@@ -205,7 +205,7 @@ void Cut(const Source& source, float longest, std::vector<Vector3>& pos, Mesh& m
     {
         const Face& face = source.faces[f];
         std::vector<std::array<int, 3>>& tris = mesh.split[f];
-        for (size_t i = 2; face.cloth && i < face.v.size(); i++)
+        for (size_t i = 2; (face.cloth || face.cover) && i < face.v.size(); i++)
         {
             tris.push_back({face.v[0], face.v[i - 1], face.v[i]});
         }
@@ -250,8 +250,51 @@ void Cut(const Source& source, float longest, std::vector<Vector3>& pos, Mesh& m
 }
 } // namespace
 
+// A gun's cover: each place lifted off it, all that meet there together. Which way is out
+// goes by the way round its faces run, not by the model's normals (reversed in some).
+Mesh BuildCover(const Source& source)
+{
+    Mesh mesh;
+    std::vector<Vector3> pos = source.pos;
+    Cut(source, CoverCut, pos, mesh);
+    std::map<Key, std::pair<Vector3, float>> places;
+    std::vector<bool> covers(pos.size(), false);
+    for (const auto& tris : mesh.split)
+    {
+        for (const auto& tri : tris)
+        {
+            const Vector3 out = (pos[tri[1]] - pos[tri[0]]).CrossProduct(pos[tri[2]] - pos[tri[0]]);
+            for (int v : tri)
+            {
+                covers[v] = true;
+                auto& place = places.emplace(KeyOf(pos[v]), std::make_pair(Vector3(0, 0, 0), 0.0f)).first->second;
+                place.first += out;
+                place.second += out.Size();
+            }
+        }
+    }
+    mesh.moves.assign(pos.size() * 4, 0.0f);
+    for (size_t v = 0; v < pos.size(); v++)
+    {
+        if (!covers[v])
+        {
+            continue;
+        }
+        // (both sides of a flap: they cancel out, it stays)
+        const auto& [sum, all] = places[KeyOf(pos[v])];
+        const Vector3 m = all > 1e-12f ? sum * (CoverReach / all) : Vector3(0, 0, 0);
+        mesh.moves[v * 4] = m.X(), mesh.moves[v * 4 + 1] = m.Y(), mesh.moves[v * 4 + 2] = m.Z();
+        mesh.moves[v * 4 + 3] = 1;
+    }
+    return mesh;
+}
+
 Mesh Build(const Source& source, float longest)
 {
+    if (std::any_of(source.faces.begin(), source.faces.end(), [](const Face& f) { return f.cover; }))
+    {
+        return BuildCover(source);
+    }
     Mesh mesh;
     std::vector<Triangle> cloth;
     Vector3 lo(FLT_MAX, FLT_MAX, FLT_MAX), hi(-FLT_MAX, -FLT_MAX, -FLT_MAX);
@@ -348,16 +391,29 @@ std::vector<Kind> KindsOf(const std::vector<std::string>& textures)
     const auto has = [&](const char* with)
     { return std::any_of(textures.begin(), textures.end(), [&](const std::string& t) { return starts(t, with); }); };
     const bool truck5t = has("5t_plachta_hor"), ural = has("ural_kisna_t"), stove = has("stan_komin"),
-               lean = has("astan_side2");
+               lean = has("astan_side2"), v3s = has("v3s_kisna_t"), guaz = has("uaz_strecha_top") && has("guaz_zadek_front"),
+               uaz = has("uaztop");
     std::vector<Kind> kinds(textures.size());
     for (size_t i = 0; i < textures.size(); i++)
     {
         const std::string& t = textures[i];
         Kind& kind = kinds[i];
         kind.net = starts(t, "mask_sit_2x1") || starts(t, "maskovaci_sit");
-        kind.truck = (truck5t && starts(t, "5t_plachta")) ||
-                     (ural && (starts(t, "ural_kisna") || starts(t, "ural_plachta") || starts(t, "urins")));
-        kind.cloth = kind.net || kind.truck || starts(t, "stan2_") || (lean && starts(t, "astan_side")) ||
+        // (a rifle's camouflage cover: riflecover, scopecover)
+        kind.cover = t.find("iw_srifle_m24_c") != std::string::npos;
+        const bool truck = (truck5t && starts(t, "5t_plachta")) ||
+                           (ural && (starts(t, "ural_kisna") || starts(t, "ural_plachta") || starts(t, "urins"))) ||
+                           (v3s && (starts(t, "v3s_kisna") || t == "v3sidein" || t == "v3stropin" || t == "v3sfrtin"));
+        // (the jeeps' canvas tops)
+        const bool jeep = t == "mutt_plachtag" || (uaz && (t == "uaztop" || t == "uazbck")) ||
+                          (guaz && (t == "uaz_strecha_top" || t == "guaz_zadek_front"));
+        kind.hem = t == "5t_plachta_str" || t == "ural_kisna_s" ? 0.36f
+                   : t == "v3s_kisna_s"                         ? 0.61f
+                   : t == "mutt_plachtag"                       ? 0.65f
+                   : t == "uazbck"                              ? 0.65f
+                   : t == "guaz_zadek_front"                    ? 0.67f
+                                                                : -1.0f;
+        kind.cloth = kind.net || truck || jeep || starts(t, "stan2_") || (lean && starts(t, "astan_side")) ||
                      (stove && (t == "air_side" || t == "air_front"));
     }
     return kinds;

@@ -1161,17 +1161,11 @@ static Vector3 AddFriction(Vector3Val force, Vector3Val friction)
     return res;
 }
 
-// A round's change (the TOW's), by the share of its time: the clamp opened,
-// the spent round out of it and thrown, the new one in and seated, the clamp
-// closed.
-constexpr float LoadClampOpen = 0.05f, LoadCaseOut = 0.15f, LoadRoundIn = 0.45f, LoadRoundSeated = 0.85f,
-                LoadClampClosed = 0.92f;
-
 // the slot whose round is changed: the TOW's one; else the missile's (the BMP-1's
 // Malyutka beside its gun)
 int Tank::LoadSlot() const
 {
-    if (Type()->_loadCasing.GetLength() == 0)
+    if (Type()->_loadRound.casing.GetLength() == 0)
     {
         for (int i = 0; i < NMagazineSlots(); i++)
         {
@@ -1185,60 +1179,10 @@ int Tank::LoadSlot() const
     return SelectedWeapon() >= 0 ? SelectedWeapon() : 0;
 }
 
-float Tank::LoadProgress() const
+const Magazine* Tank::LoadMagazine() const
 {
-    const int selected = LoadSlot();
-    const Magazine* magazine = selected < NMagazineSlots() ? GetMagazineSlot(selected)._magazine.GetRef() : nullptr;
-    if (!magazine || magazine->_reloadMagazine <= 0 || _loadTotal <= 0)
-    {
-        return -1;
-    }
-    return std::clamp(1 - magazine->_reloadMagazine / _loadTotal, 0.0f, 1.0f);
-}
-
-void Tank::ThrowLoadCase()
-{
-    const TankType* type = Type();
-    if (type->_loadRound.GetSelection(0) < 0)
-    {
-        return;
-    }
-    // (the change's whole time: what was left of it when it began)
-    const int selected = LoadSlot();
-    const Magazine* magazine = selected < NMagazineSlots() ? GetMagazineSlot(selected)._magazine.GetRef() : nullptr;
-    const float left = magazine ? magazine->_reloadMagazine : 0;
-    if (left <= 0)
-    {
-        _loadTotal = 0;
-        _loadCaseThrown = false;
-        return;
-    }
-    if (_loadTotal <= 0 || left > _loadTotal)
-    {
-        _loadTotal = left;
-        _loadCaseThrown = false;
-    }
-    if (_loadCaseThrown || LoadProgress() < LoadCaseOut || type->_loadCasing.GetLength() == 0 ||
-        !EnableVisualEffects(SimulateVisibleNear))
-    {
-        return;
-    }
-    _loadCaseThrown = true;
-    // lifted out of the tube and thrown back over the tripod
-    const Matrix4 gun = GunTurretTransform();
-    const Vector3 bore = gun.Rotate(type->_gunDir).Normalized();
-    Matrix4 at;
-    at.SetDirectionAndUp(bore, VUp);
-    at.SetPosition(gun.FastTransform(type->_loadRoundCentre));
-    // (the Fagot's: pushed off to the side, loadCasingSide)
-    const Vector3 push = type->_loadCasingSide != 0
-                             ? bore * -0.3f + at.DirectionAside() * (1.6f * type->_loadCasingSide) + VUp * 1.0f
-                             : bore * -1.2f + VUp * 1.5f;
-    const Vector3 vel = Speed() + Transform().Rotate(push);
-    if (VehicleType* casing = dynamic_cast<VehicleType*>(VehicleTypes.New(type->_loadCasing)))
-    {
-        CreateThing(casing, Transform() * at, vel);
-    }
+    const int slot = LoadSlot();
+    return slot < NMagazineSlots() ? GetMagazineSlot(slot)._magazine.GetRef() : nullptr;
 }
 
 bool Tank::LauncherWanted() const
@@ -1260,7 +1204,11 @@ void Tank::Simulate(float deltaT, SimulationImportance prec)
         Limit(delta, -0.6f * deltaT, 0.6f * deltaT);
         _launcherElev += delta;
     }
-    ThrowLoadCase();
+    if (Type()->_loadRound.On(0))
+    {
+        const Matrix4 gun = GunTurretTransform();
+        _loadRound.Simulate(*this, Type()->_loadRound, LoadMagazine(), gun, gun.Rotate(Type()->_gunDir).Normalized());
+    }
     // a mortar's round down the tube: fired
     if (_dropTime >= 0)
     {
@@ -2417,57 +2365,9 @@ void Tank::Animate(int level)
 
     // a round changed (the TOW): the clamp open, the spent round gone, the new
     // one slid in along the bore, the clamp closed
-    if (drawnLevel && type->_loadRound.GetSelection(level) >= 0)
+    if (drawnLevel && type->_loadRound.On(level))
     {
-        const float p = LoadProgress();
-        const bool open = p >= LoadClampOpen && p < LoadClampClosed;
-        if (type->_loadLockOpen.GetSelection(level) >= 0)
-        {
-            open ? type->_loadLockOpen.Unhide(_shape, level) : type->_loadLockOpen.Hide(_shape, level);
-        }
-        if (type->_loadLockClosed.GetSelection(level) >= 0)
-        {
-            open ? type->_loadLockClosed.Hide(_shape, level) : type->_loadLockClosed.Unhide(_shape, level);
-        }
-        // (no spent case: fired, the rail bare until the next is in; none left)
-        bool spent = false;
-        if (type->_loadCasing.GetLength() == 0)
-        {
-            const int slot = LoadSlot();
-            const Magazine* magazine = slot < NMagazineSlots() ? GetMagazineSlot(slot)._magazine.GetRef() : nullptr;
-            spent = !magazine || (p < 0 && magazine->_ammo <= 0) || (p >= 0 && p < LoadRoundIn);
-        }
-        // (a fired missile's tube of its own, "fired_round": shown from the shot
-        // till it is thrown out at the change, the loaded round meanwhile gone
-        // until the new one goes in)
-        bool fired = false;
-        if (type->_loadFired.GetSelection(level) >= 0)
-        {
-            const int slot = LoadSlot();
-            const Magazine* magazine = slot < NMagazineSlots() ? GetMagazineSlot(slot)._magazine.GetRef() : nullptr;
-            const bool shot = !magazine || (p < 0 && magazine->_ammo <= 0);
-            fired = shot || (p >= 0 && p < LoadCaseOut);
-            spent = spent || shot || (p >= 0 && p < LoadRoundIn);
-            fired ? type->_loadFired.Unhide(_shape, level) : type->_loadFired.Hide(_shape, level);
-        }
-        const bool sliding = p >= LoadRoundIn && p < LoadRoundSeated;
-        // (the Fagot's: the carried round, its front closed, sliding in; the
-        // loaded one, its front open, once it is seated)
-        const bool closed = type->_loadRoundClosed.GetSelection(level) >= 0;
-        const bool gone = spent || (p >= LoadCaseOut && p < LoadRoundIn) || (closed && sliding);
-        gone ? type->_loadRound.Hide(_shape, level) : type->_loadRound.Unhide(_shape, level);
-        if (closed)
-        {
-            sliding ? type->_loadRoundClosed.Unhide(_shape, level) : type->_loadRoundClosed.Hide(_shape, level);
-        }
-        if (sliding)
-        {
-            const float back = 1 - (p - LoadRoundIn) / (LoadRoundSeated - LoadRoundIn);
-            const Vector3 bore = GunTurretTransform().Rotate(type->_gunDir);
-            shape->SaveOriginalPos();
-            const AnimationSection& in = closed ? type->_loadRoundClosed : type->_loadRound;
-            in.TransformOver(_shape, Matrix4(MTranslation, bore * (-back * type->_loadRoundLength)), level);
-        }
+        _loadRound.Animate(_shape, level, type->_loadRound, LoadMagazine(), GunTurretTransform().Rotate(type->_gunDir));
     }
 
     // a mortar's round dropped: the magazine's own, held at the muzzle a moment,
@@ -2657,11 +2557,7 @@ void Tank::Deanimate(int level)
     {
         type->_comBarrel.Restore(_shape, level);
     }
-    type->_loadRound.Restore(_shape, level);
-    if (type->_loadRoundClosed.GetSelection(level) >= 0)
-    {
-        type->_loadRoundClosed.Restore(_shape, level);
-    }
+    LauncherRound::Restore(_shape, level, type->_loadRound);
     for (int i = 0; i < type->_dropRounds.Size(); i++)
     {
         type->_dropRounds[i].Restore(_shape, level);

@@ -205,6 +205,7 @@ void CarType::InitShape()
     if (_hasTurret)
     {
         _turret.InitShape(par >> "Turret", _shape);
+        _loadRound.Init(_shape, par, true);
     }
 
     _animFire.Init(_shape, "zasleh", nullptr);
@@ -582,6 +583,13 @@ void Car::Animate(int level)
         }
     }
 
+    // the launcher's round changed (the Humvee's TOW)
+    if (HasTurret() && Type()->_loadRound.On(level))
+    {
+        _loadRound.Animate(_shape, level, Type()->_loadRound, LoadMagazine(),
+                           GunTurretTransform().Rotate(Type()->_turret._dir));
+    }
+
     Matrix4 transform(MIdentity);
     Matrix4 softTrans(MIdentity);
     Matrix4 turnTrans(MRotationY, _turn * -0.7f);
@@ -680,6 +688,10 @@ void Car::Deanimate(int level)
 
     if (HasTurret())
     {
+        if (Type()->_loadRound.On(level))
+        {
+            LauncherRound::Restore(_shape, level, Type()->_loadRound);
+        }
         _turret.Deanimate(Type()->_turret, _shape, level);
     }
 
@@ -723,6 +735,18 @@ void Car::MoveWeapons(float deltaT)
         _turret._gunStabilized = true;
         _turret.MoveWeapons(Type()->_turret, unit, deltaT);
     }
+    if (Type()->_loadRound.On(0))
+    {
+        const Matrix4 gun = GunTurretTransform();
+        _loadRound.Simulate(*this, Type()->_loadRound, LoadMagazine(), gun,
+                            gun.Rotate(Type()->_turret._dir).Normalized());
+    }
+}
+
+const Magazine* Car::LoadMagazine() const
+{
+    const int slot = MissileSlot();
+    return slot >= 0 ? GetMagazineSlot(slot)._magazine.GetRef() : nullptr;
 }
 
 bool Car::IsBlocked() const

@@ -1132,6 +1132,7 @@ class EngineGL33 : public Engine
     void UploadVSCloth(const float cloth[4]);
     void UploadVSHot(const float hot[24]);
     void SetSectionHeat(float factor) override;
+    void SetFlatHeat(float heat) override;
     // the season's per-object constant (PS c6, the grass shader's grassCoef2 slot):
     // {kind of tree, its own number, snow it takes, 1}; uploaded when it changes
     float _seasonObjSent[4] = {-1, -1, -1, -1};
