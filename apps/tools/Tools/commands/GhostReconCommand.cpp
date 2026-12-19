@@ -7419,6 +7419,14 @@ std::vector<std::pair<std::string, std::string>> GrenadeSightValues(const fs::pa
     {
         return {};
     }
+    // (each launcher's pictures once: every variant of a rifle asks for them,
+    // some 200 times a build)
+    static std::map<std::pair<std::string, std::string>, std::vector<std::pair<std::string, std::string>>> written;
+    auto& sight = written[{staging.string(), prefix}];
+    if (!sight.empty())
+    {
+        return sight;
+    }
     std::string ranges, models, first;
     for (int range = 50; range <= 400; range += 50)
     {
@@ -7433,12 +7441,13 @@ std::vector<std::pair<std::string, std::string>> GrenadeSightValues(const fs::pa
         ranges += (ranges.empty() ? "" : ",") + std::to_string(range);
         models += (models.empty() ? "\"" : ",\"") + picture + "\"";
     }
-    return {{"optics", "1"},
-            {"opticsZoomMin", "0.35"},
-            {"opticsZoomMax", "0.35"},
-            {"modelOptics", "\"" + first + "\""},
-            {"opticsRanges[]", "{" + ranges + "}"},
-            {"modelOpticsRanges[]", "{" + models + "}"}};
+    sight = {{"optics", "1"},
+             {"opticsZoomMin", "0.35"},
+             {"opticsZoomMax", "0.35"},
+             {"modelOptics", "\"" + first + "\""},
+             {"opticsRanges[]", "{" + ranges + "}"},
+             {"modelOpticsRanges[]", "{" + models + "}"}};
+    return sight;
 }
 
 // Converts every planned weapon into staging/w (models and sight pictures),
@@ -27684,16 +27693,16 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
                 own.objectSelections = true;
                 // the muzzle and case ejection the Ghost Recon model's, or the
                 // .blend's own empties' (a model of another make: the PKM's
-                // "Muzzle", and "Ejection_Port" with "Ejection_Port_End" the way
-                // the cases fly)
+                // "Muzzle", and "Ejection_Port" or "EjectionPort", with
+                // "Ejection_Port_End" the way the cases fly, else to the right)
                 GR::Model pointsModel = model;
                 for (const auto& e : mine.points)
                 {
                     const std::string name = Lower(e.name);
                     const char* as = name == "muzzle" || name == "muzzlestandard" ? "MuzzleFlashPoint"
-                                     : name == "ejection_port"     ? "BrassEjectionPoint"
-                                     : name == "ejection_port_end" ? "BrassEjectionEnd"
-                                                                   : nullptr;
+                                     : name == "ejection_port" || name == "ejectionport" ? "BrassEjectionPoint"
+                                     : name == "ejection_port_end" || name == "ejectionport_end" ? "BrassEjectionEnd"
+                                                                                                 : nullptr;
                     if (!as)
                     {
                         continue;
