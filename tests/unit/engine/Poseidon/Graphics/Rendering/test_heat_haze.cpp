@@ -98,3 +98,31 @@ TEST_CASE("Barrel temperature: cools toward the air, quicker in the rain", "[gra
     CHECK(BT::Shimmer(15, 15) == 0);
     CHECK(BT::Shimmer(400, 15) == 1);
 }
+
+TEST_CASE("Barrel temperature: a rocket launcher's tube shimmers a few seconds after one round", "[graphics][heathaze]")
+{
+    namespace BT = Poseidon::BarrelTemperature;
+    const float tau = BT::CoolingTime(BT::Barrel::Launcher, 0);
+    const float hot = 15 + BT::PerRound(300, BT::Barrel::Launcher);
+    CHECK(BT::Shimmer(hot, 15) > 0.95f);
+    CHECK(BT::Shimmer(BT::Cooled(hot, 15, 2, tau), 15) > 0.3f);
+    CHECK(BT::Shimmer(BT::Cooled(hot, 15, 8, tau), 15) == 0);
+}
+
+TEST_CASE("Heat haze: a shockwave swells fast then slows, and stays its own sphere", "[graphics][heathaze]")
+{
+    using Poseidon::HeatHaze::ShockRadius;
+    CHECK(ShockRadius(30, 0) == 0);
+    CHECK(ShockRadius(30, 1) == 30);
+    CHECK(ShockRadius(30, 0.25f) > 30 * 0.4f); // (more than its share of the run early on)
+    CHECK(ShockRadius(30, 0.5f) < ShockRadius(30, 0.75f));
+    Source fire;
+    fire.radius = 3;
+    fire.strength = 1;
+    Source shock = fire;
+    shock.shock = 0.2f;
+    shock.radius = 10;
+    const float cam[3] = {0, 0, -20};
+    const auto out = Select({fire, shock}, cam, 8);
+    CHECK(out.size() == 2);
+}

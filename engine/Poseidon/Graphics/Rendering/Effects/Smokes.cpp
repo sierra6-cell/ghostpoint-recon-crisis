@@ -289,6 +289,37 @@ bool SmokeSource::Simulate(Vector3Par pos, Vector3Par speed, float deltaT, Simul
             _nextTime += _interval * _generalize * _generalize * ParticleCrowding();
             float size05 = 0.5 * _sourceSize;
             Vector3Val windSpeed = GLandscape->GetWind() * _wind;
+            if (_fixedSpots > 0)
+            {
+                // (fires that stay where they burn: each place fed a flame,
+                // only a little jitter, Yev 12-19; fed as often far off too,
+                // or its flames stop overlapping and it flickers out)
+                _nextTime = std::min(_nextTime, _interval * 1.2f);
+                if (_spotOffsets.empty())
+                {
+                    for (int k = 0; k < _fixedSpots; k++)
+                    {
+                        const float reach = k == 0 ? 0.25f : 0.65f;
+                        _spotOffsets.push_back(Vector3((GRandGen.RandomValue() * 2 - 1) * reach * _sourceSize * _across,
+                                                       GRandGen.RandomValue() * 0.25f * _sourceSize,
+                                                       (GRandGen.RandomValue() * 2 - 1) * reach * _sourceSize * _across));
+                        _spotScales.push_back(k == 0 ? 1.0f : 0.55f + 0.35f * GRandGen.RandomValue());
+                    }
+                }
+                for (size_t k = 0; k < _spotOffsets.size(); k++)
+                {
+                    const Vector3 jitter((GRandGen.RandomValue() - 0.5f) * 0.25f, 0.0f,
+                                         (GRandGen.RandomValue() - 0.5f) * 0.25f);
+                    const Vector3 lick((GRandGen.RandomValue() - 0.5f) * 0.2f, _speed[1] + GRandGen.RandomValue() * 0.2f,
+                                       (GRandGen.RandomValue() - 0.5f) * 0.2f);
+                    CloudletSource::SetSize((GRandGen.RandomValue() * 0.4f + 2) * _size * 2 * _spotScales[k]);
+                    CloudletSource::SetAlpha(_inOutDensity * _density * 0.7);
+                    Cloudlet* flame = Drop(pos + _spotOffsets[k] + jitter, lick);
+                    flame->SetSpeed(lick + windSpeed * 0.2f);
+                    GLOB_WORLD->AddCloudlet(flame);
+                }
+                continue;
+            }
             Vector3 speed((GRandGen.RandomValue() * (1 + _sourceSize) - (0.5 + size05)) * _spread * _across + _speed[0],
                           (GRandGen.RandomValue() - 0.5) * _spread + _speed[1],
                           (GRandGen.RandomValue() * (1 + _sourceSize) - (0.5 + size05)) * _spread * _across + _speed[2]);
@@ -403,6 +434,9 @@ SmokeSourceVehicle::SmokeSourceVehicle(LODShapeWithShadow* shape, float density,
     _embers.SetTimes(0.5f, 0.5f);
     _embers.SetFades(0.2f, 0.05f, 0.4f);
     _embers.SetClimbRate(0.0f, 0.0f, 0.0f); // (standing where they burn, not drifting up)
+    // (in one to three places that stay put, not flaring up anywhere over the
+    // wreck and going out again, Yev 12-19)
+    _embers.SetFixedSpots(1 + (GRandGen.RandomValue() < 0.65f ? 1 : 0) + (GRandGen.RandomValue() < 0.35f ? 1 : 0));
 }
 
 void SmokeSourceVehicle::Sound(bool inside, float deltaT) {}
@@ -499,6 +533,12 @@ void SmokeSourceVehicle::SimulateExplosion()
             _darkFire.SetTimes(EffectTuning::VehicleFireDuration, _darkFire.GetAnimPeriod());
             _fire.Start(fireTime);
             _darkFire.Start(fireTime);
+            // the vehicle blowing up: its shockwave spreading out (Yev 12-19)
+            {
+                const Vector3 at = Position() + VUp * 1.0f;
+                const float p[3] = {at.X(), at.Y(), at.Z()};
+                Poseidon::HeatHaze::AddShock(p, 14.0f + 16.0f * fireSize, 0.8f, Glob.time.toFloat());
+            }
             // the ammunition cooking off as the fireball dies down
             _cookOffSize = bigFire;
             _cookOffDelay = EffectTuning::CookOffDelay;
@@ -2371,6 +2411,11 @@ void Explosion::Simulate(float deltaT, SimulationImportance prec)
                 const float at[3] = {pos.X(), pos.Y(), pos.Z()};
                 Poseidon::HeatHaze::AddBlast(at, std::clamp(coreSize * 1.6f, 1.0f, 18.0f), 1.0f,
                                              1.2f + 0.8f * floatMin(_exSize, 2.0f), Glob.time.toFloat());
+                // a heavy shell's: its shockwave spreading out (Yev 12-19)
+                if (_big)
+                {
+                    Poseidon::HeatHaze::AddShock(at, 18.0f + 14.0f * floatMin(_exSize, 1.5f), 0.85f, Glob.time.toFloat());
+                }
             }
             GBigBlast = _big;
             GLOB_WORLD->AddCloudlet(core);

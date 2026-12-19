@@ -468,7 +468,7 @@ void Scene::DrawHeatHaze()
     for (size_t i = 0; i < spots.size(); i++)
     {
         const Poseidon::HeatHaze::Source& s = spots[i];
-        out[i] = {{s.pos[0], s.pos[1], s.pos[2]}, s.radius, s.strength, s.rise, s.seed, s.blur};
+        out[i] = {{s.pos[0], s.pos[1], s.pos[2]}, s.radius, s.strength, s.rise, s.seed, s.blur, s.shock};
     }
     GEngine->FlushQueues();
     GEngine->DrawHeatHaze(out.data(), static_cast<int>(out.size()), Glob.time.toFloat());

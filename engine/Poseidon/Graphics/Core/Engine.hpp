@@ -498,6 +498,7 @@ class Engine : public IGraphicsEngine
         float pos[3];
         float radius, strength, rise, seed;
         float blur; // (0..1: the view through it softened too)
+        float shock = -1; // (a blast's shockwave, how far through its run 0..1; -1 hot air)
     };
     virtual void DrawHeatHaze(const HeatHazeSpot* /*spots*/, int /*n*/, float /*time*/) {}
     /// The cockpit pass (Scene pass 3): its glass is marked for ApplyScreenRain.

@@ -14,7 +14,8 @@ enum class Barrel
     Rifle,       // a rifle's or SMG's light barrel: warms quickly
     MachineGun,  // a belt or drum gun's heavy one (or a vehicle's machine gun)
     AutoCannon,  // 20-40 mm
-    TankGun      // a main gun
+    TankGun,     // a main gun
+    Launcher     // a soldier's rocket launcher's tube: the motor's gas through it, hot for a few seconds
 };
 
 // how much warmer one round leaves it (C); `hit` the round's (its calibre and
@@ -32,6 +33,8 @@ inline float PerRound(float hit, Barrel barrel)
             return std::clamp(0.08f * hit, 2.0f, 8.0f);
         case Barrel::TankGun:
             return std::clamp(0.05f * hit, 10.0f, 30.0f);
+        case Barrel::Launcher:
+            return 260.0f; // (one round: shimmering in full, Yev 12-19)
     }
     return 0;
 }
@@ -40,7 +43,11 @@ inline float PerRound(float hit, Barrel barrel)
 // heat over the air's); wet weather quicker
 inline float CoolingTime(Barrel barrel, float precipitation)
 {
-    float tau = barrel == Barrel::Rifle ? 300.0f : barrel == Barrel::TankGun ? 900.0f : 480.0f;
+    // (a launcher's thin tube: the hot gas gone in a few seconds)
+    float tau = barrel == Barrel::Launcher ? 4.0f
+                : barrel == Barrel::Rifle  ? 300.0f
+                : barrel == Barrel::TankGun ? 900.0f
+                                            : 480.0f;
     return tau / (1.0f + 0.8f * std::clamp(precipitation, 0.0f, 1.0f));
 }
 

@@ -891,7 +891,7 @@ void Tank::SimulateComponents(float deltaT)
             const float strength = floatMin(1.0f, (f.end - at) / 5.0f);
             for (f.next -= deltaT; f.next <= 0; f.next += 0.22f)
             {
-                SteadyFlame(f.thing->Position() + VUp * (0.2f + 0.3f * f.size) + Jitter(0.25f * f.size), VZero,
+                SteadyFlame(f.thing->Position() + VUp * (0.2f + 0.3f * f.size) + Jitter(0.06f * f.size), VZero,
                             f.size * (0.4f + 0.6f * strength));
             }
         }
@@ -1008,9 +1008,13 @@ void Tank::SimulateComponents(float deltaT)
         _fireLeft -= deltaT;
         for (_fireNext -= deltaT; _fireNext <= 0; _fireNext += 0.09f)
         {
-            // (somewhere over its footprint, standing on the deck)
-            const Vector3 spot = _fireAt + Vector3(_fireSpread.X() * (GRandGen.RandomValue() * 2 - 1), 0.3f,
-                                                   _fireSpread.Z() * (GRandGen.RandomValue() * 2 - 1));
+            // (in three places over its footprint that stay put, fed in turn,
+            // standing on the deck; not anywhere at random, Yev 12-19)
+            static const float across[3][2] = {{0.0f, 0.0f}, {0.6f, -0.45f}, {-0.55f, 0.5f}};
+            const int k = static_cast<int>(_fireLeft / 0.09f) % 3;
+            const Vector3 spot = _fireAt + Vector3(_fireSpread.X() * (across[k][0] + (GRandGen.RandomValue() - 0.5f) * 0.1f),
+                                                   0.3f,
+                                                   _fireSpread.Z() * (across[k][1] + (GRandGen.RandomValue() - 0.5f) * 0.1f));
             SteadyFlame(PositionModelToWorld(spot), Speed(), 1.0f);
         }
         if (_fireHurt > 0)
@@ -1046,7 +1050,7 @@ void Tank::SimulateComponents(float deltaT)
                         ring = Vector3((c.min.X() + c.max.X()) * 0.5f, c.max.Y(), (c.min.Z() + c.max.Z()) * 0.5f);
                     }
                 }
-                SteadyFlame(PositionModelToWorld(ring) + Jitter(0.7f), Speed(), 2.4f * (0.4f + 0.6f * strength));
+                SteadyFlame(PositionModelToWorld(ring) + Jitter(0.15f), Speed(), 2.4f * (0.4f + 0.6f * strength));
             }
             else
             {
@@ -1055,7 +1059,7 @@ void Tank::SimulateComponents(float deltaT)
                 {
                     if (Shape* mem = _shape->MemoryLevel(); mem && mem->PointIndex(point) >= 0)
                     {
-                        SteadyFlame(PositionModelToWorld(turret.FastTransform(_shape->MemoryPoint(point))) + Jitter(0.15f),
+                        SteadyFlame(PositionModelToWorld(turret.FastTransform(_shape->MemoryPoint(point))) + Jitter(0.04f),
                                     Speed(), 1.0f * (0.4f + 0.6f * strength));
                     }
                 }

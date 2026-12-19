@@ -2574,6 +2574,22 @@ Vector3 Car::GetWeaponDirection(int weapon) const
     return Transform().Rotate(GunTurretTransform().Rotate(dir));
 }
 
+// (as FireWeapon fires it: the coax from its own muzzle, the turret's gun from
+// the turret's)
+void Car::GetMuzzleWorld(int weapon, Vector3& pos, Vector3& dir) const
+{
+    if (!HasTurret())
+    {
+        EntityAI::GetMuzzleWorld(weapon, pos, dir);
+        return;
+    }
+    Matrix4Val shoot = GunTurretTransform();
+    const WeaponType* w = weapon >= 0 && weapon < NMagazineSlots() ? GetMagazineSlot(weapon)._weapon.GetRef() : nullptr;
+    const bool coax = Type()->_coaxWeapon.GetLength() > 0 && w && stricmp(w->GetName(), Type()->_coaxWeapon) == 0;
+    pos = PositionModelToWorld(shoot.FastTransform(coax ? Type()->_coaxPos : Type()->_turret._pos));
+    dir = DirectionModelToWorld(shoot.Rotate(coax ? Type()->_coaxDir : Type()->_turret._dir)).Normalized();
+}
+
 Vector3 Car::GetWeaponCenter(int weapon) const
 {
     if (!HasTurret())

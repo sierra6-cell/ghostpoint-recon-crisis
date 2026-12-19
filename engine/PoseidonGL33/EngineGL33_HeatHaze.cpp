@@ -16,23 +16,53 @@
 // by rising, rippling noise. Depth-tested against the world, so what stands in
 // front of the heat is not bent; drawn before the cockpit pass, so the player's
 // own gun and the cab are not either (the air over his hot barrel bends what
-// lies behind it). None in a thermal sight. GHOSTPOINT_NO_HEAT_HAZE turns it off.
+// lies behind it). A big blast's shockwave (Yev 12-19): a disc at its sphere's
+// front, a faint whitish halo on the front, the view bent a little there and
+// softened inside. None in a thermal sight. GHOSTPOINT_NO_HEAT_HAZE turns it off.
 
 namespace
 {
 const char* kHazeVS = R"(#version 330 core
 uniform mat4 uProj;
-uniform mat4 uView;  // rotation only: positions are camera-relative
-uniform vec4 uSpot;  // camera-relative centre, radius (m)
-uniform vec4 uShape; // strength, rise (radii above), seed, time
-out vec2 vLocal;     // across -1..1, up -1..rise
-flat out float vAmp; // how far it bends, in screen heights
+uniform mat4 uView;   // rotation only: positions are camera-relative
+uniform vec4 uSpot;   // camera-relative centre, radius (m)
+uniform vec4 uShape;  // strength, rise (radii above), seed, time
+uniform vec2 uTarget; // the target's size (pixels)
+uniform float uShock; // a blast's shockwave: how far through its run 0..1; -1 hot air
+out vec2 vLocal;      // across -1..1, up -1..rise (a shockwave: -1.25..1.25, its sphere's edge at 1)
+flat out float vAmp;  // how far it bends, in screen heights
+flat out float vFreq; // ripples across its radius
 void main() {
-    vec2 corner = vec2(float(gl_VertexID & 1) * 2.0 - 1.0, (gl_VertexID & 2) != 0 ? uShape.y : -1.0);
     vec3 c = uSpot.xyz;
     float r = uSpot.w;
     float dist = length(c);
     vec3 e = c / max(dist, 1e-3);
+    vec4 cc = uProj * (uView * vec4(c, 1.0));
+    // the radius as the screen sees it (screen heights)
+    float rScreen = r * abs(uProj[1][1]) / max(cc.w, 0.05) * 0.5;
+    if (uShock >= 0.0) {
+        // a sphere seen from outside: a disc facing the eye, brought to the
+        // sphere's front (so what is inside it is softened), as big as the
+        // sphere looks; none once the eye is inside it
+        vec2 corner = vec2(float(gl_VertexID & 1) * 2.0 - 1.0, (gl_VertexID & 2) != 0 ? 1.0 : -1.0) * 1.25;
+        vLocal = corner;
+        vFreq = 1.0;
+        vAmp = uShape.x * clamp(rScreen * 0.02, 0.0, 0.005);
+        if (dist < r * 1.05 + 0.3) {
+            gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+            return;
+        }
+        vec3 side = cross(vec3(0.0, 1.0, 0.0), e);
+        float sl = length(side);
+        side = sl > 0.05 ? side / sl : vec3(1.0, 0.0, 0.0);
+        vec3 up = cross(e, side);
+        float pull = min(r, dist - 0.3);
+        float rw = (dist - pull) * r / sqrt(max(dist * dist - r * r, 1e-4));
+        vec3 p = c - e * pull + side * (rw * corner.x) + up * (rw * corner.y);
+        gl_Position = uProj * (uView * vec4(p, 1.0));
+        return;
+    }
+    vec2 corner = vec2(float(gl_VertexID & 1) * 2.0 - 1.0, (gl_VertexID & 2) != 0 ? uShape.y : -1.0);
     // standing up as the hot air rises, turned to face the camera
     vec3 up = vec3(0.0, 1.0, 0.0) - e * e.y;
     float ul = length(up);
@@ -43,12 +73,12 @@ void main() {
     vec3 at = c - e * min(r * 0.6, max(dist - 0.12, 0.0));
     vec3 p = at + side * (r * corner.x) + up * (r * corner.y);
     vLocal = corner;
-    // the sheet's radius as the screen sees it (screen heights), the bend a
-    // small share of it: big near, a hint far off
-    vec4 cc = uProj * (uView * vec4(c, 1.0));
-    float rScreen = r * abs(uProj[1][1]) / max(cc.w, 0.05) * 0.5;
-    // (Yev 12-19: gentler, the ripples larger)
-    vAmp = uShape.x * clamp(rScreen * 0.045, 0.0003, 0.004);
+    // (Yev 12-19: the ripples fine and many, about one every 20-40 cm over a
+    // fire, three across a barrel's; never finer than a few pixels; the bend
+    // kept small)
+    float px = rScreen * uTarget.y;
+    vFreq = clamp(min(max(r * 2.5, 3.0), 12.0), 1.3, max(px / 6.0, 1.3));
+    vAmp = uShape.x * clamp(rScreen * 0.035, 0.0003, 0.003);
     gl_Position = uProj * (uView * vec4(p, 1.0));
 }
 )";
@@ -56,10 +86,12 @@ void main() {
 const char* kHazePS = R"(#version 330 core
 in vec2 vLocal;
 flat in float vAmp;
+flat in float vFreq;
 uniform sampler2D scene;
 uniform vec4 uShape;  // strength, rise, seed, time
 uniform vec2 uTarget; // the target's size (pixels)
 uniform float uBlur;  // the view through it softened too 0..1 (a rocket's exhaust)
+uniform float uShock; // a blast's shockwave: how far through its run 0..1; -1 hot air
 out vec4 fragColor;
 float h(vec2 p) {
     p = fract(p * vec2(127.1, 311.7));
@@ -71,7 +103,36 @@ float noise(vec2 p) {
     f = f * f * (3.0 - 2.0 * f);
     return mix(mix(h(i), h(i + vec2(1.0, 0.0)), f.x), mix(h(i + vec2(0.0, 1.0)), h(i + vec2(1.0, 1.0)), f.x), f.y);
 }
+vec3 soft(vec2 uv, float px) {
+    vec2 s = vec2(px) / uTarget;
+    return (texture(scene, uv).rgb * 2.0 + texture(scene, uv + vec2(s.x, 0.0)).rgb + texture(scene, uv - vec2(s.x, 0.0)).rgb +
+            texture(scene, uv + vec2(0.0, s.y)).rgb + texture(scene, uv - vec2(0.0, s.y)).rgb) / 6.0;
+}
 void main() {
+    vec2 uv = gl_FragCoord.xy / uTarget;
+    if (uShock >= 0.0) {
+        // the shockwave (Yev 12-19): a thin front bending the view a little
+        // outward, a faint whitish halo on it, the view softened inside it;
+        // all fading as it spreads
+        float age = uShock;
+        float d = length(vLocal);
+        float fade = (1.0 - age) * (1.0 - age);
+        float w = 0.05 + 0.1 * age;
+        float ring = exp(-((d - 1.0) * (d - 1.0)) / (w * w));
+        float inside = 1.0 - smoothstep(0.7, 1.0, d);
+        float mask = max(ring, inside * 0.7) * fade;
+        if (mask < 0.004) discard;
+        vec2 radial = vLocal / max(d, 1e-3);
+        float n = noise(vLocal * 7.0 + uShape.z * 11.0) - 0.5;
+        vec2 bend = radial * ring * (1.0 + 0.8 * n) * vAmp * fade;
+        bend.x *= uTarget.y / uTarget.x;
+        float b = inside * fade;
+        vec3 c = b > 0.02 ? soft(uv - bend, 1.0 + 2.5 * b) : texture(scene, uv - bend).rgb;
+        float halo = ring * fade * 0.12 * uShape.x;
+        c = mix(c, vec3(0.93, 0.95, 0.98), halo);
+        fragColor = vec4(c, clamp(mask * 1.6, 0.0, 1.0));
+        return;
+    }
     float rise = max(uShape.y, 0.1);
     // strongest just over the heat, thinning out sideways and as it rises
     float across = 1.0 - vLocal.x * vLocal.x;
@@ -80,24 +141,17 @@ void main() {
     if (mask < 0.01) discard;
     // rising ripples, two sizes, each wavering
     float t = uShape.w;
-    vec2 q = vLocal * vec2(1.3, 0.95) + uShape.z * 17.0;
-    q.y -= t * 1.5;
-    q.x += 0.35 * sin(t * 1.3 + q.y * 0.7);
+    vec2 q = vLocal * vec2(1.0, 0.75) * vFreq + uShape.z * 17.0;
+    q.y -= t * 4.5;
+    q.x += 0.35 * sin(t * 2.1 + q.y * 0.7);
     vec2 n1 = vec2(noise(q), noise(q + 31.7)) - 0.5;
-    vec2 q2 = vLocal * vec2(2.9, 2.1) + uShape.z * 5.0;
-    q2.y -= t * 2.6;
+    vec2 q2 = vLocal * vec2(2.2, 1.6) * vFreq + uShape.z * 5.0;
+    q2.y -= t * 7.0;
     vec2 n2 = vec2(noise(q2 + 7.3), noise(q2 + 59.1)) - 0.5;
-    vec2 bend = (n1 * 1.6 + n2 * 0.6) * vAmp * mask;
+    vec2 bend = (n1 * 1.3 + n2 * 0.9) * vAmp * mask;
     bend.x *= uTarget.y / uTarget.x; // (screen heights to the picture's own)
-    vec2 uv = gl_FragCoord.xy / uTarget;
     // (blended in by the same mask: sheets that overlap keep each other's bend)
-    vec3 c = texture(scene, uv + bend).rgb;
-    if (uBlur > 0.0) {
-        // (a few pixels' softening, strongest in the middle)
-        vec2 s = vec2(1.0) / uTarget * (1.0 + 2.5 * uBlur * mask);
-        c = (c * 2.0 + texture(scene, uv + bend + vec2(s.x, 0.0)).rgb + texture(scene, uv + bend - vec2(s.x, 0.0)).rgb +
-             texture(scene, uv + bend + vec2(0.0, s.y)).rgb + texture(scene, uv + bend - vec2(0.0, s.y)).rgb) / 6.0;
-    }
+    vec3 c = uBlur > 0.0 ? soft(uv + bend, 1.0 + 2.5 * uBlur * mask) : texture(scene, uv + bend).rgb;
     fragColor = vec4(c, smoothstep(0.0, 0.35, mask));
 }
 )";
@@ -109,7 +163,7 @@ struct HeatHazeGL
     GLuint fbo = 0, tex = 0;
     int w = 0, h = 0;
     bool failed = false;
-    GLint locProj = -1, locView = -1, locSpot = -1, locShape = -1, locTarget = -1, locBlur = -1;
+    GLint locProj = -1, locView = -1, locSpot = -1, locShape = -1, locTarget = -1, locBlur = -1, locShock = -1;
 } s_haze;
 
 GLuint CompileHaze(GLenum type, const char* src, const char* name)
@@ -180,6 +234,7 @@ bool EnsureHaze(void* context, int w, int h)
         s.locShape = glGetUniformLocation(p, "uShape");
         s.locTarget = glGetUniformLocation(p, "uTarget");
         s.locBlur = glGetUniformLocation(p, "uBlur");
+        s.locShock = glGetUniformLocation(p, "uShock");
         glGenVertexArrays(1, &s.vao);
         LOG_INFO(Graphics, "GL33: heat haze ready");
     }
@@ -267,6 +322,7 @@ void EngineGL33::DrawHeatHaze(const HeatHazeSpot* spots, int n, float time)
         glUniform4f(s.locSpot, c[0], c[1], c[2], sp.radius);
         glUniform4f(s.locShape, std::clamp(sp.strength, 0.0f, 1.0f), std::max(sp.rise, 0.2f), sp.seed, t);
         glUniform1f(s.locBlur, std::clamp(sp.blur, 0.0f, 1.0f));
+        glUniform1f(s.locShock, sp.shock >= 0.0f ? std::min(sp.shock, 1.0f) : -1.0f);
         glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
     }
 

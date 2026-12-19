@@ -1187,6 +1187,11 @@ public:
 
 	//! Get weapon position (where the projectiles leave the weapon)
 	virtual Vector3 GetWeaponPoint( int weapon ) const;
+	//! Where the gun's muzzle is and which way it points, in world
+	//! coordinates, as it fires (the heat haze over a hot barrel: a tank's
+	//! main gun, coax and commander's gun each from its own muzzle, not the
+	//! turret's centre)
+	virtual void GetMuzzleWorld( int weapon, Vector3 &pos, Vector3 &dir ) const;
 	//! Get weapon dumped cartridge position
 	virtual bool GetWeaponCartridgePos
 	(

@@ -392,8 +392,17 @@ void World::AddHotBarrels()
                 continue;
             }
             const bool shielded = weapon->HeatShielded();
-            const Vector3 muzzle = man->PositionModelToWorld(man->GetWeaponPoint(w));
-            const Vector3 dir = man->GetWeaponDirection(w);
+            Vector3 muzzle, dir;
+            man->GetMuzzleWorld(w, muzzle, dir);
+            const WeaponModeType* mode = man->GetWeaponMode(w);
+            if (mode && mode->_ammo && mode->_ammo->_simulation == AmmoShotMissile)
+            {
+                // (a rocket launcher just fired: the hot gas at its muzzle, and
+                // at the back of the tube, Yev 12-19)
+                add(muzzle + dir * 0.05f, 0.17f, shimmer, 3.5f);
+                add(muzzle - dir * 0.95f, 0.2f, shimmer * 0.8f, 3.0f);
+                continue;
+            }
             add(muzzle - dir * 0.1f, 0.11f, Poseidon::HeatHaze::BarrelShimmer(shimmer, false, true), 3.5f);
             add(muzzle - dir * 0.33f, 0.13f, Poseidon::HeatHaze::BarrelShimmer(shimmer, shielded, false), 3.0f);
             continue;
@@ -420,8 +429,8 @@ void World::AddHotBarrels()
             {
                 continue;
             }
-            const Vector3 muzzle = e->PositionModelToWorld(e->GetWeaponPoint(s));
-            const Vector3 dir = e->GetWeaponDirection(s);
+            Vector3 muzzle, dir;
+            e->GetMuzzleWorld(s, muzzle, dir);
             if (ammo->_simulation == AmmoShotShell)
             {
                 for (float back : {0.5f, 1.7f, 2.9f})

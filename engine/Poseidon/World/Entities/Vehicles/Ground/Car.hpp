@@ -277,6 +277,7 @@ class Car: public TankOrCar
 	Vector3 _guideSight = VZero; // the player gunner's aim (MissileSight)
 	Vector3 GetWeaponDirection( int weapon ) const override;
 	Vector3 GetWeaponCenter( int weapon ) const override;
+	void GetMuzzleWorld( int weapon, Vector3 &pos, Vector3 &dir ) const override;
 	Vector3 GetWeaponDirectionWanted( int weapon ) const override;
 
 	LSError Serialize(ParamArchive &ar) override;

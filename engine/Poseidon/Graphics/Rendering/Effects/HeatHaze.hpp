@@ -25,7 +25,16 @@ struct Source
     float rise = 1;           // how far up it reaches, in radii above the source
     float seed = 0;           // (so neighbours don't shimmer in step)
     float blur = 0;           // the view through it softened too 0..1 (a rocket's exhaust)
+    float shock = -1;         // a blast's shockwave: how far through its run 0..1 (-1: hot air)
 };
+
+// A big blast's shockwave (Yev 12-19): its sphere's radius `age` 0..1 of the
+// way through its run, out to `maxRadius`: fast at first, slowing.
+inline float ShockRadius(float maxRadius, float age)
+{
+    age = std::clamp(age, 0.0f, 1.0f);
+    return maxRadius * (1.0f - std::pow(1.0f - age, 2.2f));
+}
 
 // Merges sources close together (within half the larger's radius: a fire's
 // many flames one wide column), then keeps the `max` that matter most from
@@ -48,6 +57,10 @@ inline std::vector<Source> Select(std::vector<Source> in, const float cam[3], in
         bool joined = false;
         for (Source& m : merged)
         {
+            if (s.shock >= 0 || m.shock >= 0)
+            {
+                continue; // (a shockwave is its own sphere)
+            }
             const float ex = s.pos[0] - m.pos[0], ey = s.pos[1] - m.pos[1], ez = s.pos[2] - m.pos[2];
             const float reach = 0.5f * std::max(s.radius, m.radius);
             if (ex * ex + ey * ey + ez * ez > reach * reach)
@@ -103,6 +116,10 @@ void AddFrame(const float pos[3], float radius, float strength, float rise);
 // through it, `rise` how far up it reaches)
 void AddBlast(const float pos[3], float radius, float strength, float seconds, float now, float blur = 0,
               float rise = 1.5f);
+// a big blast's shockwave: a sphere swelling out to `maxRadius` over
+// `seconds`, a faint whitish halo at its front, the view bent a little there
+// and softened inside it
+void AddShock(const float pos[3], float maxRadius, float seconds, float now, float strength = 1);
 // a new frame: the last frame's barrels dropped, spent blasts too
 void BeginFrame(float now);
 // what to draw now (Select), the flames given since the last call dropped

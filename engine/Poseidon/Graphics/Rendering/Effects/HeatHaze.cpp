@@ -11,6 +11,7 @@ struct Blast
 {
     Source s;
     float start = 0, seconds = 1;
+    bool shock = false;
 };
 
 std::mutex s_lock; // (cloudlets may be drawn from more than one thread)
@@ -82,6 +83,38 @@ void AddBlast(const float pos[3], float radius, float strength, float seconds, f
     s_blasts.push_back(b);
 }
 
+void AddShock(const float pos[3], float maxRadius, float seconds, float now, float strength)
+{
+    if (!Enabled())
+        return;
+    std::lock_guard<std::mutex> g(s_lock);
+    // (a barrage: no more than a dozen at once, the oldest dropped)
+    int shocks = 0;
+    for (const Blast& b : s_blasts)
+        shocks += b.shock ? 1 : 0;
+    if (shocks >= 12 || s_blasts.size() >= 384)
+    {
+        for (auto it = s_blasts.begin(); it != s_blasts.end(); ++it)
+        {
+            if (it->shock || s_blasts.size() >= 384)
+            {
+                s_blasts.erase(it);
+                break;
+            }
+        }
+    }
+    Blast b;
+    b.s.pos[0] = pos[0], b.s.pos[1] = pos[1], b.s.pos[2] = pos[2];
+    b.s.radius = maxRadius;
+    b.s.strength = strength;
+    b.s.seed = SeedOf(pos);
+    b.s.shock = 0;
+    b.start = now;
+    b.seconds = std::max(seconds, 0.1f);
+    b.shock = true;
+    s_blasts.push_back(b);
+}
+
 void BeginFrame(float now)
 {
     std::lock_guard<std::mutex> g(s_lock);
@@ -102,6 +135,14 @@ std::vector<Source> Take(const float cam[3], float now, int max)
         {
             const float age = std::clamp((now - b.start) / b.seconds, 0.0f, 1.0f);
             Source s = b.s;
+            if (b.shock)
+            {
+                s.shock = age;
+                s.radius = ShockRadius(b.s.radius, age);
+                if (s.radius > 0.3f && age < 1.0f)
+                    all.push_back(s);
+                continue;
+            }
             // (the hot air swelling and rising as it fades)
             s.strength *= (1.0f - age) * (1.0f - age);
             s.radius *= 1.0f + 0.6f * age;

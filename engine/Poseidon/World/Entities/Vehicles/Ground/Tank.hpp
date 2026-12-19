@@ -466,6 +466,7 @@ class Tank: public TankOrCar
 	OLink<EntityAI> _comLayTarget;
 	Vector3 _guideSight = VZero; // the player gunner's aim (MissileSight)
 	Vector3 GetWeaponCenter( int weapon ) const override;
+	void GetMuzzleWorld( int weapon, Vector3 &pos, Vector3 &dir ) const override;
 
 	Vector3 GetEyeDirection() const override;
 	// (the commander turned in looks through the CITV, unless it is broken or he
