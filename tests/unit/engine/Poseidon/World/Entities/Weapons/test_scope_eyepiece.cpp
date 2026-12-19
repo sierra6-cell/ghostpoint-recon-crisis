@@ -133,7 +133,7 @@ TEST_CASE("the scope does not shake with the mouse's uneven steps", "[weapons][s
                 most = std::max(most, std::abs(lag - last));
             last = lag;
         }
-        CHECK(std::abs(lag + 0.012f) < 0.001f);
+        CHECK(std::abs(lag + 0.018f) < 0.001f);
         return most;
     };
     CHECK(shake(true) < 0.2f * shake(false));
@@ -332,7 +332,7 @@ TEST_CASE("the scope's shadow shows with an ordinary turn and at a walk, never a
         {
             drift = EyeDrift(drift, rate, Height, dt);
         }
-        return ShadowOff(0, drift);
+        return ShadowOff(ScopeShare * drift, drift);
     };
     // (what it must be off for some of the picture to go dark)
     constexpr float Glass = 0.36f, Shows = Glass - ShadowFrom * Glass;
@@ -345,12 +345,29 @@ TEST_CASE("the scope's shadow shows with an ordinary turn and at a walk, never a
     CHECK(std::fabs(ShadowOff(KickMost, EyeMost)) < ShadowMost);
     // it settles as he holds still
     float first = EyeFirst[1];
-    CHECK(std::fabs(ShadowOff(0, first)) > 2 * Shows);
+    CHECK(std::fabs(ShadowOff(ScopeShare * first, first)) > 2 * Shows);
     for (int i = 0; i < 36; i++)
     {
         first = EyeDrift(first, 0, Height, dt);
     }
-    CHECK(std::fabs(ShadowOff(0, first)) < Shows);
+    CHECK(std::fabs(ShadowOff(ScopeShare * first, first)) < Shows);
+    // a strong scope (a view 3.4 degrees high) goes about with a slow turn, and stays on the
+    // screen with a quick one; held still it wanders a little, with hardly a shadow
+    float still = 0, slow = 0, quick = 0;
+    for (int i = 0; i < 60; i++)
+    {
+        slow = EyeDrift(slow, 0.02f, 0.06f, dt);
+        quick = EyeDrift(quick, 3, 0.06f, dt);
+    }
+    for (int i = 0; i < 2000; i++)
+    {
+        const auto at = Wander(3600 + i * 0.05);
+        still = std::max({still, std::fabs(at.first), std::fabs(at.second)});
+    }
+    CHECK(std::fabs(ScopeShare * slow) > 0.012f);
+    CHECK(std::fabs(ScopeShare * quick) < 0.07f);
+    CHECK(still > 0.009f);
+    CHECK(still < 0.015f);
     float most = 0;
     for (int i = 0; i < 100; i++)
     {

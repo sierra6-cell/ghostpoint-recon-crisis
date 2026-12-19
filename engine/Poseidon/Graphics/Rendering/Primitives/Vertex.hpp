@@ -101,6 +101,8 @@ public:
 
 	// update vertices if necessary
 	virtual void Update(const Shape &src, bool dynamic) = 0;
+	// whether some of it is cloth that stirs in the wind (ClothMesh)
+	virtual bool HasCloth() const { return false; }
 };
 
 // array of vertices, corresponds to vertex buffer

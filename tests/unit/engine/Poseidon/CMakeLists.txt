@@ -416,6 +416,7 @@ list(APPEND POSEIDON_TEST_SOURCES
 
     # Rendering tests
     Graphics/Rendering/test_smokes.cpp
+    Graphics/Rendering/test_cloth_mesh.cpp
     Graphics/Rendering/test_pactext.cpp
 
     # Weapons tests

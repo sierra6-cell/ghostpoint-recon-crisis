@@ -80,7 +80,7 @@ constexpr float EyeRelief = 0.26f;
 // How far the scope may move off the middle of the screen, kicked by a shot or
 // left behind by a fast turn (screen heights).
 constexpr float KickMost = 0.05f;
-constexpr float LagMost = 0.03f;
+constexpr float LagMost = 0.045f;
 
 // Whether a weapon model's selection (in lower case) is a magnified scope.
 inline bool IsScope(const char* name)
@@ -377,6 +377,19 @@ inline float EyeDrift(float drift, float rate, float height, float dt)
     const float target = -Soft(EyeGain * rate / std::max(height, 0.02f), EyeMost);
     return drift + (target - drift) * (1 - std::exp(-8.0f * dt));
 }
+// The scope itself goes about before the eye with it, over the reticle and what is seen
+// (which stay on the aim); the shadow has the rest of the drift and the scope's own way.
+constexpr float ScopeShare = 0.4f, ShadowShare = 0.15f;
+// And holding still, a little, slowly: his head and the rifle are never quite at one
+// (screen heights, right and up; lying down, with a strong scope, about all there is).
+constexpr float WanderAside = 0.010f, WanderUp = 0.013f;
+inline std::pair<float, float> Wander(double time)
+{
+    const auto wave = [&](double perSecond, double from)
+    { return static_cast<float>(std::sin(std::fmod(time * perSecond + from, 1.0) * 6.283185307)); };
+    return {WanderAside * (0.6f * wave(0.13, 0) + 0.4f * wave(0.31, 0.2)),
+            WanderUp * (0.65f * wave(0.23, 0.6) + 0.35f * wave(0.41, 0.1))};
+}
 // Where it is as he first looks in: it settles from there.
 constexpr float EyeFirst[2] = {0.05f, -0.10f};
 
@@ -392,9 +405,10 @@ inline std::pair<float, float> Stride(float bob, float phase)
 // How far the shadow's clear disc is off the picture's middle: for the scope `at` off
 // the screen's and the eye `drift` off the scope's; some of the picture always left.
 constexpr float ShadowMost = 0.22f;
+// (`drift` all of it, the scope's own share of it in `at` already)
 inline float ShadowOff(float at, float drift, float by = 1)
 {
-    return Soft((at * ShadowShift + drift) * by, ShadowMost);
+    return Soft((at * ShadowShift + drift * ShadowShare) * by, ShadowMost);
 }
 
 // How fast the view turns (rad/s), from its turn this frame, smoothed: the
@@ -407,7 +421,7 @@ inline float TurnRate(float rate, float turned, float dt)
 // A scope left behind as the weapon turns at `rate` (rad/s), `dt` later.
 inline float Lag(float lag, float rate, float dt)
 {
-    const float target = std::clamp(-0.02f * rate, -LagMost, LagMost);
+    const float target = std::clamp(-0.03f * rate, -LagMost, LagMost);
     return lag + (target - lag) * (1 - std::exp(-10.0f * dt));
 }
 } // namespace Poseidon::ScopeEyepiece

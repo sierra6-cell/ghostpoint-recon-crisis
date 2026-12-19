@@ -1050,6 +1050,7 @@ class EngineGL33 : public Engine
     PassState BuildPassState(const FrameState& frame, Poseidon::PassId passId);
     void UploadVSWorldMatrix(const float worldMatrix[16]);
     void UploadVSSway(const float draw[4], const float scene[28]);
+    void UploadVSCloth(const float cloth[4]);
     void UploadVSHot(const float hot[24]);
     void SetSectionHeat(float factor) override;
     // the seasons' colours (Season.hpp): what the mesh being drawn is (its

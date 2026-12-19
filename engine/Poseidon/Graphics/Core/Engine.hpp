@@ -282,7 +282,7 @@ struct Line2DFloat
 
 //@}
 
-namespace Poseidon::BlastHalo
+namespace BlastHalo
 {
 struct Spot;
 }
@@ -383,6 +383,13 @@ class Engine : public IGraphicsEngine
     void SetDrawSway(float baseY, float invHeight, float amplitude, float frequency)
     {
         _drawSway[0] = baseY, _drawSway[1] = invHeight, _drawSway[2] = amplitude, _drawSway[3] = frequency;
+    }
+    // Tents, nets and truck covers (ClothMesh): how hard the air works what is
+    // drawn, how much of it the quick flapping, the time (s, round a minute), its own phase
+    float _drawCloth[4] = {0, 0, 0, 0};
+    void SetDrawCloth(float strength, float quick, float time, float phase)
+    {
+        _drawCloth[0] = strength, _drawCloth[1] = quick, _drawCloth[2] = time, _drawCloth[3] = phase;
     }
     // Seasons' colours (Season.hpp): what is drawn, its kind of tree (0 not one,
     // 1 conifer, 2 turning yellow, 3 brown, 4 orange-red, 5 mixed, 6 bush, 7

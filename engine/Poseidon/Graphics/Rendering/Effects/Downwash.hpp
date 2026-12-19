@@ -52,6 +52,9 @@ inline void Note(const void* who, Vector3Par hub, float radius, float speed, flo
     GRotors[slot] = {hub, radius, speed, groundY, time};
 }
 
+constexpr float Reach = 6.0f; // rotor radii out, along the ground
+constexpr float GroundFrom = 42.0f, GroundFull = 22.0f; // m up: the wash first felt there; all of it
+
 // The air's speed at `pos` from the rotors turning (zero away from them): down
 // through each disc, out along the ground below it, weaker the further out.
 inline Vector3 Velocity(Vector3Par pos, float now)
@@ -67,7 +70,7 @@ inline Vector3 Velocity(Vector3Par pos, float now)
         const float d = std::sqrt(dx * dx + dz * dz);
         const float below = r.hub.Y() - pos.Y();
         const float aboveGround = pos.Y() - r.groundY;
-        if (below < -1 || d > 3.5f * r.radius)
+        if (below < -1 || d > Reach * r.radius)
         {
             continue;
         }
@@ -75,11 +78,14 @@ inline Vector3 Velocity(Vector3Par pos, float now)
         const float column = std::clamp(1.0f - d / r.radius, 0.0f, 1.0f);
         const float groundNear = std::clamp(1.0f - aboveGround / (0.6f * r.radius + 1), 0.0f, 1.0f);
         v[1] -= r.speed * column * (1 - groundNear);
-        // (along the ground: out from under it, fading past three rotor radii)
+        // (along the ground: out from under it, slowing the further it spreads, none past
+        // its reach; from as high up as it raises dust)
+        const float felt = std::clamp((GroundFrom - (r.hub.Y() - r.groundY)) / (GroundFrom - GroundFull), 0.0f, 1.0f) *
+                           std::clamp((Reach - d / r.radius) / 1.5f, 0.0f, 1.0f);
         if (d > 0.1f && groundNear > 0)
         {
-            const float out = r.speed * 0.8f * groundNear * std::clamp(d / r.radius, 0.0f, 1.0f) /
-                              (1 + std::max(d - r.radius, 0.0f) / r.radius);
+            const float out = r.speed * 0.9f * groundNear * felt * std::clamp(d / r.radius, 0.0f, 1.0f) /
+                              (1 + 0.6f * std::max(d - r.radius, 0.0f) / r.radius);
             v[0] += dx / d * out;
             v[2] += dz / d * out;
         }

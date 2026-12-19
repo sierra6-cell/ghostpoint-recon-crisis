@@ -770,6 +770,10 @@ bool Man::AimScopeWeapon(const Matrix4& camera)
     float right = _scopeLag[0] + 0.7f * _handling.At().right, up = _scopeLag[1] + 0.7f * _handling.At().up;
     const auto stride = ScopeEyepiece::Stride(StrideBob() / 0.012f, _stridePhase);
     right += stride.first, up += stride.second;
+    // (and as his eye drifts off it: the strongest scopes show the smallest turn)
+    const auto wander = ScopeEyepiece::Wander(Glob.uiTime.toFloat());
+    right += ScopeEyepiece::ScopeShare * _scopeEye[0] + wander.first;
+    up += ScopeEyepiece::ScopeShare * _scopeEye[1] + wander.second;
     if (_recoil)
     {
         Matrix4 kick = MIdentity;

@@ -1297,7 +1297,9 @@ void Object::DrawDecal(int forceLOD, ClipFlags clipFlags, const FrameBase& pos)
             const auto id = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(this) >> 4);
             const float turn = static_cast<float>((id * 2654435761u) % 6283u) * 0.001f;
             const float spin = (id & 1 ? 0.12f : -0.12f) * (0.5f + static_cast<float>((id >> 3) % 7u) * 0.1f);
-            float angle = book.upright ? 0.0f : turn + spin * Glob.time.toFloat();
+            float angle = book.upright    ? 0.0f
+                          : StandsStill() ? 0.05f * (turn - 3.14f)
+                                          : turn + spin * Glob.time.toFloat();
             // (a flame leaning its way, a muzzle's jet: turned on the screen as
             // its lean shows from here, and tilted with it: as short as the lean
             // is end-on to the eye, seen down the barrel a burst, not a tall

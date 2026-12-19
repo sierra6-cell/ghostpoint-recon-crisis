@@ -1023,7 +1023,9 @@ const SightSpec SightSpecs[] = {
     {"reflex", GR::SightKind::Reflex, 0},                                 // Trijicon reflex, 1x
     {"aimpoint", GR::SightKind::Aimpoint, 0},                             // Aimpoint (M68 CCO), 1x
     {"pvs4", GR::SightKind::PVS4, UnmagnifiedSightZoom / 3.6f},           // AN/PVS-4, 3.6x
-    {"pso1", GR::SightKind::Blank, UnmagnifiedSightZoom / 4},              // PSO-1, 4x (no reticle drawn)
+    {"pso1", GR::SightKind::PSO1, UnmagnifiedSightZoom / 4},              // PSO-1, 4x
+    {"mildot", GR::SightKind::MilDot, UnmagnifiedSightZoom / 10},         // Leupold Mark 4 M3A, 10x
+    {"art2", GR::SightKind::ART2, UnmagnifiedSightZoom / 9},              // the M21's ART II, at 9x
     {"okp7", GR::SightKind::OKP7, 0},                                     // OKP-7 reflex, 1x
     {"1p78", GR::SightKind::Kashtan, UnmagnifiedSightZoom / 2.8f},        // 1P78 Kashtan, 2.8x
     {"1pn58", GR::SightKind::PN58, UnmagnifiedSightZoom / 2.7f},          // 1PN58 night sight, 2.7x
@@ -1099,8 +1101,10 @@ constexpr float M4MuzzleVelocity = 930.571f;
 std::vector<GR::RangeMark> BulletImpacts(float muzzleVelocity, float sightHeight, float airFriction, float zero,
                                          const std::vector<float>& ranges);
 
-// Draws a sight picture at `zoom` (tangent of half the 4:3 view).
-std::vector<uint8_t> DrawSight(GR::SightKind kind, float zoom, int size = 1024)
+// Draws a sight picture at `zoom` (tangent of half the 4:3 view), with the marks
+// of a weapon's own round if any; `oldMarks`: IronSightOptions'.
+std::vector<uint8_t> DrawSight(GR::SightKind kind, float zoom, int size = 1024,
+                               const std::vector<GR::RangeMark>& marks = {}, bool oldMarks = false)
 {
     GR::IronSightOptions o;
     o.width = o.height = size;
@@ -1123,8 +1127,19 @@ std::vector<uint8_t> DrawSight(GR::SightKind kind, float zoom, int size = 1024)
         case GR::SightKind::ACOG:
             o.marks = BulletImpacts(M4MuzzleVelocity, 0.07f, M855Drag, 100, {400, 500, 600, 700, 800});
             break;
+        // the M240's, the AK-74's and the SVD's rounds (another weapon's: SightMarks)
+        case GR::SightKind::PVS4: o.marks = BulletImpacts(804, 0.07f, -0.00091f, 100, {400, 600, 800, 1000}); break;
+        case GR::SightKind::Kashtan: o.marks = BulletImpacts(899, 0.07f, -0.00105f, 300, {400, 500, 600, 700}); break;
+        case GR::SightKind::PSO1: o.marks = BulletImpacts(804, 0.07f, -0.00078f, 1000, {1100, 1200, 1300}); break;
+        // (the stock G36's, with the engine's own drag)
+        case GR::SightKind::G36: o.marks = BulletImpacts(900, 0.07f, -0.0005f, 300, {400, 600, 800}); break;
         default: break;
     }
+    if (!marks.empty())
+    {
+        o.marks = marks;
+    }
+    o.oldMarks = oldMarks;
     return GR::DrawSightPicture(kind, o);
 }
 
@@ -1350,14 +1365,74 @@ fs::path EditedSight(const std::string& file)
     return edited;
 }
 
+// A scope picture the user edited (its mount, its housing) that still has the
+// reticle once drawn here, its drop marks by now known wrong or another round's:
+// the reticle drawn now in its place, inside the field. One with a reticle of
+// the user's own stays as it is. True: changed.
+bool RenewReticle(Poseidon::Image& edited, GR::SightKind kind, float zoom, const std::vector<GR::RangeMark>& marks)
+{
+    const int n = edited.width();
+    if (n != edited.height() || n < 64)
+    {
+        return false;
+    }
+    std::vector<uint8_t> px = edited.data();
+    const std::vector<uint8_t> old = DrawSight(kind, zoom, n, {}, true), now = DrawSight(kind, zoom, n, marks);
+    const auto inside = [&](int x, int y)
+    {
+        // (short of the housing's soft edge; 4:3)
+        const float dx = ((x + 0.5f) / n - 0.5f) * 4 / 3, dy = (y + 0.5f) / n - 0.5f;
+        return std::hypot(dx, dy) < 0.5f * 0.80f;
+    };
+    const auto alike = [&](const std::vector<uint8_t>& a, const std::vector<uint8_t>& b)
+    {
+        int drawn = 0, missing = 0;
+        for (int y = 2; y < n - 2; y++)
+        {
+            for (int x = 2; x < n - 2; x++)
+            {
+                if (a[(static_cast<size_t>(y) * n + x) * 4 + 3] < 230 || !inside(x, y))
+                {
+                    continue;
+                }
+                bool there = false;
+                for (int k = 0; k < 25 && !there; k++)
+                {
+                    there = b[(static_cast<size_t>(y + k / 5 - 2) * n + x + k % 5 - 2) * 4 + 3] >= 100;
+                }
+                drawn++, missing += there ? 0 : 1;
+            }
+        }
+        return drawn > 0 && missing < 0.04f * drawn;
+    };
+    if (!alike(old, px) || !alike(px, old))
+    {
+        return false;
+    }
+    for (int y = 0; y < n; y++)
+    {
+        for (int x = 0; x < n; x++)
+        {
+            if (inside(x, y))
+            {
+                const size_t i = (static_cast<size_t>(y) * n + x) * 4;
+                std::copy(now.begin() + i, now.begin() + i + 4, px.begin() + i);
+            }
+        }
+    }
+    edited = Poseidon::Image::FromRGBA(n, n, std::move(px));
+    return true;
+}
+
 std::string WriteSight(const fs::path& staging, GR::SightKind kind, float zoom, const std::string& file,
-                       bool opaqueSurround = false, const std::string& users = "")
+                       bool opaqueSurround = false, const std::string& users = "",
+                       const std::vector<GR::RangeMark>& marks = {})
 {
     // (`users`: the user's picture by a name other than `file`, too long for a model's texture)
     // sights over the whole screen 2048 pixels, about the screen's own (crisp at
     // 1080p and up); scopes, drawn in the engine's picture-in-picture, 1024
     const int size = zoom <= Poseidon::WeaponHandling::ScopeZoomMax ? 1024 : 2048;
-    auto img = Poseidon::Image::FromRGBA(size, size, DrawSight(kind, zoom, size));
+    auto img = Poseidon::Image::FromRGBA(size, size, DrawSight(kind, zoom, size, marks));
     if (!GSightFolder.empty())
     {
         fs::create_directories(GSightFolder / "default" / "drawn");
@@ -1377,6 +1452,11 @@ std::string WriteSight(const fs::path& staging, GR::SightKind kind, float zoom, 
             {
                 img = mine.ToRGBA();
                 std::cout << "  sight " << file << ": using " << edited.string() << std::endl;
+                if ((kind == GR::SightKind::Kashtan || kind == GR::SightKind::PVS4 || kind == GR::SightKind::ACOG) &&
+                    RenewReticle(img, kind, zoom, marks))
+                {
+                    std::cout << "  sight " << file << ": its reticle drawn anew" << std::endl;
+                }
             }
             else
             {
@@ -1503,6 +1583,7 @@ std::string WriteSight(const fs::path& staging, GR::SightKind kind, float zoom, 
     // (those with a lamp or tritium: the PGO-7's, the launcher sights of its kind, lit whole)
     switch (kind)
     {
+        case GR::SightKind::PSO1:
         case GR::SightKind::PGO: WriteLitReticle(staging, file, img, true); break;
         case GR::SightKind::ACOG:
         case GR::SightKind::SUSAT:
@@ -7093,19 +7174,77 @@ struct ScopeSpec
     const char* extra;       // more config lines, or null
 };
 
+const char* const PsoPicture = "\\gr\\w\\pso1_sight";
+const char* const MilDotPicture = "\\gr\\w\\mildot_sight";
+const char* const Art2Picture = "\\gr\\w\\art2_sight";
+// (WriteScopePictures draws them)
+
+// A scope's drop marks for the weapon it is on, where its picture's own (the
+// M4's on the ACOG, the M240's on the AN/PVS-4, the AK-74's on the 1P78) are
+// another round's: the picture's name with `tag` in it. None: the picture's own.
+struct SightMarks
+{
+    const char* tag = "";
+    float zero = 0; // m
+    std::vector<GR::RangeMark> marks;
+};
+SightMarks SightMarksFor(GR::SightKind kind, const std::string& weapon)
+{
+    struct Round
+    {
+        const char* tag;
+        float speed, drag;
+        std::vector<const char*> weapons;
+    };
+    static const std::vector<Round> rounds = {
+        {"556", M4MuzzleVelocity, M855Drag, {"GR_M4", "GR_M16", "GR_M249"}},
+        {"m80", 804, -0.00091f, {"GR_M240", "GR_M60"}},
+        {"m14", 850, -0.00091f, {"GR_M14"}},
+        {"m118", 804, -0.00069f, {"GR_M24", "GR_SR25"}},
+        {"50", 860.8f, -0.00051f, {"GR_M82"}},
+        {"545", 899, -0.00105f, {"GR_AK74", "GR_AKS74U"}},
+        {"rpk", 713, -0.00105f, {"GR_RPK74"}},
+        {"762", 713, -0.00149f, {"GR_AK47"}},
+        {"svd", 804, -0.00078f, {"GR_SVD"}},
+        {"939", 290, -0.00056f, {"GR_VSS", "GR_ASVal", "GR_9A91"}},
+    };
+    const char* const own = kind == GR::SightKind::ACOG ? "556" : kind == GR::SightKind::PVS4 ? "m80" : "545";
+    for (const Round& r : rounds)
+    {
+        if (std::none_of(r.weapons.begin(), r.weapons.end(), [&](const char* w) { return weapon == w; }))
+        {
+            continue;
+        }
+        const bool slow = r.speed < 330;
+        SightMarks found;
+        found.zero = kind == GR::SightKind::Kashtan && !slow ? 300.0f : 100.0f;
+        if (strcmp(r.tag, own) != 0)
+        {
+            found.tag = r.tag;
+            const std::vector<float> ranges = slow                         ? std::vector<float>{200, 300, 400}
+                                              : kind == GR::SightKind::PVS4 ? std::vector<float>{400, 600, 800, 1000}
+                                              : kind == GR::SightKind::ACOG ? std::vector<float>{400, 500, 600, 700, 800}
+                                                                            : std::vector<float>{400, 500, 600, 700};
+            found.marks = BulletImpacts(r.speed, 0.07f, r.drag, found.zero, ranges);
+        }
+        return found;
+    }
+    return {"", kind == GR::SightKind::Kashtan ? 300.0f : 100.0f, {}};
+}
+
 const ScopeSpec WeaponScopes[] = {
     // Leupold Mark 4 M3A, fixed 10x (M24 SWS); a heavy recoil twists it a little
-    {"GR_M24", 10, nullptr, "\t\trecoilShiftSide=0.4;\n\t\trecoilShiftSideBipod=0.5;\n"},
-    {"GR_SVD", 4, nullptr, nullptr},  // PSO-1, 4x
+    {"GR_M24", 10, MilDotPicture, "\t\trecoilShiftSide=0.4;\n\t\trecoilShiftSideBipod=0.5;\n"},
+    {"GR_SVD", 4, PsoPicture, nullptr},  // PSO-1, 4x
     // SUSAT, 4x; no bipod and a plain rifle's handling despite the scope
     {"GR_SA80", 4, nullptr, "\t\thandling=\"rifle\";\n\t\tbipod=0;\n"},
     // Unertl / Leupold 10x; its barrel kicks back an inch on each shot and the
     // aim is thrown to one side; heavy to hold standing (heavySway)
-    {"GR_M82", 10, nullptr,
+    {"GR_M82", 10, MilDotPicture,
      "\t\tbarrelRecoil=0.0254;\n\t\tbarrelReturn=0.1;\n\t\trecoilShiftSide=0.8;\n\t\tammo=\"GR_Bullet50\";\n"
      "\t\theavySway=1;\n"},
-    {"GR_SR25", 10, nullptr, "\t\trecoilShiftSideBipod=0.4;\n"}, // Leupold Mark 4 10x
-    {"GR_VSS", 4, "optika_snpiere", nullptr}, // PSO-1-1, 4x (the SVD's picture)
+    {"GR_SR25", 10, MilDotPicture, "\t\trecoilShiftSideBipod=0.4;\n"}, // Leupold Mark 4 10x
+    {"GR_VSS", 4, PsoPicture, nullptr}, // PSO-1-1, 4x (the SVD's picture)
 };
 
 const ScopeSpec* WeaponScope(const std::string& className)
@@ -20444,6 +20583,8 @@ struct AttachmentFamily
 const char* const SightRange800 = "\t\tsightRangeMax=800;\n";
 const char* const SightRange1000 = "\t\tsightRangeMax=1000;\n";
 const char* const NoSightRange = "\t\tsightRangeMax=0;\n";
+// (the PSO-1 on the 9x39 rifles: its turret marked for their slow round, to 400 m by 50)
+const char* const PsoSlowRanges = "\t\tsightRangeMax=400;\n\t\tsightRanges[]={50,100,150,200,250,300,350,400};\n";
 // (the AKS-74U's flip sight: 200 and 400 m, nothing between)
 const char* const AksSightRanges = "\t\tsightRangeMax=400;\n\t\tsightRanges[]={200,400};\n";
 // The M4A1 and the M16A4 (the user's M4.blend and M16.blend), with the same
@@ -20599,7 +20740,7 @@ AttachmentFamily AttachmentFamilies[] = { // (OfferDoubleMagazine adds to them)
         {"r", "OKP-7", {"sight_okp-7"}, NoSightRange},
         {"p", "1P78", {"sight_1p78"}, NoSightRange},
         {"n", "1PN58", {"sight_1pn58"}, NoSightRange},
-        {"q", "PSO-1", {"sight_pso-1"}, NoSightRange}}},
+        {"q", "PSO-1", {"sight_pso-1"}, SightRange1000}}},
       {"Muzzle", {{"", "Muzzle brake", {}}, {"s", "PBS-1", {"suppressor_pbs-1"}}}},
       // (the flashlight under the barrel, in the GP-25's place: Yev 12-08)
       {"Underbarrel",
@@ -20657,7 +20798,7 @@ AttachmentFamily AttachmentFamilies[] = { // (OfferDoubleMagazine adds to them)
         {"r", "OKP-7", {"sight_okp-7"}, NoSightRange, "East"},
         {"p", "1P78", {"sight_1p78"}, NoSightRange, "East"},
         {"n", "1PN58", {"sight_1pn58"}, NoSightRange, "East"},
-        {"q", "PSO-1", {"sight_pso-1"}, NoSightRange, "East,Resistance"}}},
+        {"q", "PSO-1", {"sight_pso-1"}, SightRange1000, "East,Resistance"}}},
       {"Muzzle", {{"", "None", {}}, {"s", "PBS-1", {"suppressor_pbs-1"}, nullptr, "Spetsnaz"}}},
       // (the flashlight under the barrel, in the GP-25's place: Yev 12-08)
       {"Underbarrel",
@@ -20727,7 +20868,7 @@ AttachmentFamily AttachmentFamilies[] = { // (OfferDoubleMagazine adds to them)
      "GrenadesMuzzle",
      {{"i", {GR::SightKind::AK, "svdiron"}}, {"p", {GR::SightKind::Kashtan, "1p78"}}, {"n", {GR::SightKind::PN58, "1pn58"}}}},
     // The VSS Vintorez (the user's vss.blend, Yev 11-30): its PSO-1 (the
-    // rifle's own sight, set for 400 m), its iron sights (to 400 m), the 1P78
+    // rifle's own sight, set from 50 to 400 m), its iron sights (to 400 m), the 1P78
     // and 1PN58 on the side rail; its wooden stock (Yev 12-12: the metal one only
     // the AS Val's, StockNotIts); a bipod (steadier resting, heavier offhand), a foregrip or a flashlight;
     // covers (cosmetic), the scope's only on the PSO-1. Its 10-round magazine,
@@ -20736,7 +20877,7 @@ AttachmentFamily AttachmentFamilies[] = { // (OfferDoubleMagazine adds to them)
      "q",
      "rifle",
      {{"Optic",
-       {{"q", "PSO-1", {"pso-1"}, "\t\tsightRangeMax=0;\n"},
+       {{"q", "PSO-1", {"pso-1"}, PsoSlowRanges},
         {"i", "Iron sights", {}, "\t\tsightRangeMax=400;\n"},
         {"p", "1P78", {"sight_1p78"}, NoSightRange},
         {"n", "1PN58", {"sight_1pn58"}, NoSightRange}}},
@@ -20805,7 +20946,7 @@ AttachmentFamily AttachmentFamilies[] = { // (OfferDoubleMagazine adds to them)
         {"r", "OKP-7", {"sight_okp-7"}, NoSightRange},
         {"p", "1P78", {"sight_1p78"}, NoSightRange},
         {"n", "1PN58", {"sight_1pn58"}, NoSightRange},
-        {"q", "PSO-1", {"pso-1"}, NoSightRange}}},
+        {"q", "PSO-1", {"pso-1"}, PsoSlowRanges}}},
       {"Muzzle",
        {{"", "None", {}},
         {"s", "Suppressor", {"suppressor"},
@@ -22865,7 +23006,7 @@ std::string BuildAttachmentFamilies(const fs::path& staging, const std::vector<s
         // sight pictures by optic: the iron sights the stock M16's (its carry
         // handle), the reflex the weapon's own, the Aimpoint the Aimpoint M4's,
         // the AN/PVS-4 the M240's; the ACOG drawn here
-        const std::string acog = WriteSight(staging, GR::SightKind::ACOG, Sight(GR::SightKind::ACOG).zoom, "m4acog_sight");
+        WriteSight(staging, GR::SightKind::ACOG, Sight(GR::SightKind::ACOG).zoom, "m4acog_sight");
         auto opticLines = [&](const std::string& code)
         {
             std::ostringstream o;
@@ -22889,10 +23030,13 @@ std::string BuildAttachmentFamilies(const fs::path& staging, const std::vector<s
                 const auto [kind, name] = own->second;
                 const float z = Sight(kind).zoom;
                 static std::map<std::string, std::string> drawn; // (once each)
-                std::string& picture = drawn[name];
+                const SightMarks own = kind == GR::SightKind::Kashtan ? SightMarksFor(kind, weapon) : SightMarks();
+                const std::string file = std::string(name) + (*own.tag ? "_" : "") + own.tag + "_sight";
+                std::string& picture = drawn[file];
                 if (picture.empty())
                 {
-                    picture = WriteSight(staging, kind, z > 0 ? z : std::stof(zoom), std::string(name) + "_sight");
+                    picture = WriteSight(staging, kind, z > 0 ? z : std::stof(zoom), file, false,
+                                         *own.tag ? std::string(name) + "_sight" : "", own.marks);
                 }
                 if (z <= 0)
                 {
@@ -22902,29 +23046,30 @@ std::string BuildAttachmentFamilies(const fs::path& staging, const std::vector<s
                 {
                     o << "\t\tmodelOptics=\"" << picture << "\";\n\t\topticsZoomMin=" << z << ";\n\t\topticsZoomMax=" << z
                       << ";\n";
-                    // (the 1P78's chevron at 300 m, the 1PN58's main one at 100 m)
+                    // (the 1P78's chevron at 300 m, for the slow 9x39 at 100 m; the 1PN58's
+                    // main one at 100 m)
                     if (kind == GR::SightKind::PN58)
                     {
                         o << "\t\tzeroRange=100;\n\t\topticsNightVision=1;\n\t\topticsLens[]={0.16,0.008};\n";
                     }
                     else
                     {
-                        o << "\t\tzeroRange=300;\n";
+                        o << "\t\tzeroRange=" << (own.zero > 0 ? own.zero : 300) << ";\n";
                     }
                 }
             }
             else if (code == "q")
             {
-                // the PSO-1: the SVD's 4x picture and zoom, its reticle's
-                // centre 100 m (the drop marked below it)
-                o << "\t\tmodelOptics=" << InheritedValue(gameConfig, "SVDDragunov", "modelOptics")
-                  << ";\n\t\topticsZoomMin=0.0875;\n\t\topticsZoomMax=0.0875;\n\t\tzeroRange=100;\n";
+                // the PSO-1: the SVD's 4x picture and zoom, 100 m on its drum till
+                // it is set (its slot's option says how far it goes)
+                o << "\t\tmodelOptics=\"" << PsoPicture
+                  << "\";\n\t\topticsZoomMin=0.0875;\n\t\topticsZoomMax=0.0875;\n\t\tzeroRange=100;\n";
             }
             else if (code == "o")
             {
-                // the M14's scope: the stock M21's ART II picture, at 9x
-                o << "\t\tmodelOptics=" << InheritedValue(gameConfig, "M21", "modelOptics")
-                  << ";\n\t\topticsZoomMin=" << UnmagnifiedZoom / 9 << ";\n\t\topticsZoomMax=" << UnmagnifiedZoom / 9
+                // the M14's scope: the M21's ART II, at 9x
+                o << "\t\tmodelOptics=\"" << Art2Picture
+                  << "\";\n\t\topticsZoomMin=" << UnmagnifiedZoom / 9 << ";\n\t\topticsZoomMax=" << UnmagnifiedZoom / 9
                   << ";\n";
             }
             else if (code == "i")
@@ -22953,8 +23098,18 @@ std::string BuildAttachmentFamilies(const fs::path& staging, const std::vector<s
             else if (code == "a" || code == "n")
             {
                 const GR::SightKind kind = code == "a" ? GR::SightKind::ACOG : GR::SightKind::PVS4;
-                o << "\t\tmodelOptics=\"" << (code == "a" ? acog : std::string("\\gr\\w\\m240nv_sight"))
-                  << "\";\n\t\topticsZoomMin=" << Sight(kind).zoom << ";\n\t\topticsZoomMax=" << Sight(kind).zoom
+                // (its drop marks this weapon's round's)
+                static std::map<std::string, std::string> drawn; // (once each)
+                const SightMarks own = SightMarksFor(kind, weapon);
+                std::string& picture = drawn[std::string(code) + own.tag];
+                if (picture.empty())
+                {
+                    const std::string name = code == "a" ? "m4acog" : "m240nv";
+                    picture = !*own.tag ? "\\gr\\w\\" + name + "_sight"
+                                        : WriteSight(staging, kind, Sight(kind).zoom, name + "_" + own.tag + "_sight", false,
+                                                     name + "_sight", own.marks);
+                }
+                o << "\t\tmodelOptics=\"" << picture << "\";\n\t\topticsZoomMin=" << Sight(kind).zoom << ";\n\t\topticsZoomMax=" << Sight(kind).zoom
                   << ";\n";
                 if (code == "n")
                 {
@@ -26962,6 +27117,16 @@ std::string BuildPistolCase(const fs::path& staging)
     return "\tclass GR_PistolCase: FxCartridge\n\t{\n\t\tmodel=\"\\gr\\w\\pistol_case\";\n\t};\n";
 }
 
+// The sniper scopes' pictures, each once for all the weapons with one.
+void WriteScopePictures(const fs::path& staging)
+{
+    for (const auto& [kind, picture] : {std::pair{GR::SightKind::PSO1, PsoPicture}, {GR::SightKind::MilDot, MilDotPicture},
+                                        {GR::SightKind::ART2, Art2Picture}})
+    {
+        WriteSight(staging, kind, Sight(kind).zoom, std::string(picture).substr(strlen("\\gr\\w\\")));
+    }
+}
+
 // The PSO-1's reticle lit by its lamp: the stock picture's (optika_snpiere, the
 // SVD's, the VSS's and the rifles' with the sight), its one texture of lines laid
 // out as the engine draws it.
@@ -28472,6 +28637,7 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
     std::string attachmentMenu;
     cfg << BuildAttachmentFamilies(staging, gameConfig, attachmentMenu);
     WriteStockPsoLit(cwaDir, staging);
+    WriteScopePictures(staging);
     cfg << BuildStockWeapons(cwaDir, staging);
     // (the weapons taken out, for what still names them: each the weapon in its
     // place, with its own magazine and that one's)

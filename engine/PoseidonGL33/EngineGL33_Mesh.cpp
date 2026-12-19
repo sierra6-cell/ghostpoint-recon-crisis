@@ -115,6 +115,7 @@ void EngineGL33::PrepareMeshTLImpl(const FrameState& frame, const Matrix4& model
             scene[24 + i] = d.throwTop * (0.8f + 0.12f * std::sin(t * 11.0f) + 0.08f * std::sin(t * 23.0f + 1.3f));
         }
         UploadVSSway(_drawSway, scene);
+        UploadVSCloth(_drawCloth);
     }
     // its hot spots (FLIR): camera-relative, a's then b's
     {

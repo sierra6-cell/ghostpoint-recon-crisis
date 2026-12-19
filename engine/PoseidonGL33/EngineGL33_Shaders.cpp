@@ -95,7 +95,7 @@ layout(std140) uniform VSConstants {
     vec4 sunEn;         // c20: {enabled, 0, 0, 0}
     vec4 vpScale;       // c21: {2/width, 2/height, 0, 0} — VSScreen only, declared here for layout parity
     vec4 sway;          // c22: vegetation: {model foot y, 1/height, top's sway (m, 0: none), Hz}
-    vec4 _pad23;
+    vec4 cloth;         // c23: tents, nets, covers: {how hard the air works it, how quick, time, phase}
     mat4 texMat0;       // c24-c27
     mat4 texMat1;       // c28-c31
     vec4 texCtrl;       // c32: {genTex0, genTex1, 0, 0}
@@ -127,6 +127,8 @@ layout(location = 2) in vec2 uv;
 // ComputeSnowRest and SnowBody.cpp; unbound: (0, 0, 0, 1))
 layout(location = 3) in vec4 aSnowRest;
 layout(location = 4) in vec4 aSnowBody;
+// (cloth: the way each point may go and how far, metres; unbound: 0: ClothMesh)
+layout(location = 5) in vec4 aCloth;
 
 out vec4 vColor;
 out vec4 vSpecColor;
@@ -140,8 +142,25 @@ out vec4 vSnowRest;
 out vec4 vSnowBody;
 
 void main() {
-    vec4 worldPos    = worldArr[gl_InstanceID] * vec4(pos, 1.0);
-    vec3 worldNormal = normalize(mat3(worldArr[gl_InstanceID]) * normal);
+    vec3 madePos = pos, madeNormal = normal;
+    float mayGo = cloth.x > 0.0 ? length(aCloth.xyz) : 0.0;
+    if (mayGo > 0.0) {
+        // ripples running aft over it, broad and slow in a breeze, short and
+        // quick in a gale or a rotor's wash; mostly blown out, now and then in
+        const vec3 k1 = vec3(2.1, 0.5, 4.2), k2 = vec3(-3.4, 0.7, 5.6), k3 = vec3(3.0, 0.8, 6.0), k4 = vec3(-5.2, 1.0, 4.0);
+        float t = 6.2831853 * cloth.z;
+        float a1 = dot(pos, k1) + cloth.w + t * 1.1, a2 = dot(pos, k2) + cloth.w * 1.7 + t * 1.7;
+        float a3 = dot(pos, k3) + cloth.w + t * 4.3, a4 = dot(pos, k4) + cloth.w * 1.7 + t * 6.1;
+        float wave = mix(0.6 * sin(a1) + 0.4 * sin(a2), 0.6 * sin(a3) + 0.4 * sin(a4), cloth.y);
+        vec3 slope = mix(0.6 * cos(a1) * k1 + 0.4 * cos(a2) * k2, 0.6 * cos(a3) * k3 + 0.4 * cos(a4) * k4, cloth.y);
+        madePos += aCloth.xyz * cloth.x * (0.35 + 0.65 * wave);
+        // (the light on it, on either of its sides)
+        slope *= 0.65 * cloth.x * mayGo * (dot(normal, aCloth.xyz) < 0.0 ? -1.0 : 1.0);
+        slope -= normal * dot(slope, normal);
+        madeNormal = normalize(normal - slope);
+    }
+    vec4 worldPos    = worldArr[gl_InstanceID] * vec4(madePos, 1.0);
+    vec3 worldNormal = normalize(mat3(worldArr[gl_InstanceID]) * madeNormal);
     // vegetation: bent over with the wind and back, its top the most (the
     // bend the square of the height up it), each tree out of step with the
     // next (its place), a flutter across; thrown back by the last blasts
@@ -578,6 +597,13 @@ float GpSnowCover(vec2 uv, float lum) {
     }
     return clamp(cov, 0.0, 1.0);
 }
+// none where there is next to nothing for it to lie on: a net's holes and thin
+// half-clear threads, a leaf's edge, a fence's wire (it made a white film of them)
+float GpSnowHolds(float alpha) {
+    // (the ground's own, and a road's or a track's edge fading into it: all of it)
+    bool flatOnGround = snowObj.w < 0.5 || (snowObj.w > 1.5 && snowObj.w < 2.5 && snowObj.z - snowObj.y < 0.5);
+    return flatOnGround ? 1.0 : smoothstep(0.25, 0.85, alpha);
+}
 // the snow's own colour: a cold white, greyer as it melts, the texture's grain
 // faintly through it
 vec3 GpSnowColour(vec3 tex) {
@@ -620,7 +646,7 @@ void main() {
         vec3 dirt = GpBodyDirt(vUV0, lum); // (a man's knees and elbows, a vehicle's mud)
         if (dirt.z > 0.0) r0.rgb *= 1.0 - 0.3 * dirt.z; // (wet: darker)
         if (dirt.y > 0.0) r0.rgb = mix(r0.rgb, vColor.rgb * constColor.rgb * GpMudColour(t0s.rgb, vUV0), dirt.y);
-        sc = max(sc, dirt.x);
+        sc = max(sc, dirt.x) * GpSnowHolds(t0s.a);
         if (sc > 0.0) r0.rgb = mix(r0.rgb, vColor.rgb * constColor.rgb * GpSnowColour(t0s.rgb), sc);
     }
     r0.rgb += vSpecColor.rgb;
@@ -1037,6 +1063,13 @@ float GpSnowCover(vec2 uv, float lum) {
     }
     return clamp(cov, 0.0, 1.0);
 }
+// none where there is next to nothing for it to lie on: a net's holes and thin
+// half-clear threads, a leaf's edge, a fence's wire (it made a white film of them)
+float GpSnowHolds(float alpha) {
+    // (the ground's own, and a road's or a track's edge fading into it: all of it)
+    bool flatOnGround = snowObj.w < 0.5 || (snowObj.w > 1.5 && snowObj.w < 2.5 && snowObj.z - snowObj.y < 0.5);
+    return flatOnGround ? 1.0 : smoothstep(0.25, 0.85, alpha);
+}
 // the snow's own colour: a cold white, greyer as it melts, the texture's grain
 // faintly through it
 vec3 GpSnowColour(vec3 tex) {
@@ -1071,6 +1104,7 @@ void main() {
     r0.rgb *= t1.a * 2.0;
     {
         float sc = GpSnowCover(vUV0, dot(t0.rgb, vec3(0.30, 0.59, 0.11))); // (the snow lying)
+        sc *= GpSnowHolds(t0.a);
         if (sc > 0.0) r0.rgb = mix(r0.rgb, vColor.rgb * constColor.rgb * GpSnowColour(t0.rgb) * mix(1.0, t1.a * 2.0, 0.25), sc);
     }
     r0.rgb += vSpecColor.rgb; // (its alpha: the FLIR's hot spots)
@@ -1485,6 +1519,13 @@ float GpSnowCover(vec2 uv, float lum) {
         cov *= smoothstep(t, t + 0.08, cn);
     }
     return clamp(cov, 0.0, 1.0);
+}
+// none where there is next to nothing for it to lie on: a net's holes and thin
+// half-clear threads, a leaf's edge, a fence's wire (it made a white film of them)
+float GpSnowHolds(float alpha) {
+    // (the ground's own, and a road's or a track's edge fading into it: all of it)
+    bool flatOnGround = snowObj.w < 0.5 || (snowObj.w > 1.5 && snowObj.w < 2.5 && snowObj.z - snowObj.y < 0.5);
+    return flatOnGround ? 1.0 : smoothstep(0.25, 0.85, alpha);
 }
 // the snow's own colour: a cold white, greyer as it melts, the texture's grain
 // faintly through it
@@ -2150,6 +2191,21 @@ void EngineGL33::UploadVSHot(const float hot[24])
     {
         glBindBuffer(GL_UNIFORM_BUFFER, s_vsUBO);
         glBufferSubData(GL_UNIFORM_BUFFER, 77 * 16, 24 * 4, hot);
+    }
+}
+
+// What air moves the cloth of what is drawn (c23).
+void EngineGL33::UploadVSCloth(const float cloth[4])
+{
+    if (memcmp(s_vsShadow + 23 * 4, cloth, 16) == 0)
+    {
+        return;
+    }
+    memcpy(s_vsShadow + 23 * 4, cloth, 16);
+    if (s_vsUBO)
+    {
+        glBindBuffer(GL_UNIFORM_BUFFER, s_vsUBO);
+        glBufferSubData(GL_UNIFORM_BUFFER, 23 * 16, 16, cloth);
     }
 }
 

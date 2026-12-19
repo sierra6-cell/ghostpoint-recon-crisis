@@ -1,4 +1,6 @@
 
+#include <Poseidon/Graphics/Rendering/Shape/ClothMesh.hpp>
+#include <Poseidon/Graphics/Rendering/Effects/Downwash.hpp>
 #include <Poseidon/Core/Application.hpp>
 #include <Poseidon/Core/Config/EngineConfig.hpp>
 #include <Poseidon/Dev/Diag/ScopedTimer.hpp>
@@ -402,6 +404,21 @@ void Shape::Draw(class IAnimator* matSource, const LightList& lights, ClipFlags 
                     engine->SetDrawSway(0, 0, 0, 0);
                 }
             }
+            // tents, nets and truck covers stir in the wind, its own speed's and a rotor's wash
+            if (_buffer->HasCloth())
+            {
+                const Object* obj = dynamic_cast<const Object*>(matSource);
+                Vector3 air(engine->_swayScene[0], 0, engine->_swayScene[1]);
+                float phase = 0;
+                if (obj)
+                {
+                    air += Downwash::Velocity(obj->Position() + VUp * 1.5f, Glob.time.toFloat()) - obj->ObjectSpeed();
+                    phase = static_cast<float>((reinterpret_cast<uintptr_t>(obj) >> 6) % 64) * 0.1f;
+                }
+                const float speed = air.Size();
+                engine->SetDrawCloth(ClothMesh::Strength(speed), ClothMesh::Quick(speed),
+                                     std::fmod(engine->_swayScene[2], 60.0f), phase);
+            }
             {
                 float hot[24] = {};
                 if (engine->ThermalScene())
@@ -473,6 +490,7 @@ void Shape::Draw(class IAnimator* matSource, const LightList& lights, ClipFlags 
             GEngine->PrepareMeshTL(lights, transform, render::SplitLegacy(spec));
             // (uploaded: nothing drawn another way after it sways or is hot)
             engine->SetDrawSway(0, 0, 0, 0);
+            engine->SetDrawCloth(0, 0, 0, 0);
             engine->SetDrawSeason(0, 0, 0.45f);
             engine->SetDrawSnow(1, 0, 0, 0);
             engine->SetDrawSnowMove(0, 0);

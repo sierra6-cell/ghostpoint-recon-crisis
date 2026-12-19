@@ -2,6 +2,7 @@
 #include <PoseidonGL33/GL33BindCache.hpp>
 #include <PoseidonGL33/TextureGL33.hpp>
 #include <Poseidon/Graphics/Rendering/Shape/Shape.hpp>
+#include <Poseidon/Graphics/Rendering/Shape/ClothMesh.hpp>
 #include <Poseidon/Graphics/Rendering/Primitives/Poly.hpp>
 #include <Poseidon/Graphics/Core/GLBufferMap.hpp>
 #include <Poseidon/Graphics/Core/GLClear.hpp>
@@ -15,6 +16,15 @@
 using namespace Poseidon::Dev;
 
 #include <glad/gl.h>
+
+#include <algorithm>
+#include <cctype>
+#include <cfloat>
+#include <cmath>
+#include <cstdlib>
+#include <map>
+#include <string>
+#include <vector>
 
 
 // Index range per mesh section.
@@ -35,6 +45,8 @@ class VertexBufferGL33 : public VertexBuffer
     GLuint _ibo = 0;
     GLuint _vboSnow = 0; // (the snow's data from the model as made: attribute 3)
     GLuint _vboBody = 0; // (a man's: where lying and kneeling dirty him: attribute 4)
+    GLuint _vboCloth = 0; // (a tent's, a net's, a cover's: which way each point may move: attribute 5)
+    std::vector<std::pair<int, int>> _middles; // (the points its cloth was cut finer by: ClothMesh)
     bool _dynamic = false;
     int _vertexCount = 0;
     int _indexCount = 0;
@@ -46,6 +58,7 @@ class VertexBufferGL33 : public VertexBuffer
 
     bool Init(const Shape& src, VBType type);
     void Update(const Shape& src, bool dynamic) override;
+    bool HasCloth() const override { return _vboCloth != 0; }
 
   private:
     void CopyVertices(const Shape& src);
@@ -65,6 +78,8 @@ VertexBufferGL33::~VertexBufferGL33()
         glDeleteBuffers(1, &_vboSnow);
     if (_vboBody)
         glDeleteBuffers(1, &_vboBody);
+    if (_vboCloth)
+        glDeleteBuffers(1, &_vboCloth);
 }
 
 void VertexBufferGL33::SetupVertexAttribs()
@@ -89,7 +104,9 @@ void VertexBufferGL33::CopyVertices(const Shape& src)
     // `engine/Poseidon/Graphics/Core/GLBufferMap.hpp`.
     void* mapped = _dynamic ? Poseidon::render::buf::MapDynamicWriteInvalidate(GL_ARRAY_BUFFER, 0, _vertexCount * sizeof(SVertex))
                             : Poseidon::render::buf::MapStaticWriteOnce(GL_ARRAY_BUFFER);
-    SVertex* sData = static_cast<SVertex*>(mapped);
+    // (never read back from the buffer: the points in between come from these)
+    std::vector<SVertex> made(_middles.empty() || !mapped ? 0 : _vertexCount);
+    SVertex* sData = made.empty() ? static_cast<SVertex*>(mapped) : made.data();
     if (!sData)
     {
         LOG_ERROR(Graphics, "GL33: VBO map failed");
@@ -110,9 +127,94 @@ void VertexBufferGL33::CopyVertices(const Shape& src)
         uv++;
         sData++;
     }
+    if (!made.empty())
+    {
+        for (const auto& [a, b] : _middles)
+        {
+            const SVertex &p = made[a], &q = made[b];
+            sData->pos = Vector3P((p.pos.X() + q.pos.X()) * 0.5f, (p.pos.Y() + q.pos.Y()) * 0.5f, (p.pos.Z() + q.pos.Z()) * 0.5f);
+            const float x = p.norm.X() + q.norm.X(), y = p.norm.Y() + q.norm.Y(), z = p.norm.Z() + q.norm.Z();
+            const float size = std::sqrt(x * x + y * y + z * z);
+            sData->norm = size > 1e-3f ? Vector3P(x / size, y / size, z / size) : p.norm;
+            sData->t0.u = (p.t0.u + q.t0.u) * 0.5f, sData->t0.v = (p.t0.v + q.t0.v) * 0.5f;
+            sData++;
+        }
+        memcpy(mapped, made.data(), made.size() * sizeof(SVertex));
+    }
 
     glUnmapBuffer(GL_ARRAY_BUFFER);
 }
+
+namespace
+{
+// The cloth of a model, if it has any.
+Poseidon::ClothMesh::Mesh ClothOf(const Shape& src)
+{
+    using namespace Poseidon;
+    static const bool off = std::getenv("GHOSTPOINT_NO_CLOTH") != nullptr;
+    std::vector<Texture*> textures;
+    std::vector<std::string> names;
+    std::vector<int> textureOf;
+    for (Offset o = src.BeginFaces(); !off && o < src.EndFaces(); src.NextFace(o))
+    {
+        Texture* texture = src.Face(o).GetTexture();
+        const auto it = std::find(textures.begin(), textures.end(), texture);
+        textureOf.push_back(static_cast<int>(it - textures.begin()));
+        if (it != textures.end())
+        {
+            continue;
+        }
+        textures.push_back(texture);
+        std::string name = texture && texture->Name() ? texture->Name() : "";
+        std::transform(name.begin(), name.end(), name.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        name.erase(0, name.find_last_of("\\/") + 1); // (npos + 1: 0)
+        name.resize(std::min(name.size(), name.rfind('.')));
+        names.push_back(name);
+    }
+    const std::vector<ClothMesh::Kind> kinds = ClothMesh::KindsOf(names);
+    if (std::none_of(kinds.begin(), kinds.end(), [](const ClothMesh::Kind& k) { return k.cloth; }))
+    {
+        return {};
+    }
+    ClothMesh::Source source;
+    for (int i = 0; i < src.NVertex(); i++)
+    {
+        source.pos.push_back(src.Pos(i));
+    }
+    size_t f = 0;
+    float low = FLT_MAX, high = -FLT_MAX;
+    for (Offset o = src.BeginFaces(); o < src.EndFaces(); src.NextFace(o), f++)
+    {
+        const Poly& poly = src.Face(o);
+        const ClothMesh::Kind& kind = kinds[textureOf[f]];
+        const std::string& name = names[textureOf[f]];
+        ClothMesh::Face face;
+        face.cloth = kind.cloth, face.net = kind.net;
+        face.solid = !name.empty() && name != "clear_empty" && name != "bis_klan";
+        const bool sides = kind.truck && (name == "5t_plachta_str" || name == "ural_kisna_s");
+        for (int i = 0; i < poly.N(); i++)
+        {
+            const int v = poly.GetVertex(i);
+            face.v.push_back(v);
+            if (sides)
+            {
+                low = std::min(low, src.Pos(v).Y()), high = std::max(high, src.Pos(v).Y());
+            }
+        }
+        source.faces.push_back(std::move(face));
+    }
+    if (low < high)
+    {
+        source.rigidBelow = low + 0.36f * (high - low); // (the cover's sides go on down over the bed's)
+    }
+    ClothMesh::Mesh mesh = ClothMesh::Build(source, 0.35f);
+    if (source.pos.size() + mesh.middles.size() > 65000) // (an index's most)
+    {
+        return {};
+    }
+    return mesh;
+}
+} // namespace
 
 bool VertexBufferGL33::Init(const Shape& src, VBType type)
 {
@@ -123,7 +225,10 @@ bool VertexBufferGL33::Init(const Shape& src, VBType type)
     }
 
     _dynamic = (type == VBDynamic || type == VBSmallDiscardable);
-    _vertexCount = src.NVertex();
+    const Poseidon::ClothMesh::Mesh cloth = ClothOf(src);
+    _middles = cloth.middles;
+    const int ownCount = src.NVertex();
+    _vertexCount = ownCount + static_cast<int>(_middles.size());
 
     // Core profile requires a non-zero VAO bound before any
     // GL_ELEMENT_ARRAY_BUFFER bind (the IBO binding is part of VAO state).
@@ -137,25 +242,50 @@ bool VertexBufferGL33::Init(const Shape& src, VBType type)
     glBindBuffer(GL_ARRAY_BUFFER, _vbo);
     glBufferData(GL_ARRAY_BUFFER, _vertexCount * sizeof(SVertex), nullptr, vbUsage);
     CopyVertices(src);
+    const auto withMiddles = [&](const std::vector<float>& own)
+    {
+        std::vector<float> all(own.begin(), own.begin() + static_cast<size_t>(ownCount) * 4);
+        all.reserve(static_cast<size_t>(_vertexCount) * 4);
+        for (const auto& [a, b] : _middles)
+        {
+            for (int k = 0; k < 4; k++)
+            {
+                all.push_back((all[static_cast<size_t>(a) * 4 + k] + all[static_cast<size_t>(b) * 4 + k]) * 0.5f);
+            }
+        }
+        return all;
+    };
+    if (!cloth.Empty())
+    {
+        glGenBuffers(1, &_vboCloth);
+        glBindBuffer(GL_ARRAY_BUFFER, _vboCloth);
+        glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(cloth.moves.size() * sizeof(float)), cloth.moves.data(),
+                     GL_STATIC_DRAW);
+        glEnableVertexAttribArray(5);
+        glVertexAttribPointer(5, 4, GL_FLOAT, GL_FALSE, 4 * sizeof(float), nullptr);
+        glBindBuffer(GL_ARRAY_BUFFER, _vbo);
+    }
     // the snow's data from the model as made, when it has it (men and
     // vehicles): its own buffer, never changed; without it attribute 3 reads
     // (0, 0, 0, 1) and the snow goes by the normal as drawn
-    if (src._snowRest.size() >= static_cast<size_t>(_vertexCount) * 4)
+    if (src._snowRest.size() >= static_cast<size_t>(ownCount) * 4)
     {
+        const std::vector<float> own = withMiddles(src._snowRest);
         glGenBuffers(1, &_vboSnow);
         glBindBuffer(GL_ARRAY_BUFFER, _vboSnow);
-        glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(_vertexCount) * 4 * sizeof(float), src._snowRest.data(),
+        glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(_vertexCount) * 4 * sizeof(float), own.data(),
                      GL_STATIC_DRAW);
         glEnableVertexAttribArray(3);
         glVertexAttribPointer(3, 4, GL_FLOAT, GL_FALSE, 4 * sizeof(float), nullptr);
         glBindBuffer(GL_ARRAY_BUFFER, _vbo);
     }
     // (a man's knees, elbows, hips: without it attribute 4 reads (0, 0, 0, 1))
-    if (src._snowBody.size() >= static_cast<size_t>(_vertexCount) * 4)
+    if (src._snowBody.size() >= static_cast<size_t>(ownCount) * 4)
     {
+        const std::vector<float> own = withMiddles(src._snowBody);
         glGenBuffers(1, &_vboBody);
         glBindBuffer(GL_ARRAY_BUFFER, _vboBody);
-        glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(_vertexCount) * 4 * sizeof(float), src._snowBody.data(),
+        glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(_vertexCount) * 4 * sizeof(float), own.data(),
                      GL_STATIC_DRAW);
         glEnableVertexAttribArray(4);
         glVertexAttribPointer(4, 4, GL_FLOAT, GL_FALSE, 4 * sizeof(float), nullptr);
@@ -164,11 +294,14 @@ bool VertexBufferGL33::Init(const Shape& src, VBType type)
 
     // Count total indices (fan triangulation: N-gon → N-2 triangles)
     int indices = 0;
-    for (Offset o = src.BeginFaces(); o < src.EndFaces(); src.NextFace(o))
+    const auto trianglesOf = [&](const Poly& poly, size_t face)
+    { return face < cloth.split.size() && !cloth.split[face].empty() ? static_cast<int>(cloth.split[face].size()) : poly.N() - 2; };
+    size_t faceAt = 0;
+    for (Offset o = src.BeginFaces(); o < src.EndFaces(); src.NextFace(o), faceAt++)
     {
         const Poly& poly = src.Face(o);
         PoseidonAssert(poly.N() >= 3);
-        indices += (poly.N() - 2) * 3;
+        indices += trianglesOf(poly, faceAt) * 3;
     }
     _indexCount = indices;
 
@@ -189,9 +322,21 @@ bool VertexBufferGL33::Init(const Shape& src, VBType type)
             return false;
         }
 
-        for (Offset o = src.BeginFaces(); o < src.EndFaces(); src.NextFace(o))
+        faceAt = 0;
+        for (Offset o = src.BeginFaces(); o < src.EndFaces(); src.NextFace(o), faceAt++)
         {
             const Poly& poly = src.Face(o);
+            if (faceAt < cloth.split.size() && !cloth.split[faceAt].empty())
+            {
+                for (const auto& triangle : cloth.split[faceAt])
+                {
+                    for (int v : triangle)
+                    {
+                        *iData++ = static_cast<VertexIndex>(v);
+                    }
+                }
+                continue;
+            }
             for (int i = 2; i < poly.N(); i++)
             {
                 *iData++ = poly.GetVertex(0);
@@ -202,6 +347,15 @@ bool VertexBufferGL33::Init(const Shape& src, VBType type)
         glUnmapBuffer(GL_ELEMENT_ARRAY_BUFFER);
 
         // Build per-section index ranges
+        std::map<Offset, size_t> faceNumber; // (a model with cloth's)
+        if (!cloth.split.empty())
+        {
+            size_t n = 0;
+            for (Offset o = src.BeginFaces(); o < src.EndFaces(); src.NextFace(o))
+            {
+                faceNumber[o] = n++;
+            }
+        }
         _sections.Realloc(src.NSections());
         _sections.Resize(src.NSections());
         int start = 0;
@@ -215,7 +369,7 @@ bool VertexBufferGL33::Init(const Shape& src, VBType type)
             {
                 const Poly& face = src.Face(o);
                 PoseidonAssert(face.N() >= 3);
-                size += (face.N() - 2) * 3;
+                size += trianglesOf(face, cloth.split.empty() ? 0 : faceNumber[o]) * 3;
                 for (int vv = 0; vv < face.N(); vv++)
                 {
                     int vi = face.GetVertex(vv);

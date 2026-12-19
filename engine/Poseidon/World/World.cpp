@@ -4,6 +4,7 @@
 #include <Poseidon/Core/Config/EngineConfig.hpp>
 #include <Poseidon/Core/Config/UserConfig.hpp>
 #include <Poseidon/World/World.hpp>
+#include <Poseidon/Graphics/Rendering/Effects/WindDust.hpp>
 #include <Poseidon/World/Entities/Weapons/WeaponHandling.hpp>
 #include <Poseidon/World/WorldChatInput.hpp>
 #include <Poseidon/World/WorldInputContext.hpp>
@@ -2880,6 +2881,9 @@ void World::Simulate(float deltaT, bool& enableDraw)
         {
             const Vector3 wind = GLandscape->GetWind();
             GEngine->SetSwayScene(wind.X(), wind.Z(), Glob.time.toFloat());
+            static Foundation::Time dusted = Glob.time;
+            WindDust::Simulate(std::clamp(Glob.time - dusted, 0.0f, 0.2f));
+            dusted = Glob.time;
         }
         // the view's shake: a jitter about its own axes, wearing off
         {

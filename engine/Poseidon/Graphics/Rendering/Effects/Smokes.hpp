@@ -153,6 +153,11 @@ class Cloudlet: public Smoke
 	Vector3 _lean = VZero;
 	void SetExact(bool exact) {_exact = exact;}
 	bool Exact() const {return _exact;}
+	// (a blast's: it stays where it went off, its sheet playing, upright, no air
+	// carrying it: AnchoredBlast)
+	bool _still = false;
+	void SetStill() {_still = _exact = true;}
+	bool StandsStill() const override {return _still;}
 	void SetLean(Vector3Par lean) {_lean = lean;}
 	bool FlameLean(Vector3& lean) const override { lean = _lean; return _lean.SquareSize() > 1e-6f; }
 	void SetTemperature(float t, float dt, CloudletTTable *table);

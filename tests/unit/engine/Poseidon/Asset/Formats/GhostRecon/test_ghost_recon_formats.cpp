@@ -646,6 +646,46 @@ TEST_CASE("Drawn sight pictures put the front sight at the point of aim", "[ghos
     CHECK(alphaAt(fagot, c, c + 40) > 0); // the vertical line of the guidance cross
 }
 
+TEST_CASE("Scopes' mil marks are where they say", "[ghostrecon][weapon]")
+{
+    IronSightOptions options;
+    options.width = options.height = 1024;
+    options.aspect = 4.0f / 3;
+    options.marks = {{1100, 3.2f, 0}, {1200, 6.8f, 0}, {1300, 10.8f, 0}};
+    std::vector<uint8_t> picture;
+    // (mrad right and up of the aim; the view's half width `tanHalfFov`, its height 3/4 of that)
+    const auto inkNear = [&](float x, float y, int px)
+    {
+        int most = 0;
+        const int cx = static_cast<int>(std::lround(512 + x / 1000 / options.tanHalfFov * 512));
+        const int cy = static_cast<int>(std::lround(512 - y / 1000 / options.tanHalfFov * 512 * options.aspect));
+        for (int dy = -px; dy <= px; dy++)
+        {
+            for (int dx = -px; dx <= px; dx++)
+            {
+                most = std::max<int>(most, picture[(static_cast<size_t>(cy + dy) * 1024 + cx + dx) * 4 + 3]);
+            }
+        }
+        return most;
+    };
+    options.tanHalfFov = 0.0875f; // the PSO-1's
+    picture = DrawSightPicture(SightKind::PSO1, options);
+    for (const float mil : {-10.0f, -7.0f, -3.0f, 4.0f, 10.0f})
+    {
+        CHECK(inkNear(mil, -0.8f, 1) > 100);
+        CHECK(inkNear(mil + 0.5f, -0.8f, 1) < 60); // (between two of them)
+    }
+    CHECK(inkNear(0, -3.2f, 2) > 100);
+    CHECK(inkNear(0, -10.8f, 2) > 100);
+    options.tanHalfFov = 0.035f; // a 10x's, a dot every mil
+    picture = DrawSightPicture(SightKind::MilDot, options);
+    for (const float mil : {1.0f, 2.0f, 3.0f, 4.0f})
+    {
+        CHECK(inkNear(mil, 0.09f, 0) > 60);
+        CHECK(inkNear(mil + 0.5f, 0.2f, 0) < 30);
+    }
+}
+
 TEST_CASE("Re-camouflage repaints only the uniform and keeps its shading", "[ghostrecon][camo]")
 {
     const int w = 32, h = 32;

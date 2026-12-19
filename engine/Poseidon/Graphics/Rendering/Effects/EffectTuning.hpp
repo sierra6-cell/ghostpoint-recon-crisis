@@ -518,7 +518,7 @@ inline const Color BlastSmokeColor(0.46f, 0.5f, 0.58f);
 
 constexpr float BlastDustAlpha = 0.07f;
 constexpr float BlastDustSize = 3.0f;        // x crater size
-constexpr float BlastDustOutward = 2.5f;     // m/s along the ground (5; Yev 12-10: slower)
+constexpr float BlastDustOutward = 1.0f;     // m/s along the ground (2.5, 5 before: it stays by the blast)
 inline const Color BlastDustColor(0.55f, 0.5f, 0.38f);
 
 // Soldiers and vehicles pushed by a blast: shares of the stock push (soldiers
@@ -600,6 +600,8 @@ constexpr float MarkHeatResidual = 0.08f;
 constexpr float CookOffTimeMin = 1.2f;       // seconds
 constexpr float CookOffTimeMax = 2.0f;
 constexpr float CookOffInterval = 0.09f;     // seconds between flames (0.07 at 4.2 m, 0.025 at 3.4 m; Yev 12-09/10)
+constexpr float CookOffBurstInterval = 0.32f; // seconds between its bursts of fire, where they stay
+constexpr float CookOffBurstSize = 5.5f;      // metres across
 constexpr float CookOffSize = 4.8f;          // metres (x the explosion's fire size)
 constexpr float CookOffSpeedMin = 2.0f;      // m/s, upwards in a wide cone (4-11, 8-22 before)
 constexpr float CookOffSpeedMax = 5.5f;
