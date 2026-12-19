@@ -27,6 +27,7 @@ using Poseidon::Foundation::IsOutOfMemory;
 using Poseidon::Foundation::MStorage;
 using Poseidon::Foundation::Time;
 #include <Poseidon/World/Scene/Scene.hpp>
+#include <Poseidon/World/Terrain/Precipitation.hpp>
 #include <Poseidon/Foundation/Platform/AppConfig.hpp>
 #include <Poseidon/UI/Settings/GameSettingsConfig.hpp>
 #include <Poseidon/Graphics/Core/Engine.hpp>
@@ -391,19 +392,30 @@ void Scene::DrawRain()
             const float t = Glob.time.toFloat();
             const float flake = yDensity * 7.0f;
             const float a = density * 0.32f;
-            static const float depths[3] = {14, 6, 2.5f}, falls[3] = {0.05f, 0.09f, 0.16f};
-            for (int i = 0; i < 3; i++)
+            // (a heavy snowfall: a fourth sheet far off, dense and fine)
+            static const float depths[4] = {14, 6, 2.5f, 20}, falls[4] = {0.05f, 0.09f, 0.16f, 0.04f};
+            const float heavy = Poseidon::Precipitation::Downpour(density);
+            const float shares[4] = {1.0f + 0.35f * heavy, 1.0f + 0.35f * heavy, 0.7f, 1.2f * heavy};
+            for (int i = 0; i < (heavy > 0 ? 4 : 3); i++)
             {
                 const float sway = 0.04f * std::sin(t * (0.5f + 0.2f * i) + i * 1.7f);
-                DrawRainLevel(a * (i == 2 ? 0.7f : 1.0f), flake, xOffset + across * snowOffset * (i + 1) + sway + i * 0.31f,
+                DrawRainLevel(a * shares[i], flake, xOffset + across * snowOffset * (i + 1) + sway + i * 0.31f,
                               -fastFmod(snowOffset * falls[i] + i * 0.37f, 1), depths[i]);
             }
             return;
         }
         // draw all levels
-        density *= 0.2f;
+        // (a downpour: both thicker, and two more sheets between and beyond them,
+        // falling a little out of step)
+        const float heavy = Poseidon::Precipitation::Downpour(density);
+        density *= 0.2f + 0.06f * heavy;
         DrawRainLevel(density, yDensity, xOffset, yOffset, 8);
         DrawRainLevel(density, yDensity, xOffset, yOffset, 2);
+        if (heavy > 0)
+        {
+            DrawRainLevel(density * heavy, yDensity, xOffset + 0.37f, -fastFmod(rainOffset * 0.93f + 0.4f, 1), 14);
+            DrawRainLevel(density * heavy * 0.8f, yDensity, xOffset + 0.61f, -fastFmod(rainOffset * 1.07f + 0.7f, 1), 4);
+        }
     }
 }
 

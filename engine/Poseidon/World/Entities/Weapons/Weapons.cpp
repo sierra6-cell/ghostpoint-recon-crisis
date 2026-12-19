@@ -808,6 +808,12 @@ void WeaponType::InitShape() const
                     if (_hasBoltHandle)
                     {
                         _boltHandleTip = mem->NamedPosition("bolt_handle_tip");
+                        _boltHandleTravel = MagazineGripping::BoltHandle::Travel;
+                        if (mem->PointIndex("bolt_handle_rear") >= 0)
+                        {
+                            _boltHandleTravel = std::clamp(
+                                (mem->NamedPosition("bolt_handle_rear") - _boltHandleTip) * _boltHandleBack, 0.02f, 0.2f);
+                        }
                     }
                     _hasCocking = mem->PointIndex("cocking_front") >= 0 && mem->PointIndex("cocking_rear") >= 0 &&
                                   mem->PointIndex("bolt_catch") >= 0;

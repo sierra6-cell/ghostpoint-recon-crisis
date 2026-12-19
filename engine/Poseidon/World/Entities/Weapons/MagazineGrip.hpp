@@ -224,17 +224,17 @@ namespace BoltHandle
 constexpr float Grab = 0.32f, Pull = 0.38f, Back = 0.52f, Release = 0.56f, Time = 0.80f;
 constexpr float Sound = 0.40f;   // (the pull's; the bolt goes home in it at the release)
 constexpr float Home = 0.04f;    // the bolt forward again, after the release
-constexpr float Travel = 0.09f;  // metres it comes back
+constexpr float Travel = 0.09f;  // metres it comes back (a whole bolt carrier further: "bolt_handle_rear")
 constexpr float Clear = 0.07f;   // metres the hand is out to the side on its way
 constexpr float Until = 0.97f;   // of the gesture: it waits there for him to be done
 constexpr float Fist = 0.128f;   // the middle of the hand on the pistol grip, behind the model's origin
 constexpr float PastTip = 0.010f; // the hand's middle, to the right of the handle's tip
 
 // How far back the handle is.
-inline float Pulled(float since)
+inline float Pulled(float since, float travel = Travel)
 {
-    return since < Release ? Travel * BoltCatch::Smooth(Pull, Back, since)
-                           : Travel * std::clamp(1 - (since - Release) / Home, 0.0f, 1.0f);
+    return since < Release ? travel * BoltCatch::Smooth(Pull, Back, since)
+                           : travel * std::clamp(1 - (since - Release) / Home, 0.0f, 1.0f);
 }
 
 // How far back it goes by itself with each shot, where it is a part of the bolt
@@ -242,14 +242,14 @@ inline float Pulled(float since)
 // one shot to the next. Back at once and forward again, home before the next.
 constexpr float ShotBack = 0.018f, ShotHeld = 0.034f; // all the way back, from and until
 constexpr float ShotLeast = 0.055f, ShotMost = 0.085f; // the whole of it
-inline float Cycled(float sinceShot, float interval)
+inline float Cycled(float sinceShot, float interval, float travel = Travel)
 {
     const float whole = std::clamp(interval * 0.85f, ShotLeast, ShotMost);
     if (sinceShot <= 0 || sinceShot >= whole)
     {
         return 0;
     }
-    return Travel * std::min({1.0f, sinceShot / ShotBack, (whole - sinceShot) / (whole - ShotHeld)});
+    return travel * std::min({1.0f, sinceShot / ShotBack, (whole - sinceShot) / (whole - ShotHeld)});
 }
 
 // The right hand, in the weapon model's frame, from `rest` (as it has the pistol
@@ -257,7 +257,7 @@ inline float Cycled(float sinceShot, float interval)
 // in front of it, back with it, and down to the grip again. `back`: the model's
 // way back along the bore. (Right is told from it, not from the model's +z: the
 // engine turns some models half round.)
-inline Matrix4 Hand(const Matrix4& rest, const Vector3& tip, const Vector3& back, float since)
+inline Matrix4 Hand(const Matrix4& rest, const Vector3& tip, const Vector3& back, float since, float travel = Travel)
 {
     const Vector3 up(0, 1, 0), right = back.CrossProduct(up);
     const float there = BoltCatch::Smooth(0, Grab, since) * (1 - BoltCatch::Smooth(Release, Time, since));
@@ -268,7 +268,7 @@ inline Matrix4 Hand(const Matrix4& rest, const Vector3& tip, const Vector3& back
         return back * x + up * (y * c + z * s) + right * (z * c - y * s);
     };
     const Vector3 fist = back * Fist;
-    const Vector3 at = tip + right * PastTip + back * (Travel * BoltCatch::Smooth(Pull, Back, since));
+    const Vector3 at = tip + right * PastTip + back * (travel * BoltCatch::Smooth(Pull, Back, since));
     const Vector3 to = fist * (1 - there) + at * there + right * (Clear * 4 * there * (1 - there));
     Matrix4 hand = rest;
     hand.SetDirectionAside(turn(rest.DirectionAside()));

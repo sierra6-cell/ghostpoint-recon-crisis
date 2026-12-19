@@ -1,6 +1,7 @@
 #include <Poseidon/Game/Campaign/CampaignModel.hpp>
 #include <Poseidon/Game/Campaign/PositionEffects.hpp>
 #include <Poseidon/Game/Campaign/PositionMissions.hpp>
+#include <Poseidon/World/Terrain/Precipitation.hpp>
 
 #include <algorithm>
 #include <map>
@@ -358,9 +359,11 @@ Weather WeatherAt(const CampaignState& state, int64_t minutes)
     const float front = 0.5f + 0.5f * float(std::sin(Tau * hours / 60.0 + p1));
     const float ripple = float(std::sin(Tau * hours / 17.0 + p2));
     Weather w;
-    w.overcast = std::clamp(0.1f + 0.75f * std::pow(front, 1.5f) + 0.12f * ripple, 0.f, 1.f);
-    // rain under the thick of it
-    w.rain = std::clamp((w.overcast - 0.75f) / 0.25f, 0.f, 1.f);
+    w.overcast = std::clamp(0.1f + 0.82f * std::pow(front, 1.35f) + 0.12f * ripple, 0.f, 1.f);
+    // rain under the thick of it, in bands some hours apart: now a shower, now a
+    // downpour
+    const float band = 0.5f + 0.5f * float(std::sin(Tau * hours / 7.3 + 3.0f * p1 + p2));
+    w.rain = Poseidon::Precipitation::Most(w.overcast) * (0.45f + 0.55f * band);
     // mist at dawn after a clear night, and some under the rain
     const double hourOfDay = std::fmod(hours, 24.0);
     const float dawn = float(std::max(0.0, 1.0 - std::abs(hourOfDay - 5.5) / 2.5));
@@ -372,7 +375,8 @@ std::string WeatherText(const Weather& weather)
 {
     std::string text = weather.overcast < 0.3f   ? "clear"
                        : weather.overcast < 0.6f ? "partly cloudy"
-                       : weather.rain > 0.5f     ? "rain"
+                       : weather.rain >= 0.65f   ? "heavy rain"
+                       : weather.rain > 0.35f    ? "rain"
                        : weather.rain > 0        ? "overcast, showers"
                                                  : "overcast";
     if (weather.fog >= 0.25f)
