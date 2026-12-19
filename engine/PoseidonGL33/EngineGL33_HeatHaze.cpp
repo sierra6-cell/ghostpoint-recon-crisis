@@ -58,7 +58,7 @@ void main() {
             }
             vLocal = vec2(0.0);
             vFreq = passing;
-            gl_Position = vec4(float(gl_VertexID & 1) * 2.0 - 1.0, (gl_VertexID & 2) != 0 ? 1.0 : -1.0, -1.0, 1.0);
+            gl_Position = vec4(float(gl_VertexID & 1) * 2.0 - 1.0, (gl_VertexID & 2) != 0 ? 1.0 : -1.0, 0.0, 1.0); // (the near plane: clip control is 0..1)
             return;
         }
         vec3 side = cross(vec3(0.0, 1.0, 0.0), e);
