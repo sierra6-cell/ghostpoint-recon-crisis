@@ -527,6 +527,7 @@ public:
 	// how far (degrees) each shot throws the aim to one side or the other
 	// (recoilShiftSide; the rifle twisting under a heavy recoil)
 	float _recoilShiftSide = 0;
+	float _recoilShiftSideBipod = 0; // (the same on its open bipod: recoilShiftSideBipod, else half)
 	// a heavy weapon (the machine guns, the M82; config heavySway): its sway
 	// standing kept at WeaponHandling::HeavyStandingSway
 	bool _heavySway = false;
@@ -635,9 +636,9 @@ public:
 	void FindMagazines() const; // (both, from the model, once)
 	// its belt's rounds pulled one round towards the feed by a shot (sinceShot
 	// seconds ago; less than 0: none), over BeltPullTime (Poseidon::ShiftBelt)
-	// and its rounds and links thrown up by it, as hard as `strength` (0 to 1); an empty
-	// belt `fallen` places out of the gun
-	void ShiftBelt(LODShape *shape, int level, float sinceShot, float strength, float fallen) const;
+	// and its rounds and links thrown up by the last `shots`, in a wave from the feed
+	// down; an empty belt `fallen` places out of the gun
+	void ShiftBelt(LODShape *shape, int level, float sinceShot, const BeltReload::Shots &shots, float fallen) const;
 	// a loaded weapon's venturi and spent case as they are `progress` through
 	// its reload (0 to 1; -1: none, closed), in `level`
 	void AnimateLoad(LODShape *shape, int level, float progress) const;

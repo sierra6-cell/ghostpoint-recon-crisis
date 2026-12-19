@@ -4,7 +4,9 @@
 // SoldierOldSimProxy.cpp.
 
 #include <Poseidon/World/Entities/Infantry/SoldierOldCommon.hpp>
+#include <Poseidon/World/Entities/Infantry/ClothFlutter.hpp>
 #include <Poseidon/World/Entities/Infantry/GloveCuff.hpp>
+#include <Poseidon/Graphics/Rendering/Effects/Downwash.hpp>
 #include <Poseidon/World/Entities/Weapons/MagazineGrip.hpp>
 #include <Poseidon/World/Entities/Weapons/ReloadHeight.hpp>
 #include <Poseidon/World/World.hpp>
@@ -285,6 +287,194 @@ void Man::BendCuffs(int level, const Matrix4Array& matrix) const
         }
         shape->SetPos(p.point) = shape->Pos(p.point) + moved * p.share + offset;
         shape->SetNorm(p.point) = shape->Norm(p.point) + turned * p.share;
+    }
+}
+
+// Sleeves by the upper arms' and forearms' bones, trouser legs by the thighs' and the
+// calves'; not a bare forearm, nor gloves, boots, a smock's body. The brims of the hats
+// that have one: Island Thunder's boonies.
+const std::vector<ManType::ClothPoint>& ManType::ClothPoints(int level) const
+{
+    if (static_cast<int>(_cloth.size()) <= level)
+    {
+        _cloth.resize(level + 1);
+    }
+    LevelCloth& cloth = _cloth[level];
+    if (cloth.found)
+    {
+        return cloth.points;
+    }
+    cloth.found = true;
+    Shape* shape = _shape->Level(level);
+    const AnimationRTWeights& weights = GetWeights()[level];
+    if (!shape || shape->NPos() < 2 || !weights.Data() || (_shape->Resolution(level) >= 1000 && level != _insideView))
+    {
+        return cloth.points;
+    }
+    shape->SaveOriginalPos();
+    std::string name = static_cast<const char*>(_shape->GetName());
+    std::transform(name.begin(), name.end(), name.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    name.erase(0, name.find_last_of("\\/") + 1); // (npos + 1: 0)
+    name.resize(std::min(name.size(), name.rfind(".p3d")));
+    const bool boonie = name.size() > 3 && name.compare(name.size() - 3, 3, "_it") == 0;
+    const bool shortSleeves = boonie || name.rfind("rs_", 0) == 0;
+    const auto shareOf = [&](int point, int bone)
+    {
+        float share = 0;
+        for (int k = 0; k < weights[point].Size(); k++)
+        {
+            share += weights[point][k].GetSel() == bone ? weights[point][k].GetWeight() : 0;
+        }
+        return share;
+    };
+    const int n = shape->NPos();
+    float ground = FLT_MAX;
+    for (int i = 0; i < n; i++)
+    {
+        ground = std::min(ground, shape->OrigPos(i).Y());
+    }
+    // (Ghost Recon's soldiers' bones; the stock ones')
+    for (const char* limb : {"LBicep", "RBicep", "LForearm", "RForearm", "LThigh", "RThigh", "LCalf", "RCalf", "lbiceps",
+                             "pbiceps", "lloket", "ploket", "lstehno", "pstehno", "lholen", "pholen"})
+    {
+        const int bone = _moveType->GetSkeleton()->FindBone(limb);
+        if (bone < 0 || (shortSleeves && (strstr(limb, "loket") || strstr(limb, "Forearm"))))
+        {
+            continue;
+        }
+        // its axis: the way its points are strung out
+        Vector3 middle = VZero;
+        float sum = 0;
+        for (int i = 0; i < n; i++)
+        {
+            const float share = shareOf(i, bone);
+            middle += shape->OrigPos(i) * share, sum += share;
+        }
+        if (sum < 3)
+        {
+            continue;
+        }
+        middle = middle * (1 / sum);
+        Vector3 axis(0.3f, 1, 0.1f);
+        for (int step = 0; step < 24; step++)
+        {
+            Vector3 next = VZero;
+            for (int i = 0; i < n; i++)
+            {
+                if (const float share = shareOf(i, bone); share > 0)
+                {
+                    const Vector3 at = shape->OrigPos(i) - middle;
+                    next += at * (at.DotProduct(axis) * share);
+                }
+            }
+            if (next.SquareSize() < 1e-12f)
+            {
+                break;
+            }
+            axis = next.Normalized();
+        }
+        for (int i = 0; i < n; i++)
+        {
+            // (a calf's lower end is the boot's shaft)
+            const float share = shareOf(i, bone) * SmoothStep(0.18f, 0.32f, shape->OrigPos(i).Y() - ground);
+            const Vector3 at = shape->OrigPos(i) - middle;
+            const float along = at.DotProduct(axis);
+            const Vector3 out = at - axis * along;
+            if (share > 0.05f && out.SquareSize() > 1e-6f)
+            {
+                cloth.points.push_back({i, bone, share, out.Normalized(), axis, along, false});
+            }
+        }
+    }
+    const int head = _moveType->GetSkeleton()->FindBone("hlava");
+    if (boonie && head >= 0)
+    {
+        float top = -FLT_MAX;
+        for (int i = 0; i < n; i++)
+        {
+            top = shareOf(i, head) > 0.5f ? std::max(top, shape->OrigPos(i).Y()) : top;
+        }
+        Vector3 lo(FLT_MAX, 0, FLT_MAX), hi(-FLT_MAX, 0, -FLT_MAX); // (its crown)
+        for (int i = 0; i < n; i++)
+        {
+            const Vector3 at = shape->OrigPos(i);
+            if (shareOf(i, head) > 0.5f && at.Y() > top - 0.09f)
+            {
+                lo = Vector3(std::min(lo.X(), at.X()), 0, std::min(lo.Z(), at.Z()));
+                hi = Vector3(std::max(hi.X(), at.X()), 0, std::max(hi.Z(), at.Z()));
+            }
+        }
+        const Vector3 middle = (lo + hi) * 0.5f;
+        for (int i = 0; i < n; i++)
+        {
+            const Vector3 at = shape->OrigPos(i);
+            const Vector3 out(at.X() - middle.X(), 0, at.Z() - middle.Z());
+            const float share = ClothFlutter::BrimShare(out.X(), out.Z(), top - at.Y()) * shareOf(i, head);
+            if (share > 0.01f)
+            {
+                cloth.points.push_back({i, head, share, out.Normalized(), VUp, std::atan2(out.X(), out.Z()), true});
+            }
+        }
+    }
+    return cloth.points;
+}
+
+void Man::FlutterClothes(int level, const Matrix4Array& matrix) const
+{
+    if (!GScene || !GScene->GetCamera() || !GLandscape || (Brain() && Brain()->GetVehicleIn()))
+    {
+        return;
+    }
+    // (as near as it looks: a scope's view)
+    const Camera& camera = *GScene->GetCamera();
+    const float seen = ClothFlutter::Seen(camera.Position().Distance(Position()) * std::min(camera.Left(), 1.0f));
+    if (seen <= 0)
+    {
+        return;
+    }
+    const float now = Glob.time.toFloat();
+    if (now != _clothTime)
+    {
+        const Vector3 air = GLandscape->GetWind() + Downwash::Velocity(Position() + VUp * 1.2f, now) - Speed();
+        const float passed = now - _clothTime;
+        _clothAir += (air - _clothAir) * (passed > 0 && passed < 1 ? std::min(passed * 3, 1.0f) : 1.0f);
+        _clothTime = now;
+    }
+    const float strength = ClothFlutter::Strength(_clothAir.Size()) * seen;
+    if (strength <= 0.01f)
+    {
+        return;
+    }
+    const std::vector<ManType::ClothPoint>& points = Type()->ClothPoints(level);
+    if (points.empty())
+    {
+        return;
+    }
+    Shape* shape = _shape->Level(level);
+    const Vector3 blows = DirectionWorldToModel(_clothAir).Normalized();
+    const float phase = static_cast<float>((reinterpret_cast<uintptr_t>(this) >> 6) % 64) * 0.1f; // (each man his own)
+    for (const ManType::ClothPoint& p : points)
+    {
+        if (p.bone >= matrix.Size())
+        {
+            continue;
+        }
+        const Matrix4& bone = matrix[p.bone];
+        const Vector3 out = bone.Rotate(p.out), axis = bone.Rotate(p.axis);
+        constexpr float PerMetre = 6.2831853f / ClothFlutter::WaveLength;
+        const float along = p.brim ? p.along : p.along * PerMetre;
+        const float ripple = ClothFlutter::Ripple(along, now, phase);
+        if (p.brim)
+        {
+            shape->SetPos(p.point) =
+                shape->Pos(p.point) + axis * (ClothFlutter::Brim(out, blows, strength, ripple) * p.share);
+            continue;
+        }
+        shape->SetPos(p.point) = shape->Pos(p.point) + out * (ClothFlutter::Limb(out, blows, strength, ripple) * p.share);
+        // (and the light on it: its slope along the limb)
+        const float ahead = ClothFlutter::Limb(out, blows, strength, ClothFlutter::Ripple(along + 0.1f, now, phase));
+        const float behind = ClothFlutter::Limb(out, blows, strength, ClothFlutter::Ripple(along - 0.1f, now, phase));
+        shape->SetNorm(p.point) = shape->Norm(p.point) - axis * ((ahead - behind) / 0.2f * PerMetre * p.share);
     }
 }
 
@@ -1605,7 +1795,8 @@ void Man::PoseBelt(Matrix4Array& matrix, const GestureInfo& gesture) const
         const Matrix4 vest = matrix[gesture.attach] * other * layer[gesture.attach].InverseGeneral() *
                              layer[left.hand] * other;
         const Matrix4 rest = toGun * hands[1];
-        const float share = SmoothStep(0, 0.25f, t) * (1 - SmoothStep(BeltLength() - 0.25f, BeltLength(), t));
+        const float home = BeltRight::Of(_beltRight).rest;
+        const float share = SmoothStep(0, 0.25f, t) * (1 - SmoothStep(home - 0.25f, home, t));
         const auto posed = [&](const Matrix4& hand)
         { return BeltReload::Between(hand, EasedHand(right, matrix, weapon, hand), right.wrist, share, VZero); };
         const Magazine* old = GetMagazineSlot(_currentWeapon)._magazine;

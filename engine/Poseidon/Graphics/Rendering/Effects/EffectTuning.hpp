@@ -185,6 +185,11 @@ constexpr float HeliTailOffLoss = 0.95f;
 constexpr float HeliPieceOffDamage = 0.3f;
 // (its tail: hits on the tail adding up to this much; Yev 11-24, off too easily
 // at 0.3, the Mi-8's hardly at all at 1)
+// (a solid round, however heavy, goes through a tail or a rotor and leaves a hole: no
+// more than this of the tail's and of a rotor's damage each, so no single shot of a .50
+// rifle takes a tail off. An engine takes all of it.)
+constexpr float HeliTailPerRound = 0.12f;
+constexpr float HeliRotorPerRound = 0.08f;
 constexpr float HeliTailOffDamage = 0.9f; // (Yev 11-26: a few more hits than 0.6; the tail rotor's own as before)
 // (an explosive round at or near an engine: its chance of setting it alight)
 constexpr float HeliEngineFireChance = 0.3f;

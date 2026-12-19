@@ -422,8 +422,22 @@ void TankOrCar::ShedWreckParts()
     }
 }
 
+void TankOrCar::EngineOn()
+{
+    if (!EngineWrecked())
+    {
+        base::EngineOn();
+    }
+}
+
 void TankOrCar::Simulate(float deltaT, SimulationImportance prec)
 {
+    if (!_engineOff && EngineWrecked())
+    {
+        _engineOff = true; // (even on the move)
+        OnEvent(EEEngine, false);
+        LOG_INFO(AI, "{}: its engine wrecked, stopped", (const char*)GetDebugName());
+    }
     if (_isDead)
     {
         SmokeSourceVehicle* smoke = dyn_cast<SmokeSourceVehicle>(GetSmoke());

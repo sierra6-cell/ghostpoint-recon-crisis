@@ -2102,7 +2102,8 @@ void WeaponType::KickBarrel(LODShape* shape, int level, float sinceShot) const
     _barrel.Transform(shape, Matrix4(MTranslation, _barrelBack * back), level);
 }
 
-void WeaponType::ShiftBelt(LODShape* shape, int level, float sinceShot, float strength, float fallen) const
+void WeaponType::ShiftBelt(LODShape* shape, int level, float sinceShot, const BeltReload::Shots& shots,
+                           float fallen) const
 {
     if (_beltRounds.Size() < 2)
     {
@@ -2114,7 +2115,7 @@ void WeaponType::ShiftBelt(LODShape* shape, int level, float sinceShot, float st
     using namespace BeltReload;
     const int rounds = _beltRounds.Size();
     const auto jump = [&](int n, int still, int last)
-    { return Vector3(0, Jump(n, still, last, sinceShot, strength), 0); };
+    { return Vector3(0, Jump(n, still, last, shots), 0); };
     if (HasFeedCover() && _beltPlace.fromRight && _beltPlace.rounds == rounds)
     {
         // (its empty links go with its rounds, out of the gun)
@@ -2331,6 +2332,11 @@ void WeaponType::Init(const char* name)
     if (const ParamEntry* entry = cls.FindEntry("recoilShiftSide"))
     {
         _recoilShiftSide = *entry;
+    }
+    _recoilShiftSideBipod = _recoilShiftSide * 0.5f;
+    if (const ParamEntry* entry = cls.FindEntry("recoilShiftSideBipod"))
+    {
+        _recoilShiftSideBipod = *entry;
     }
     _loadSequence = false;
     if (const ParamEntry* entry = cls.FindEntry("loadSequence"))

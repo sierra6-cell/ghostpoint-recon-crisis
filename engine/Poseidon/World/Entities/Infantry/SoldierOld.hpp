@@ -609,6 +609,25 @@ class ManType : public EntityAIType, public MotionType
     };
     mutable std::vector<LevelCuffs> _cuffs;
     const std::vector<CuffPoint>& CuffPoints(int level) const;
+    // the points of a level that are loose cloth, a sleeve's, a trouser leg's, a soft
+    // hat's brim (ClothFlutter): by each bone they go with
+    struct ClothPoint
+    {
+        int point;
+        int bone;
+        float share;
+        Vector3 out;  // away from the limb's axis (the hat's middle)
+        Vector3 axis; // along the limb (up, on a brim)
+        float along;  // metres along it (round the brim, as many radians)
+        bool brim;
+    };
+    struct LevelCloth
+    {
+        bool found = false;
+        std::vector<ClothPoint> points;
+    };
+    mutable std::vector<LevelCloth> _cloth;
+    const std::vector<ClothPoint>& ClothPoints(int level) const;
     AnimationRT* GetAnimation(MoveId move) const { return _moveType->GetAnimation(move); }
     ActionMap* GetActionMap(MoveId move) const;
     const MoveInfo* GetMoveInfo(MoveId move) const { return _moveType->GetMoveInfo(move); }
@@ -691,6 +710,8 @@ class Man : public Person
     // when he last fired a bullet, and from what (a barrel kicked back: KickBarrel)
     Foundation::UITime _lastBulletTime;
     const WeaponType* _lastBulletWeapon = nullptr;
+    // (and the ones before it from the same weapon, the latest first: the belt's waves)
+    Foundation::UITime _lastBulletTimes[BeltReload::Shots::Count];
     int _mGunFirePhase;
     WeaponLightSource _mGunFire;
     WeaponCloudsSource _mGunClouds;
@@ -1332,7 +1353,7 @@ class Man : public Person
     const WeaponType* BeltWeapon() const;
     const Magazine* FreshMagazine() const; // (the one the reload going on puts in)
     float BeltTime() const { return _gestureTime * BeltLength(); }
-    float BeltLength() const { return _beltRight ? BeltRight::Of(_beltRight).rest : BeltReload::Of(_beltOpen).rest; }
+    float BeltLength() const { return _beltRight ? BeltRight::Of(_beltRight).done : BeltReload::Of(_beltOpen).rest; }
     void PoseBelt(Matrix4Array& matrix, const GestureInfo& gesture) const;
     void BeltParts(WeaponType::PartState& state, const WeaponType* weapon) const;
     void SimulateBelt(float deltaT);
@@ -1345,6 +1366,10 @@ class Man : public Person
     void SimulateHold(float deltaT);
     void RaiseProne(Matrix4Array& matrix) const;
     void BendCuffs(int level, const Matrix4Array& matrix) const;
+    // His loose clothes in the air moving past him, the wind's, a rotor's, his own running
+    void FlutterClothes(int level, const Matrix4Array& matrix) const;
+    mutable Vector3 _clothAir = Vector3(0, 0, 0); // (that air, smoothed; world, m/s)
+    mutable float _clothTime = -1;
     // (what PrepareMoveMatrices does with the moves' own matrices)
     void LayerGesture(Matrix4Array& matrix) const;
     bool PoseLayered() const { return ActiveGesture() || _lowering > 0 || _proneRaise > 0; }

@@ -74,11 +74,14 @@ TEST_CASE("the PKM is cocked after its belt is in and its cover shut", "[beltrel
     {
         const Times& k = Of(kind);
         const float steps[] = {0,     k.cover, k.opened, k.box,    k.off,  k.gone,  k.out,  k.under,   k.in, k.belt,
-                               k.laid, k.top,  k.shut,   k.handle, k.draw, k.drawn, k.push, k.forward, k.rest};
+                               k.laid, k.top,  k.shut,   k.handle, k.draw, k.drawn, k.push, k.forward, k.rest, k.done};
         for (size_t i = 1; i < std::size(steps); i++)
         {
             CHECK(steps[i] > steps[i - 1]);
         }
+        // (the left hand leaves its hold only once the right one is on the grip)
+        CHECK(Held(kind, k.rest) == Approx(1));
+        CHECK(Held(kind, k.done) == Approx(0).margin(1e-6));
         CHECK(Pulled(kind, k.shut) == 0);
         CHECK(Pulled(kind, k.drawn) == Approx(BeltReload::Travel));
         CHECK(Pulled(kind, k.forward) == Approx(0).margin(1e-6));
@@ -211,17 +214,26 @@ TEST_CASE("what is left of the belt goes back into the box, or out to the left",
 
 TEST_CASE("a shot throws the belt up, the further from the feed the more", "[beltreload][weapon]")
 {
-    using BeltReload::Jump, BeltReload::JumpTime, BeltReload::StillRounds, BeltReload::StillLinks;
-    const float top = JumpTime / 2;
+    using BeltReload::Jump, BeltReload::JumpTime, BeltReload::StillRounds, BeltReload::StillLinks, BeltReload::WaveStep;
+    const auto top = [](int n) { return n * WaveStep + JumpTime / 2; };
     for (int n = 1; n <= 4; n++)
     {
-        CHECK(Jump(n, StillRounds, 10, top, 1) == 0);
+        CHECK(Jump(n, StillRounds, 10, top(n), 1) == 0);
     }
-    CHECK(Jump(2, StillLinks, 18, top, 1) == 0);
-    CHECK(Jump(3, StillLinks, 18, top, 1) > 0);
-    CHECK(Jump(7, StillRounds, 10, top, 1) > Jump(6, StillRounds, 10, top, 1));
-    CHECK(Jump(10, StillRounds, 10, top, 1) == Approx(0.007f));
-    CHECK(Jump(18, StillLinks, 18, top, 1) == Approx(0.007f));
-    CHECK(Jump(10, StillRounds, 10, JumpTime, 1) == 0);
+    CHECK(Jump(2, StillLinks, 18, top(2), 1) == 0);
+    CHECK(Jump(3, StillLinks, 18, top(3), 1) > 0);
+    CHECK(Jump(7, StillRounds, 10, top(7), 1) > Jump(6, StillRounds, 10, top(6), 1));
+    CHECK(Jump(10, StillRounds, 10, top(10), 1) == Approx(0.015f));
+    CHECK(Jump(18, StillLinks, 18, top(18), 1) == Approx(0.015f));
+    CHECK(Jump(10, StillRounds, 10, 10 * WaveStep + JumpTime, 1) == 0);
     CHECK(Jump(10, StillRounds, 10, -1, 1) == 0);
+    // in a wave: nothing at the far end yet as it starts near the feed
+    CHECK(Jump(5, StillRounds, 10, 6 * WaveStep, 1) > 0);
+    CHECK(Jump(10, StillRounds, 10, 6 * WaveStep, 1) == 0);
+    // the shot before this one still going down the belt, none of it higher than one
+    BeltReload::Shots shots;
+    CHECK(Jump(18, StillLinks, 18, shots) == 0);
+    shots.since[0] = 0.05f, shots.strength[0] = 1;
+    shots.since[1] = top(18), shots.strength[1] = 1;
+    CHECK(Jump(18, StillLinks, 18, shots) == Approx(0.015f));
 }
