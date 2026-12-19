@@ -701,10 +701,12 @@ void StepFollow(float& pos, float& speed, float target, float targetSpeed, const
 
 // Down on a knee, his elbow on the other one: steadier again than the tuning's own share
 // for the stance (the player's tuning file may have that one)
-constexpr float KneelingSteady = 0.65f; // (no steadier than lying down)
+constexpr float KneelingSteady = 0.56f;
+// (and lying down a little too, for that to stay the steadiest)
+constexpr float ProneSteady = 0.87f;
 static float StanceSteady(Stance stance)
 {
-    return stance == Stance::Kneeling ? KneelingSteady : 1.0f;
+    return stance == Stance::Kneeling ? KneelingSteady : stance == Stance::Prone ? ProneSteady : 1.0f;
 }
 
 float SwayFactor(const ClassTuning& params, Stance stance, bool bipod, bool cover)

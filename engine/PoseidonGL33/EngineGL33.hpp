@@ -89,7 +89,8 @@ struct alignas(16) PSConstants
         SlotScreenRectA = 28, // a cockpit screen's part of the texture bound
         SlotScreenRectB = 29,
         SlotScreenLit = 30, // {on, brightness}
-        SlotBump = 31 // relief/metal/water code (bumpCtl, see BindBump)
+        SlotBump = 31, // relief/metal/water code (bumpCtl, see BindBump)
+        SlotObjFade = 32 // objects near as far as they are drawn: {gone from here, to here} (campaign's far dissolve)
     };
 
     float fogColor[4] = {0, 0, 0, 1};
@@ -102,6 +103,7 @@ struct alignas(16) PSConstants
     // kept last so the other fields keep their tested offsets (test_gl33_rendering).
     float constColor[4] = {1, 1, 1, 1};
     float thermal[4] = {0, 0, 0, 0};
+    float objFade[4] = {0, 0, 0, 0};
 };
 
 enum VertexShaderID
@@ -516,6 +518,9 @@ class EngineGL33 : public Engine
     void CaptureScopeBackground(float depthNear = 0) override;
     void CaptureNightBackgroundFromFrame(float scale) override;
     void CaptureScopeCopy(bool clearAfter, float scale, float depthNear = 0);
+    void PrepareScreenPrograms() override;
+    bool MakeThermalProgram();
+    void DrawBlastHalos(const Poseidon::BlastHalo::Spot* spots, int n) override; // (EngineGL33_BlastHalo.cpp)
     bool PaintScopeBackground() override;
     void CaptureScopeRifle() override;
     bool BeginScopeEyepiece(float centreX, float centreY, float glass, float lensWarp = -1,
@@ -1120,10 +1125,11 @@ class EngineGL33 : public Engine
     void UploadVSSway(const float draw[4], const float scene[28]);
     // grass: a program of its own vertex shader with the lit pixel shader, and
     // the pixel shader's constants kept round its draws
-    static constexpr int kPSConstantFloats = 128;
+    static constexpr int kPSConstantFloats = 132;
     unsigned LinkWithNormalPixelShader(const char* vsSource, const char* name);
     void SavePSConstants(float out[kPSConstantFloats]) const;
     void LoadPSConstants(const float in[kPSConstantFloats]);
+    void UploadVSCloth(const float cloth[4]);
     void UploadVSHot(const float hot[24]);
     void SetSectionHeat(float factor) override;
     // the season's per-object constant (PS c6, the grass shader's grassCoef2 slot):

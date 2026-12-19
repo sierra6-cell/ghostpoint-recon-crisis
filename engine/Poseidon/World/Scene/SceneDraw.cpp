@@ -19,6 +19,7 @@
 #include <Poseidon/Foundation/Math/MathOpt.hpp>
 #include <Poseidon/Foundation/Memory/CheckMem.hpp>
 #include <algorithm>
+#include <cstdlib>
 #include <map>
 #include <string>
 #include <vector>
@@ -1369,6 +1370,13 @@ float Scene::GetSmokeGeneralization() const
 static void DrawSortObject(SortObject* oi)
 {
     Object* obj = oi->object;
+    // (set for those near the end of their range only)
+    static const bool noFade = std::getenv("GHOSTPOINT_NO_OBJECT_FADE") != nullptr;
+    struct Range
+    {
+        explicit Range(float range) { GEngine->SetObjectRange(range); }
+        ~Range() { GEngine->SetObjectRange(0); }
+    } range(!noFade && oi->distance2 > Square(0.8f * ENGINE_CONFIG.objectsZ) ? ENGINE_CONFIG.objectsZ : 0.0f);
     const bool cockpit =
         GWorld && oi->drawLOD != LOD_INVISIBLE && oi->drawLOD == obj->InsideLOD(GWorld->GetCameraType());
     if (!cockpit)

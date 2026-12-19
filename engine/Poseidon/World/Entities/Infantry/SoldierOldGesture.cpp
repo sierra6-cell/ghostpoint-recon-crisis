@@ -317,7 +317,8 @@ const std::vector<ManType::ClothPoint>& ManType::ClothPoints(int level) const
     name.erase(0, name.find_last_of("\\/") + 1); // (npos + 1: 0)
     name.resize(std::min(name.size(), name.rfind(".p3d")));
     const bool boonie = name.size() > 3 && name.compare(name.size() - 3, 3, "_it") == 0;
-    const bool shortSleeves = boonie || name.rfind("rs_", 0) == 0;
+    // (bare from the elbow down: Island Thunder's, the rebels' and the militia's)
+    const bool shortSleeves = boonie || name.rfind("rs_", 0) == 0 || name.rfind("res_rebel", 0) == 0;
     const auto shareOf = [&](int point, int bone)
     {
         float share = 0;
@@ -341,6 +342,15 @@ const std::vector<ManType::ClothPoint>& ManType::ClothPoints(int level) const
         if (bone < 0 || (shortSleeves && (strstr(limb, "loket") || strstr(limb, "Forearm"))))
         {
             continue;
+        }
+        // (nor the skin just under a short sleeve's hem, that goes partly with the upper arm)
+        int bare = -1;
+        for (const auto& [upper, lower] : {std::pair{"LBicep", "LForearm"}, {"RBicep", "RForearm"}})
+        {
+            if (shortSleeves && strcmp(limb, upper) == 0)
+            {
+                bare = _moveType->GetSkeleton()->FindBone(lower);
+            }
         }
         // its axis: the way its points are strung out
         Vector3 middle = VZero;
@@ -380,7 +390,7 @@ const std::vector<ManType::ClothPoint>& ManType::ClothPoints(int level) const
             const Vector3 at = shape->OrigPos(i) - middle;
             const float along = at.DotProduct(axis);
             const Vector3 out = at - axis * along;
-            if (share > 0.05f && out.SquareSize() > 1e-6f)
+            if (share > 0.05f && out.SquareSize() > 1e-6f && (bare < 0 || shareOf(i, bare) < 0.25f))
             {
                 cloth.points.push_back({i, bone, share, out.Normalized(), axis, along, false});
             }
@@ -440,7 +450,8 @@ void Man::FlutterClothes(int level, const Matrix4Array& matrix) const
         _clothAir += (air - _clothAir) * (passed > 0 && passed < 1 ? std::min(passed * 3, 1.0f) : 1.0f);
         _clothTime = now;
     }
-    const float strength = ClothFlutter::Strength(_clothAir.Size()) * seen;
+    const float blowing = _clothAir.Size(), quick = ClothFlutter::Quick(blowing);
+    const float strength = ClothFlutter::Strength(blowing) * ClothFlutter::Wash(blowing) * seen;
     if (strength <= 0.01f)
     {
         return;
@@ -463,7 +474,7 @@ void Man::FlutterClothes(int level, const Matrix4Array& matrix) const
         const Vector3 out = bone.Rotate(p.out), axis = bone.Rotate(p.axis);
         constexpr float PerMetre = 6.2831853f / ClothFlutter::WaveLength;
         const float along = p.brim ? p.along : p.along * PerMetre;
-        const float ripple = ClothFlutter::Ripple(along, now, phase);
+        const float ripple = ClothFlutter::Ripple(along, now, phase, quick);
         if (p.brim)
         {
             shape->SetPos(p.point) =
@@ -472,8 +483,8 @@ void Man::FlutterClothes(int level, const Matrix4Array& matrix) const
         }
         shape->SetPos(p.point) = shape->Pos(p.point) + out * (ClothFlutter::Limb(out, blows, strength, ripple) * p.share);
         // (and the light on it: its slope along the limb)
-        const float ahead = ClothFlutter::Limb(out, blows, strength, ClothFlutter::Ripple(along + 0.1f, now, phase));
-        const float behind = ClothFlutter::Limb(out, blows, strength, ClothFlutter::Ripple(along - 0.1f, now, phase));
+        const float ahead = ClothFlutter::Limb(out, blows, strength, ClothFlutter::Ripple(along + 0.1f, now, phase, quick));
+        const float behind = ClothFlutter::Limb(out, blows, strength, ClothFlutter::Ripple(along - 0.1f, now, phase, quick));
         shape->SetNorm(p.point) = shape->Norm(p.point) - axis * ((ahead - behind) / 0.2f * PerMetre * p.share);
     }
 }

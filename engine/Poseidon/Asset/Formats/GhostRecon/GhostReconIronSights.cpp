@@ -821,8 +821,9 @@ void Susat(Picture& p, const IronSightOptions& o)
 
 void Aug(Picture& p, const IronSightOptions& o)
 {
-    // Steyr AUG 1.5x: a black ring; a man (1.8 m) at 300 m fills it.
-    p.Add(Ring(0, 0, 3.3f, 1.4f), Ink);
+    // Steyr AUG 1.5x: a black ring; a man (1.8 m) at 300 m fills it, from its
+    // inner edge to its inner edge.
+    p.Add(Ring(0, 0, 3.7f, 1.4f), Ink);
     ScopeField(p, o);
 }
 
@@ -832,16 +833,14 @@ void G36(Picture& p, const IronSightOptions& o)
     // 400, 600 and 800 m (numbered in hundreds) on the post below it.
     const float t = 0.3f;
     std::vector<Sdf> r = {Ring(0, 0, 6, 0.5f), Circle(0, 0, 0.6f), Line(0, -6, 0, -40, t)};
-    const struct
+    // (each where its round strikes, a metre wide there: o.marks)
+    float above = 0;
+    for (const RangeMark& m : o.marks)
     {
-        int hundreds;
-        float drop;
-    } bars[] = {{4, 7.5f}, {6, 11}, {8, 16}};
-    for (const auto& b : bars)
-    {
-        const float hw = 500.0f / (b.hundreds * 100);
-        r.push_back(Line(-hw, -b.drop, hw, -b.drop, t));
-        r.push_back(Text(std::to_string(b.hundreds), hw + 1, -b.drop - 1, 2.2f, 0.25f));
+        const float hw = 500.0f / m.range, digit = std::clamp((m.drop - above) * 0.8f, 0.7f, 2.2f);
+        r.push_back(Line(-hw, -m.drop, hw, -m.drop, t));
+        r.push_back(Text(Hundreds(m.range), hw + 0.7f, -m.drop - digit / 2, digit, 0.12f * digit));
+        above = m.drop;
     }
     p.Add(Union(r), Ink);
     ScopeField(p, o, Eyepiece::Square);
@@ -859,16 +858,12 @@ void Pvs4(Picture& p, const IronSightOptions& o)
         r.push_back(Line(-s, -1.2f, -s, 1.2f, t));
         r.push_back(Line(s, -1.2f, s, 1.2f, t));
     }
-    const struct
+    const std::vector<RangeMark> old = {{400, 2.2f, 0}, {600, 5.0f, 0}, {800, 9.0f, 0}, {1000, 14.5f, 0}};
+    for (const RangeMark& m : o.oldMarks ? old : o.marks)
     {
-        int hundreds;
-        float drop;
-    } bars[] = {{4, 2.2f}, {6, 5.0f}, {8, 9.0f}, {10, 14.5f}}; // M80 ball, mrad below the aim
-    for (const auto& b : bars)
-    {
-        const float hw = 1000.0f / (b.hundreds * 100); // a vehicle-wide 2 m at the range
-        r.push_back(Line(-hw, -b.drop, hw, -b.drop, t));
-        r.push_back(Text(std::to_string(b.hundreds), hw + 1, -b.drop - 1, 2, 0.25f));
+        const float hw = 1000.0f / m.range; // a vehicle-wide 2 m at the range
+        r.push_back(Line(-hw, -m.drop, hw, -m.drop, t));
+        r.push_back(Text(Hundreds(m.range), hw + 1, -m.drop - 1, 2, 0.25f));
     }
     p.Add(Union(r), NightGreen);
     ScopeField(p, o);
@@ -889,9 +884,9 @@ void Okp7(Picture& p)
     p.Add(Minus(Union({Box(0, 0, hw + 70, hh + 60, 30), Rect(-90, -420, 90, -hh, 20)}), window), RearMetal, 16);
 }
 
-// The AK-74's 5.45 mm round (7N6, zeroed at 300 m on a scope): mrad below the
-// aim at 400, 500, 600 and 700 m.
-const RangeMark AkScopeDrops[] = {{400, 1.8f, 0}, {500, 4.1f, 0}, {600, 6.9f, 0}, {700, 10.4f, 0}};
+// The 1P78's marks before they came from the game's flight of each round, twice
+// as far down as the AK-74's (IronSightOptions::oldMarks).
+const std::vector<RangeMark> OldAkScopeDrops = {{400, 1.8f, 0}, {500, 4.1f, 0}, {600, 6.9f, 0}, {700, 10.4f, 0}};
 
 // A Russian scope's range finder, bottom left: the curve under which a man's
 // height (1.7 m) fits at each range, marked 2 to 10 (hundreds of metres).
@@ -910,8 +905,8 @@ std::vector<Sdf> RussianRangeFinder(float t, float x0, float baseY)
     return r;
 }
 
-// 1P78 Kashtan 2.8x: an aiming chevron, its tip the point of aim (up to
-// 300 m), short drop bars below it for 400 to 700 m (numbered in hundreds),
+// 1P78 Kashtan 2.8x: an aiming chevron, its tip the point of aim (the weapon's
+// zero), short drop bars below it for the ranges beyond (numbered in hundreds),
 // and the range finder; reticle lit red.
 void Kashtan(Picture& p, const IronSightOptions& o)
 {
@@ -922,16 +917,122 @@ void Kashtan(Picture& p, const IronSightOptions& o)
     // bars are apart)
     p.Add(Union({Line(0, 0, -1.4f, -1.2f, 0.4f), Line(0, 0, 1.4f, -1.2f, 0.4f)}), lit);
     std::vector<Sdf> r;
-    for (const RangeMark& m : AkScopeDrops)
+    const std::vector<RangeMark>& marks = o.oldMarks ? OldAkScopeDrops : o.marks;
+    float gap = 1.8f;
+    for (size_t i = 1; i < marks.size(); i++)
     {
-        r.push_back(Line(-1.2f, -m.drop, 1.2f, -m.drop, t));
-        r.push_back(Text(Hundreds(m.range), -3.4f, -m.drop - 0.75f, 1.5f, 0.2f));
+        gap = std::min(gap, marks[i].drop - marks[i - 1].drop);
+    }
+    // (an AK-74's barely a milliradian apart: finer bars and numbers)
+    const float digit = std::min(1.5f, 0.83f * gap), bar = std::min(t, 0.2f * gap);
+    for (const RangeMark& m : marks)
+    {
+        r.push_back(Line(-1.2f, -m.drop, 1.2f, -m.drop, bar));
+        r.push_back(Text(Hundreds(m.range), -1.9f - digit, -m.drop - digit / 2, digit, 0.1333f * digit));
     }
     for (Sdf& s : RussianRangeFinder(t, -60, -22))
     {
         r.push_back(std::move(s));
     }
     p.Add(Union(r), lit);
+    ScopeField(p, o);
+}
+
+// PSO-1 4x (the SVD's): the main chevron, its tip the point of aim at the range
+// set on the drum; a mark every mil to 10 either side of it; three more chevrons
+// below it, with 1000 m on the drum for 1100, 1200 and 1300 m (o.marks: the 7N1's
+// flight); bottom left the range finder: a man 1.7 m tall, his feet on its
+// line, fits under its curve at his range, 2 to 10 hundred metres.
+void Pso1(Picture& p, const IronSightOptions& o)
+{
+    const float t = 0.2f;
+    std::vector<Sdf> r;
+    const auto chevron = [&](float y, float size)
+    {
+        r.push_back(Line(0, y, -0.8f * size, y - size, t * 1.3f));
+        r.push_back(Line(0, y, 0.8f * size, y - size, t * 1.3f));
+    };
+    chevron(0, 1.5f);
+    for (const RangeMark& m : o.marks)
+    {
+        chevron(-m.drop, 1.2f);
+    }
+    for (int mil = 2; mil <= 10; mil++)
+    {
+        const float h = mil == 10 ? 2.4f : mil == 5 ? 1.9f : 1.1f;
+        for (const float side : {-1.0f, 1.0f})
+        {
+            r.push_back(Line(side * mil, 0, side * mil, -h, t));
+        }
+    }
+    r.push_back(Text("10", -11.4f, -4.4f, 1.6f, 0.22f));
+    r.push_back(Text("10", 9.8f, -4.4f, 1.6f, 0.22f));
+    for (const float side : {-1.0f, 1.0f})
+    {
+        r.push_back(Line(side * 11.5f, 0, side * 24, 0, t * 1.6f));
+    }
+    const float below = -(o.marks.empty() ? 8.0f : o.marks.back().drop) - 2.4f;
+    r.push_back(Line(0, below, 0, below - 12, t * 1.6f));
+    const float baseY = -20, farX = -26, step = 2.6f;
+    r.push_back(Line(farX, baseY, farX + 8 * step, baseY, t));
+    const auto at = [&](float range) { return farX + (1000 - range) / 100 * step; };
+    const auto height = [&](float range) { return baseY + 1700 / range; };
+    // (the curve itself, not straight from mark to mark)
+    for (float range = 200; range < 999; range += 25)
+    {
+        r.push_back(Line(at(range), height(range), at(range + 25), height(range + 25), t));
+    }
+    for (int hundreds = 2; hundreds <= 10; hundreds++)
+    {
+        const float range = hundreds * 100.0f, x = at(range), y = height(range);
+        r.push_back(Line(x, y, x, y + (hundreds % 2 ? 0.8f : 1.3f), t));
+        if (hundreds % 2 == 0)
+        {
+            r.push_back(Text(std::to_string(hundreds), x - (hundreds >= 10 ? 1.2f : 0.5f), y + 1.8f, 1.6f, 0.22f));
+        }
+    }
+    r.push_back(Text("1.7", farX + 3 * step, baseY - 2.4f, 1.6f, 0.22f));
+    p.Add(Union(r), Ink);
+    ScopeField(p, o);
+}
+
+// The US 10x scopes' reticle (Leupold Mark 4 M3A): a fine crosshair with a dot every
+// mil (a quarter of one wide) to 4 from the middle, the heavy posts from 5 mils on.
+void MilDot(Picture& p, const IronSightOptions& o)
+{
+    const float t = 0.07f;
+    std::vector<Sdf> r = {Line(-6, 0, 6, 0, t), Line(0, -6, 0, 6, t)};
+    for (int mil = 1; mil <= 4; mil++)
+    {
+        const float m = static_cast<float>(mil);
+        for (const auto& [x, y] : {std::pair{m, 0.0f}, {-m, 0.0f}, {0.0f, m}, {0.0f, -m}})
+        {
+            r.push_back(Circle(x, y, 0.11f));
+        }
+    }
+    for (const float side : {-1.0f, 1.0f})
+    {
+        r.push_back(Line(side * 5.2f, 0, side * 40, 0, 0.4f));
+        r.push_back(Line(0, side * 5.2f, 0, side * 40, 0.4f));
+    }
+    p.Add(Union(r), Ink);
+    ScopeField(p, o);
+}
+
+// The ART II at 9x, 900 m on its ring: a crosshair, stadia marks 30 inches apart up
+// and down it (a man from his belt to the top of his head) and 60 across.
+void Art2(Picture& p, const IronSightOptions& o)
+{
+    const float t = 0.07f, range = 900, half = 15 * 25.4f / range;
+    std::vector<Sdf> r = {Line(-40, 0, 40, 0, t), Line(0, -40, 0, 40, t)};
+    for (const float side : {-1.0f, 1.0f})
+    {
+        r.push_back(Line(-0.35f, side * half, 0.35f, side * half, t));
+        r.push_back(Line(side * 2 * half, -0.35f, side * 2 * half, 0.35f, t));
+        r.push_back(Line(side * 9, 0, side * 40, 0, 0.4f));
+    }
+    r.push_back(Line(0, -9, 0, -40, 0.4f));
+    p.Add(Union(r), Ink);
     ScopeField(p, o);
 }
 
@@ -946,7 +1047,7 @@ void Pn58(Picture& p, const IronSightOptions& o)
     const Color lit{Level(11), Level(15), Level(11), 1};
     // (each chevron's tip where the round is at its range: nested, apart)
     std::vector<Sdf> r = {Line(-60, 0, -8, 0, t), Line(8, 0, 60, 0, t)};
-    for (const float drop : {0.0f, 0.75f, 1.6f})
+    for (const float drop : {0.0f, 0.4f, 1.16f})
     {
         const float w = drop == 0 ? 0.4f : 0.25f;
         r.push_back(Line(0, -drop, -2.2f, -drop - 1.8f, w));
@@ -1069,6 +1170,9 @@ std::vector<uint8_t> DrawSightPicture(SightKind kind, const IronSightOptions& op
         case SightKind::OKP7: Okp7(p); break;
         case SightKind::Kashtan: Kashtan(p, options); break;
         case SightKind::PN58: Pn58(p, options); break;
+        case SightKind::PSO1: Pso1(p, options); break;
+        case SightKind::MilDot: MilDot(p, options); break;
+        case SightKind::ART2: Art2(p, options); break;
         case SightKind::SizeChart: SizeChart(p, options); break;
         case SightKind::Blank: ScopeField(p, options); break;
         // the Trijicon's dot amber (the earlier, tritium-lit model), the Aimpoint's red

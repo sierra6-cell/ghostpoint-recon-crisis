@@ -23,6 +23,16 @@ void ApplyCurrentMissionViewDistance();
 
 namespace
 {
+// a share between its least and most as a slider's 0 to 100, and back in steps of 1%
+int ShareToSlider(float value, float least, float most)
+{
+    return (int)std::lround((value - least) / (most - least) * 100.0f);
+}
+float SliderToShare(int slider, float least, float most)
+{
+    return std::round((least + std::clamp(slider, 0, 100) / 100.0f * (most - least)) * 100.0f) / 100.0f;
+}
+
 int CurrentLanguageIndex(const std::string& language)
 {
     const int idx = CfgLib::FindSupportedLanguageIndex(language);
@@ -101,6 +111,10 @@ const char* GamePage::GameProvider::RowLabel(int row) const
             return LocalizeString("STR_DISP_MAIN_OPT_GAME_SUBTITLES");
         case kRowRadioSubtitles:
             return LocalizeString("STR_DISP_MAIN_OPT_GAME_RADIO_SUBTITLES");
+        case kRowObjectDistance:
+            return LocalizeStringWithFallback("STR_DISP_MAIN_OPT_GAME_OBJECT_DISTANCE", "Object distance");
+        case kRowFieldOfView:
+            return LocalizeStringWithFallback("STR_DISP_MAIN_OPT_GAME_FOV", "Field of view");
         default:
             return "";
     }
@@ -124,6 +138,13 @@ const char* GamePage::GameProvider::RowDescription(int row) const
             return LocalizeString("STR_DISP_MAIN_OPT_GAME_SUBTITLES_DESC");
         case kRowRadioSubtitles:
             return LocalizeString("STR_DISP_MAIN_OPT_GAME_RADIO_SUBTITLES_DESC");
+        case kRowObjectDistance:
+            return LocalizeStringWithFallback("STR_DISP_MAIN_OPT_GAME_OBJECT_DISTANCE_DESC",
+                                              "How far trees and buildings show, as a share of the visibility "
+                                              "distance. Further costs frame rate.");
+        case kRowFieldOfView:
+            return LocalizeStringWithFallback("STR_DISP_MAIN_OPT_GAME_FOV_DESC",
+                                              "How wide the normal view is. Sights and scopes keep their own zoom.");
         default:
             return "";
     }
@@ -152,6 +173,10 @@ OptionsScrollList::RowDef GamePage::GameProvider::RowFor(int row) const
             return {552, m_toggleOptions.data(), 2};
         case kRowRadioSubtitles:
             return {562, m_toggleOptions.data(), 2};
+        case kRowObjectDistance:
+            return {572, nullptr, -1};
+        case kRowFieldOfView:
+            return {582, nullptr, -1};
         default:
             return {-1, nullptr, 0};
     }
@@ -188,6 +213,12 @@ int GamePage::GameProvider::RowValue(int row) const
             return USER_CONFIG.showTitles ? 1 : 0;
         case kRowRadioSubtitles:
             return GChatList.Enabled() ? 1 : 0;
+        case kRowObjectDistance:
+            return ShareToSlider(GetObjectDistance(), GameSettingsConfig::kMinObjectDistance,
+                                 GameSettingsConfig::kMaxObjectDistance);
+        case kRowFieldOfView:
+            return ShareToSlider(GetFieldOfView(), GameSettingsConfig::kMinFieldOfView,
+                                 GameSettingsConfig::kMaxFieldOfView);
         default:
             return 0;
     }
@@ -200,7 +231,7 @@ void GamePage::GameProvider::SetRowValue(int row, int value)
         if (value < 0 || value >= 2)
             return;
     }
-    else if (row == kRowViewDistance)
+    else if (row == kRowViewDistance || row == kRowObjectDistance || row == kRowFieldOfView)
     {
         value = std::clamp(value, 0, 100);
     }
@@ -240,12 +271,21 @@ void GamePage::GameProvider::SetRowValue(int row, int value)
         case kRowRadioSubtitles:
             GChatList.Enable(value != 0);
             return;
+        case kRowObjectDistance:
+            SetObjectDistance(SliderToShare(value, GameSettingsConfig::kMinObjectDistance,
+                                            GameSettingsConfig::kMaxObjectDistance));
+            ApplyCurrentMissionViewDistance();
+            return;
+        case kRowFieldOfView:
+            SetFieldOfView(
+                SliderToShare(value, GameSettingsConfig::kMinFieldOfView, GameSettingsConfig::kMaxFieldOfView));
+            return;
     }
 }
 
 OptionsScrollList::Kind GamePage::GameProvider::RowKind(int row) const
 {
-    if (row == kRowViewDistance)
+    if (row == kRowViewDistance || row == kRowObjectDistance || row == kRowFieldOfView)
         return OptionsScrollList::KindSlider;
     if (row == kRowBlood || row == kRowSubtitles || row == kRowRadioSubtitles || row == kRowRespectMissionViewDistance)
         return OptionsScrollList::KindBoolean;
@@ -254,6 +294,12 @@ OptionsScrollList::Kind GamePage::GameProvider::RowKind(int row) const
 
 const char* GamePage::GameProvider::SliderValueText(int row) const
 {
+    if (row == kRowObjectDistance || row == kRowFieldOfView)
+    {
+        const float share = row == kRowObjectDistance ? GetObjectDistance() : GetFieldOfView();
+        m_sliderValueText = std::to_string((int)std::lround(share * 100.0f)) + "%";
+        return m_sliderValueText.c_str();
+    }
     if (row != kRowViewDistance)
         return nullptr;
 

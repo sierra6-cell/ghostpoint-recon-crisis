@@ -7,6 +7,7 @@
 #include <Poseidon/Foundation/Platform/AppConfig.hpp>
 #include <Poseidon/UI/Settings/AspectRatio.hpp>
 #include <Poseidon/Graphics/Cursor/GameCursorOverlay.hpp>
+#include <Poseidon/World/EarlyLoad.hpp>
 #include <Poseidon/World/World.hpp>
 #include <Poseidon/World/Scene/Scene.hpp>
 #include <Poseidon/Graphics/Core/Engine.hpp>
@@ -714,9 +715,18 @@ bool World::InitVehicles(GameMode gameMode, ArcadeTemplate& t)
     DWORD tPreload = GetTickCount();
     _engine->TextBank()->Preload();
     LOG_DEBUG(Core, "LOAD: TextBank Preload {}ms", GetTickCount() - tPreload);
+    // (what the mission would otherwise load in play; a cutscene behind the menu does without)
+    if (gameMode != GModeIntro)
+    {
+        EarlyLoad::Models(*this);
+    }
     DWORD tOpt = GetTickCount();
     Shapes.OptimizeAll();
     LOG_DEBUG(Core, "LOAD: Shapes.OptimizeAll {}ms", GetTickCount() - tOpt);
+    if (gameMode != GModeIntro)
+    {
+        EarlyLoad::Textures(*this);
+    }
 
     // Pre-fill terrain segment cache in parallel before first frame
     if (_cameraOn && _scene.GetLandscape())
@@ -1003,6 +1013,7 @@ void World::CleanUpDeinit()
 {
     _timeToSkip = 0;
 
+    EarlyLoad::Release();
     _cameraEffect.Free();
     _players.Clear();
     Log("CleanUp world");

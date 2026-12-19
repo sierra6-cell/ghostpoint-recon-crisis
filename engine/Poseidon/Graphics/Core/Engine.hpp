@@ -284,6 +284,11 @@ struct Line2DFloat
 
 //@}
 
+namespace BlastHalo
+{
+struct Spot;
+}
+
 class Engine : public IGraphicsEngine
 {
   protected:
@@ -315,6 +320,7 @@ class Engine : public IGraphicsEngine
     bool _thermalApplied = false; // the frame's FLIR picture made: what follows is not seen through it
     bool _multitexturing;
     render::PassKindHint _passKindHint = render::PassKindHint::None; // explicit cockpit pass routing
+    float _objectRange = 0; // (SetObjectRange)
     // 3D line width: pixels at 1 m depth (0 = fixed width), held between min and max pixels
     float _line3DWidthAtUnitDepth = 0;
     float _line3DMinPixels = 3;
@@ -383,6 +389,13 @@ class Engine : public IGraphicsEngine
     void SetDrawSway(float baseY, float invHeight, float amplitude, float frequency)
     {
         _drawSway[0] = baseY, _drawSway[1] = invHeight, _drawSway[2] = amplitude, _drawSway[3] = frequency;
+    }
+    // Tents, nets and truck covers (ClothMesh): how hard the air works what is
+    // drawn, how much of it the quick flapping, the time (s, round a minute), its own phase
+    float _drawCloth[4] = {0, 0, 0, 0};
+    void SetDrawCloth(float strength, float quick, float time, float phase)
+    {
+        _drawCloth[0] = strength, _drawCloth[1] = quick, _drawCloth[2] = time, _drawCloth[3] = phase;
     }
     // Seasons (Season.hpp): what is drawn, its kind of tree (0 not one, 1 conifer,
     // 2 turning yellow, 3 brown, 4 orange-red, 5 mixed, 6 bush), a number of its
@@ -595,6 +608,9 @@ class Engine : public IGraphicsEngine
     // `NoDropdown` inference.
     render::PassKindHint GetPassKindHint() const { return _passKindHint; }
     void SetPassKindHint(render::PassKindHint hint) { _passKindHint = hint; }
+    /// How far the object drawn next is drawn at all, metres (0: it has no such
+    /// end, the ground): it dissolves towards it.
+    void SetObjectRange(float range) { _objectRange = range; }
 
     // Width of the 3D lines drawn by DrawLine(beg, end): widthAtUnitDepth pixels
     // at 1 m from the camera, shrinking with distance, held between minPixels and
@@ -1108,6 +1124,8 @@ class Engine : public IGraphicsEngine
     /// into the copy DrawScopeBackground draws outside the circle. The frame
     /// itself is left as it is.
     virtual void CaptureNightBackgroundFromFrame(float /*scale*/) {}
+    /// Big blasts' soft whitish halos over the world drawn so far (BlastHalo.hpp).
+    virtual void DrawBlastHalos(const Poseidon::BlastHalo::Spot* /*spots*/, int /*n*/) {}
     /// The weapon round a scope's eyepiece: `PaintScopeBackground` puts the
     /// blurred copy back as the frame, for the weapon to be drawn over it;
     /// `CaptureScopeRifle` keeps that and clears the frame for the zoomed pass;
@@ -1156,6 +1174,9 @@ class Engine : public IGraphicsEngine
     virtual void KeepPip() {}
     virtual void ShowKeptPip(bool show) {}
     virtual void SetPipScreen(const Texture* screen) {}
+    /// The programs of the cockpit screens, the scopes and the thermal sights
+    /// made with the mission, not on the first look at one.
+    virtual void PrepareScreenPrograms() {}
     // (the inside of the vehicle the camera is in, lit evenly at night: added to
     // every face's own light while it is drawn; 0 0 0 off)
     virtual void SetInteriorGlow(float r, float g, float b) {}

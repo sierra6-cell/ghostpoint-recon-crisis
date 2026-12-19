@@ -135,6 +135,9 @@ set(POSEIDON_TEST_SOURCES
     # Graphics tests
     Graphics/test_alpha_classify.cpp
     Graphics/test_texture_bump.cpp
+    Graphics/test_blast_halo.cpp
+    Dev/test_stutter_log.cpp
+    World/test_early_load.cpp
     Graphics/test_shadowmap_math.cpp
     Graphics/test_paa_decode_fixtures.cpp
     Graphics/test_paa_decoder.cpp
@@ -416,6 +419,7 @@ list(APPEND POSEIDON_TEST_SOURCES
     # Rendering tests
     Graphics/Rendering/test_smokes.cpp
     Graphics/Rendering/test_heat_haze.cpp
+    Graphics/Rendering/test_cloth_mesh.cpp
     Graphics/Rendering/test_pactext.cpp
 
     # Weapons tests

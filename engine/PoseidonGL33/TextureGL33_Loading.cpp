@@ -9,6 +9,7 @@
 #include <glad/gl.h>
 
 #include <Poseidon/Graphics/Core/MipmapLayout.hpp>
+#include <Poseidon/Dev/Diag/StutterLog.hpp>
 
 extern int MipmapSizeGL33(PacFormat format, int w, int h);
 extern void InitGLPixelFormat(TextureDescGL33& desc, PacFormat format, bool enableDXT);
@@ -70,6 +71,7 @@ int TextureGL33::UploadToGPU(SurfaceInfoGL33& surface, int levelMin)
         RptF("No texture source for %s", Name());
         return -1;
     }
+    Dev::Stutter::Scope timed(Dev::Stutter::Work::TextureUpload, Name());
 
     unsigned int tex = surface.GetTexture();
     if (!tex)

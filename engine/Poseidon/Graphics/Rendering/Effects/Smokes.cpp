@@ -90,9 +90,54 @@ Color GroundDustColor(Vector3Par pos)
     return Color(mix(ground.R(), earth.R()), mix(ground.G(), earth.G()), mix(ground.B(), earth.B()));
 }
 
-// (set while a big blast drops its puffs: a vehicle blowing up, a heavy shell's
-// burst; its flash then turns into fire and smoke, KeepPuff)
-bool GBigBlast = false;
+// One burst of it: the explosion's sheet once through at `pos` (its foot), `size` m
+// across, over `seconds`.
+static bool BurstAt(Vector3Par pos, float size, float seconds)
+{
+    LODShapeWithShadow* sheet = GRParticleShape("cloudletExpl");
+    if (!sheet || !GLOB_WORLD)
+    {
+        return false;
+    }
+    static Ref<CloudletTTable> white;
+    if (!white)
+    {
+        white = new CloudletTTable();
+        white->Add(10000, HWhite);
+    }
+    Cloudlet* burst = new Cloudlet(sheet, 1.0f, 0.5f);
+    burst->SetStill();
+    burst->SetFades(0.03f, 0.35f * seconds);
+    burst->SetTimeToLive(0.65f * seconds);
+    burst->SetGrowUp(0.15f, size); // (the sheet's own blast swells, from its frame's foot)
+    burst->SetGrowFrom(0.8f);
+    burst->SetAlpha(1.0f);
+    burst->SetSpeed(VZero);
+    burst->SetClimbRate(0, 0, 0);
+    burst->SetColor(Color(1, 1, 1, 0));
+    burst->SetTemperature(1700, -900 / seconds, white); // (a thermal sight's: hot, cooling)
+    burst->SetPosition(pos + VUp * (0.43f * size));
+    GLOB_WORLD->AddCloudlet(burst);
+    return true;
+}
+
+bool AnchoredBlast(Vector3Par pos, float size)
+{
+    if (!BurstAt(pos, size, 1.9f + 0.3f * GRandGen.RandomValue()))
+    {
+        return false;
+    }
+    // (two smaller ones into it, for no two blasts to look the same)
+    float angle = GRandGen.RandomValue() * 2 * H_PI;
+    for (int i = 0; i < 2; i++, angle += 2.2f + GRandGen.RandomValue() * 1.8f)
+    {
+        const float small = size * (0.45f + 0.2f * GRandGen.RandomValue());
+        const Vector3 off(std::cos(angle) * 0.26f * size, 0.05f * size * GRandGen.RandomValue(), std::sin(angle) * 0.26f * size);
+        BurstAt(pos + off, small, 1.3f + 0.5f * GRandGen.RandomValue());
+    }
+    return true;
+}
+
 // (a shell's burst big enough: above a grenade's and an autocannon round's)
 bool BigBlast(float exSize)
 {
@@ -148,10 +193,8 @@ bool KeepPuff(Entity* object)
         puff->SetSideSpeed(0, 0, 0, 0);
     }
     puff->ScaleSize(thin->grow);
-    // an explosion: a moment's flash; a big one's turning into fire and smoke
-    // (a fireball sheet's puff followed where it is by the explosion sheet's,
-    // fading in as the flash goes), a small one's (a grenade, an autocannon's
-    // HE) only the flash, its own smoke lingering after
+    // an explosion: a moment's flash where it goes off (a big one's fire and smoke
+    // are AnchoredBlast's, a small one's its own smoke lingering after)
     if (thin == &fireball)
     {
         if (std::getenv("GPDBG_EXPL"))
@@ -160,28 +203,9 @@ bool KeepPuff(Entity* object)
         }
         puff->SetFades(0.02f, 0.3f);
         puff->SetTimeToLive(0.12f);
-        if (LODShapeWithShadow* sheet = GRParticleShape("cloudletExpl"); sheet && GBigBlast)
-        {
-            static Ref<CloudletTTable> white;
-            if (!white)
-            {
-                white = new CloudletTTable();
-                white->Add(10000, HWhite);
-            }
-            Cloudlet* after = new Cloudlet(sheet, 1.0f, 0.5f);
-            after->SetFades(0.18f, 1.2f);
-            after->SetGrowUp(0.3f, puff->Size() * 1.2f);
-            after->SetGrowFrom(0.6f);
-            after->SetAlpha(1.0f);
-            // (thrown up: the burst's fire and smoke climbing in a column,
-            // slowing as it goes)
-            after->SetSpeed(puff->ObjectSpeed() * 0.6f + VUp * (4.0f + 5.0f * GRandGen.RandomValue()));
-            after->SetClimbRate(-2.5f, 0.0f, 12.0f);
-            after->SetColor(Color(1, 1, 1, 0));
-            after->SetTemperature(0, 0, white);
-            after->SetPosition(puff->Position());
-            GLOB_WORLD->AddCloudlet(after);
-        }
+        puff->SetSpeed(VZero);
+        puff->SetClimbRate(0, 0, 0);
+        puff->SetSideSpeed(0, 0, 0, 0);
     }
     return true;
 }
@@ -532,8 +556,13 @@ void SmokeSourceVehicle::SimulateExplosion()
             _darkFire.SetFlipbookRate(EffectTuning::ExplosionFlip);
             _darkFire.SetTimes(EffectTuning::VehicleFireDuration, _darkFire.GetAnimPeriod());
             _fire.Start(fireTime);
-            _darkFire.Start(fireTime);
-            // the vehicle blowing up: its shockwave spreading out (Yev 12-19)
+            // (its fire and smoke: one blast standing where it went off)
+            if (!AnchoredBlast(Position() - VUp * 0.5f, 15 + 9 * fireSize))
+            {
+                _darkFire.Start(fireTime);
+            }
+            // the vehicle blowing up: its shockwave spreading out, its halo with it
+            // (HeatHaze: graphics' own, not BlastHalo; Yev 12-19)
             {
                 const Vector3 at = Position() + VUp * 1.0f;
                 const float p[3] = {at.X(), at.Y(), at.Z()};
@@ -614,10 +643,21 @@ void SmokeSourceVehicle::Simulate(float deltaT, SimulationImportance prec)
             const float tilt = GRandGen.RandomValue() * maxTilt;
             return Vector3(sinf(tilt) * cosf(azimuth), cosf(tilt), sinf(tilt) * sinf(azimuth));
         };
-        for (_cookOffNext -= deltaT; _cookOffNext <= 0; _cookOffNext += EffectTuning::CookOffInterval)
+        // (bursts of fire here and there on the hull, each staying where it is)
+        const bool sheet = GRParticleShape("cloudletExpl") != nullptr;
+        for (_cookOffNext -= deltaT; _cookOffNext <= 0;
+             _cookOffNext += sheet ? EffectTuning::CookOffBurstInterval : EffectTuning::CookOffInterval)
         {
             if (!visible)
             {
+                continue;
+            }
+            if (sheet)
+            {
+                const float angle = GRandGen.RandomValue() * 2 * H_PI, out = 1.8f * GRandGen.RandomValue();
+                BurstAt(Position() + Vector3(std::cos(angle) * out, 0.4f, std::sin(angle) * out),
+                        EffectTuning::CookOffBurstSize * (0.7f + 0.6f * GRandGen.RandomValue()),
+                        0.8f + 0.4f * GRandGen.RandomValue());
                 continue;
             }
             const float speed = EffectTuning::CookOffSpeedMin +
@@ -647,9 +687,7 @@ void SmokeSourceVehicle::Simulate(float deltaT, SimulationImportance prec)
     }
     if (_fire.Active() || _darkFire.Active())
     {
-        GBigBlast = true;
         _fire.Simulate(Position(), Speed(), 0.8, deltaT);
-        GBigBlast = false;
         _darkFire.Simulate(Position(), Speed(), 0.8, deltaT);
     }
     else if (_exploded)
@@ -1195,7 +1233,7 @@ void Cloudlet::Simulate(float deltaT, SimulationImportance prec)
     }
     Limit(_speed[1], _minYSpeed, _maxYSpeed);
     // (in a rotor's downwash: carried with the air it drives)
-    if (const Vector3 air = Downwash::Velocity(Position(), Glob.time.toFloat()); air.SquareSize() > 0.01f)
+    if (const Vector3 air = _still ? VZero : Downwash::Velocity(Position(), Glob.time.toFloat()); air.SquareSize() > 0.01f)
     {
         _speed += (air - _speed) * std::min(deltaT * 2.5f, 1.0f);
     }
@@ -2411,15 +2449,19 @@ void Explosion::Simulate(float deltaT, SimulationImportance prec)
                 const float at[3] = {pos.X(), pos.Y(), pos.Z()};
                 Poseidon::HeatHaze::AddBlast(at, std::clamp(coreSize * 1.6f, 1.0f, 18.0f), 1.0f,
                                              1.2f + 0.8f * floatMin(_exSize, 2.0f), Glob.time.toFloat());
-                // a heavy shell's: its shockwave spreading out (Yev 12-19)
-                if (_big)
-                {
-                    Poseidon::HeatHaze::AddShock(at, 18.0f + 14.0f * floatMin(_exSize, 1.5f), 0.85f, Glob.time.toFloat());
-                }
             }
-            GBigBlast = _big;
+            if (_big) // (a heavy shell's)
+            {
+                // its shockwave spreading out, its halo with it (HeatHaze: graphics'
+                // own, not BlastHalo; Yev 12-19)
+                const float at[3] = {pos.X(), pos.Y(), pos.Z()};
+                Poseidon::HeatHaze::AddShock(at, 18.0f + 14.0f * floatMin(_exSize, 1.5f), 0.85f, Glob.time.toFloat());
+                // (its fire and smoke standing on the ground where it burst, or up where it did)
+                const float ground = GLandscape->RoadSurfaceY(pos[0], pos[2]);
+                AnchoredBlast(pos[1] - ground < 2 * coreSize ? Vector3(pos[0], ground - 0.3f, pos[2]) : pos,
+                              9 + 9 * floatMin(_exSize, 1.5f));
+            }
             GLOB_WORLD->AddCloudlet(core);
-            GBigBlast = false;
             _fire.SetTimes(duration, animPeriod);
             _fire.SetFades(growUp, fadeIn, fadeOut);
             _fire.SetTemperatures(EffectTuning::FireInitT, EffectTuning::FireDeltaT);
@@ -2435,9 +2477,7 @@ void Explosion::Simulate(float deltaT, SimulationImportance prec)
     {
         if (_fire.Active())
         {
-            GBigBlast = _big;
             _fire.Simulate(Position(), Speed(), _exSize * 0.7, deltaT);
-            GBigBlast = false;
         }
         if (!_fire.Active() && _minLightTime <= 0)
         {

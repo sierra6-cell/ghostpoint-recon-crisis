@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <Poseidon/Core/Application.hpp>
 
 #include <Poseidon/Core/Config/EngineConfig.hpp>
@@ -1790,7 +1791,10 @@ void SetVisibility(float distance)
     // the master distance via setViewDistance — e.g. the demo ambush intro's
     // `setViewDistance 2000` renders objects out to ~1333 m so the distant scene
     // is visible through the binoculars.
-    const ViewDistances vd = ViewDistanceResolver::Derive(distance);
+    ViewDistanceLimits limits;
+    limits.objectRatio = GetObjectDistance(); // (the player's: 2/3 unless changed)
+    limits.objectCap = std::max(limits.objectCap, limits.maxView * (limits.objectRatio > 2.0f / 3 ? limits.objectRatio : 0.0f));
+    const ViewDistances vd = ViewDistanceResolver::Derive(distance, limits);
     LOG_DEBUG(Script, "Visibility set: view={} objects={} shadows={}", vd.view, vd.objects, vd.shadows);
     ENGINE_CONFIG.tacticalZ = vd.view;
     ENGINE_CONFIG.horizontZ = vd.view;

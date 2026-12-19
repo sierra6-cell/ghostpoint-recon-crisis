@@ -329,6 +329,22 @@ static int CompareTextureFileOrderGL33(const LLink<TextureGL33>* tl1, const LLin
     return o1 - o2;
 }
 
+bool TextBankGL33::LoadAhead(Texture* absTexture)
+{
+    // (what is in view needs room too: half of it at most)
+    if (_totalAllocated > _limitAllocatedTextures / 2)
+        return false;
+    TextureGL33* texture = static_cast<TextureGL33*>(absTexture);
+    if (!texture || !texture->_src)
+        return true;
+    texture->LoadHeadersNV();
+    const int boost = _loadBoostFrames;
+    _loadBoostFrames = std::max(boost, 1); // (none put off to later frames)
+    UseMipmap(texture, texture->_largestUsed, texture->_largestUsed);
+    _loadBoostFrames = boost;
+    return true;
+}
+
 void TextBankGL33::Preload()
 {
     Compact();

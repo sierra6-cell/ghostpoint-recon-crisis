@@ -13,6 +13,10 @@ TEST_CASE("clothes hang still in calm air and move more the harder it blows", "[
     CHECK(Strength(5) > 0.2f);
     CHECK(Strength(10) > Strength(5));
     CHECK(Strength(40) == Approx(1));
+    CHECK(Wash(10) == Approx(1)); // (a rotor's, harder and quicker)
+    CHECK(Wash(25) > 2);
+    CHECK(Quick(5) == 0);
+    CHECK(Quick(20) == Approx(1));
     CHECK(Seen(5) == Approx(1));
     CHECK(Seen(60) == 0);
 }
@@ -27,6 +31,7 @@ TEST_CASE("a ripple stays within its size, smooth in time and along the cloth", 
             const float r = Ripple(along, t, 1);
             REQUIRE(std::fabs(r) <= 1.0001f);
             REQUIRE(std::fabs(Ripple(along, t + 0.01, 1) - r) < 0.3f);
+            REQUIRE(std::fabs(Ripple(along, t, 1, 0.7f)) <= 1.0001f);
             REQUIRE(std::fabs(Ripple(along + 0.1f, t, 1) - r) < 0.15f);
             REQUIRE(std::fabs(Limb(Vector3(0, 0, 1), air, 1, r)) <= Most * 1.0001f);
             REQUIRE(std::fabs(Limb(Vector3(0, 0, -1), air, 1, r)) <= Most * 0.31f);

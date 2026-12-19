@@ -24,6 +24,18 @@ inline float Strength(float speed)
     return std::pow(std::clamp((speed - Calm) / (Gale - Calm), 0.0f, 1.0f), 0.8f);
 }
 
+// More yet in a rotor's wash, harder than any wind here: x what it does in a gale,
+constexpr float WashFull = 22.0f, WashMost = 2.2f;
+inline float Wash(float speed)
+{
+    return 1 + (WashMost - 1) * std::clamp((speed - Gale) / (WashFull - Gale), 0.0f, 1.0f);
+}
+// and quicker the stronger the air: how much of it is the short quick flapping.
+inline float Quick(float speed)
+{
+    return std::clamp((speed - 7.0f) / 9.0f, 0.0f, 1.0f);
+}
+
 // How much of it shows `away` metres off (through a scope, as near as it looks).
 inline float Seen(float away)
 {
@@ -31,11 +43,12 @@ inline float Seen(float away)
 }
 
 // A travelling ripple, -1 to 1: `along` the cloth (radians of its longer wave), at `time`.
-inline float Ripple(float along, double time, float phase)
+inline float Ripple(float along, double time, float phase, float quick = 0)
 {
     const auto wave = [&](double perSecond, float k)
     { return static_cast<float>(std::sin(std::fmod(time * perSecond, 1.0) * 6.283185307 - along * k + phase * k)); };
-    return 0.62f * wave(3.1, 1.0f) + 0.38f * wave(5.3, 1.7f);
+    const float slow = 0.62f * wave(3.1, 1.0f) + 0.38f * wave(5.3, 1.7f);
+    return quick > 0 ? slow + (0.6f * wave(7.3, 1.2f) + 0.4f * wave(11.7, 1.9f) - slow) * quick : slow;
 }
 
 constexpr float WaveLength = 0.30f; // metres, the longer one's on a limb

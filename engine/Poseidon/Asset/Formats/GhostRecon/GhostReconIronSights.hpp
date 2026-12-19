@@ -42,6 +42,9 @@ enum class SightKind
     Kashtan,  // 1P78 Kashtan 2.8x (AK-74): chevron, bullet-drop marks for 400-700 m, range finder
     PN58,     // 1PN58 night sight 2.7x (AK-74): chevron and range finder in the green image
     SizeChart, // a telescope's field with a soldier to scale at 100 to 1000 m, 10 cm and 1 m at 100 m (IronSightOptions::moaScale: a ruler in minutes of angle)
+    PSO1,      // PSO-1 4x (SVD): chevron, 1 mil marks to 10 either side, chevrons for beyond 1000 m, range finder for 1.7 m
+    MilDot,    // US 10x sniper scopes (Leupold Mark 4 M3A): crosshair with a dot every mil
+    ART2,      // the M21's ART II at 9x: crosshair with stadia 30 inches apart up and down, 60 across, at 900 m
     Blank,    // a telescope's field with no reticle (for drawing one over)
 };
 
@@ -59,6 +62,9 @@ struct IronSightOptions : SightPictureOptions
     // Unguided launchers: the round's flight, for the range marks (LAW, RPG-75,
     // Carl Gustav, RPG-29 scope); the ACOG's bullet-drop lines; in increasing range.
     std::vector<RangeMark> marks;
+    // The marks as they were before they came from the game's own flight of the
+    // rounds (to know an edited picture that still has them).
+    bool oldMarks = false;
     // Where rounds strike, drawn over the picture: a dot at each range's drop
     // (`drop` mrad below the aim, `lead` mrad right) and its range in metres.
     std::vector<RangeMark> impacts;

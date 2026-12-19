@@ -152,6 +152,9 @@ class AbstractTextBank
     // loading screen instead of visibly sharpening over the first second.
     // Default no-op for headless banks.
     virtual void BoostLoadBudget(int /*frames*/) {}
+    // A texture to be needed soon sent to the card with all its detail; false:
+    // no room for more
+    virtual bool LoadAhead(Texture* /*texture*/) { return true; }
     virtual void FlushTextures() = 0;
     //! Hot-reload — drop every cached texture's GPU + decoded source so
     //! the next bind re-reads from disk.  Powers the viewer's F5 hot-

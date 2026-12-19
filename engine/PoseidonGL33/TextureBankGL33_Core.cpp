@@ -9,6 +9,7 @@
 #include <Poseidon/Core/Global.hpp>
 
 #include <glad/gl.h>
+#include <Poseidon/Dev/Diag/StutterLog.hpp>
 
 extern int MipmapSizeGL33(PacFormat format, int w, int h);
 
@@ -199,6 +200,7 @@ Ref<Texture> TextBankGL33::Load(RStringB name)
     // Scoped per-call so the recursive load chain a model triggers shows up
     // as a stack of PERF lines, one per texture.  See
     const auto _perfTexLoadStart = ::Poseidon::Dev::Perf::Now();
+    Dev::Stutter::Scope timed(Dev::Stutter::Work::TextureOpen, name);
 
     int iFree = _texture.Size();
 

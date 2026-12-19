@@ -1,4 +1,5 @@
 #include <SDL3/SDL_scancode.h>
+#include <Poseidon/Dev/Diag/StutterLog.hpp>
 
 #include <Poseidon/Core/Application.hpp>
 #include <Poseidon/Core/Config/EngineConfig.hpp>
@@ -1393,6 +1394,7 @@ void World::TerminateScript(Script* script)
 
 void World::SimulateScripts()
 {
+    Dev::Stutter::Scope timed(Dev::Stutter::Work::Scripts);
     for (int i = 0; i < _scripts.Size();)
     {
         if (_scripts[i]->OnSimulate())

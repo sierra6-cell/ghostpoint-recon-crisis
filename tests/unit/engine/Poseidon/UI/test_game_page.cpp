@@ -73,11 +73,11 @@ void LoadMainMenuStringtable()
 }
 } // namespace
 
-TEST_CASE("GamePage: provider exposes 7 rows + close", "[UI][GamePage]")
+TEST_CASE("GamePage: provider exposes 9 rows + close", "[UI][GamePage]")
 {
     TestableGamePage page;
     auto& p = page.Provider();
-    CHECK(p.RowCount() == 8);
+    CHECK(p.RowCount() == 10);
 }
 
 TEST_CASE("GamePage: row labels include view-distance controls", "[UI][GamePage]")
@@ -139,4 +139,25 @@ TEST_CASE("GamePage: view-distance helpers clamp and round to the supported rang
     CHECK(GamePage::SliderToViewDistance(100) == GameSettingsConfig::kMaxViewDistance);
     CHECK(GamePage::SliderToViewDistance(120) == GameSettingsConfig::kMaxViewDistance);
     CHECK(std::fmod(GamePage::SliderToViewDistance(37), 100.0f) == Catch::Approx(0.0f));
+}
+
+TEST_CASE("GamePage: object distance and field of view are shares with percent text", "[UI][GamePage]")
+{
+    GamePageStateSnapshot snap;
+    const float objects = GetObjectDistance(), view = GetFieldOfView();
+    SetObjectDistance(GameSettingsConfig::kDefaultObjectDistance);
+    SetFieldOfView(1.0f);
+
+    TestableGamePage page;
+    auto& p = page.Provider();
+    CHECK(p.RowKind(7) == OptionsScrollList::KindSlider);
+    CHECK(std::string(p.SliderValueText(7)) == "67%");
+    CHECK(std::string(p.SliderValueText(8)) == "100%");
+    p.SetRowValue(8, 100);
+    CHECK(GetFieldOfView() == Catch::Approx(GameSettingsConfig::kMaxFieldOfView));
+    p.SetRowValue(8, 0);
+    CHECK(GetFieldOfView() == Catch::Approx(GameSettingsConfig::kMinFieldOfView));
+
+    SetObjectDistance(objects);
+    SetFieldOfView(view);
 }

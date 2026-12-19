@@ -128,6 +128,7 @@ layout(std140) uniform VSConstants {
     vec4 blastThrow;        // c76: how far each throws a top just now (m; its spring-back signed)
     vec4 hotA[3];           // c77-c79: hot spots (FLIR): a (camera-relative), radius
     vec4 hotB[3];           // c80-c82: b (camera-relative), warmth (0: none)
+    vec4 cloth;             // c83: tents, nets, covers (campaign's ClothMesh): {how hard the air works it, how quick, time, phase}
 };
 
 // Per-instance world matrices (perf effort 08). Plain glDrawElements has
@@ -170,6 +171,8 @@ layout(location = 1) in vec3 normal;
 layout(location = 2) in vec2 uv;
 layout(location = 3) in vec4 snowRest; // (men and vehicles: the snow's data from the model as made)
 layout(location = 4) in vec4 snowBody; // (a man's knees, elbows, hips: ComputeSnowBody)
+// (cloth: the way each point may go and how far, metres; unbound: 0: ClothMesh)
+layout(location = 5) in vec4 aCloth;
 
 out vec4 vSnowRest;
 out vec4 vSnowBody;
@@ -185,10 +188,27 @@ out vec3 vToSun;
 out vec3 vLocalTint; // what local lights tint (the material; 0 = not lit by them)
 
 void main() {
-    vec4 worldPos    = worldArr[gl_InstanceID] * vec4(pos, 1.0);
+    vec3 madePos = pos, madeNormal = normal;
+    float mayGo = cloth.x > 0.0 ? length(aCloth.xyz) : 0.0;
+    if (mayGo > 0.0) {
+        // ripples running aft over it, broad and slow in a breeze, short and
+        // quick in a gale or a rotor's wash; mostly blown out, now and then in
+        const vec3 k1 = vec3(2.1, 0.5, 4.2), k2 = vec3(-3.4, 0.7, 5.6), k3 = vec3(3.0, 0.8, 6.0), k4 = vec3(-5.2, 1.0, 4.0);
+        float t = 6.2831853 * cloth.z;
+        float a1 = dot(pos, k1) + cloth.w + t * 1.1, a2 = dot(pos, k2) + cloth.w * 1.7 + t * 1.7;
+        float a3 = dot(pos, k3) + cloth.w + t * 4.3, a4 = dot(pos, k4) + cloth.w * 1.7 + t * 6.1;
+        float wave = mix(0.6 * sin(a1) + 0.4 * sin(a2), 0.6 * sin(a3) + 0.4 * sin(a4), cloth.y);
+        vec3 slope = mix(0.6 * cos(a1) * k1 + 0.4 * cos(a2) * k2, 0.6 * cos(a3) * k3 + 0.4 * cos(a4) * k4, cloth.y);
+        madePos += aCloth.xyz * cloth.x * (0.35 + 0.65 * wave);
+        // (the light on it, on either of its sides)
+        slope *= 0.65 * cloth.x * mayGo * (dot(normal, aCloth.xyz) < 0.0 ? -1.0 : 1.0);
+        slope -= normal * dot(slope, normal);
+        madeNormal = normalize(normal - slope);
+    }
+    vec4 worldPos    = worldArr[gl_InstanceID] * vec4(madePos, 1.0);
     // (a model with no normal on some faces, zero (the ZSU's muzzle flash): up,
     // not normalize(0)'s NaN, which drew them black)
-    vec3 worldNormal = mat3(worldArr[gl_InstanceID]) * normal;
+    vec3 worldNormal = mat3(worldArr[gl_InstanceID]) * madeNormal;
     worldNormal = dot(worldNormal, worldNormal) > 1e-12 ? normalize(worldNormal) : vec3(0.0, 1.0, 0.0);
     // the near sea's grid (round the camera, flat in pos.xz): at sea level,
     // raised and lowered by the simulated waves, calmer in the shallows and
@@ -1687,6 +1707,7 @@ layout(std140) uniform PSConstants {
     vec4 screenRectB;  // c29: its second screen's
     vec4 screenLit;    // c30: {on, brightness}: those parts lit from within, as by day
     vec4 bumpCtl;      // c31: {relief strength (0 = flat), height map bound, metal, relief fade-out distance (m)}
+    vec4 objFade;      // c32: objects near as far as they are drawn: {gone from here, to here (0: none)}
 };
 
 uniform sampler2D tex0;
@@ -1892,6 +1913,12 @@ void main() {
         nrm = GpMicroRelief(nrm, vWorldRel, max(length(bumpSx), length(bumpSy)), GpCls());
     // the season: the leaves' colour or their fall, the grass browning; snow
     // lying on what faces up (smoothing the relief under it)
+    if (objFade.y > 0.0) {
+        // (dissolved pixel by pixel towards the end of their range, not gone at once; campaign)
+        float gone = clamp((length(vWorldRel) - objFade.x) / (objFade.y - objFade.x), 0.0, 1.0);
+        float grain = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+        if (grain < gone) discard;
+    }
     vec4 t0s = texture(tex0, vUV0);
     float snowCov = 0.0;
     if (skySeason2.w > 0.5 && dot(vWorldRel, vWorldRel) > 0.0 && dot(vNormal, vNormal) > 0.0) {
@@ -2087,6 +2114,7 @@ layout(std140) uniform PSConstants {
     vec4 screenRectB;  // c29: its second screen's
     vec4 screenLit;    // c30: {on, brightness}: those parts lit from within, as by day
     vec4 bumpCtl;      // c31: {relief strength (0 = flat), height map bound, metal, relief fade-out distance (m)}
+    vec4 objFade;      // c32: objects near as far as they are drawn: {gone from here, to here (0: none)}
 };
 
 uniform sampler2D tex0;
@@ -2320,6 +2348,12 @@ void main() {
     if (thermal.y < 0.5 && (dot(vSunCol, vSunCol) > 0.0 || skyRain.x > 0.02 || ll.lightCount.x > 0.5))
         nrm = GpMicroRelief(nrm, vWorldRel, max(length(bumpSx), length(bumpSy)), GpCls());
     // the season (as PSNormal): the ground's grass browning, snow lying
+    if (objFade.y > 0.0) {
+        // (dissolved pixel by pixel towards the end of their range, not gone at once; campaign)
+        float gone = clamp((length(vWorldRel) - objFade.x) / (objFade.y - objFade.x), 0.0, 1.0);
+        float grain = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+        if (grain < gone) discard;
+    }
     vec4 t0 = texture(tex0, vUV0);
     float snowCov = 0.0;
     if (skySeason2.w > 0.5 && !underSea && dot(vWorldRel, vWorldRel) > 0.0 && dot(vNormal, vNormal) > 0.0 && bumpCtl.z < 4.5) {
@@ -2890,8 +2924,8 @@ static GLuint LinkGLProgram(GLuint vs, GLuint fs, const char* name)
     return program;
 }
 
-static float s_vsShadow[332] = {}; // 83 vec4 slots — through SlotLightVP (c66-c69), the sway's (c70-c76), the hot spots' (c77-c82)
-static float s_psShadow[128] = {}; // 32 vec4 slots — c8-c23 cascadeVP[4], c24 splits, c25 ctl, c26 camFwd, c27 thermal, c28-c30 the cockpit screens, c31 relief/metal (bumpCtl)
+static float s_vsShadow[336] = {}; // 84 vec4 slots — through SlotLightVP (c66-c69), the sway's (c70-c76), the hot spots' (c77-c82), the cloth's (c83)
+static float s_psShadow[132] = {}; // 33 vec4 slots — c8-c23 cascadeVP[4], c24 splits, c25 ctl, c26 camFwd, c27 thermal, c28-c30 the cockpit screens, c31 relief/metal (bumpCtl), c32 the far objects' fade
 
 // The draw about to go out is glass (its texture's MetalForTexture class 3, in
 // bumpCtl.z): its pixels get stencil 0x40 in the cockpit pass, where the
@@ -3590,6 +3624,21 @@ void EngineGL33::UploadWorldInstances(const float* matrices, int count)
 }
 
 // The hot spots (c77..c82), only when they changed.
+// What air moves the cloth of what is drawn (c83; the campaign's c23).
+void EngineGL33::UploadVSCloth(const float cloth[4])
+{
+    if (memcmp(s_vsShadow + 83 * 4, cloth, 16) == 0)
+    {
+        return;
+    }
+    memcpy(s_vsShadow + 83 * 4, cloth, 16);
+    if (s_vsUBO)
+    {
+        glBindBuffer(GL_UNIFORM_BUFFER, s_vsUBO);
+        glBufferSubData(GL_UNIFORM_BUFFER, 83 * 16, 16, cloth);
+    }
+}
+
 void EngineGL33::UploadVSHot(const float hot[24])
 {
     if (memcmp(s_vsShadow + 77 * 4, hot, 24 * 4) == 0)

@@ -114,6 +114,7 @@ void EngineGL33::PrepareMeshTLImpl(const FrameState& frame, const Matrix4& model
             scene[24 + i] = d.throwTop * (0.8f + 0.12f * std::sin(t * 11.0f) + 0.08f * std::sin(t * 23.0f + 1.3f));
         }
         UploadVSSway(_drawSway, scene);
+        UploadVSCloth(_drawCloth);
     }
     // its hot spots (FLIR): camera-relative, a's then b's
     {
@@ -152,6 +153,13 @@ void EngineGL33::PrepareMeshTLImpl(const FrameState& frame, const Matrix4& model
     {
         memcpy(_psConstants.constColor, constColor, sizeof(constColor));
         UploadPSConstant(PSConstants::SlotConstColor, _psConstants.constColor);
+    }
+    // (an object near the end of its range: dissolving)
+    const float objFade[4] = {0.88f * _objectRange, _objectRange, 0.0f, 0.0f};
+    if (memcmp(objFade, _psConstants.objFade, sizeof(objFade)) != 0)
+    {
+        memcpy(_psConstants.objFade, objFade, sizeof(objFade));
+        UploadPSConstant(PSConstants::SlotObjFade, _psConstants.objFade);
     }
     // the season: its kind of tree, its own number, the snow it takes
     UploadSeasonObject(_drawSeason);

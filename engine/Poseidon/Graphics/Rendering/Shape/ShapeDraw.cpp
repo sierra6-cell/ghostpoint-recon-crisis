@@ -1,4 +1,6 @@
 
+#include <Poseidon/Graphics/Rendering/Shape/ClothMesh.hpp>
+#include <Poseidon/Graphics/Rendering/Effects/Downwash.hpp>
 #include <Poseidon/Core/Application.hpp>
 #include <Poseidon/Core/Config/EngineConfig.hpp>
 #include <Poseidon/Dev/Diag/ScopedTimer.hpp>
@@ -47,6 +49,7 @@
 #include <unordered_map>
 #include <cctype>
 #include <cstdlib>
+#include <Poseidon/Dev/Diag/StutterLog.hpp>
 namespace
 {
 // Snow settling on a man or vehicle standing still (20 s and more) while it
@@ -468,6 +471,21 @@ void Shape::Draw(class IAnimator* matSource, const LightList& lights, ClipFlags 
                     engine->SetDrawSeason2(dirt[0], dirt[1], dirt[2], dirt[3]);
                 }
             }
+            // tents, nets and truck covers stir in the wind, its own speed's and a rotor's wash
+            if (_buffer->HasCloth())
+            {
+                const Object* obj = dynamic_cast<const Object*>(matSource);
+                Vector3 air(engine->_swayScene[0], 0, engine->_swayScene[1]);
+                float phase = 0;
+                if (obj)
+                {
+                    air += Downwash::Velocity(obj->Position() + VUp * 1.5f, Glob.time.toFloat()) - obj->ObjectSpeed();
+                    phase = static_cast<float>((reinterpret_cast<uintptr_t>(obj) >> 6) % 64) * 0.1f;
+                }
+                const float speed = air.Size();
+                engine->SetDrawCloth(ClothMesh::Strength(speed), ClothMesh::Quick(speed),
+                                     std::fmod(engine->_swayScene[2], 60.0f), phase);
+            }
             {
                 float hot[24] = {};
                 if (engine->ThermalScene())
@@ -481,6 +499,7 @@ void Shape::Draw(class IAnimator* matSource, const LightList& lights, ClipFlags 
             engine->SetDrawSway(0, 0, 0, 0);
             engine->SetDrawSeason(0, 0, 1);
             engine->SetDrawSeason2(0, 0, 0, 0);
+            engine->SetDrawCloth(0, 0, 0, 0);
             {
                 const float none[24] = {};
                 engine->SetDrawHotspots(none);
@@ -638,6 +657,7 @@ LODShapeWithShadow* ShapeBank::New(const char* name, bool reversed, bool shadow)
     // upcoming Insert allocates a fresh slot instead of being short-circuited
     // by the "key already present" idempotency path in AssetCache::Insert.
     _cache.Remove(cacheKey);
+    Dev::Stutter::Scope timed(Dev::Stutter::Work::Model, lowName);
     // Phase A measurement: cache-miss model load is one of the
     // top-three first-touch hitch sources (the other two are music
     // decode in WaveOAL and per-mip texture upload in
@@ -696,6 +716,7 @@ void Shape::ConvertToVBuffer(VBType type)
     DoAssert(!_buffer);
     if (!_buffer)
     {
+        Dev::Stutter::Scope timed(Dev::Stutter::Work::ModelBuffer);
         _buffer = GEngine->CreateVertexBuffer(*this, type);
     }
 }

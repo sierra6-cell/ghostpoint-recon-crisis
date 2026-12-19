@@ -725,6 +725,8 @@ void AppConfig::ParseCommandLine(int argc, char** argv)
                    serverRole ? CliHelpVisibility::Basic : CliHelpVisibility::Full);
         loggingGroup->add_option("--log-file", _logFile, "Write log output to a file in addition to console");
         loggingGroup->add_flag("--no-log-file", _noLogFile, "Disable the automatic per-run log file");
+        loggingGroup->add_flag("--stutter-log", _stutterLog,
+                               "Write the slow frames and what they spent their time on to logs/stutter_*.txt");
         showOption(loggingGroup->add_option("--perf-trace", _perfTracePath,
                                             "Write newline-delimited JSON of every ScopedTimer event to this path. "
                                             "Reads in DuckDB via read_json_auto for tabular analysis; convert to "

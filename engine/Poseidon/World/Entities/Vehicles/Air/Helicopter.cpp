@@ -2020,7 +2020,7 @@ void Helicopter::SimulateFcr(float deltaT)
 void Helicopter::SimulateDownwash(float deltaT)
 {
     // (its rotor turning, lifting: the air it drives down through its disc,
-    // some 18 m/s at full lift)
+    // some 22 m/s at full lift, a good part of it as soon as it turns fast enough for dust)
     if (_isDead || _rotorSpeed < 0.3f || !GetShape() || !GLandscape)
     {
         return;
@@ -2032,7 +2032,7 @@ void Helicopter::SimulateDownwash(float deltaT)
     const Vector3 hub = PositionModelToWorld(Vector3(0, hi.Y() * 0.85f, 0));
     const float groundY = GLandscape->SurfaceYAboveWater(hub.X(), hub.Z());
     const float height = hub.Y() - groundY;
-    Downwash::Note(this, hub, radius, 18.0f * lift, groundY, now);
+    Downwash::Note(this, hub, radius, 22.0f * std::pow(lift, 0.6f), groundY, now);
 
     // the trees and bushes under it bent out, a low one's the most (the one
     // nearest the camera, of those blowing this frame)
