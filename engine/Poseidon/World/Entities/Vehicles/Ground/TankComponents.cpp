@@ -859,6 +859,74 @@ void Tank::SimulateComponents(float deltaT)
             break;
         }
     }
+    // (before the wreck's early return below: it never got here once dead, so
+    // these never burned, 12-19)
+    // a wreck burning on, the flames standing where they burn: its turret
+    // gone, a big fire in the turret ring; still on, flames out of its hatches
+    if (IsDammageDestroyed() && _wreckFireLeft < 0)
+    {
+        _wreckFireLeft = GRandGen.Gauss(60.0f, 120.0f, 180.0f);
+    }
+    if (_wreckFireLeft > 0 && (_cookOffLeft < 0 || _cookOffAge > _cookOffStart[2] + 2))
+    {
+        _wreckFireLeft -= deltaT;
+        const float strength = floatMin(1.0f, _wreckFireLeft / 40.0f); // (dying down over its last 40 s)
+        const TankType* type = Type();
+        for (_wreckFireNext -= deltaT; _wreckFireNext <= 0; _wreckFireNext += 0.18f + 0.3f * (1 - strength))
+        {
+            if (TurretGone())
+            {
+                Vector3 ring = type->_mainTurret._yAxis;
+                for (const auto& c : type->_components)
+                {
+                    if (c.kind == Kind::TurretRing)
+                    {
+                        ring = Vector3((c.min.X() + c.max.X()) * 0.5f, c.max.Y(), (c.min.Z() + c.max.Z()) * 0.5f);
+                    }
+                }
+                SteadyFlame(PositionModelToWorld(ring) + Jitter(0.15f), Speed(), 2.4f * (0.4f + 0.6f * strength), TankOrCar::FlameLife(deltaT));
+            }
+            else
+            {
+                const Matrix4 turret = TurretTransform();
+                for (const char* point : {"osa_poklop_commander", "osa_poklop_gunner"})
+                {
+                    if (Shape* mem = _shape->MemoryLevel(); mem && mem->PointIndex(point) >= 0)
+                    {
+                        SteadyFlame(PositionModelToWorld(turret.FastTransform(_shape->MemoryPoint(point))) + Jitter(0.04f),
+                                    Speed(), 1.0f * (0.4f + 0.6f * strength), TankOrCar::FlameLife(deltaT));
+                    }
+                }
+            }
+            // (and where its engine, fuel and ammunition were: up to three fires
+            // of their own on the hull, each going out at its own time, Yev 12-19)
+            int fires = 0;
+            for (size_t k = 0; k < type->_components.size() && fires < 3; k++)
+            {
+                const auto& c = type->_components[k];
+                const bool burns = c.kind == Kind::Engine || c.kind == Kind::FuelInternal || c.kind == Kind::FuelExternal ||
+                                   c.kind == Kind::AmmoInternal || c.kind == Kind::Carousel;
+                if (!burns || (c.turret && TurretGone()))
+                {
+                    continue;
+                }
+                const float own = strength * floatMin(1.0f, (_wreckFireLeft - 25.0f * fires) / 40.0f);
+                fires++;
+                if (own <= 0.05f)
+                {
+                    continue;
+                }
+                const float top = c.deck > 0 ? c.deck : c.max.Y();
+                Vector3 spot((c.min.X() + c.max.X()) * 0.5f, top, (c.min.Z() + c.max.Z()) * 0.5f);
+                if (c.turret)
+                {
+                    spot = TurretTransform().FastTransform(spot);
+                }
+                SteadyFlame(PositionModelToWorld(spot) + Jitter(0.05f), Speed(), 1.2f * (0.4f + 0.6f * own),
+                            TankOrCar::FlameLife(deltaT));
+            }
+        }
+    }
     if (_isDead)
     {
         _cookOffLeft = -1;
@@ -986,72 +1054,6 @@ void Tank::SimulateComponents(float deltaT)
             if (now >= 1 && _cookOffLeft < 0)
             {
                 StartCookOff(0.5f, true); // (the fire reaching the ammunition)
-            }
-        }
-    }
-    // a wreck burning on, the flames standing where they burn: its turret
-    // gone, a big fire in the turret ring; still on, flames out of its hatches
-    if (IsDammageDestroyed() && _wreckFireLeft < 0)
-    {
-        _wreckFireLeft = GRandGen.Gauss(60.0f, 120.0f, 180.0f);
-    }
-    if (_wreckFireLeft > 0 && (_cookOffLeft < 0 || _cookOffAge > _cookOffStart[2] + 2))
-    {
-        _wreckFireLeft -= deltaT;
-        const float strength = floatMin(1.0f, _wreckFireLeft / 40.0f); // (dying down over its last 40 s)
-        const TankType* type = Type();
-        for (_wreckFireNext -= deltaT; _wreckFireNext <= 0; _wreckFireNext += 0.18f + 0.3f * (1 - strength))
-        {
-            if (TurretGone())
-            {
-                Vector3 ring = type->_mainTurret._yAxis;
-                for (const auto& c : type->_components)
-                {
-                    if (c.kind == Kind::TurretRing)
-                    {
-                        ring = Vector3((c.min.X() + c.max.X()) * 0.5f, c.max.Y(), (c.min.Z() + c.max.Z()) * 0.5f);
-                    }
-                }
-                SteadyFlame(PositionModelToWorld(ring) + Jitter(0.15f), Speed(), 2.4f * (0.4f + 0.6f * strength), TankOrCar::FlameLife(deltaT));
-            }
-            else
-            {
-                const Matrix4 turret = TurretTransform();
-                for (const char* point : {"osa_poklop_commander", "osa_poklop_gunner"})
-                {
-                    if (Shape* mem = _shape->MemoryLevel(); mem && mem->PointIndex(point) >= 0)
-                    {
-                        SteadyFlame(PositionModelToWorld(turret.FastTransform(_shape->MemoryPoint(point))) + Jitter(0.04f),
-                                    Speed(), 1.0f * (0.4f + 0.6f * strength), TankOrCar::FlameLife(deltaT));
-                    }
-                }
-            }
-            // (and where its engine, fuel and ammunition were: up to three fires
-            // of their own on the hull, each going out at its own time, Yev 12-19)
-            int fires = 0;
-            for (size_t k = 0; k < type->_components.size() && fires < 3; k++)
-            {
-                const auto& c = type->_components[k];
-                const bool burns = c.kind == Kind::Engine || c.kind == Kind::FuelInternal || c.kind == Kind::FuelExternal ||
-                                   c.kind == Kind::AmmoInternal || c.kind == Kind::Carousel;
-                if (!burns || (c.turret && TurretGone()))
-                {
-                    continue;
-                }
-                const float own = strength * floatMin(1.0f, (_wreckFireLeft - 25.0f * fires) / 40.0f);
-                fires++;
-                if (own <= 0.05f)
-                {
-                    continue;
-                }
-                const float top = c.deck > 0 ? c.deck : c.max.Y();
-                Vector3 spot((c.min.X() + c.max.X()) * 0.5f, top, (c.min.Z() + c.max.Z()) * 0.5f);
-                if (c.turret)
-                {
-                    spot = TurretTransform().FastTransform(spot);
-                }
-                SteadyFlame(PositionModelToWorld(spot) + Jitter(0.05f), Speed(), 1.2f * (0.4f + 0.6f * own),
-                            TankOrCar::FlameLife(deltaT));
             }
         }
     }

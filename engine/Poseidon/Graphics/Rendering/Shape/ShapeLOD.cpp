@@ -2122,11 +2122,13 @@ float WindingAgreement(const Shape* shape)
     return counted < 8 ? -1.0f : static_cast<float>(along) / counted;
 }
 
-// The first-person view LODs of a model turned round by name: each is turned
-// too when its faces agree with the outside LOD's (the same reversed export:
-// the TOW's, NSV's, M198's and D-30's gunner views, lit from behind and
-// all sky sheen, Yev 12-19), and left alone when they don't (the HMMWV TOW's
-// gunner view, already right)
+// The first-person view LODs of a model turned round by name: in each, the
+// faces whose normals run against their winding the same way as the outside
+// LOD's (the same reversed export: the TOW's, NSV's, M198's and D-30's gunner
+// views, lit from behind and all sky sheen, Yev 12-19) are turned, the rest
+// left (the HMMWV TOW's gunner view, already right; the BRDM-2's and M1's
+// stock interiors beside Yev's own reversed parts). Decided per vertex, by
+// the faces using it.
 int TurnMatchingViewLODsRound(LODShape* lShape)
 {
     float outside = -1.0f;
@@ -2137,24 +2139,52 @@ int TurnMatchingViewLODsRound(LODShape* lShape)
     }
     if (outside < 0)
         return 0;
+    const bool reversedAlong = outside >= 0.5f; // (the reversed kind: normals along the winding)
     int turned = 0;
     for (int l = 0; l < lShape->NLevels(); l++)
     {
         if (!IsFirstPersonViewLOD(lShape->Resolution(l)))
             continue;
         Shape* shape = lShape->Level(l);
-        const float view = WindingAgreement(shape);
-        if (view < 0 || (view < 0.5f) != (outside < 0.5f))
+        if (!shape || shape->NPos() == 0)
+            continue;
+        std::vector<int> vote(shape->NPos(), 0);
+        bool any = false;
+        for (Offset o = shape->BeginFaces(); o < shape->EndFaces(); shape->NextFace(o))
+        {
+            const Poly& face = shape->Face(o);
+            if (face.N() < 3)
+                continue;
+            const int a = face.GetVertex(0), b = face.GetVertex(1), c = face.GetVertex(2);
+            if (a < 0 || b < 0 || c < 0 || a >= shape->NPos() || b >= shape->NPos() || c >= shape->NPos())
+                continue;
+            const Vector3 n = (shape->Pos(b) - shape->Pos(a)).CrossProduct(shape->Pos(c) - shape->Pos(a));
+            const float k = n.DotProduct(shape->Norm(a) + shape->Norm(b) + shape->Norm(c));
+            if (std::fabs(k) <= 1e-9f)
+                continue;
+            const int v = (k > 0) == reversedAlong ? 1 : -1;
+            for (int i = 0; i < face.N(); i++)
+            {
+                const int at = face.GetVertex(i);
+                if (at >= 0 && at < shape->NPos())
+                    vote[at] += v, any = any || v > 0;
+            }
+        }
+        if (!any)
             continue;
         if (shape->OriginalPosValid())
         {
             shape->RestoreOriginalPos();
             shape->ClearOriginalPos();
         }
+        int here = 0;
         for (int i = 0; i < shape->NPos(); i++)
-            shape->SetNorm(i) = -shape->Norm(i);
+        {
+            if (vote[i] > 0)
+                shape->SetNorm(i) = -shape->Norm(i), here++;
+        }
         shape->InvalidateBuffer();
-        turned++;
+        turned += here > 0 ? 1 : 0;
     }
     return turned;
 }
