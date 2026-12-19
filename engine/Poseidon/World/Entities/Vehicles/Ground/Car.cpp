@@ -1483,16 +1483,14 @@ void Car::Simulate(float deltaT, SimulationImportance prec)
                             float n = GetMass() * 40.0f * contactCoef * under;
                             // (a wreck on its side, roof or belly: the body's contact a
                             // stiff spring with no damper bounced it for seconds (Yev
-                            // 12-19); crushed metal doesn't spring back: little push
-                            // while it lifts off, and a damper against the rebound)
+                            // 12-19); crushed metal doesn't spring back: a damper both
+                            // ways, harder on the rebound, the spring left alone so it
+                            // doesn't tremble at rest)
                             if (_isDead)
                             {
                                 const Vector3 vPt = _speed + _angVelocity.CrossProduct(pCenter);
                                 const float vn = vPt.DotProduct(dirOut);
-                                if (vn > 0)
-                                {
-                                    n = n * 0.3f - GetMass() * contactCoef * 15.0f * vn;
-                                }
+                                n -= GetMass() * contactCoef * 2.5f * vn * (vn > 0 ? 1.5f : 1.0f);
                                 saturateMax(n, 0.0f);
                             }
                             pForce = dirOut * n;
