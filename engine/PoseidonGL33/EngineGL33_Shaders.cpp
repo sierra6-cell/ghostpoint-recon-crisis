@@ -1899,6 +1899,10 @@ void main() {
         t0s.rgb = GpSeasonGrass(t0s.rgb, GpCls());
         snowCov = GpSnowCover(vWorldRel, normalize(vNormal), nrm, GpCls(), bumpCtl.w > 0.0 && bumpCtl.w < 100.0,
                               dot(t0s.rgb, vec3(0.30, 0.59, 0.11)), vUV0, gpSnowFace);
+        // (as see-through as the picture: a camo net's thin, half-clear threads
+        // took as much snow as its solid parts, a white film over its holes;
+        // Yev 12-19. Solid pictures (alpha 1) as they were)
+        snowCov *= smoothstep(0.2, 0.8, t0s.a);
         if (snowCov > 0.0) nrm = normalize(mix(nrm, normalize(vNormal), snowCov * 0.75));
     }
     // the sky's light comes from above: relief tilted up catches more of it,
