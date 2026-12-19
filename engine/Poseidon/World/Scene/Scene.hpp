@@ -359,6 +359,7 @@ class Scene
 
     void DrawRainLevel(float alpha, float yDensity, float xOffset, float yOffset, float z);
     void DrawRain();
+    void DrawBlastHalos();
 
     void DrawDiagModel(Vector3Par pos, LODShapeWithShadow* shape, float size = 0.1, PackedColor color = PackedWhite);
     void DrawCollisionStar(Vector3Par pos, float size = 0.1, PackedColor color = PackedWhite);

@@ -38,7 +38,9 @@ class GamePage : public ScrollListPage
             kRowBlood = 4,
             kRowSubtitles = 5,
             kRowRadioSubtitles = 6,
-            kRowCount = 7,
+            kRowObjectDistance = 7,
+            kRowFieldOfView = 8,
+            kRowCount = 9,
         };
 
         int RowCount() const override { return kRowCount; }

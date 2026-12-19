@@ -202,3 +202,19 @@ TEST_CASE("GameSettingsConfig: effective view distance respects mission policy",
     CHECK(ResolveEffectiveViewDistance(1500.0f, true, 600.0f) == 600.0f);
     CHECK(ResolveEffectiveViewDistance(900.0f, true, std::nullopt) == 900.0f);
 }
+
+TEST_CASE("GameSettingsConfig: the field of view setting leaves sights as they are", "[Settings][GameSettings]")
+{
+    CHECK(ViewWithSetting(0.7f, 1.2f) > 0.83f); // (the normal view: all of it)
+    CHECK(ViewWithSetting(0.25f, 1.2f) == 0.25f);
+    CHECK(ViewWithSetting(0.35f, 1.4f) == 0.35f);
+    float last = 0;
+    for (float fov = 0.1f; fov < 1; fov += 0.02f) // (zooming in never turns back)
+    {
+        const float seen = ViewWithSetting(fov, 0.8f);
+        CHECK(seen > last);
+        last = seen;
+    }
+    CHECK(ViewWithSetting(0.7f, 1.0f) == 0.7f);
+    CHECK(ClampObjectDistance(5.0f) == GameSettingsConfig::kMaxObjectDistance);
+}

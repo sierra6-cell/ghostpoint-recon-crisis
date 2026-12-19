@@ -4,6 +4,7 @@
 #include <Poseidon/Core/Config/EngineConfig.hpp>
 #include <Poseidon/Graphics/Rendering/Effects/Smokes.hpp>
 #include <Poseidon/Graphics/Rendering/Effects/Downwash.hpp>
+#include <Poseidon/Graphics/Rendering/Effects/BlastHalo.hpp>
 #include <Poseidon/Graphics/Rendering/Effects/EffectTuning.hpp>
 #include <Poseidon/World/Scene/Scene.hpp>
 #include <Poseidon/World/World.hpp>
@@ -503,6 +504,10 @@ void SmokeSourceVehicle::SimulateExplosion()
             _darkFire.SetTimes(EffectTuning::VehicleFireDuration, _darkFire.GetAnimPeriod());
             _fire.Start(fireTime);
             _darkFire.Start(fireTime);
+            {
+                const float at[3] = {Position().X(), Position().Y() + 1, Position().Z()};
+                Poseidon::BlastHalo::Add(at, 14 + 16 * fireSize, 0.8f, Glob.time.toFloat());
+            }
             // the ammunition cooking off as the fireball dies down
             _cookOffSize = bigFire;
             _cookOffDelay = EffectTuning::CookOffDelay;
@@ -2333,6 +2338,11 @@ void Explosion::Simulate(float deltaT, SimulationImportance prec)
             _fire.SetColor(EffectTuning::BlastCoreTint);
             Cloudlet* core = _fire.Drop(pos, Speed());
             core->SetGrowUp(growUp, coreSize);
+            if (_big) // (a heavy shell's)
+            {
+                const float at[3] = {pos.X(), pos.Y(), pos.Z()};
+                Poseidon::BlastHalo::Add(at, 18 + 14 * floatMin(_exSize, 1.5f), 0.85f, Glob.time.toFloat());
+            }
             GBigBlast = _big;
             GLOB_WORLD->AddCloudlet(core);
             GBigBlast = false;

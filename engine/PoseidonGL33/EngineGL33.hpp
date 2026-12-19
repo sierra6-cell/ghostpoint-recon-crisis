@@ -93,7 +93,8 @@ struct alignas(16) PSConstants
         SlotSnowObj = 34,     // what is drawn: {takes snow, bottom, top, kind}
         SlotSnowDirt = 35,    // a man's or vehicle's dirt
         SlotSeasonSnow2 = 36, // men and vehicles late in the winter: {tops gone, slush, mud, storm at start}
-        SlotSnowMove = 37     // a man's or vehicle's snow: {at the start, settled since}
+        SlotSnowMove = 37,    // a man's or vehicle's snow: {at the start, settled since}
+        SlotObjFade = 38      // objects near as far as they are drawn: {gone from here, to here}
     };
 
     float fogColor[4] = {0, 0, 0, 1};
@@ -106,6 +107,7 @@ struct alignas(16) PSConstants
     // kept last so the other fields keep their tested offsets (test_gl33_rendering).
     float constColor[4] = {1, 1, 1, 1};
     float thermal[4] = {0, 0, 0, 0};
+    float objFade[4] = {0, 0, 0, 0};
 };
 
 enum VertexShaderID
@@ -470,6 +472,9 @@ class EngineGL33 : public Engine
 
     // Scope picture-in-picture (EngineGL33_Scope.cpp).
     void CaptureScopeBackground(float depthNear = 0) override;
+    void PrepareScreenPrograms() override;
+    bool MakeThermalProgram();
+    void DrawBlastHalos(const Poseidon::BlastHalo::Spot* spots, int n) override; // (EngineGL33_BlastHalo.cpp)
     bool PaintScopeBackground() override;
     void CaptureScopeRifle() override;
     bool BeginScopeEyepiece(float centreX, float centreY, float glass, float lensWarp = -1,

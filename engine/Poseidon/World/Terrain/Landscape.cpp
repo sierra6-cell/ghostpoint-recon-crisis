@@ -1,3 +1,4 @@
+#include <Poseidon/World/EarlyLoad.hpp>
 #include <Poseidon/World/Season.hpp>
 #include <Poseidon/Core/Application.hpp>
 #include <Poseidon/Core/Config/EngineConfig.hpp>
@@ -885,6 +886,50 @@ void Landscape::CreateNearVBuffers(float cx, float cz, float radius)
             created++;
         });
     LOG_DEBUG(Core, "LOAD: CreateNearVBuffers: {} segs (radius={})", created, radius);
+}
+
+void Landscape::PrepareGroundAhead(Vector3Par pos, Vector3Par speed)
+{
+    if (ENGINE_CONFIG.noTerrainCache || !EarlyLoad::Enabled(EarlyLoad::What::Ground))
+    {
+        return;
+    }
+    constexpr float Seconds = 5, Most = 500;
+    float toX = pos.X(), toZ = pos.Z();
+    EarlyLoad::Ahead(toX, toZ, speed.X(), speed.Z(), Seconds, Most);
+    static std::vector<EarlyLoad::Cell> wanted;
+    EarlyLoad::GroundWanted(wanted, pos.X(), pos.Z(), toX, toZ, ENGINE_CONFIG.horizontZ, LandSegmentSize * _landGrid);
+    const float now = Glob.time.toFloat();
+    if (static_cast<int>(wanted.size()) + 8 > _segCache._cache.GetMaxN())
+    {
+        return; // (no room to keep them all: they would push each other out)
+    }
+    bool made = false;
+    for (const EarlyLoad::Cell& cell : wanted)
+    {
+        LandBegEnd rect;
+        rect.xBeg = cell.x * LandSegmentSize;
+        rect.zBeg = cell.z * LandSegmentSize;
+        rect.xEnd = rect.xBeg + LandSegmentSize;
+        rect.zEnd = rect.zBeg + LandSegmentSize;
+        const LandCacheSlot* held = _segCache._cache.Find(rect.xBeg, rect.zBeg);
+        if (held && !(held->segment && held->segment->_needsGPU))
+        {
+            _segCache._cache.TouchMRU(rect.xBeg, rect.zBeg, now);
+            continue;
+        }
+        if (made)
+        {
+            continue; // (one a frame)
+        }
+        made = true;
+        Ref<LandSegment> seg = _segCache.Segment(this, rect, now);
+        if (seg->_needsGPU)
+        {
+            FinalizeSegmentGPU(seg);
+            seg->_needsGPU = false;
+        }
+    }
 }
 
 void Landscape::FlushCache()

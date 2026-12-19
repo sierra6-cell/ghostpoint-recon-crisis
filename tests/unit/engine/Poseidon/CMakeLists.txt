@@ -134,6 +134,9 @@ set(POSEIDON_TEST_SOURCES
     
     # Graphics tests
     Graphics/test_alpha_classify.cpp
+    Graphics/test_blast_halo.cpp
+    Dev/test_stutter_log.cpp
+    World/test_early_load.cpp
     Graphics/test_shadowmap_math.cpp
     Graphics/test_paa_decode_fixtures.cpp
     Graphics/test_paa_decoder.cpp

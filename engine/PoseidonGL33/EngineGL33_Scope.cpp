@@ -851,6 +851,22 @@ void EngineGL33::ThermalNotWarm()
     UploadPSConstant(PSConstants::SlotThermal, _psConstants.thermal);
 }
 
+bool EngineGL33::MakeThermalProgram()
+{
+    if (_thermalProgram || _thermalUnavailable)
+        return !_thermalUnavailable;
+    _thermalProgram = Build(s_psThermalGLSL, "thermal");
+    if (!_thermalProgram)
+    {
+        _thermalUnavailable = true;
+        return false;
+    }
+    glGenVertexArrays(1, &_thermalVao);
+    glGenTextures(1, &_thermalTex);
+    glGenFramebuffers(1, &_thermalFbo);
+    return true;
+}
+
 void EngineGL33::ApplyThermal()
 {
     if (!_glContext || _thermalUnavailable || !_thermal)
@@ -858,18 +874,8 @@ void EngineGL33::ApplyThermal()
     BeginScreenPass();
     int w, h;
     RenderTargetSize(w, h);
-    if (!_thermalProgram)
-    {
-        _thermalProgram = Build(s_psThermalGLSL, "thermal");
-        if (!_thermalProgram)
-        {
-            _thermalUnavailable = true;
-            return;
-        }
-        glGenVertexArrays(1, &_thermalVao);
-        glGenTextures(1, &_thermalTex);
-        glGenFramebuffers(1, &_thermalFbo);
-    }
+    if (!MakeThermalProgram())
+        return;
     if (_thermalW != w || _thermalH != h)
     {
         glActiveTexture(GL_TEXTURE0);
@@ -1316,6 +1322,29 @@ void EngineGL33::BlankPip()
     GL33Bind::Invalidate();
 }
 
+void EngineGL33::PrepareScreenPrograms()
+{
+    if (!_glContext)
+        return;
+    int w, h;
+    RenderTargetSize(w, h);
+    if (w > 0 && h > 0)
+        PrepareScopeTargets(w, h);
+    MakeThermalProgram();
+    if (!_pipUnavailable)
+    {
+        if (!_pipVao)
+            glGenVertexArrays(1, &_pipVao);
+        if (!_pipBackProgram)
+            _pipBackProgram = Build(s_psPipBackGLSL, "pipBack");
+        if (!_pipTvProgram)
+            _pipTvProgram = Build(s_psPipTvGLSL, "pipTv");
+    }
+    BindFrameRenderTarget();
+    GL33Bind::Invalidate();
+    InvalidatePipelineCache();
+}
+
 void EngineGL33::DrawPipBack()
 {
     // (the screen's texture itself round it, its panel)
@@ -1413,7 +1442,8 @@ void EngineGL33::CapturePip()
     if (!_pipTvProgram)
     {
         _pipTvProgram = Build(s_psPipTvGLSL, "pipTv");
-        glGenVertexArrays(1, &_pipVao);
+        if (!_pipVao)
+            glGenVertexArrays(1, &_pipVao);
     }
     if (!_pipRawTex || _pipRawW != rw || _pipRawH != rh)
     {

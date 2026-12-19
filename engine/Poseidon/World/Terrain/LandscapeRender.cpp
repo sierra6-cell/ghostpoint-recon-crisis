@@ -1,4 +1,5 @@
 
+#include <Poseidon/Dev/Diag/StutterLog.hpp>
 #include <Poseidon/Core/Application.hpp>
 #include <Poseidon/Dev/Diag/FrameProfiler.hpp>
 #include <Poseidon/Core/Config/EngineConfig.hpp>
@@ -335,6 +336,7 @@ Ref<LandSegment> Landscape::GenerateSegment(const LandBegEnd& rect, bool deferGP
 
 void Landscape::GenerateSegmentInto(LandSegment* seg, const LandBegEnd& rect, bool deferGPU, int lodLevel)
 {
+    Dev::Stutter::Scope timed(Dev::Stutter::Work::Ground);
     // we have to reconstruct cache
 
     // create all vertices

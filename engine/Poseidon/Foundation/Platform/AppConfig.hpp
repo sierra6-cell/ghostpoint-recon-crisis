@@ -304,6 +304,9 @@ public:
 	/// Chrome trace JSON output path (--perf-trace), empty = disabled.
 	/// File loads in https://ui.perfetto.dev/ or chrome://tracing.
 	const std::string& GetPerfTracePath() const { return _perfTracePath; }
+
+	/// Write the slow frames and what they did to logs/stutter_*.txt (--stutter-log).
+	bool StutterLog() const { return _stutterLog; }
 	
 	/// Get working directory (game data directory)
 	const std::string& GetWorkingDirectory() const { return _workingDirectory; }
@@ -452,6 +455,7 @@ private:
 	bool _legacyLogs = false;         // Show legacy bridge logs (--legacy-logs)
 	std::string _logFile = "";        // Log file path (--log-file), empty = no file
 	bool _noLogFile = false;          // Disable the automatic per-run log file (--no-log-file)
+	bool _stutterLog = false;         // Log slow frames (--stutter-log)
 	std::string _perfTracePath = "";  // Chrome trace JSON path (--perf-trace), empty = disabled
     // Mission file
     std::string _missionFile;

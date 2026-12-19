@@ -154,6 +154,13 @@ void EngineGL33::PrepareMeshTLImpl(const FrameState& frame, const Matrix4& model
         memcpy(_psConstants.constColor, constColor, sizeof(constColor));
         UploadPSConstant(PSConstants::SlotConstColor, _psConstants.constColor);
     }
+    // (an object near the end of its range: dissolving)
+    const float objFade[4] = {0.88f * _objectRange, _objectRange, 0.0f, 0.0f};
+    if (memcmp(objFade, _psConstants.objFade, sizeof(objFade)) != 0)
+    {
+        memcpy(_psConstants.objFade, objFade, sizeof(objFade));
+        UploadPSConstant(PSConstants::SlotObjFade, _psConstants.objFade);
+    }
     // the season's colours: what is drawn (its sections use it as they are drawn)
     memcpy(_seasonMesh, _drawSeason, sizeof(_seasonMesh));
     memcpy(_snowMesh, _drawSnow, sizeof(_snowMesh));

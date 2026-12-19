@@ -1,4 +1,5 @@
 #include <SDL3/SDL_keycode.h>
+#include <Poseidon/Dev/Diag/StutterLog.hpp>
 #include <SDL3/SDL_rect.h>
 #include <SDL3/SDL_scancode.h>
 #include <stdint.h>
@@ -1437,6 +1438,11 @@ void DrawPerfTab()
         }
         ImGui::EndTable();
     }
+    bool stutter = Dev::Stutter::On();
+    if (ImGui::Checkbox("Stutter log (slow frames and what they did, to a file)", &stutter))
+        Dev::Stutter::SetOn(stutter);
+    if (!Dev::Stutter::Path().empty())
+        ImGui::TextDisabled("%s", Dev::Stutter::Path().c_str());
     ImGui::Text("draw calls %.0f avg", perf.AvgDrawCalls());
     ImGui::SameLine();
     if (ImGui::Button("Reset window"))

@@ -1,3 +1,5 @@
+#include <Poseidon/Dev/Diag/StutterLog.hpp>
+#include <Poseidon/World/EarlyLoad.hpp>
 #include <Poseidon/World/Season.hpp>
 #include <Poseidon/AI/SquadControl.hpp>
 #include <Poseidon/Core/Global.hpp>
@@ -420,6 +422,7 @@ bool disableSimpleSim = false;
 
 void World::PerformAI(float deltaT, float noAccDeltaT)
 {
+    Dev::Stutter::Scope timed(Dev::Stutter::Work::Ai);
     auto& input = InputSubsystem::Instance();
 #if _ENABLE_CHEATS
     if (input.GetCheat2ToDo(SDL_SCANCODE_T))
@@ -743,6 +746,7 @@ void World::SimulateCloudlets(float deltaT)
 
 void World::SimulateAllVehicles(float deltaT, float noAccDeltaT, Entity* cameraVehicle)
 {
+    Dev::Stutter::Scope timed(Dev::Stutter::Work::Vehicles);
     float farValidFor = 1.5;
     if (Glob.time > _farImportanceDistributionTime + farValidFor)
     {
@@ -1860,6 +1864,7 @@ LSError World::Serialize(ParamArchive& ar, int message)
         GEngine->TextBank()->Preload();
         LOG_DEBUG(Core, "LOAD: TextBank Preload {}ms", GetTickCount() - tPreload);
 
+        EarlyLoad::Models(*this);
         DWORD tOpt = GetTickCount();
         Shapes.OptimizeAll();
         LOG_DEBUG(Core, "LOAD: Shapes.OptimizeAll {}ms", GetTickCount() - tOpt);
@@ -1869,6 +1874,8 @@ LSError World::Serialize(ParamArchive& ar, int message)
         {
             map->UpdatePlan();
         }
+
+        EarlyLoad::Textures(*this);
 
         LOG_DEBUG(Core, "LOAD: Final pass total {}ms", GetTickCount() - tFinal);
         ProgressFinish();

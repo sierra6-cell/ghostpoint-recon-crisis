@@ -109,6 +109,8 @@ static bool GunnerHeadFollowsAim(bool ihadss, const Object* cameraVehicle, const
 constexpr double kTimeAccMin = 1.0;
 constexpr double kTimeAccMax = 4.0;
 
+#include <Poseidon/Dev/Diag/StutterLog.hpp>
+#include <Poseidon/UI/Settings/GameSettingsConfig.hpp>
 #include <Poseidon/World/WorldSimHelpers.inc>
 
 // Test/debug render-view override.  When active, World::Simulate forces the
@@ -336,6 +338,7 @@ void World::DrawScopeRifle()
 
 void World::DrawScopeSurroundings(Object* camInsideVehicle, bool nightVision, bool noGain)
 {
+    Dev::Stutter::Scope timed(Dev::Stutter::Work::Scope);
     // What the other eye sees around the scope: the unmagnified view, the same
     // as down iron sights (about life size on a monitor), so the scope's image
     // is its magnification times larger than its surroundings. The Ghost Recon
@@ -468,6 +471,7 @@ float World::NvSwitchDarkness() const
 
 void World::DrawPipScreen(Object* camInsideVehicle, EntityAI* vehicle, bool pnvs)
 {
+    Dev::Stutter::Scope timed(Dev::Stutter::Work::Screen);
     const ParamEntry& par = *vehicle->GetType()->_par;
     Camera& camera = *_scene.GetCamera();
     const Matrix4 saved = camera.Transform();
@@ -2398,7 +2402,7 @@ void World::Simulate(float deltaT, bool& enableDraw)
         }
         else if (cameraVehicle)
         {
-            fov = _camFOV[_camType];
+            fov = ViewWithSetting(_camFOV[_camType], GetFieldOfView());
             transform = cameraVehicle->Transform();
             // if any vehicle control key is pressed, set to manual control
             // check vehicle control keys
@@ -3015,6 +3019,10 @@ void World::Simulate(float deltaT, bool& enableDraw)
     {
         enableDraw = GEngine->IsAbleToDraw();
     }
+    if (enableDraw && _scene.GetLandscape() && cameraVehicle && !_cameraEffect)
+    {
+        _scene.GetLandscape()->PrepareGroundAhead(cameraVehicle->Position(), cameraVehicle->ObjectSpeed());
+    }
     perf.Mark(Dev::FrameProfiler::PhaseSetup);
     if (enableDraw)
     {
@@ -3420,6 +3428,7 @@ void World::Simulate(float deltaT, bool& enableDraw)
 
     perf.Mark(Dev::FrameProfiler::PhaseSwap);
     perf.EndFrame(Poseidon::gPerfDrawCalls);
+    Dev::Stutter::EndFrame(perf.Frame(0));
     Poseidon::gPerfDrawCalls = 0;
 
 #if _ENABLE_CHEATS
@@ -3464,6 +3473,7 @@ void World::Simulate(float deltaT, bool& enableDraw)
 #endif
     )
     {
+        Dev::Stutter::Scope timed(Dev::Stutter::Work::Sensors);
         GetSensorList()->SmartUpdateAll();
     }
 }

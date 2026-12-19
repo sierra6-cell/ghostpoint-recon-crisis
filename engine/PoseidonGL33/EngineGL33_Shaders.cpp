@@ -297,6 +297,7 @@ layout(std140) uniform PSConstants {
     vec4 snowDirt;     // c35: a man's {snow lying, kneeling, mud lying, kneeling}; a vehicle's {mud, 0, 0, 0}
     vec4 seasonSnow2;  // c36: men and vehicles late in the winter: {tops' snow gone, slush, mud, a snowstorm at the start}
     vec4 snowMove;     // c37: a man's or vehicle's snow: {at the mission's start, settled since}
+    vec4 objFade;      // c38: objects near as far as they are drawn: {gone from here, to here (0: none)}
 };
 
 uniform sampler2D tex0;
@@ -602,6 +603,12 @@ void main() {
     // accumulator pass) is idempotent.  Removing the late-test forcing
     // lets early-Z and hierarchical-Z work — meaningful perf win on
     // opaque-heavy scenes.
+    if (objFade.y > 0.0) {
+        // (dissolved pixel by pixel towards the end of their range, not gone at once)
+        float gone = clamp((length(vWorldRel) - objFade.x) / (objFade.y - objFade.x), 0.0, 1.0);
+        float grain = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+        if (grain < gone) discard;
+    }
     vec4 t0s = texture(tex0, vUV0);
     t0s.rgb = GpSeason(t0s.rgb, vUV0); // (the season's colours)
     if (gpLeafGone) discard;
@@ -748,6 +755,7 @@ layout(std140) uniform PSConstants {
     vec4 snowDirt;     // c35: a man's {snow lying, kneeling, mud lying, kneeling}; a vehicle's {mud, 0, 0, 0}
     vec4 seasonSnow2;  // c36: men and vehicles late in the winter: {tops' snow gone, slush, mud, a snowstorm at the start}
     vec4 snowMove;     // c37: a man's or vehicle's snow: {at the mission's start, settled since}
+    vec4 objFade;      // c38: objects near as far as they are drawn: {gone from here, to here (0: none)}
 };
 
 uniform sampler2D tex0;
@@ -1047,6 +1055,12 @@ vec3 GpSnowColour(vec3 tex) {
     return mix(sn, sn * vec3(0.78, 0.79, 0.80), seasonSnow.y * 0.6);
 }
 void main() {
+    if (objFade.y > 0.0) {
+        // (dissolved pixel by pixel towards the end of their range, not gone at once)
+        float gone = clamp((length(vWorldRel) - objFade.x) / (objFade.y - objFade.x), 0.0, 1.0);
+        float grain = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+        if (grain < gone) discard;
+    }
     // No gl_FragDepth — see PSNormal.
     vec4 t0 = texture(tex0, vUV0);
     t0.rgb = GpSeason(t0.rgb, vUV0); // (the season's colours)
@@ -1190,6 +1204,7 @@ layout(std140) uniform PSConstants {
     vec4 snowDirt;     // c35: a man's {snow lying, kneeling, mud lying, kneeling}; a vehicle's {mud, 0, 0, 0}
     vec4 seasonSnow2;  // c36: men and vehicles late in the winter: {tops' snow gone, slush, mud, a snowstorm at the start}
     vec4 snowMove;     // c37: a man's or vehicle's snow: {at the mission's start, settled since}
+    vec4 objFade;      // c38: objects near as far as they are drawn: {gone from here, to here (0: none)}
 };
 
 uniform sampler2D tex0;
@@ -1803,7 +1818,7 @@ static GLuint LinkGLProgram(GLuint vs, GLuint fs, const char* name)
 }
 
 static float s_vsShadow[332] = {}; // 83 vec4 slots — through SlotLightVP (c66-c69), the sway's (c70-c76), the hot spots' (c77-c82)
-static float s_psShadow[152] = {}; // 38 vec4 slots (c28-c30 the cockpit screens, c31-c32 the seasons' colours, c33-c37 the snow) — c8-c23 cascadeVP[4], c24 splits, c25 ctl, c26 camFwd, c27 thermal
+static float s_psShadow[156] = {}; // 39 vec4 slots (c28-c30 the cockpit screens, c31-c32 the seasons' colours, c33-c37 the snow, c38 the far objects' fade) — c8-c23 cascadeVP[4], c24 splits, c25 ctl, c26 camFwd, c27 thermal
 
 static GLuint s_vsUBO = 0;
 static GLuint s_worldUBO = 0;

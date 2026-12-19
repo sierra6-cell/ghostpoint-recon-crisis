@@ -282,6 +282,11 @@ struct Line2DFloat
 
 //@}
 
+namespace Poseidon::BlastHalo
+{
+struct Spot;
+}
+
 class Engine : public IGraphicsEngine
 {
   protected:
@@ -312,6 +317,7 @@ class Engine : public IGraphicsEngine
     bool _thermalApplied = false; // the frame's FLIR picture made: what follows is not seen through it
     bool _multitexturing;
     render::PassKindHint _passKindHint = render::PassKindHint::None; // explicit cockpit pass routing
+    float _objectRange = 0; // (SetObjectRange)
     // 3D line width: pixels at 1 m depth (0 = fixed width), held between min and max pixels
     float _line3DWidthAtUnitDepth = 0;
     float _line3DMinPixels = 3;
@@ -556,6 +562,9 @@ class Engine : public IGraphicsEngine
     // `NoDropdown` inference.
     render::PassKindHint GetPassKindHint() const { return _passKindHint; }
     void SetPassKindHint(render::PassKindHint hint) { _passKindHint = hint; }
+    /// How far the object drawn next is drawn at all, metres (0: it has no such
+    /// end, the ground): it dissolves towards it.
+    void SetObjectRange(float range) { _objectRange = range; }
 
     // Width of the 3D lines drawn by DrawLine(beg, end): widthAtUnitDepth pixels
     // at 1 m from the camera, shrinking with distance, held between minPixels and
@@ -1002,6 +1011,8 @@ class Engine : public IGraphicsEngine
     /// With `depthNear` (the view's near plane, m), what is near is blurred more than
     /// what is far, by the frame's depth, and all of it more than without.
     virtual void CaptureScopeBackground(float /*depthNear*/ = 0) {}
+    /// Big blasts' soft whitish halos over the world drawn so far (BlastHalo.hpp).
+    virtual void DrawBlastHalos(const Poseidon::BlastHalo::Spot* /*spots*/, int /*n*/) {}
     /// The weapon round a scope's eyepiece: `PaintScopeBackground` puts the
     /// blurred copy back as the frame, for the weapon to be drawn over it;
     /// `CaptureScopeRifle` keeps that and clears the frame for the zoomed pass;
@@ -1050,6 +1061,9 @@ class Engine : public IGraphicsEngine
     virtual void KeepPip() {}
     virtual void ShowKeptPip(bool show) {}
     virtual void SetPipScreen(const Texture* screen) {}
+    /// The programs of the cockpit screens, the scopes and the thermal sights
+    /// made with the mission, not on the first look at one.
+    virtual void PrepareScreenPrograms() {}
     // (the inside of the vehicle the camera is in, lit evenly at night: added to
     // every face's own light while it is drawn; 0 0 0 off)
     virtual void SetInteriorGlow(float r, float g, float b) {}

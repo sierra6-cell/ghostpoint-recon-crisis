@@ -51,6 +51,18 @@ float& SelectedPreferredViewDistanceStorage()
     return distance;
 }
 
+float& ObjectDistanceStorage()
+{
+    static float share = GameSettingsConfig::kDefaultObjectDistance;
+    return share;
+}
+
+float& FieldOfViewStorage()
+{
+    static float scale = 1.0f;
+    return scale;
+}
+
 bool& RespectMissionViewDistanceStorage()
 {
     static bool enabled = true;
@@ -113,6 +125,8 @@ void ApplyToRuntime(const GameSettingsConfig& cfg)
     ENGINE_CONFIG.blood = cfg.blood;
     SelectedPreferredViewDistanceStorage() = ClampPreferredViewDistance(cfg.preferredViewDistance);
     RespectMissionViewDistanceStorage() = cfg.respectMissionViewDistance;
+    SetObjectDistance(cfg.objectDistance);
+    SetFieldOfView(cfg.fieldOfView);
     if (GScene)
         GScene->SetPreferredViewDistance(SelectedPreferredViewDistanceStorage());
 }
@@ -144,6 +158,8 @@ void GameSettingsConfig::LoadDefaults(const Environment& env)
     blood = true;
     preferredViewDistance = 900.0f;
     respectMissionViewDistance = true;
+    objectDistance = kDefaultObjectDistance;
+    fieldOfView = 1.0f;
 }
 
 bool GameSettingsConfig::Normalize()
@@ -178,6 +194,17 @@ bool GameSettingsConfig::Normalize(const Environment& env)
         changed = true;
     }
 
+    if (const float share = ClampObjectDistance(objectDistance); share != objectDistance)
+    {
+        objectDistance = share;
+        changed = true;
+    }
+    if (const float scale = ClampFieldOfView(fieldOfView); scale != fieldOfView)
+    {
+        fieldOfView = scale;
+        changed = true;
+    }
+
     return changed;
 }
 
@@ -202,6 +229,10 @@ bool GameSettingsConfig::Load(const std::string& path)
         preferredViewDistance = (float)*entry;
     if (auto* entry = cfg.FindEntry("respectMissionViewDistance"))
         respectMissionViewDistance = (bool)*entry;
+    if (auto* entry = cfg.FindEntry("objectDistance"))
+        objectDistance = (float)*entry;
+    if (auto* entry = cfg.FindEntry("fieldOfView"))
+        fieldOfView = (float)*entry;
 
     return true;
 }
@@ -215,6 +246,8 @@ bool GameSettingsConfig::Save(const std::string& path) const
     cfg.Add("blood", blood);
     cfg.Add("preferredViewDistance", preferredViewDistance);
     cfg.Add("respectMissionViewDistance", respectMissionViewDistance);
+    cfg.Add("objectDistance", objectDistance);
+    cfg.Add("fieldOfView", fieldOfView);
 
     return WriteSettingsFile(path, cfg);
 }
@@ -283,6 +316,8 @@ void SaveGameSettings()
     cfg.blood = ENGINE_CONFIG.blood;
     cfg.preferredViewDistance = GetSelectedPreferredViewDistance();
     cfg.respectMissionViewDistance = GetRespectMissionViewDistance();
+    cfg.objectDistance = GetObjectDistance();
+    cfg.fieldOfView = GetFieldOfView();
 
     if (!cfg.Save(path))
     {
@@ -354,6 +389,51 @@ bool GetRespectMissionViewDistance()
 void SetRespectMissionViewDistance(bool enabled)
 {
     RespectMissionViewDistanceStorage() = enabled;
+}
+
+float GetObjectDistance()
+{
+    return ObjectDistanceStorage();
+}
+
+void SetObjectDistance(float share)
+{
+    ObjectDistanceStorage() = ClampObjectDistance(share);
+}
+
+float ClampObjectDistance(float share)
+{
+    if (!std::isfinite(share))
+        return GameSettingsConfig::kDefaultObjectDistance;
+    saturate(share, GameSettingsConfig::kMinObjectDistance, GameSettingsConfig::kMaxObjectDistance);
+    return share;
+}
+
+float GetFieldOfView()
+{
+    return FieldOfViewStorage();
+}
+
+void SetFieldOfView(float scale)
+{
+    FieldOfViewStorage() = ClampFieldOfView(scale);
+}
+
+float ClampFieldOfView(float scale)
+{
+    if (!std::isfinite(scale))
+        return 1.0f;
+    saturate(scale, GameSettingsConfig::kMinFieldOfView, GameSettingsConfig::kMaxFieldOfView);
+    return scale;
+}
+
+float ViewWithSetting(float fov, float scale)
+{
+    // (sights and scopes lie under the first, the normal view over the second)
+    constexpr float Sights = 0.45f, Normal = 0.68f;
+    float part = (fov - Sights) / (Normal - Sights);
+    saturate(part, 0.0f, 1.0f);
+    return fov * (1 + (scale - 1) * part);
 }
 
 float ClampPreferredViewDistance(float distance)

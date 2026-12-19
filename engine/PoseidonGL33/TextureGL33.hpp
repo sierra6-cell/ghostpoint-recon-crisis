@@ -338,6 +338,7 @@ class TextBankGL33 : public AbstractTextBank
             _loadBoostFrames = frames;
     }
     void FinishFrame() override;
+    bool LoadAhead(Texture* texture) override;
 
     Poseidon::MipInfo UseMipmap(Texture* texture, int level, int levelTop) override;
     TextureGL33* GetDetailTexture() const { return _detail; }

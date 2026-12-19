@@ -49,6 +49,7 @@
 #include <algorithm>
 #include <cctype>
 #include <unordered_map>
+#include <Poseidon/Dev/Diag/StutterLog.hpp>
 namespace
 {
 // Snow settling on a man or vehicle standing still (20 s and more) while it
@@ -633,6 +634,7 @@ LODShapeWithShadow* ShapeBank::New(const char* name, bool reversed, bool shadow)
     // upcoming Insert allocates a fresh slot instead of being short-circuited
     // by the "key already present" idempotency path in AssetCache::Insert.
     _cache.Remove(cacheKey);
+    Dev::Stutter::Scope timed(Dev::Stutter::Work::Model, lowName);
     // Phase A measurement: cache-miss model load is one of the
     // top-three first-touch hitch sources (the other two are music
     // decode in WaveOAL and per-mip texture upload in
@@ -691,6 +693,7 @@ void Shape::ConvertToVBuffer(VBType type)
     DoAssert(!_buffer);
     if (!_buffer)
     {
+        Dev::Stutter::Scope timed(Dev::Stutter::Work::ModelBuffer);
         _buffer = GEngine->CreateVertexBuffer(*this, type);
     }
 }

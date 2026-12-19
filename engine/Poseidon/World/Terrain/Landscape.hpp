@@ -637,6 +637,10 @@ class Landscape: public SerializeClass
 	void ReleaseAllVBuffers();
 	void CreateAllVBuffers();
 	void CreateNearVBuffers(float cx, float cz, float radius);
+	// a piece of the ground the camera is coming to made each frame, before it is
+	// seen, and those round it kept (also behind him: turning about made them all
+	// anew in one frame once they had not been seen for a minute)
+	void PrepareGroundAhead(Vector3Par pos, Vector3Par speed);
 
 	void FlushCache();
 	void FillCache( const Frame &pos );

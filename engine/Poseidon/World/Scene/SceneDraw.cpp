@@ -18,6 +18,7 @@
 #include <Poseidon/Foundation/Math/MathOpt.hpp>
 #include <Poseidon/Foundation/Memory/CheckMem.hpp>
 #include <algorithm>
+#include <cstdlib>
 #include <map>
 #include <string>
 #include <vector>
@@ -31,6 +32,7 @@ using Poseidon::Foundation::Time;
 #include <Poseidon/Graphics/Core/Engine.hpp>
 #include <Poseidon/Graphics/Textures/TextureBank.hpp>
 #include <Poseidon/Graphics/Rendering/Lighting/Lights.hpp>
+#include <Poseidon/Graphics/Rendering/Effects/BlastHalo.hpp>
 #include <Poseidon/World/Terrain/Landscape.hpp>
 #include <Poseidon/Graphics/Textures/TexturePreload.hpp>
 #include <Poseidon/World/Scene/Object.hpp>
@@ -405,10 +407,27 @@ void Scene::DrawRain()
     }
 }
 
+void Scene::DrawBlastHalos()
+{
+    if (!GetCamera() || !GEngine || !MainLight())
+    {
+        return;
+    }
+    const Vector3 at = GetCamera()->Position();
+    const float eye[3] = {at.X(), at.Y(), at.Z()};
+    const auto spots = Poseidon::BlastHalo::Take(eye, Glob.time.toFloat(), MainLight()->NightEffect());
+    if (!spots.empty())
+    {
+        GEngine->DrawBlastHalos(spots.data(), static_cast<int>(spots.size()));
+    }
+}
+
 void Scene::ObjectsDrawn()
 {
     // release all references
     DrawRain();
+    // (before the see-through pass: the fire and smoke, the cockpits over them)
+    DrawBlastHalos();
 
     DrawObjectsAndShadowsPass3();
 
@@ -1295,6 +1314,13 @@ float Scene::GetSmokeGeneralization() const
 static void DrawSortObject(SortObject* oi)
 {
     Object* obj = oi->object;
+    // (set for those near the end of their range only)
+    static const bool noFade = std::getenv("GHOSTPOINT_NO_OBJECT_FADE") != nullptr;
+    struct Range
+    {
+        explicit Range(float range) { GEngine->SetObjectRange(range); }
+        ~Range() { GEngine->SetObjectRange(0); }
+    } range(!noFade && oi->distance2 > Square(0.8f * ENGINE_CONFIG.objectsZ) ? ENGINE_CONFIG.objectsZ : 0.0f);
     const bool cockpit =
         GWorld && oi->drawLOD != LOD_INVISIBLE && oi->drawLOD == obj->InsideLOD(GWorld->GetCameraType());
     if (!cockpit)

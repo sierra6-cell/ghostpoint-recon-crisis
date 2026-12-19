@@ -24084,7 +24084,7 @@ MLODW::WriterLod::Point* SelectedPoint(MLODW::WriterLod& lod, const std::string&
 // Adds `mesh` to `lod` (its groups as named selections, `textureOf` its
 // textures' paths in the game, "" for none), moved by `shift`.
 void AddMesh(MLODW::WriterLod& lod, const M2Mesh& mesh, const std::function<std::string(int)>& textureOf,
-             const GR::Vec3& shift = {})
+             const GR::Vec3& shift = {}, const std::function<std::string(const M2Mesh::Tri&)>& faceTexture = nullptr)
 {
     const int base = static_cast<int>(lod.points.size());
     const size_t firstFace = lod.faces.size();
@@ -24095,7 +24095,7 @@ void AddMesh(MLODW::WriterLod& lod, const M2Mesh& mesh, const std::function<std:
     for (const auto& t : mesh.tris)
     {
         MLODW::WriterFace face;
-        face.texture = textureOf(t.texture);
+        face.texture = faceTexture ? faceTexture(t) : textureOf(t.texture);
         for (int c = 0; c < 3; c++)
         {
             MLODW::WriterVertex v;
@@ -24484,6 +24484,38 @@ Poseidon::PixelFormat GunPictureFormat(const Poseidon::Image& rgba)
     return Poseidon::PixelFormat::DXT1;
 }
 
+// A static gun's picture with see-through parts (the TOW's tripod legs and
+// lattice, the NSV's belt): is this face over its clear texels?
+// As SplitSeeThrough does for carried weapons: `mostly` a picture clear in good
+// part (a net), any of it; else only a face with some clear but not all.
+bool GunFaceSeeThrough(const Poseidon::Image& rgba, const float u[3], const float v[3], bool mostly)
+{
+    const int w = rgba.width(), h = rgba.height();
+    const std::vector<uint8_t>& px = rgba.data();
+    if (w <= 0 || h <= 0)
+    {
+        return false;
+    }
+    const auto wrap = [](float at, int size)
+    {
+        const int i = static_cast<int>(std::floor(at * size)) % size;
+        return i < 0 ? i + size : i;
+    };
+    constexpr int Steps = 24;
+    const int solid = mostly ? 250 : 128;
+    int clear = 0, all = 0;
+    for (int i = 0; i <= Steps; i++)
+    {
+        for (int j = 0; i + j <= Steps; j++, all++)
+        {
+            const float a = static_cast<float>(i) / Steps, b = static_cast<float>(j) / Steps, c = 1 - a - b;
+            const int x = wrap(u[0] * a + u[1] * b + u[2] * c, w), y = wrap(v[0] * a + v[1] * b + v[2] * c, h);
+            clear += px[(static_cast<size_t>(y) * w + x) * 4 + 3] < solid;
+        }
+    }
+    return clear > 0.01f * all && (mostly || clear < 0.97f * all);
+}
+
 void WriteGunModel(const M2MediumPlan& plan, const fs::path& staging, const std::string& file,
                    const std::string& label)
 {
@@ -24501,6 +24533,13 @@ void WriteGunModel(const M2MediumPlan& plan, const fs::path& staging, const std:
         }
     }
     std::map<int, std::string> textureCache;
+    struct Holed
+    {
+        std::string texture;
+        std::shared_ptr<Poseidon::Image> image;
+        bool mostly = false;
+    };
+    std::map<int, Holed> holed; // (pictures with see-through parts: their faces over them)
     auto textureOf = [&](int n) -> std::string
     {
         if (auto c = textureCache.find(n); c != textureCache.end())
@@ -24538,8 +24577,36 @@ void WriteGunModel(const M2MediumPlan& plan, const fs::path& staging, const std:
                                name.end());
                     name = name.substr(0, 31 - std::string("gr\\w\\.paa").size());
                     const Poseidon::Image img = Poseidon::Image::FromFile(png.string()).ToRGBA();
-                    if (Poseidon::PAAEncoder::WritePAA((staging / "w" / (name + ".paa")).string(), img,
-                                                       GunPictureFormat(img)))
+                    if (GunPictureFormat(img) == Poseidon::PixelFormat::DXT5)
+                    {
+                        // see-through in places: those faces alone on a copy
+                        // with its alpha, the rest solid (the whole gun drawn
+                        // as transparent had fringes and no relief)
+                        const auto& d = img.data();
+                        size_t none = 0;
+                        for (size_t i = 3; i < d.size(); i += 4)
+                        {
+                            none += d[i] < 128;
+                        }
+                        const std::string holedName = name.substr(0, std::min<size_t>(name.size(), 31 - std::string("gr\\w\\.paa").size() - 2)) + "_a";
+                        std::vector<uint8_t> px = d;
+                        for (size_t i = 3; i < px.size(); i += 4)
+                        {
+                            px[i] = 255;
+                        }
+                        const Poseidon::Image solidImg(img.width(), img.height(), img.format(), std::move(px));
+                        if (Poseidon::PAAEncoder::WritePAA((staging / "w" / (name + ".paa")).string(), solidImg,
+                                                           Poseidon::PixelFormat::DXT1) &&
+                            Poseidon::PAAEncoder::WritePAA((staging / "w" / (holedName + ".paa")).string(), img,
+                                                           Poseidon::PixelFormat::DXT5))
+                        {
+                            result = "gr\\w\\" + name + ".paa";
+                            holed[n] = {"gr\\w\\" + holedName + ".paa", std::make_shared<Poseidon::Image>(img),
+                                        none * 4 > d.size() / 100 * 2};
+                        }
+                    }
+                    else if (Poseidon::PAAEncoder::WritePAA((staging / "w" / (name + ".paa")).string(), img,
+                                                            Poseidon::PixelFormat::DXT1))
                     {
                         result = "gr\\w\\" + name + ".paa";
                     }
@@ -24585,7 +24652,17 @@ void WriteGunModel(const M2MediumPlan& plan, const fs::path& staging, const std:
             {
                 level--;
             }
-            AddMesh(lod, plan.mine.levels.at(level), textureOf);
+            AddMesh(lod, plan.mine.levels.at(level), textureOf, {},
+                    [&](const M2Mesh::Tri& t)
+                    {
+                        std::string tex = textureOf(t.texture);
+                        if (auto h = holed.find(t.texture);
+                            h != holed.end() && GunFaceSeeThrough(*h->second.image, t.u, t.v, h->second.mostly))
+                        {
+                            tex = h->second.texture;
+                        }
+                        return tex;
+                    });
             if (!plan.noFlash)
             {
                 CopySelected(lod, stock, "zasleh", plan.gunShift);
