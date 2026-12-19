@@ -2939,6 +2939,7 @@ bool EntityAI::FireWeapon(int weapon, TargetType* target)
     {
         _barrelHeat = std::min(1.0f, BarrelHeat() + std::min(0.7f, mode->_ammo->hit * 0.0012f * burst));
         _barrelHeatAt = Glob.time.toFloat();
+        WarmBarrel(slot._weapon, mode->_ammo, burst, magazine->_type ? magazine->_type->_maxAmmo : 0);
     }
     // a subsonic round fired without the suppressor: too little gas to cycle
     // the action, so the next is not chambered until he reloads

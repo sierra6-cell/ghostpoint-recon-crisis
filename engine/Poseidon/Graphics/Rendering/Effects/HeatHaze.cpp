@@ -63,18 +63,19 @@ void AddFrame(const float pos[3], float radius, float strength, float rise)
     s_frame.push_back(s);
 }
 
-void AddBlast(const float pos[3], float radius, float strength, float seconds, float now)
+void AddBlast(const float pos[3], float radius, float strength, float seconds, float now, float blur, float rise)
 {
     if (!Enabled())
         return;
     std::lock_guard<std::mutex> g(s_lock);
-    if (s_blasts.size() >= 64)
+    if (s_blasts.size() >= 384)
         s_blasts.erase(s_blasts.begin());
     Blast b;
     b.s.pos[0] = pos[0], b.s.pos[1] = pos[1], b.s.pos[2] = pos[2];
     b.s.radius = radius;
     b.s.strength = strength;
-    b.s.rise = 1.5f;
+    b.s.rise = rise;
+    b.s.blur = blur;
     b.s.seed = SeedOf(pos);
     b.start = now;
     b.seconds = std::max(seconds, 0.1f);

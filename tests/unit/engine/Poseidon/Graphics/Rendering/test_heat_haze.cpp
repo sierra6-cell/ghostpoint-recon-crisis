@@ -1,6 +1,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <Poseidon/Graphics/Rendering/Effects/HeatHaze.hpp>
+#include <Poseidon/World/Entities/Weapons/BarrelTemperature.hpp>
 
 using Poseidon::HeatHaze::BarrelShimmer;
 using Poseidon::HeatHaze::Select;
@@ -55,9 +56,45 @@ TEST_CASE("Heat haze: only the ones that matter most, when too many", "[graphics
 
 TEST_CASE("Heat haze: a barrel under a heat shield shimmers less, its muzzle not", "[graphics][heathaze]")
 {
-    CHECK(BarrelShimmer(0.05f, false, false) == 0);
+    CHECK(BarrelShimmer(0, false, false) == 0);
     CHECK(BarrelShimmer(1.0f, false, false) == 1);
     CHECK(BarrelShimmer(1.0f, true, false) < 0.5f);
     CHECK(BarrelShimmer(1.0f, true, true) == 1);
-    CHECK(BarrelShimmer(0.4f, false, false) > BarrelShimmer(0.2f, false, false));
+}
+
+TEST_CASE("Barrel temperature: a machine gun takes longer than a rifle to shimmer", "[graphics][heathaze]")
+{
+    namespace BT = Poseidon::BarrelTemperature;
+    const float air = 15;
+    auto roundsToShimmer = [&](float hit, BT::Barrel barrel)
+    {
+        float t = air;
+        for (int n = 1; n < 2000; n++)
+        {
+            t += BT::PerRound(hit, barrel);
+            if (BT::Shimmer(t, air) > 0)
+                return n;
+        }
+        return 2000;
+    };
+    const int rifle = roundsToShimmer(8, BT::Barrel::Rifle);
+    const int mg = roundsToShimmer(11, BT::Barrel::MachineGun);
+    CHECK(rifle >= 12);
+    CHECK(rifle <= 30);
+    CHECK(mg >= 30);
+    CHECK(mg > rifle);
+    CHECK(roundsToShimmer(500, BT::Barrel::TankGun) <= 7);
+}
+
+TEST_CASE("Barrel temperature: cools toward the air, quicker in the rain", "[graphics][heathaze]")
+{
+    namespace BT = Poseidon::BarrelTemperature;
+    const float dry = BT::Cooled(300, 15, 300, BT::CoolingTime(BT::Barrel::MachineGun, 0));
+    const float wet = BT::Cooled(300, 15, 300, BT::CoolingTime(BT::Barrel::MachineGun, 1));
+    CHECK(dry < 300);
+    CHECK(dry > 15);
+    CHECK(wet < dry);
+    CHECK(BT::Cooled(300, -10, 1e5f, 480) < -9);
+    CHECK(BT::Shimmer(15, 15) == 0);
+    CHECK(BT::Shimmer(400, 15) == 1);
 }

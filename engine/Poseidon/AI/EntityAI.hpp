@@ -721,6 +721,21 @@ class EntityAI: public Entity
 	float _barrelHeat = 0, _barrelHeatAt = 0;
 	mutable float _engineHeat = 0.4f, _engineHeatAt = -1;
 	float BarrelHeat() const;
+	// (heat haze, Yev 12-19) each of its guns' barrel temperature (C): warmed by
+	// the rounds it fires, by calibre and barrel (BarrelTemperature.hpp), cooling
+	// toward the air's; the gun that fired keeps it
+	struct BarrelTemp
+	{
+		const WeaponType *weapon = nullptr;
+		float temp = 0, at = 0;
+		int barrel = 0;
+	};
+	std::vector<BarrelTemp> _barrelTemps;
+	void WarmBarrel(const WeaponType *weapon, const AmmoType *ammo, int rounds, int magazineSize);
+	// its temperature now, and how much the air over it shimmers 0..1
+	float BarrelTemperatureOf(const WeaponType *weapon) const;
+	float BarrelShimmerOf(const WeaponType *weapon) const;
+	static float AirTemperature();
 	float EngineHeat() const;
 
 	Vector3 ExternalCameraPosition( CameraType camType ) const override;

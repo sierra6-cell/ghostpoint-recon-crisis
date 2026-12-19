@@ -11,7 +11,8 @@
 //  - flames (fire cloudlets, as they are drawn): AddFlame, for this draw only
 //  - hot barrels (World, once a frame): AddFrame, for the whole frame (the
 //    scope's own picture of the world too)
-//  - blasts: AddBlast, for a second or two after, fading
+//  - blasts: AddBlast, for a second or two after, fading; a rocket's or an
+//    ATGM's motor and the trail of hot gas behind it likewise, short-lived
 // GHOSTPOINT_NO_HEAT_HAZE turns it off.
 
 namespace Poseidon::HeatHaze
@@ -23,6 +24,7 @@ struct Source
     float strength = 0;       // 0..1
     float rise = 1;           // how far up it reaches, in radii above the source
     float seed = 0;           // (so neighbours don't shimmer in step)
+    float blur = 0;           // the view through it softened too 0..1 (a rocket's exhaust)
 };
 
 // Merges sources close together (within half the larger's radius: a fire's
@@ -61,6 +63,7 @@ inline std::vector<Source> Select(std::vector<Source> in, const float cam[3], in
             m.radius = std::max(m.radius, s.radius) + 0.15f * std::min(m.radius, s.radius);
             m.strength = std::min(1.0f, std::max(m.strength, s.strength) + 0.1f * std::min(m.strength, s.strength));
             m.rise = std::max(m.rise, s.rise);
+            m.blur = std::max(m.blur, s.blur);
             joined = true;
             break;
         }
@@ -84,20 +87,22 @@ inline std::vector<Source> Select(std::vector<Source> in, const float cam[3], in
     return merged;
 }
 
-// How much a barrel's heat shimmers over it: 1 bare; under a heat shield the
-// hot air is held off the sight line (Yev 12-18). `heat` 0..1 (BarrelHeat).
-// The muzzle end, in front of the shield, is never covered.
-inline float BarrelShimmer(float heat, bool shielded, bool muzzleEnd)
+// How much the air over a stretch of barrel shimmers: `shimmer` 0..1 the
+// barrel's (EntityAI::BarrelShimmerOf: its temperature); under a heat shield
+// the hot air is held off the sight line (Yev 12-18). The muzzle end, in
+// front of the shield, is never covered.
+inline float BarrelShimmer(float shimmer, bool shielded, bool muzzleEnd)
 {
-    // (a few rounds don't show: from about a fifth hot, full well before red)
-    const float h = std::clamp((heat - 0.12f) / 0.5f, 0.0f, 1.0f);
-    return h * (shielded && !muzzleEnd ? 0.3f : 1.0f);
+    return std::clamp(shimmer, 0.0f, 1.0f) * (shielded && !muzzleEnd ? 0.3f : 1.0f);
 }
 
 // the registry the game fills and the renderer takes from (HeatHaze.cpp)
 void AddFlame(const float pos[3], float radius, float strength);
 void AddFrame(const float pos[3], float radius, float strength, float rise);
-void AddBlast(const float pos[3], float radius, float strength, float seconds, float now);
+// (a blast's, or a rocket motor's exhaust behind it: `blur` softens the view
+// through it, `rise` how far up it reaches)
+void AddBlast(const float pos[3], float radius, float strength, float seconds, float now, float blur = 0,
+              float rise = 1.5f);
 // a new frame: the last frame's barrels dropped, spent blasts too
 void BeginFrame(float now);
 // what to draw now (Select), the flames given since the last call dropped

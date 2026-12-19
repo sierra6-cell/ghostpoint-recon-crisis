@@ -4,6 +4,7 @@
 #include <Poseidon/Core/Config/UserConfig.hpp>
 #include <Poseidon/World/Entities/Weapons/Shots.hpp>
 #include <Poseidon/Graphics/Rendering/Effects/EffectTuning.hpp>
+#include <Poseidon/Graphics/Rendering/Effects/HeatHaze.hpp>
 #include <Poseidon/Graphics/Core/Engine.hpp>
 #include <Poseidon/Core/Global.hpp>
 #include <Random/randomGen.hpp>
@@ -1964,6 +1965,17 @@ void Missile::Deanimate(int level)
     }
 }
 
+bool Missile::HazeAllowed()
+{
+    if (_hazeAllowed < 0)
+    {
+        const bool soldiers = _parent && dyn_cast<Man>(_parent.GetLink()) != nullptr;
+        const bool atgm = Type()->maxControlRange >= 1 && !Type()->airLock;
+        _hazeAllowed = (soldiers || atgm) && Poseidon::HeatHaze::Enabled() ? 1 : 0;
+    }
+    return _hazeAllowed > 0;
+}
+
 void Missile::Simulate(float deltaT, SimulationImportance prec)
 {
     if (std::getenv("GPDBG_MISSILEPATH"))
@@ -2071,6 +2083,20 @@ void Missile::Simulate(float deltaT, SimulationImportance prec)
             if (cSpeed.SquareSize() > Square(maxCSpeed))
             {
                 cSpeed = cSpeed.Normalized() * maxCSpeed;
+            }
+            if (HazeAllowed())
+            {
+                // the motor's hot exhaust shimmering, the view through it soft,
+                // and the gas it leaves behind for a moment (HeatHaze.hpp)
+                const float now = Glob.time.toFloat();
+                const float at[3] = {backPos.X(), backPos.Y(), backPos.Z()};
+                Poseidon::HeatHaze::AddBlast(at, 0.45f, 0.9f, 0.12f, now, 1.0f, 1.2f);
+                _hazeTravel += Speed().Size() * deltaT;
+                if (_hazeTravel >= 2.5f)
+                {
+                    _hazeTravel = 0;
+                    Poseidon::HeatHaze::AddBlast(at, 0.7f, 0.55f, 0.7f, now, 0.6f, 1.2f);
+                }
             }
             if (_jets.empty())
             {

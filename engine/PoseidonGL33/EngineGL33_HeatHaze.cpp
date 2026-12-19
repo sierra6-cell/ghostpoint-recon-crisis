@@ -47,7 +47,8 @@ void main() {
     // small share of it: big near, a hint far off
     vec4 cc = uProj * (uView * vec4(c, 1.0));
     float rScreen = r * abs(uProj[1][1]) / max(cc.w, 0.05) * 0.5;
-    vAmp = uShape.x * clamp(rScreen * 0.07, 0.0004, 0.006);
+    // (Yev 12-19: gentler, the ripples larger)
+    vAmp = uShape.x * clamp(rScreen * 0.045, 0.0003, 0.004);
     gl_Position = uProj * (uView * vec4(p, 1.0));
 }
 )";
@@ -58,6 +59,7 @@ flat in float vAmp;
 uniform sampler2D scene;
 uniform vec4 uShape;  // strength, rise, seed, time
 uniform vec2 uTarget; // the target's size (pixels)
+uniform float uBlur;  // the view through it softened too 0..1 (a rocket's exhaust)
 out vec4 fragColor;
 float h(vec2 p) {
     p = fract(p * vec2(127.1, 311.7));
@@ -78,18 +80,25 @@ void main() {
     if (mask < 0.01) discard;
     // rising ripples, two sizes, each wavering
     float t = uShape.w;
-    vec2 q = vLocal * vec2(2.2, 1.6) + uShape.z * 17.0;
-    q.y -= t * 2.4;
+    vec2 q = vLocal * vec2(1.3, 0.95) + uShape.z * 17.0;
+    q.y -= t * 1.5;
     q.x += 0.35 * sin(t * 1.3 + q.y * 0.7);
     vec2 n1 = vec2(noise(q), noise(q + 31.7)) - 0.5;
-    vec2 q2 = vLocal * vec2(5.0, 3.6) + uShape.z * 5.0;
-    q2.y -= t * 4.1;
+    vec2 q2 = vLocal * vec2(2.9, 2.1) + uShape.z * 5.0;
+    q2.y -= t * 2.6;
     vec2 n2 = vec2(noise(q2 + 7.3), noise(q2 + 59.1)) - 0.5;
-    vec2 bend = (n1 * 1.4 + n2 * 0.8) * vAmp * mask;
+    vec2 bend = (n1 * 1.6 + n2 * 0.6) * vAmp * mask;
     bend.x *= uTarget.y / uTarget.x; // (screen heights to the picture's own)
     vec2 uv = gl_FragCoord.xy / uTarget;
     // (blended in by the same mask: sheets that overlap keep each other's bend)
-    fragColor = vec4(texture(scene, uv + bend).rgb, smoothstep(0.0, 0.35, mask));
+    vec3 c = texture(scene, uv + bend).rgb;
+    if (uBlur > 0.0) {
+        // (a few pixels' softening, strongest in the middle)
+        vec2 s = vec2(1.0) / uTarget * (1.0 + 2.5 * uBlur * mask);
+        c = (c * 2.0 + texture(scene, uv + bend + vec2(s.x, 0.0)).rgb + texture(scene, uv + bend - vec2(s.x, 0.0)).rgb +
+             texture(scene, uv + bend + vec2(0.0, s.y)).rgb + texture(scene, uv + bend - vec2(0.0, s.y)).rgb) / 6.0;
+    }
+    fragColor = vec4(c, smoothstep(0.0, 0.35, mask));
 }
 )";
 
@@ -100,7 +109,7 @@ struct HeatHazeGL
     GLuint fbo = 0, tex = 0;
     int w = 0, h = 0;
     bool failed = false;
-    GLint locProj = -1, locView = -1, locSpot = -1, locShape = -1, locTarget = -1;
+    GLint locProj = -1, locView = -1, locSpot = -1, locShape = -1, locTarget = -1, locBlur = -1;
 } s_haze;
 
 GLuint CompileHaze(GLenum type, const char* src, const char* name)
@@ -170,6 +179,7 @@ bool EnsureHaze(void* context, int w, int h)
         s.locSpot = glGetUniformLocation(p, "uSpot");
         s.locShape = glGetUniformLocation(p, "uShape");
         s.locTarget = glGetUniformLocation(p, "uTarget");
+        s.locBlur = glGetUniformLocation(p, "uBlur");
         glGenVertexArrays(1, &s.vao);
         LOG_INFO(Graphics, "GL33: heat haze ready");
     }
@@ -256,6 +266,7 @@ void EngineGL33::DrawHeatHaze(const HeatHazeSpot* spots, int n, float time)
                             sp.pos[2] - _frameState.cameraPos[2]};
         glUniform4f(s.locSpot, c[0], c[1], c[2], sp.radius);
         glUniform4f(s.locShape, std::clamp(sp.strength, 0.0f, 1.0f), std::max(sp.rise, 0.2f), sp.seed, t);
+        glUniform1f(s.locBlur, std::clamp(sp.blur, 0.0f, 1.0f));
         glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
     }
 

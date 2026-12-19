@@ -294,6 +294,11 @@ private:
 	LockState _lock;
 	OLink<Object> _target;
 	float _decoyChecked = 0; // the flares it has been tested against, until then
+	// (heat haze over its motor and the trail behind it: a soldier's rocket or
+	// an ATGM only, not a helicopter's salvo of rockets, Yev 12-19)
+	int _hazeAllowed = -1;
+	float _hazeTravel = 0;
+	bool HazeAllowed();
 	public:
 	Object* Target() const {return _target;}
 	// (its guidance gone: the launcher's lock let go, the Su-25's; on unguided)

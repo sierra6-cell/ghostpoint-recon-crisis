@@ -347,11 +347,13 @@ void World::DrawWeaponLasers()
     GEngine->ResetLine3DWidth();
 }
 
-// The air over hot gun barrels shimmering (HeatHaze.hpp; Yev 12-18): a
-// machine gun's after a long burst, a rifle's after a few magazines, a tank's
-// gun after a few rounds; cooling as the barrel does (EntityAI::BarrelHeat).
-// Under a heat shield (WeaponType::HeatShielded) the barrel's length shimmers
-// much less; the muzzle end, in front of it, as much.
+// The air over hot gun barrels shimmering (HeatHaze.hpp; Yev 12-18/19): each
+// gun's barrel as hot as the rounds it fired left it, cooling toward the air
+// (EntityAI::BarrelShimmerOf, BarrelTemperature.hpp), so a pistol drawn after
+// a long burst is cool and the machine gun stays hot. Along the barrel, from
+// just behind the muzzle back; under a heat shield (WeaponType::HeatShielded)
+// that length much less, the muzzle end as much. Vehicles: every gun, the
+// main gun, the autocannon and the machine guns, each its own.
 void World::AddHotBarrels()
 {
     if (!Poseidon::HeatHaze::Enabled() || !_scene.GetCamera())
@@ -370,12 +372,7 @@ void World::AddHotBarrels()
     for (int i = 0; i < _vehicles.Size(); i++)
     {
         EntityAI* e = dyn_cast<EntityAI>(_vehicles.Get(i));
-        if (!e || e->IsDammageDestroyed())
-        {
-            continue;
-        }
-        const float heat = e->BarrelHeat();
-        if (heat < 0.1f)
+        if (!e || e->_barrelTemps.empty() || e->IsDammageDestroyed())
         {
             continue;
         }
@@ -388,46 +385,60 @@ void World::AddHotBarrels()
                 continue;
             }
             const int w = man->SelectedWeapon();
-            if (w < 0 || w >= man->NMagazineSlots() || !man->GetMagazineSlot(w)._weapon)
+            const WeaponType* weapon = w >= 0 && w < man->NMagazineSlots() ? man->GetMagazineSlot(w)._weapon.GetRef() : nullptr;
+            const float shimmer = weapon ? man->BarrelShimmerOf(weapon) : 0.0f;
+            if (shimmer <= 0.01f)
             {
                 continue;
             }
-            const bool shielded = man->GetMagazineSlot(w)._weapon->HeatShielded();
+            const bool shielded = weapon->HeatShielded();
             const Vector3 muzzle = man->PositionModelToWorld(man->GetWeaponPoint(w));
             const Vector3 dir = man->GetWeaponDirection(w);
-            add(muzzle - dir * 0.05f, 0.1f, Poseidon::HeatHaze::BarrelShimmer(heat, false, true), 3.5f);
-            add(muzzle - dir * 0.3f, 0.14f, Poseidon::HeatHaze::BarrelShimmer(heat, shielded, false), 3.0f);
+            add(muzzle - dir * 0.1f, 0.11f, Poseidon::HeatHaze::BarrelShimmer(shimmer, false, true), 3.5f);
+            add(muzzle - dir * 0.33f, 0.13f, Poseidon::HeatHaze::BarrelShimmer(shimmer, shielded, false), 3.0f);
             continue;
         }
         if (range2 > Square(500.0f))
         {
             continue;
         }
-        // a vehicle's: its first gun's (a cannon's long and thick, as ThermalHotspots)
-        for (int s = 0; s < e->NMagazineSlots(); s++)
+        const WeaponType* done[8] = {};
+        int nDone = 0;
+        for (int s = 0; s < e->NMagazineSlots() && nDone < 8; s++)
         {
+            const WeaponType* weapon = e->GetMagazineSlot(s)._weapon.GetRef();
             const WeaponModeType* mode = e->GetWeaponMode(s);
             const AmmoType* ammo = mode ? mode->_ammo : nullptr;
-            if (!ammo || (ammo->_simulation != AmmoShotShell && ammo->_simulation != AmmoShotBullet))
+            if (!weapon || !ammo || (ammo->_simulation != AmmoShotShell && ammo->_simulation != AmmoShotBullet) ||
+                std::find(done, done + nDone, weapon) != done + nDone)
             {
                 continue;
             }
-            const bool cannon = ammo->_simulation == AmmoShotShell;
+            done[nDone++] = weapon;
+            const float shimmer = e->BarrelShimmerOf(weapon);
+            if (shimmer <= 0.01f)
+            {
+                continue;
+            }
             const Vector3 muzzle = e->PositionModelToWorld(e->GetWeaponPoint(s));
             const Vector3 dir = e->GetWeaponDirection(s);
-            const float strength = Poseidon::HeatHaze::BarrelShimmer(heat, false, true);
-            if (cannon)
+            if (ammo->_simulation == AmmoShotShell)
             {
-                for (float back : {0.4f, 1.6f, 2.8f})
+                for (float back : {0.5f, 1.7f, 2.9f})
                 {
-                    add(muzzle - dir * back, 0.35f, strength * (back < 1 ? 1.0f : 0.8f), 2.5f);
+                    add(muzzle - dir * back, 0.35f, shimmer * (back < 1 ? 1.0f : 0.85f), 2.5f);
                 }
+            }
+            else if (ammo->explosive || ammo->hit >= 30)
+            {
+                add(muzzle - dir * 0.3f, 0.22f, shimmer, 3.0f);
+                add(muzzle - dir * 1.0f, 0.22f, shimmer * 0.85f, 3.0f);
             }
             else
             {
-                add(muzzle - dir * 0.2f, 0.15f, strength, 3.0f);
+                add(muzzle - dir * 0.15f, 0.13f, shimmer, 3.0f);
+                add(muzzle - dir * 0.45f, 0.13f, shimmer * 0.85f, 3.0f);
             }
-            break;
         }
     }
 }

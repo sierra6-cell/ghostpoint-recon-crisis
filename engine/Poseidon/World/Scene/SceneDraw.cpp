@@ -459,7 +459,7 @@ void Scene::DrawHeatHaze()
     }
     const Vector3 at = GetCamera()->Position();
     const float cam[3] = {at.X(), at.Y(), at.Z()};
-    const std::vector<Poseidon::HeatHaze::Source> spots = Poseidon::HeatHaze::Take(cam, Glob.time.toFloat(), 48);
+    const std::vector<Poseidon::HeatHaze::Source> spots = Poseidon::HeatHaze::Take(cam, Glob.time.toFloat(), 64);
     if (spots.empty())
     {
         return;
@@ -468,7 +468,7 @@ void Scene::DrawHeatHaze()
     for (size_t i = 0; i < spots.size(); i++)
     {
         const Poseidon::HeatHaze::Source& s = spots[i];
-        out[i] = {{s.pos[0], s.pos[1], s.pos[2]}, s.radius, s.strength, s.rise, s.seed};
+        out[i] = {{s.pos[0], s.pos[1], s.pos[2]}, s.radius, s.strength, s.rise, s.seed, s.blur};
     }
     GEngine->FlushQueues();
     GEngine->DrawHeatHaze(out.data(), static_cast<int>(out.size()), Glob.time.toFloat());
