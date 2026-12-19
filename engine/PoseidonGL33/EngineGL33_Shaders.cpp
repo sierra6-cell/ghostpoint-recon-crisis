@@ -1875,7 +1875,9 @@ void main() {
         }
         vec2 g = vec2(hu - h0, hv - h0);               // per mip texel
         vec2 dxM = dxT / mipTexel, dyM = dyT / mipTexel; // mip texels per pixel
-        float texelW = length(bumpSx) / max(length(dxM), 1e-4); // metres a mip texel
+        // metres a mip texel: the smaller of the two screen directions' (a face
+        // whose picture barely changes along one blew up there: dark bars, Yev 12-19)
+        float texelW = min(length(bumpSx) / max(length(dxM), 1e-4), length(bumpSy) / max(length(dyM), 1e-4));
         float k = bumpK * texelW;
         float dBs = dot(g, dxM) * k, dBt = dot(g, dyM) * k;
         vec3 r1 = cross(bumpSy, nrm), r2 = cross(nrm, bumpSx);
@@ -2272,7 +2274,9 @@ void main() {
         }
         vec2 g = vec2(hu - h0, hv - h0);               // per mip texel
         vec2 dxM = dxT / mipTexel, dyM = dyT / mipTexel; // mip texels per pixel
-        float texelW = length(bumpSx) / max(length(dxM), 1e-4); // metres a mip texel
+        // metres a mip texel: the smaller of the two screen directions' (a face
+        // whose picture barely changes along one blew up there: dark bars, Yev 12-19)
+        float texelW = min(length(bumpSx) / max(length(dxM), 1e-4), length(bumpSy) / max(length(dyM), 1e-4));
         float k = bumpK * texelW;
         float dBs = dot(g, dxM) * k, dBt = dot(g, dyM) * k;
         vec3 r1 = cross(bumpSy, nrm), r2 = cross(nrm, bumpSx);
