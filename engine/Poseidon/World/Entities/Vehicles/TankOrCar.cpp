@@ -439,6 +439,12 @@ void TankOrCar::SteadyFlameAt(Vector3Par pos, Vector3Par vel, float size, float 
     flames->SetSize(EffectTuning::EmberSize * size * (0.8f + 0.4f * GRandGen.RandomValue()));
     Cloudlet* flame = flames->Drop(pos, vel);
     flame->SetSideSpeed(0, 0, 0, 0); // (no wander: it stays where it is put)
+    // (every one kept, not thinned to one in four, or a lone fire has gaps
+    // between its flames and pops in and out, Yev 12-19; the size the thinning
+    // would have given it)
+    flame->SetExact(true);
+    flame->SetClimbRate(0, 0, 0);
+    flame->ScaleSize(2.0f);
     GLOB_WORLD->AddCloudlet(flame);
 }
 

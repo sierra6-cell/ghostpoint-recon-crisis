@@ -117,6 +117,18 @@ vec3 soft(vec2 uv, float px) {
     return (texture(scene, uv).rgb * 2.0 + texture(scene, uv + vec2(s.x, 0.0)).rgb + texture(scene, uv - vec2(s.x, 0.0)).rgb +
             texture(scene, uv + vec2(0.0, s.y)).rgb + texture(scene, uv - vec2(0.0, s.y)).rgb) / 6.0;
 }
+// (a rocket's exhaust, Yev 12-19: wider, smoother; two rings of taps, `px`
+// at 1080 lines, scaled to the picture's height)
+vec3 softWide(vec2 uv, float px) {
+    vec2 s = vec2(px * uTarget.y / 1080.0) / uTarget;
+    vec3 c = texture(scene, uv).rgb * 2.0;
+    for (int i = 0; i < 8; i++) {
+        float a = float(i) * 0.785398 + 0.39;
+        vec2 o = vec2(cos(a), sin(a)) * s;
+        c += texture(scene, uv + o).rgb + texture(scene, uv + o * 0.45).rgb;
+    }
+    return c / 18.0;
+}
 void main() {
     vec2 uv = gl_FragCoord.xy / uTarget;
     if (uShock >= 0.0) {
@@ -161,7 +173,7 @@ void main() {
     vec2 bend = (n1 * 1.3 + n2 * 0.9) * vAmp * mask;
     bend.x *= uTarget.y / uTarget.x; // (screen heights to the picture's own)
     // (blended in by the same mask: sheets that overlap keep each other's bend)
-    vec3 c = uBlur > 0.0 ? soft(uv + bend, 1.0 + 4.5 * uBlur * mask) : texture(scene, uv + bend).rgb;
+    vec3 c = uBlur > 0.0 ? softWide(uv + bend, 1.0 + 8.0 * uBlur * mask) : texture(scene, uv + bend).rgb;
     fragColor = vec4(c, smoothstep(0.0, 0.35, mask));
 }
 )";

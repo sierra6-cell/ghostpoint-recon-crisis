@@ -2095,6 +2095,69 @@ void TurnGraphicNormalsRound(LODShape* lShape, bool alsoViewLODs)
         shape->InvalidateBuffer();
     }
 }
+// The share of a LOD's faces whose vertex normals run along the face's own
+// winding (0..1), or -1 with too few faces to tell. A reversed export reads
+// near 0 or near 1 throughout; what matters is whether two LODs agree.
+float WindingAgreement(const Shape* shape)
+{
+    if (!shape)
+        return -1.0f;
+    int along = 0, counted = 0;
+    for (Offset o = shape->BeginFaces(); o < shape->EndFaces(); shape->NextFace(o))
+    {
+        const Poly& face = shape->Face(o);
+        if (face.N() < 3)
+            continue;
+        const int a = face.GetVertex(0), b = face.GetVertex(1), c = face.GetVertex(2);
+        if (a < 0 || b < 0 || c < 0 || a >= shape->NPos() || b >= shape->NPos() || c >= shape->NPos())
+            continue;
+        const Vector3 n = (shape->Pos(b) - shape->Pos(a)).CrossProduct(shape->Pos(c) - shape->Pos(a));
+        const Vector3 vn = shape->Norm(a) + shape->Norm(b) + shape->Norm(c);
+        const float k = n.DotProduct(vn);
+        if (k > 1e-9f)
+            along++, counted++;
+        else if (k < -1e-9f)
+            counted++;
+    }
+    return counted < 8 ? -1.0f : static_cast<float>(along) / counted;
+}
+
+// The first-person view LODs of a model turned round by name: each is turned
+// too when its faces agree with the outside LOD's (the same reversed export:
+// the TOW's, NSV's, M198's and D-30's gunner views, lit from behind and
+// all sky sheen, Yev 12-19), and left alone when they don't (the HMMWV TOW's
+// gunner view, already right)
+int TurnMatchingViewLODsRound(LODShape* lShape)
+{
+    float outside = -1.0f;
+    for (int l = 0; l < lShape->NLevels() && outside < 0; l++)
+    {
+        if (lShape->Resolution(l) < 900.0f)
+            outside = WindingAgreement(lShape->Level(l));
+    }
+    if (outside < 0)
+        return 0;
+    int turned = 0;
+    for (int l = 0; l < lShape->NLevels(); l++)
+    {
+        if (!IsFirstPersonViewLOD(lShape->Resolution(l)))
+            continue;
+        Shape* shape = lShape->Level(l);
+        const float view = WindingAgreement(shape);
+        if (view < 0 || (view < 0.5f) != (outside < 0.5f))
+            continue;
+        if (shape->OriginalPosValid())
+        {
+            shape->RestoreOriginalPos();
+            shape->ClearOriginalPos();
+        }
+        for (int i = 0; i < shape->NPos(); i++)
+            shape->SetNorm(i) = -shape->Norm(i);
+        shape->InvalidateBuffer();
+        turned++;
+    }
+    return turned;
+}
 // by name: the Nogova conifers; Yev's LAW and Carl Gustaf exports (thin
 // tubes the outward test reads as correct)
 bool KnownReversed(const char* name)
@@ -2193,8 +2256,10 @@ void FixKnownReversedNormals(LODShape* lShape)
         return;
     if (KnownReversed(name))
     {
+        // (the view LODs judged against the outside one before it is turned)
+        const int views = TurnMatchingViewLODsRound(lShape);
         TurnGraphicNormalsRound(lShape, false);
-        LOG_INFO(Graphics, "Model '{}': known reversed normals, turned round", name);
+        LOG_INFO(Graphics, "Model '{}': known reversed normals, turned round ({} view LODs too)", name, views);
         return;
     }
     if (const int turned = TurnReversedPartsRound(lShape))

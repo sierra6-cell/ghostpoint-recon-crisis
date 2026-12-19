@@ -344,7 +344,14 @@ bool SmokeSource::Simulate(Vector3Par pos, Vector3Par speed, float deltaT, Simul
                     CloudletSource::SetSize((GRandGen.RandomValue() * 0.4f + 2) * _size * 2 * _spotScales[k]);
                     CloudletSource::SetAlpha(_inOutDensity * _density * 0.7);
                     Cloudlet* flame = Drop(pos + _spotOffsets[k] + jitter, lick);
-                    flame->SetSpeed(lick + windSpeed * 0.2f);
+                    // (every one kept: thinned to one in four, one count shared
+                    // by every fire, a spot could go without for a second and
+                    // pop, Yev 12-19; the size the thinning would have given it)
+                    flame->SetExact(true);
+                    flame->SetSpeed(VZero);
+                    flame->SetClimbRate(0, 0, 0);
+                    flame->SetSideSpeed(0, 0, 0, 0);
+                    flame->ScaleSize(2.0f);
                     GLOB_WORLD->AddCloudlet(flame);
                 }
                 CloudletSource::SetTimes(keepDuration, GetAnimPeriod());
