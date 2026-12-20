@@ -147,7 +147,9 @@ void main() {
     cover *= seasonGrass;
     if (u16hi(hk) >= cover) { hide(); return; }
     // grown out of the ground towards the far edge, not popped in
-    float grow = 1.0 - smoothstep(range * 0.85, range, dist);
+    // (lower and narrower over the whole far half, as the D: drive build
+    // had it, Yev 12-20; to nothing over the last tenth)
+    float grow = (1.0 - 0.8 * smoothstep(range * 0.5, range, dist)) * (1.0 - smoothstep(range * 0.9, range, dist));
     float height = gd.z * (0.75 + 0.5 * noise) * grow * (0.55 + 0.45 * seasonGrass);
     if (height < 0.02) { hide(); return; }
 
