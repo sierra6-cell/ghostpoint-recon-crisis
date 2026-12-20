@@ -150,7 +150,10 @@ void main() {
         float b = inside * fade;
         vec3 c = b > 0.02 ? soft(uv - bend, 1.0 + 2.5 * b) : texture(scene, uv - bend).rgb;
         // (Yev 12-19: soft and whitish, seen well at first, fading as it spreads)
-        float halo = (ring * 0.22 + inside * 0.025) * fade * uShape.x;
+        // (barely there at first, as seen now by half its way out, Yev 12-20)
+        float travelled = 1.0 - pow(1.0 - age, 2.2);
+        float grow = mix(0.08, 1.0, smoothstep(0.0, 0.5, travelled));
+        float halo = (ring * 0.22 + inside * 0.025) * fade * grow * uShape.x;
         c = mix(c, vec3(0.93, 0.95, 0.98), halo);
         fragColor = vec4(c, clamp(mask * 1.6, 0.0, 1.0));
         return;
@@ -173,7 +176,9 @@ void main() {
     vec2 bend = (n1 * 1.3 + n2 * 0.9) * vAmp * mask;
     bend.x *= uTarget.y / uTarget.x; // (screen heights to the picture's own)
     // (blended in by the same mask: sheets that overlap keep each other's bend)
-    vec3 c = uBlur > 0.0 ? softWide(uv + bend, 1.0 + 8.0 * uBlur * mask) : texture(scene, uv + bend).rgb;
+    // (softest at its source: a fire's foot, a motor's nozzle; Yev 12-20)
+    float foot = 1.0 - 0.65 * smoothstep(-0.3, rise * 0.6, vLocal.y);
+    vec3 c = uBlur > 0.0 ? softWide(uv + bend, 1.0 + 8.0 * uBlur * mask * foot) : texture(scene, uv + bend).rgb;
     fragColor = vec4(c, smoothstep(0.0, 0.35, mask));
 }
 )";

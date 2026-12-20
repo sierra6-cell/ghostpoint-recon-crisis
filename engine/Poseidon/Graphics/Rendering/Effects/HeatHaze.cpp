@@ -44,6 +44,7 @@ void AddFlame(const float pos[3], float radius, float strength)
     s.radius = radius;
     s.strength = strength;
     s.rise = 2.0f;
+    s.blur = 0.45f; // (a fire's: the view through it softened, most at its foot, Yev 12-20)
     s.seed = SeedOf(pos);
     s_draw.push_back(s);
 }
