@@ -944,7 +944,7 @@ void Scene::CloudletForDrawing(Object* obj)
 
     // (smoke standing on its foot: all of it, and in order by where that foot is, not by
     // its middle's depth, which changes as the camera looks up and down)
-    StandingSheet standing[2];
+    StandingSheet standing[Standing::MaxSheets];
     const int sheets = obj->StandingSheets(standing);
     Vector3 middle = pos;
     if (sheets)

@@ -1,3 +1,4 @@
+#include <Poseidon/World/Scene/Thing.hpp>
 #include <Poseidon/Graphics/Rendering/Effects/EffectTuning.hpp>
 #include <Poseidon/Core/Global.hpp>
 #include <Poseidon/Core/Application.hpp>
@@ -1143,6 +1144,11 @@ void Car::Simulate(float deltaT, SimulationImportance prec)
                         continue;
                     }
                     if (obj->IsPassable())
+                    {
+                        continue;
+                    }
+                    // (a wheel just thrown off the wreck, starting inside it)
+                    if (const Thing* thrown = dyn_cast<const Thing>(obj); thrown && thrown->IgnoringObjects())
                     {
                         continue;
                     }

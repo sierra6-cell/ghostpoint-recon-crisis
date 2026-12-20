@@ -1346,6 +1346,8 @@ static RadioMessage* CreateRadioMessage(RadioMessageType type)
                 return new RadioMessageJoin();
             case RMTJoinDone:
                 return new RadioMessageJoinDone();
+            case RMTSpoken:
+                return new RadioMessageSpoken();
         }
     }
     Fail("Message Type");
@@ -1657,7 +1659,22 @@ void RadioChannel::NextMessage()
         pauseAfterMessage = GRandGen.Gauss(0.1, 1.0, 5.0);
     }
 
-    if (_audible)
+    RadioSentence own;
+    RString ownText;
+    if (_audible && _actualMsg->OwnSentence(own, ownText))
+    {
+        if (GWorld->GetAcceleratedTime() <= 1)
+        {
+            own.Say(this, _actualMsg->GetSpeaker());
+            _pauseAfterMessage = 0;
+        }
+        else
+        {
+            _pauseAfterMessage = _actualMsg->GetDuration();
+        }
+        GChatList.Add(_chatChannel, _actualMsg->GetSender(), ownText, _actualMsg->IsPlayerMsg(), false);
+    }
+    else if (_audible)
     {
         SentenceParams params;
         const char* sentence = _actualMsg->PrepareSentence(params);

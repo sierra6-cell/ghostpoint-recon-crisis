@@ -22,17 +22,25 @@ struct StandingSheet
     float reach = 1;       // m: how high that takes to bend it fully
     float alpha = 1;       // x the puff's own
     float phase = 0;       // where its flipbook is, 0..1
+    // (one of the puffs the column is built of)
+    float turn = 0;        // rad: turned that far from facing the camera, about its middle line
+    Vector3 offset = VZero; // m: its middle line off the column's, level
+    float column = 0;      // m: the whole column's height (0: not lit as a column)
+    float glow = 0;        // 0..1: fire light on its foot at night
 };
 
 namespace Standing
 {
 constexpr int Across = 4, Up = 14; // the pieces it is drawn in
+constexpr int MaxSheets = 8;       // a column's sheets at most
 constexpr float CloseFrom = 0.8f, CloseOver = 5.0f; // m: thinning away as the camera comes into it
 
 // where its middle line is `up` m over the foot
 inline Vector3 Middle(const StandingSheet& s, float up)
 {
-    const float bend = 0.35f + 0.65f * std::min(std::max(up, 0.0f) / std::max(s.reach, 0.1f), 1.0f);
+    // (its foot on the wreck; leaning more the higher it goes, the wind stronger up there)
+    const float h = std::min(std::max(up, 0.0f) / std::max(s.reach, 0.1f), 1.0f);
+    const float bend = 0.15f + 0.85f * h * (2 - h);
     return s.foot + VUp * up + s.drift * (up * bend);
 }
 
@@ -50,6 +58,11 @@ inline Facing Face(const StandingSheet& s, Vector3Par eye)
     Vector3 to(eye.X() - at.X(), 0, eye.Z() - at.Z());
     const float away = to.Size();
     to = away > 0.05f ? to * (1 / away) : Vector3(0, 0, 1);
+    if (s.turn != 0)
+    {
+        const float c = std::cos(s.turn), n = std::sin(s.turn);
+        to = Vector3(to.X() * c - to.Z() * n, 0, to.X() * n + to.Z() * c);
+    }
     const float flat = Vector3(eye.X() - middle.X(), 0, eye.Z() - middle.Z()).Size();
     const float above = std::atan2(eye.Y() - middle.Y(), std::max(flat, 0.01f));
     const float over = std::clamp(above - 0.6f, 0.0f, 0.9f);
@@ -60,7 +73,36 @@ inline Facing Face(const StandingSheet& s, Vector3Par eye)
 inline Vector3 Point(const StandingSheet& s, const Facing& f, float u, float v)
 {
     const float up = s.from + s.tall * (1 - v);
-    return Middle(s, up) + f.back * up + f.side * ((u - 0.5f) * s.wide);
+    return Middle(s, up) + s.offset + f.back * up + f.side * ((u - 0.5f) * s.wide);
+}
+
+// How a column's smoke looks at a point of a sheet (u across, `up` m over the foot), lit by
+// the sun: `toSun` level, `day` 1 by day; the sooty dark foot greying higher up, the side
+// toward the sun lighter, the far side darker; and at night the fire's glow on its foot.
+struct Tone
+{
+    float shade = 1; // x its colour
+    float grey = 0;  // 0..1: toward the grey of smoke higher up
+    float glow = 0;  // fire light added
+};
+inline Tone ToneAt(const StandingSheet& s, const Facing& f, float u, float up, Vector3Par toSun, float day)
+{
+    Tone t;
+    if (s.column <= 0)
+    {
+        return t;
+    }
+    const float h = std::clamp(up / s.column, 0.0f, 1.0f);
+    t.grey = h * h * (3 - 2 * h);
+    // (the sheet's side toward the sun: across it, and how much of the lit side the camera sees)
+    const float side = f.side.X() * toSun.X() + f.side.Z() * toSun.Z();
+    const Vector3 seen(f.side.Z(), 0, -f.side.X()); // (from the sheet toward the camera)
+    const float lit = seen.X() * toSun.X() + seen.Z() * toSun.Z();
+    t.shade = 1 + day * (0.45f * side * (u - 0.5f) * 2 + 0.25f * lit - 0.25f * (1 - h));
+    t.shade = std::max(t.shade, 0.35f);
+    const float foot = std::clamp(1 - up / std::max(0.22f * s.column, 0.5f), 0.0f, 1.0f);
+    t.glow = s.glow * (1 - day) * foot * foot;
+    return t;
 }
 
 // Whether a piece on the screen (y down) goes round clockwise, the side that is drawn: one

@@ -168,7 +168,7 @@ class Cloudlet: public Smoke
 	bool _drifts = false, _carriedOn = false;
 	void SetStanding(Vector3Par foot, float height, float lean) {_foot = foot; _height = height; _windLean = lean; SetStill();}
 	void SetCarriedOn() {_carriedOn = true;}
-	int StandingSheets(StandingSheet sheets[2]) const override;
+	int StandingSheets(StandingSheet* sheets) const override;
 	// (its source gone: it thins away over `time` s)
 	void FadeNow(float time);
 	void SetLean(Vector3Par lean) {_lean = lean;}

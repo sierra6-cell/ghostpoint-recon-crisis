@@ -730,6 +730,12 @@ void Tank::ObjectContact(Frame& moveTrans, Vector3Par wCenter, float deltaT, Vec
         {
             continue;
         }
+        // (a part just thrown off the wreck, starting inside it: the turret
+        // tossed would push the hull up out of itself)
+        if (const Thing* thrown = dyn_cast<const Thing>(obj); thrown && thrown->IgnoringObjects())
+        {
+            continue;
+        }
         float cFactor = obj->GetMass() * InvMass();
         if (obj->Static())
         {

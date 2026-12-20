@@ -1557,7 +1557,7 @@ void Cloudlet::Simulate(float deltaT, SimulationImportance prec)
     Smoke::Simulate(deltaT, prec);
 }
 
-int Cloudlet::StandingSheets(StandingSheet sheets[2]) const
+int Cloudlet::StandingSheets(StandingSheet* sheets) const
 {
     if (_height <= 0 || _growSize <= 0)
     {
@@ -1571,7 +1571,65 @@ int Cloudlet::StandingSheets(StandingSheet sheets[2]) const
     own.drift = _drift;
     own.reach = 1.5f * _height;
     own.phase = FlipbookPhase();
+    own.column = own.tall;
+    own.glow = 1;
     int n = 0;
+    if (_carriedOn && ColumnPuffs > 0)
+    {
+        // (the farther up, drawn first: the thin smoke carried on above, then the puffs from
+        // the highest down, then the steady one on the wreck)
+        const float now = Glob.time.toFloat();
+        StandingSheet above = own;
+        above.from = ColumnUpperFrom * own.tall;
+        above.tall = ColumnUpperSize * own.tall;
+        above.wide = ColumnUpperSize * own.wide;
+        above.alpha = ColumnUpperThick;
+        above.column = above.from + above.tall;
+        above.glow = 0;
+        const float turns = now / (1.5f * ColumnLoop) + _loopOffset + 0.4f;
+        above.phase = turns - std::floor(turns);
+        sheets[n++] = above;
+        StandingSheet puffs[ColumnPuffs];
+        float age[ColumnPuffs];
+        for (int k = 0; k < ColumnPuffs; k++)
+        {
+            const float seed = _loopOffset * 7.31f + 1.618f * float(k);
+            const float a = now / ColumnPuffRise + float(k) / float(ColumnPuffs) + _loopOffset;
+            age[k] = a - std::floor(a);
+            StandingSheet& p = puffs[k];
+            p = own;
+            p.tall = ColumnPuffTall * own.tall * (0.8f + 0.5f * age[k]);
+            p.from = age[k] * (own.tall - 0.5f * p.tall) - 0.15f * p.tall;
+            p.from = std::max(p.from, 0.0f);
+            p.wide = own.wide * (ColumnPuffWide + ColumnPuffSpread * age[k]);
+            // (in at the foot, thinning toward the top, gone as the next comes up)
+            p.alpha = std::min(1.0f, age[k] / 0.12f) * std::min(1.0f, (1 - age[k]) / 0.3f) * (1 - 0.35f * age[k]);
+            p.turn = ColumnPuffTurn * std::sin(now * (0.05f + 0.02f * float(k)) + seed);
+            const float aside = ColumnPuffAside * p.wide;
+            p.offset = Vector3(std::sin(seed * 2.1f), 0, std::cos(seed * 2.1f)) * aside;
+            const float loop = now / (ColumnLoop * (0.9f + 0.15f * float(k))) + seed;
+            p.phase = loop - std::floor(loop);
+            p.glow = 0.6f;
+        }
+        for (int done = 0; done < ColumnPuffs; done++)
+        {
+            int highest = -1;
+            for (int k = 0; k < ColumnPuffs; k++)
+            {
+                if (age[k] >= 0 && (highest < 0 || age[k] > age[highest]))
+                {
+                    highest = k;
+                }
+            }
+            sheets[n++] = puffs[highest];
+            age[highest] = -1;
+        }
+        // (the steady one: the foot of the column on the wreck, never a gap there)
+        own.tall *= 0.45f;
+        own.wide *= ColumnPuffWide + 0.15f;
+        sheets[n++] = own;
+        return n;
+    }
     if (_carriedOn)
     {
         // (the farther up, drawn first)
