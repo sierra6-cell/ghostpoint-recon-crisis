@@ -41,6 +41,7 @@ class Speaker
 };
 
 class RadioChannel;
+class RadioSentence;
 
 class RadioMessage: public RefCountWithLinks
 {
@@ -80,6 +81,9 @@ public:
 	virtual RString GetText() {return "";}
 	virtual RString GetWave() {return "";}
 	virtual RString GetSenderName() {return "";}
+	// words put together in code (CfgVoice Words ids) and the line written
+	// for them, instead of a RadioProtocol sentence: false when it has none
+	virtual bool OwnSentence(RadioSentence &sentence, RString &text) {return false;}
 
 	virtual LSError Serialize(ParamArchive &ar);
 	static RadioMessage *CreateObject(ParamArchive &ar);

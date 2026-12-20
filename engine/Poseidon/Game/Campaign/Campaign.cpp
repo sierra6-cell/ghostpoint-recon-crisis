@@ -21,6 +21,8 @@
 #include <Poseidon/IO/ParamFileExt.hpp>
 #include <Poseidon/UI/InGame/InGameUI.hpp>
 #include <Poseidon/UI/Map/GridReference.hpp>
+#include <Poseidon/Game/Campaign/ContactReport.hpp>
+#include <Poseidon/AI/AIRadio.hpp>
 #include <Poseidon/UI/Map/UIMap.hpp>
 #include <Poseidon/UI/WeaponSelect.hpp>
 #include <Poseidon/UI/Locale/Stringtable/CodepageTranscode.hpp>
@@ -156,6 +158,7 @@ bool s_fireMortar = false;
 int s_mortarLeft = 0;
 void OpenFire(bool mortar = false);
 void UpdateFire();
+void ResetContactReports();
 void DrawFire();
 // close air support: the CAS request's form, the aircraft sent this mission
 struct CasRow
@@ -5558,6 +5561,7 @@ void BuildMission()
     s_squads.clear();
     s_m2Phase = M2Phase::None;
     s_m2 = Squad();
+    ResetContactReports();
     s_radioOffered = false;
     s_fallBackOffered = false;
     s_withdrawOffered = s_withdrawing = false;
@@ -8258,6 +8262,210 @@ void UpdateM2AreaFire()
     {
         GWorld->GetGameState()->VarSet("gpcampm2gun", GameValueExt(static_cast<Object*>(gun)));
         Exec("gpcampm2gun fire (weapons gpcampm2gun select 0)");
+    }
+}
+
+// --- contact reports between the teams --------------------------------------
+// A fire team (Bravo, Charlie) or the M2 team that sees the enemy tells Alpha
+// on the radio: "Alpha, this is Bravo, contact, enemy, four men, BMP, 032047".
+// One report a 100 m grid square, naming all there is in it, also what the
+// team has not seen yet; the square again only when something
+// new is there (and not within 45 s), or after five minutes.
+
+struct ContactSquare
+{
+    float at = -1e9f;
+    std::set<const EntityAI*> told; // what the last report named
+};
+std::map<std::string, ContactSquare> s_contactSquares;
+std::map<std::string, float> s_teamToldAt; // each team's last report
+float s_contactCheck = 0;
+float s_contactToldAt = -1e9f; // the last report from any team
+
+void ResetContactReports()
+{
+    s_contactSquares.clear();
+    s_teamToldAt.clear();
+    s_contactCheck = 0;
+    s_contactToldAt = -1e9f;
+}
+
+std::string GridOf(Vector3Par p)
+{
+    char grid[8] = {};
+    GridReference::Format6(p.X(), p.Z(), grid);
+    return grid;
+}
+
+// What a vehicle is called on the radio: its own word when the voice has one
+bool VoiceHasWord(const RString& word)
+{
+    return word.GetLength() > 0 && (Pars >> "CfgVoice" >> "Words").FindEntry(word);
+}
+
+// All the enemy alive in the square: men on foot, and vehicles by type
+std::vector<ContactReport::Item> ContactsIn(const std::string& grid, AICenter* ours, std::set<const EntityAI*>& all)
+{
+    int men = 0;
+    std::vector<std::pair<const EntityAIType*, int>> vehicles;
+    for (TargetSide side : {TEast, TWest, TGuerrila})
+    {
+        AICenter* center = GWorld ? GWorld->GetCenter(side) : nullptr;
+        if (!center || !ours->IsEnemy(side))
+        {
+            continue;
+        }
+        for (int g = 0; g < center->NGroups(); g++)
+        {
+            AIGroup* group = center->GetGroup(g);
+            for (int id = 1; group && id <= MAX_UNITS_PER_GROUP; id++)
+            {
+                AIUnit* unit = group->UnitWithID(id);
+                if (!unit || unit->GetLifeState() != AIUnit::LSAlive)
+                {
+                    continue;
+                }
+                EntityAI* ai = unit->GetVehicleIn() ? (EntityAI*)unit->GetVehicleIn() : (EntityAI*)unit->GetPerson();
+                if (!ai || all.count(ai) || GridOf(ai->Position()) != grid)
+                {
+                    continue;
+                }
+                all.insert(ai);
+                if (!unit->GetVehicleIn())
+                {
+                    men++;
+                    continue;
+                }
+                const EntityAIType* type = ai->GetType();
+                auto it = std::find_if(vehicles.begin(), vehicles.end(), [&](const auto& v) { return v.first == type; });
+                if (it == vehicles.end())
+                {
+                    vehicles.push_back({type, 1});
+                }
+                else
+                {
+                    it->second++;
+                }
+            }
+        }
+    }
+    std::vector<ContactReport::Item> items;
+    if (men > 0)
+    {
+        // (the voice has "man" and no "men")
+        items.push_back({"man", "man", "men", men});
+    }
+    for (const auto& [type, n] : vehicles)
+    {
+        const RString sound = type->GetNameSound();
+        items.push_back({VoiceHasWord(sound) ? std::string((const char*)sound) : std::string("vehicle"),
+                         std::string((const char*)type->GetDisplayName()), "", n});
+    }
+    return items;
+}
+
+// One team's look round: the squares where it sees the enemy now, and whether
+// it can tell they are the enemy (else "unknown")
+void TeamContacts(AIGroup* group, AICenter* ours, std::map<std::string, bool>& squares)
+{
+    const TargetList& list = group->GetTargetList();
+    for (int i = 0; i < list.Size(); i++)
+    {
+        const Target* t = list[i];
+        EntityAI* ai = t ? t->idExact.GetLink() : nullptr;
+        if (!ai || !t->IsKnown() || t->destroyed || !Alive(ai) || Glob.time - t->lastSeen > 5)
+        {
+            continue;
+        }
+        const bool identified = t->side != TSideUnknown;
+        if (identified ? !ours->IsEnemy(t->side) : !ours->IsEnemy(ai->GetTargetSide()))
+        {
+            continue;
+        }
+        bool& enemy = squares[GridOf(t->position)];
+        enemy = enemy || identified;
+    }
+}
+
+bool ReportContact(const Squad& team, const std::string& grid, bool enemy, AICenter* ours, float now)
+{
+    std::set<const EntityAI*> all;
+    std::vector<ContactReport::Item> items = ContactsIn(grid, ours, all);
+    if (items.empty())
+    {
+        return false;
+    }
+    ContactSquare& square = s_contactSquares[grid];
+    bool news = false;
+    for (const EntityAI* ai : all)
+    {
+        news = news || !square.told.count(ai);
+    }
+    if (!(now - square.at > 300 || (news && now - square.at > 45)))
+    {
+        return false;
+    }
+    EntityAI* voice = SquadVoice(team);
+    AIUnit* sender = voice ? voice->CommanderUnit() : nullptr;
+    if (!sender)
+    {
+        return false;
+    }
+    static int turn = 0;
+    const ContactReport::Line line = ContactReport::Compose("Alpha", team.name, (turn++ % 2) == 0, enemy, items, grid);
+    ours->GetRadio().Transmit(new RadioMessageSpoken(sender, ContactReport::Joined(line.words).c_str(), line.text.c_str()),
+                              ours->GetLanguage());
+    square.at = now;
+    square.told = all;
+    LOG_INFO(Mission, "Campaign: contact report: {}", line.text);
+    return true;
+}
+
+void UpdateContactReports()
+{
+    const float now = s_clock;
+    if (now < s_contactCheck)
+    {
+        return;
+    }
+    s_contactCheck = now + 1;
+    if (now - s_contactToldAt < 8)
+    {
+        return;
+    }
+    std::vector<const Squad*> teams;
+    for (const Squad& squad : s_squads)
+    {
+        teams.push_back(&squad);
+    }
+    if (s_m2Phase != M2Phase::None)
+    {
+        teams.push_back(&s_m2);
+    }
+    for (const Squad* team : teams)
+    {
+        AIGroup* group = team->group;
+        AICenter* ours = group ? group->GetCenter() : nullptr;
+        if (!ours || team->name.empty() || (team != &s_m2 && team->phase == SquadPhase::Aboard))
+        {
+            continue;
+        }
+        auto told = s_teamToldAt.find(team->name);
+        if (told != s_teamToldAt.end() && now - told->second < 20)
+        {
+            continue;
+        }
+        std::map<std::string, bool> squares;
+        TeamContacts(group, ours, squares);
+        for (const auto& [grid, enemy] : squares)
+        {
+            if (ReportContact(*team, grid, enemy, ours, now))
+            {
+                s_teamToldAt[team->name] = now;
+                s_contactToldAt = now;
+                return; // one report at a time on the radio
+            }
+        }
     }
 }
 
@@ -11683,6 +11891,7 @@ void UpdateRunning()
     UpdateSquadArmour();
     UpdateSquads();
     UpdateM2Team();
+    UpdateContactReports();
     UpdateDeltaTow();
     UpdateWalkers();
     UpdateCamps();

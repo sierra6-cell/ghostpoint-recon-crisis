@@ -652,6 +652,18 @@ constexpr float ColumnLoop = 13.0f;          // s its sheet takes to go round: i
 constexpr float ColumnUpperSize = 1.7f, ColumnUpperFrom = 0.55f, ColumnUpperThick = 0.6f;
 constexpr float ColumnRise = 8.0f;           // m/s: how fast it rises against the wind
 inline const Color ColumnColor(0.1f, 0.097f, 0.093f);
+// The column built of puffs: a steady one on the wreck and ColumnPuffs rising
+// through it in turn, each ColumnPuffRise s from the foot to the top, growing as it goes and
+// turning slowly about its own middle at its own rate; greyer higher up, and glowing at its
+// foot at night
+constexpr int ColumnPuffs = 5;
+constexpr float ColumnPuffRise = 22.0f;          // s
+constexpr float ColumnPuffTall = 0.42f;          // x the column's height
+constexpr float ColumnPuffWide = 0.65f, ColumnPuffSpread = 1.25f; // x its width: at the foot, more at the top
+constexpr float ColumnPuffTurn = 0.45f;          // rad either way at most
+constexpr float ColumnPuffAside = 0.12f;         // x its width: off the column's middle line
+constexpr float ColumnGreyUp = 0.16f;            // added to its colour at the top
+inline const Color ColumnGlow(0.55f, 0.24f, 0.07f);
 constexpr float JetFrom = 0.45f;             // (of fireSize 0.25 to 1.25)
 constexpr float JetHeight = 9.0f, JetTime = 4.5f, JetLoop = 2.6f; // m, s, s
 // Scorched ground round a crater (GRCraterShape): m across by charge

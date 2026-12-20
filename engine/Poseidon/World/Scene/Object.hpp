@@ -444,7 +444,8 @@ class Object: public NetworkObject, public FrameBase, public IAnimator
 	virtual bool FlameLean(Vector3& lean) const {return false;}
 	// (smoke standing in the world, not a billboard: up to two sheets of it on one foot, the
 	// farther drawn first; how many)
-	virtual int StandingSheets(StandingSheet sheets[2]) const {(void)sheets; return 0;}
+	// (at most Standing::MaxSheets)
+	virtual int StandingSheets(StandingSheet* sheets) const {(void)sheets; return 0;}
 	// Draw object as 2D layer. Only simple rectangles are allowed in 2D layers.
 	void Draw2D( int level );
 	// Draw given shape as 2D layer. Only simple rectangles are allowed in 2D layers.

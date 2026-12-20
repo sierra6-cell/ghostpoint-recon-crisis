@@ -1129,6 +1129,9 @@ void DrawStanding(const StandingSheet* sheets, int n, const Object& object, cons
     }
     const float day = 1.0f - std::clamp(GScene->MainLight()->NightEffect(), 0.0f, 1.0f);
     const bool shaded = lit && !book.own && !book.add && !thermal;
+    Vector3 toSun = -GScene->MainLight()->SunDirection();
+    toSun[1] = 0;
+    toSun = toSun.SquareSize() > 1e-6f ? toSun.Normalized() : Vector3(0, 0, 1);
     struct Corner
     {
         Vector3 view;
@@ -1156,10 +1159,25 @@ void DrawStanding(const StandingSheet* sheets, int n, const Object& object, cons
                 c.v = static_cast<float>(y) / Standing::Up;
                 const Vector3 at = Standing::Point(sheet, facing, c.u, c.v);
                 c.view = GScene->ScaledInvTransform() * at;
-                // (lit from above, its foot in its own shade)
-                const float shade = shaded ? 1 + day * 0.4f * (0.14f + (-0.34f - 0.14f) * c.v) : 1.0f;
-                c.r = base.R() * shade, c.g = base.G() * shade, c.b = base.B() * shade;
-                c.a = alphaFog ? base.A() * sheet.alpha * Standing::CloseFade(at.Distance(eye)) : base.A();
+                if (sheet.column > 0 && shaded)
+                {
+                    // (a column: lit by the sun from its side, sooty below, greyer above)
+                    const Standing::Tone tone =
+                        Standing::ToneAt(sheet, facing, c.u, sheet.from + sheet.tall * (1 - c.v), toSun, day);
+                    const float lift = tone.grey * EffectTuning::ColumnGreyUp;
+                    c.r = (base.R() + lift) * tone.shade + tone.glow * EffectTuning::ColumnGlow.R();
+                    c.g = (base.G() + lift) * tone.shade + tone.glow * EffectTuning::ColumnGlow.G();
+                    c.b = (base.B() + lift) * tone.shade + tone.glow * EffectTuning::ColumnGlow.B();
+                }
+                else
+                {
+                    // (lit from above, its foot in its own shade)
+                    const float shade = shaded ? 1 + day * 0.4f * (0.14f + (-0.34f - 0.14f) * c.v) : 1.0f;
+                    c.r = base.R() * shade, c.g = base.G() * shade, c.b = base.B() * shade;
+                }
+                // (each puff of a column soft at its top and foot, where the next overlaps it)
+                const float edge = sheet.column > 0 ? std::min(1.0f, 4 * c.v) * std::min(1.0f, 5 * (1 - c.v)) : 1.0f;
+                c.a = alphaFog ? base.A() * sheet.alpha * edge * Standing::CloseFade(at.Distance(eye)) : base.A();
             }
         }
         for (int y = 0; y < Standing::Up; y++)
@@ -1233,7 +1251,7 @@ void Object::DrawDecal(int forceLOD, ClipFlags clipFlags, const FrameBase& pos)
 
     const Camera& camera = *GScene->GetCamera();
 
-    StandingSheet standing[2];
+    StandingSheet standing[Standing::MaxSheets];
     const int standingSheets = StandingSheets(standing);
 
     // following line is faster version

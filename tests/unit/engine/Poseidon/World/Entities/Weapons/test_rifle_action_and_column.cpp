@@ -192,3 +192,40 @@ TEST_CASE("Smoke column's pieces are cut where they come too near", "[blast]")
     CHECK(Standing::CloseFade(0.5f) == 0);
     CHECK(Standing::CloseFade(10) == 1);
 }
+
+TEST_CASE("Smoke column leans downwind more the higher it goes, its foot on the wreck", "[blast]")
+{
+    StandingSheet s;
+    s.foot = Vector3(0, 0, 0);
+    s.drift = Vector3(0.5f, 0, 0);
+    s.reach = 40;
+    CHECK(Standing::Middle(s, 0).Distance(s.foot) < 1e-4f);
+    const float low = Standing::Middle(s, 5).X() / 5, high = Standing::Middle(s, 30).X() / 30;
+    CHECK(low > 0);
+    CHECK(high > 2 * low);
+}
+
+TEST_CASE("Smoke column: sunlit side lighter, sooty foot, greyer top, fire glow at night", "[blast]")
+{
+    StandingSheet s;
+    s.foot = Vector3(0, 0, 0);
+    s.tall = 27;
+    s.wide = 8;
+    s.column = 27;
+    s.glow = 1;
+    s.reach = 40;
+    const Vector3 eye(0, 2, -60); // looking north at it
+    const Standing::Facing f = Standing::Face(s, eye);
+    const Vector3 sunEast(1, 0, 0);
+    const bool eastOnRight = f.side.X() > 0;
+    const Standing::Tone left = Standing::ToneAt(s, f, 0.1f, 15, sunEast, 1);
+    const Standing::Tone right = Standing::ToneAt(s, f, 0.9f, 15, sunEast, 1);
+    CHECK((eastOnRight ? right.shade > left.shade : left.shade > right.shade));
+    // (the sun behind the camera: the lit side seen, lighter than with the sun behind it)
+    CHECK(Standing::ToneAt(s, f, 0.5f, 15, Vector3(0, 0, -1), 1).shade >
+          Standing::ToneAt(s, f, 0.5f, 15, Vector3(0, 0, 1), 1).shade);
+    CHECK(Standing::ToneAt(s, f, 0.5f, 25, sunEast, 1).grey > Standing::ToneAt(s, f, 0.5f, 2, sunEast, 1).grey);
+    CHECK(Standing::ToneAt(s, f, 0.5f, 0.5f, sunEast, 1).glow == 0);
+    CHECK(Standing::ToneAt(s, f, 0.5f, 0.5f, sunEast, 0).glow > 0.5f);
+    CHECK(Standing::ToneAt(s, f, 0.5f, 20, sunEast, 0).glow == 0);
+}

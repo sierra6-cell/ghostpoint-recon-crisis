@@ -2706,6 +2706,47 @@ LSError RadioMessageText::Serialize(ParamArchive& ar)
     return LSOK;
 }
 
+LSError RadioMessageSpoken::Serialize(ParamArchive& ar)
+{
+    PARAM_CHECK(RadioMessage::Serialize(ar))
+    PARAM_CHECK(ar.Serialize("words", _words, 1))
+    PARAM_CHECK(ar.Serialize("text", _text, 1))
+    PARAM_CHECK(ar.SerializeRef("sender", _sender, 1))
+    return LSOK;
+}
+
+bool RadioMessageSpoken::OwnSentence(RadioSentence& sentence, RString& text)
+{
+    if (!UnitAlive(_sender))
+    {
+        return false;
+    }
+    const ParamEntry& words = Pars >> "CfgVoice" >> "Words";
+    const char* at = _words;
+    while (*at)
+    {
+        const char* end = at;
+        while (*end && *end != ' ')
+        {
+            end++;
+        }
+        if (end > at)
+        {
+            RString word(at, int(end - at));
+            // (a word with no recording would stop the call: left out)
+            if (words.FindEntry(word))
+            {
+                sentence.Add(word, 0);
+            }
+        }
+        at = *end ? end + 1 : end;
+    }
+    sentence.Add("xmit", 0);
+    text = _text;
+    SetPlayerMsg(false);
+    return sentence.Size() > 1;
+}
+
 const char* RadioMessageText::GetPriorityClass()
 {
     return "Design";

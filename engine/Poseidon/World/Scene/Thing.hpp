@@ -52,6 +52,8 @@ class Thing: public VehicleSupply
 	// (thrown: woken (a new thing starts at rest, touching), flying through
 	// other objects that long)
 	void IgnoreObjectsFor(float seconds);
+	// (still flying through: what it starts inside is not pushed off by it either)
+	bool IgnoringObjects() const {return _ignoreObjects > 0;}
 	
 	const ThingType *Type() const
 	{

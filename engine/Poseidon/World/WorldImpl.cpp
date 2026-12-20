@@ -725,7 +725,7 @@ void World::SimulateCloudlets(float deltaT)
     // a large battle: only so many at a time, the oldest going first
     const int excess = _cloudlets.Size() - EffectTuning::MaxCloudlets;
     // (but a wreck's column, one thing for as long as it burns)
-    StandingSheet standing[2];
+    StandingSheet standing[Standing::MaxSheets];
     for (int i = 0, gone = 0; gone < excess && i < _cloudlets.Size();)
     {
         if (_cloudlets[i]->StandingSheets(standing) > 0)

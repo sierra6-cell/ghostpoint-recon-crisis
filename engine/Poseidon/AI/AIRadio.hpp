@@ -44,6 +44,7 @@ enum RadioMessageType
 	RMTSupportDone,
 	RMTJoin,
 	RMTJoinDone,
+	RMTSpoken,
 };
 
 class RadioMessageUnitKilled : public RadioMessage
@@ -944,6 +945,29 @@ public:
 
 protected:
 	const char *PrepareSentence(SentenceParams &params) override;
+};
+
+// Words said one after another (CfgVoice Words ids, space-separated) with the
+// line written for them: a call put together in code, such as the campaign's
+// contact reports between its teams.
+class RadioMessageSpoken : public RadioMessage
+{
+protected:
+	RString _words;
+	RString _text;
+	OLink<AIUnit> _sender;
+
+public:
+	RadioMessageSpoken(AIUnit *sender, RString words, RString text) {_sender = sender; _words = words; _text = text;}
+	RadioMessageSpoken() {}
+	LSError Serialize(ParamArchive &ar) override;
+	const char *GetPriorityClass() override {return "Detected";}
+	int GetType() const override {return RMTSpoken;}
+	AIUnit *GetSender() const override {return _sender;}
+	bool OwnSentence(RadioSentence &sentence, RString &text) override;
+
+protected:
+	const char *PrepareSentence(SentenceParams &params) override {return nullptr;}
 };
 
 }  // namespace Poseidon
