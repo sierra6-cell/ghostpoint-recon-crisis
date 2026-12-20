@@ -1198,6 +1198,10 @@ void DrawStanding(const StandingSheet* sheets, int n, const Object& object, cons
                 }
                 if (seen)
                 {
+                    if (!Standing::Clockwise(out, corners, [](const Engine::SheetCorner& c) { return c.pos; }))
+                    {
+                        std::reverse(out, out + corners);
+                    }
                     GEngine->DrawSheetPiece(out, corners, mip, fire ? (special | IsLight) : special, next);
                 }
             }

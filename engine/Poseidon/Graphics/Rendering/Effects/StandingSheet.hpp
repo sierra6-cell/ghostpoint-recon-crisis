@@ -53,7 +53,7 @@ inline Facing Face(const StandingSheet& s, Vector3Par eye)
     const float flat = Vector3(eye.X() - middle.X(), 0, eye.Z() - middle.Z()).Size();
     const float above = std::atan2(eye.Y() - middle.Y(), std::max(flat, 0.01f));
     const float over = std::clamp(above - 0.6f, 0.0f, 0.9f);
-    return {Vector3(to.Z(), 0, -to.X()), to * -std::tan(over)};
+    return {Vector3(-to.Z(), 0, to.X()), to * -std::tan(over)}; // (its width from the left as the camera sees it)
 }
 
 // a point of it: u 0..1 across, v 0..1 from its top down, as its picture
@@ -61,6 +61,20 @@ inline Vector3 Point(const StandingSheet& s, const Facing& f, float u, float v)
 {
     const float up = s.from + s.tall * (1 - v);
     return Middle(s, up) + f.back * up + f.side * ((u - 0.5f) * s.wide);
+}
+
+// Whether a piece on the screen (y down) goes round clockwise, the side that is drawn: one
+// seen from behind (a column bent over the camera) has to be turned round.
+template <class Corner, class At>
+bool Clockwise(const Corner* corners, int n, At at)
+{
+    float area = 0;
+    for (int i = 0; i < n; i++)
+    {
+        const Vector3 a = at(corners[i]), b = at(corners[(i + 1) % n]);
+        area += a.X() * b.Y() - b.X() * a.Y();
+    }
+    return area >= 0;
 }
 
 inline float CloseFade(float distance)

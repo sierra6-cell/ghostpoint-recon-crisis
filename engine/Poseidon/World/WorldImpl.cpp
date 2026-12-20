@@ -16,6 +16,7 @@
 #include <Poseidon/UI/OptionsUICommon.hpp>
 #include <Poseidon/World/World.hpp>
 #include <Poseidon/Graphics/Rendering/Effects/EffectTuning.hpp>
+#include <Poseidon/Graphics/Rendering/Effects/StandingSheet.hpp>
 #include <Poseidon/World/Scene/Scene.hpp>
 #include <Poseidon/Graphics/Core/Engine.hpp>
 #include <Poseidon/Input/InputSubsystem.hpp>
@@ -723,9 +724,17 @@ void World::SimulateCloudlets(float deltaT)
 {
     // a large battle: only so many at a time, the oldest going first
     const int excess = _cloudlets.Size() - EffectTuning::MaxCloudlets;
-    for (int i = 0; i < excess; i++)
+    // (but a wreck's column, one thing for as long as it burns)
+    StandingSheet standing[2];
+    for (int i = 0, gone = 0; gone < excess && i < _cloudlets.Size();)
     {
-        _cloudlets.Delete(0);
+        if (_cloudlets[i]->StandingSheets(standing) > 0)
+        {
+            i++;
+            continue;
+        }
+        _cloudlets.Delete(i);
+        gone++;
     }
     SimulationImportance prec = SimulateVisibleFar;
 
