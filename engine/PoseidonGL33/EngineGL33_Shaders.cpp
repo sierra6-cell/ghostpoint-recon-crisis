@@ -75,7 +75,12 @@ out vec3 vSunCol;  // sun diffuse x material, the part shadows and the normal sh
 out vec3 vToSun;
 out vec3 vLocalTint; // what local lights tint (the material; 0 = not lit by them)
 
+// (the lit pixel shaders' snow inputs: none here)
+out vec4 vSnowRest;
+out vec4 vSnowBody;
 void main() {
+    vSnowRest = vec4(0.0);
+    vSnowBody = vec4(0.0);
     float w = 1.0 / aRhw;
     gl_Position.x = (aPos.x * vpScale.x - 1.0) * w;
     gl_Position.y = (1.0 - aPos.y * vpScale.y) * w;
@@ -2769,7 +2774,12 @@ out vec3 vSunCol;  // sun diffuse x material, the part shadows and the normal sh
 out vec3 vToSun;
 out vec3 vLocalTint; // what local lights tint (the material; 0 = not lit by them)
 
+// (the lit pixel shaders' snow inputs: none here)
+out vec4 vSnowRest;
+out vec4 vSnowBody;
 void main() {
+    vSnowRest = vec4(0.0);
+    vSnowBody = vec4(0.0);
     vec4 worldPos = worldArr[gl_InstanceID] * vec4(pos, 1.0);
     gl_Position   = proj * view * worldPos;
     vColor        = diffuse;        // unlit — direct from material.diffuse
