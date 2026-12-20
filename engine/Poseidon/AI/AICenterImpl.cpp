@@ -1736,7 +1736,7 @@ AIUnit* AICenter::CreateUnit(const ArcadeUnitInfo& info, ArcadeTemplate& t, bool
 // Russian squad's AK-74s with the same furniture): a weapon listed there is
 // swapped for one of its looks[], the same pick for the whole squad.
 // The Spetsnaz' weapons (CfgGRSpetsnaz day[], night[]): each man's own pick,
-// its magazines his (AKM: GR_AK47, AKS-74U: GR_AKS74U).
+// its magazines his (AKM: GR_AK47, AKS-74U: GR_AKS74U, Bizon: its own).
 static void ApplySpetsnazWeapon(Person* man)
 {
     const ParamEntry* table = Pars.FindEntry("CfgGRSpetsnaz");
@@ -1757,6 +1757,7 @@ static void ApplySpetsnazWeapon(Person* man)
     const RStringB magazine = !strnicmp(weapon, "GR_ASVal", 8) ? "GR_ASVal"
                               : !strnicmp(weapon, "GR_VSS", 6)  ? "GR_VSS"
                               : !strnicmp(weapon, "GR_AK47", 7) ? "GR_AK47"
+                              : !strnicmp(weapon, "GR_Bizon", 8) ? "GR_Bizon"
                                                                  : "GR_AKS74U";
     int count = 0;
     for (int w = man->NWeaponSystems() - 1; w >= 0; w--)
@@ -1778,7 +1779,9 @@ static void ApplySpetsnazWeapon(Person* man)
             count++;
         }
     }
-    for (int m = 0; m < std::max(count, 8); m++)
+    // (the Bizon's hold 64)
+    const int magazines = !stricmp(magazine, "GR_Bizon") ? 4 : std::max(count, 8);
+    for (int m = 0; m < magazines; m++)
     {
         man->AddMagazine(magazine, true);
     }

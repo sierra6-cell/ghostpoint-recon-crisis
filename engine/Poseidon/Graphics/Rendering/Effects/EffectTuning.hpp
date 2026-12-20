@@ -166,6 +166,9 @@ constexpr float HeliFarVolume = 1.6f;
 // times HeliHeavyScale. A Stinger or Strela (HeliAAAmmo) does HeliAAStructural
 // of its damage to the whole and wrecks the nearest parts instead.
 constexpr float HeliRifleHit = 10.5f, HeliMediumHit = 16.0f, HeliHeavyHit = 60.0f;
+// (below .50 calibre (a 12.7 mm's 13): it wears what it strikes, however many rounds, but
+// never breaks a pylon, a weapon, a sight, a blade, the tail or the tail rotor off)
+constexpr float HeliBreaksHit = 12.5f;
 // (aircraft armour a class of its own, Yev 11-22: anything goes through it;
 // below 12.7 mm much less, an explosive cannon round, the Shilka's or the
 // Vulcan's, most: HeliCannonScale; helicopters and aeroplanes alike)
@@ -589,7 +592,7 @@ inline void TuneCannonSmoke(SmokeSource& smoke, float craterSize)
 // A vehicle blowing up, after the fireball: flames spewing up out of it and
 // sparks flying (its ammunition cooking off) for a second or two, then the
 // smoke, with flames still licking at its foot for a minute.
-constexpr float CookOffDelay = 0.25f;        // seconds after the fireball starts
+constexpr float CookOffDelay = 1.8f;         // seconds after the fireball starts (as it goes dark)
 // the wreck's parts (the turret) thrown this long after the fireball starts
 // (Yev 12-10: it was already in the air as the blast began)
 constexpr float WreckShedAfterBlast = 0.15f;
@@ -601,17 +604,42 @@ inline constexpr float MarkHeatFresh[4] = {0.75f, 0.95f, 1.15f, 1.0f};
 inline constexpr float MarkCoolTime[4] = {12.0f, 30.0f, 75.0f, 45.0f};
 constexpr float MarkHeatResidual = 0.08f;
 constexpr float CookOffTimeMin = 1.2f;       // seconds
-// A big blast of one piece and what it leaves (Smokes: StandingBlast, SmokeSource's
+// A big blast and what it leaves (Smokes: AnchoredBlast, SmokeSource's
 // standing column, the jet of fire from a wreck with much aboard)
-constexpr float BlastSheetSize = 1.35f;      // x the old sheet's size (the fireball fills less of this one)
-constexpr float BlastSmokeShade = 0.17f;     // its smoke's colour
+constexpr float VehicleBlastSize = 1.3f, VehicleBlastTime = 3.2f; // x the size by its charge; s
+constexpr float ShellBlastSize = 1.2f, ShellBlastTime = 2.5f;
+// the smoke a vehicle's blast leaves hanging over it, from CloudDelay s; its column
+// of smoke rises from CloudClears s, as that thins
+constexpr float CloudDelay = 1.3f, CloudHangs = 4.5f, CloudThins = 7.0f, CloudClears = 8.0f;
+constexpr int CloudPuffs = 8;
+constexpr float CloudShade = 0.09f, CloudThick = 0.7f;
+// An armed vehicle's ammunition going off as it burns: about how many times, from
+// PopsFrom s after it blew up
+constexpr float PopsFrom = 3.5f;
+constexpr float PopsLight = 8, PopsHeavy = 16;
+constexpr float PopSizeLight = 2.2f, PopSizeHeavy = 3.8f; // m
+// 1 small arms', 2 shells', rockets' and missiles', 0 nothing that goes off
+inline int PopsOf(float hit, float indirectHit)
+{
+    return hit <= 1 ? 0 : indirectHit >= 5 || hit >= 25 ? 2 : 1;
+}
+// seconds to the next one, by two random numbers: every third or so close upon the last
+inline float PopInterval(float a, float b)
+{
+    return a < 0.3f ? 0.12f + 0.4f * b : 0.8f + 5.0f * b * b;
+}
+// the burning pieces thrown up by each, and the smoke they trail
+constexpr float FlungSpeedMin = 9.0f, FlungSpeedMax = 19.0f; // m/s
+constexpr float FlungTime = 2.4f, FlungSize = 0.45f;         // s, m
+constexpr float FlungPuffEvery = 0.06f, FlungPuffSize = 1.1f, FlungPuffShade = 0.6f;
+constexpr float WreckFireSize = 0.4f; // x EmberSize: the flames on it
 constexpr float BlastDustWide = 1.8f;        // x the blast's own size
 constexpr float BlastDustThick = 0.8f;
 constexpr int FanSparks = 46;                // at 12 m
 constexpr float FanSparkSize = 0.2f;         // m
 constexpr float ColumnHeight = 27.0f;        // m, a wreck's
-constexpr float ColumnTime = 14.0f, ColumnFade = 5.0f; // s: each stretch of it, and fading into the next
-constexpr float ColumnLoop = 7.0f;           // s its sheet takes to go round
+constexpr float ColumnTime = 24.0f, ColumnFade = 6.0f; // s: each stretch of it, and fading into the next
+constexpr float ColumnLoop = 13.0f;          // s its sheet takes to go round: it rises 1.5 m/s or so
 constexpr float ColumnUpperSize = 1.7f, ColumnUpperFrom = 0.55f, ColumnUpperThick = 0.6f;
 constexpr float ColumnRise = 8.0f;           // m/s: how fast it rises against the wind
 inline const Color ColumnColor(0.1f, 0.097f, 0.093f);
@@ -625,10 +653,14 @@ inline float ScorchSize(float indirectHit, float range)
 {
     return std::clamp(0.36f * std::sqrt(std::max(indirectHit * range, 0.0f)), 1.2f, 16.0f);
 }
+// ... and under a vehicle that blew up, `radius` m from its middle to its ends: well
+// clear of it all round
+inline float VehicleScorchSize(float indirectHit, float range, float radius)
+{
+    return std::clamp(std::max(1.7f * ScorchSize(indirectHit, range), 5.0f * radius), 10.0f, 30.0f);
+}
 constexpr float CookOffTimeMax = 2.0f;
 constexpr float CookOffInterval = 0.09f;     // seconds between flames (0.07 at 4.2 m, 0.025 at 3.4 m; Yev 12-09/10)
-constexpr float CookOffBurstInterval = 0.32f; // seconds between its bursts of fire, where they stay
-constexpr float CookOffBurstSize = 5.5f;      // metres across
 constexpr float CookOffSize = 4.8f;          // metres (x the explosion's fire size)
 constexpr float CookOffSpeedMin = 2.0f;      // m/s, upwards in a wide cone (4-11, 8-22 before)
 constexpr float CookOffSpeedMax = 5.5f;

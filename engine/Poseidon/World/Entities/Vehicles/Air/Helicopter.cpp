@@ -568,7 +568,7 @@ void Helicopter::Simulate(float deltaT, SimulationImportance prec)
     // before it is destroyed)
     // (Yev 11-24: the tail rotor alone, not the whole tail: that takes hits on
     // the tail itself, HeliTailOffDamage)
-    if (!_isDead && TailRotorLoss() >= EffectTuning::HeliTailOffLoss && GRandGen.RandomValue() < deltaT * 0.6f)
+    if (!_isDead && _tailRotorBreaks && TailRotorLoss() >= EffectTuning::HeliTailOffLoss && GRandGen.RandomValue() < deltaT * 0.6f)
     {
         const auto& parts = Type()->_wreckRotors;
         for (size_t i = 0; i < parts.size() && i < 32; i++)
@@ -1312,16 +1312,27 @@ static bool SolidRound(RString ammo)
     return sim && !stricmp(RStringB(*sim), "shotBullet") && !(explosive && static_cast<int>(*explosive) != 0);
 }
 
+// a bullet below .50 calibre
+static bool SmallRound(RString ammo)
+{
+    return SolidRound(ammo) && static_cast<float>((Pars >> "CfgAmmo" >> ammo) >> "hit") < EffectTuning::HeliBreaksHit;
+}
+
 void Helicopter::DoDammage(EntityAI* owner, Vector3Par pos, float val, float valRange, RString ammo)
 {
     using namespace EffectTuning;
     const bool aa = !stricmp(ammo, "AA") || !stricmp(ammo, "9K32");
     const float scale = aa ? HeliAAStructural : AircraftHitScale(ammo);
     const float before = GetTotalDammage();
-    const bool solid = SolidRound(ammo);
+    const bool solid = SolidRound(ammo), small = SmallRound(ammo);
     const int tailRotor = Type()->_rotorVHit.GetIndex();
     const float tailRotorBefore = tailRotor >= 0 ? GetHitCont(Type()->_rotorVHit) : 0;
     base::DoDammage(owner, pos, val * scale, valRange, ammo);
+    // (its tail rotor, worn down by small rounds only: stopped, not torn off)
+    if (tailRotor >= 0 && GetHitCont(Type()->_rotorVHit) > tailRotorBefore)
+    {
+        _tailRotorBreaks = !small;
+    }
     if (solid && tailRotor >= 0 && GetHitCont(Type()->_rotorVHit) > tailRotorBefore + HeliRotorPerRound)
     {
         ChangeHit(tailRotor, tailRotorBefore + HeliRotorPerRound);
@@ -1329,7 +1340,7 @@ void Helicopter::DoDammage(EntityAI* owner, Vector3Par pos, float val, float val
     // a part struck hard enough breaking away while it still flies: a pod, a
     // pylon, a skid, a blade, its tail (and its tail rotor with it, the
     // aircraft spinning); Yev 11-22
-    if (!IsDammageDestroyed() && pos.SquareSize() > 1e-4f)
+    if (!small && !IsDammageDestroyed() && pos.SquareSize() > 1e-4f)
     {
         const auto& parts = Type()->_wreckRotors;
         for (size_t i = 0; i < parts.size() && i < 32; i++)
@@ -1430,7 +1441,7 @@ void Helicopter::DoDammage(EntityAI* owner, Vector3Par pos, float val, float val
             {
                 _sightHit[which] = 1;
             }
-            else if (_sightHit[which] >= 1 && ShedPart(i))
+            else if (!small && _sightHit[which] >= 1 && ShedPart(i))
             {
                 LOG_INFO(AI, "{}: its {} broken off", static_cast<const char*>(GetDebugName()), name);
             }

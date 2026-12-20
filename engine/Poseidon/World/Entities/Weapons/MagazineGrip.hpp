@@ -237,6 +237,13 @@ inline float Pulled(float since, float travel = Travel)
                            : travel * std::clamp(1 - (since - Release) / Home, 0.0f, 1.0f);
 }
 
+// ... where the empty magazine held it back: there until he lets it go.
+constexpr float Tug = 0.004f; // metres further, to let it go
+inline float Held(float since, float travel)
+{
+    return travel * (since < Release ? 1.0f : std::clamp(1 - (since - Release) / Home, 0.0f, 1.0f));
+}
+
 // How far back it goes by itself with each shot, where it is a part of the bolt
 // carrier: `sinceShot` seconds after it (below 0: none), `interval` seconds from
 // one shot to the next. Back at once and forward again, home before the next.

@@ -767,6 +767,8 @@ void WeaponType::InitShape() const
 
     const ParamEntry* handBack = _parClass->FindEntry("leftHandBack");
     const_cast<WeaponType*>(this)->_leftHandBack = handBack ? static_cast<float>(*handBack) : 0.0f;
+    const ParamEntry* handDrop = _parClass->FindEntry("leftHandDrop");
+    const_cast<WeaponType*>(this)->_leftHandDrop = handDrop ? static_cast<float>(*handDrop) : 0.0f;
 
     if (wModelName.GetLength() > 0)
     {
@@ -794,7 +796,7 @@ void WeaponType::InitShape() const
             _model->CalculateMinMax();
             _hasBoltCatch = _model->MemoryPointExists("bolt_catch");
             _boltCatch = _hasBoltCatch ? Vector3(_model->MemoryPoint("bolt_catch")) : VZero;
-            _hasBoltHandle = _hasBolt = _hasCocking = false;
+            _hasBoltHandle = _hasBolt = _hasCocking = _boltStaysBack = false;
             if (Shape* mem = _model->MemoryLevel(); mem && mem->PointIndex("usti hlavne") >= 0 &&
                                                     mem->PointIndex("konec hlavne") >= 0)
             {
@@ -808,6 +810,7 @@ void WeaponType::InitShape() const
                     if (_hasBoltHandle)
                     {
                         _boltHandleTip = mem->NamedPosition("bolt_handle_tip");
+                        _boltStaysBack = mem->PointIndex("bolt_stays_back") >= 0;
                         _boltHandleTravel = _boltHandleOver ? MagazineGripping::OverTop::Travel
                                                             : MagazineGripping::BoltHandle::Travel;
                         if (mem->PointIndex("bolt_handle_rear") >= 0)

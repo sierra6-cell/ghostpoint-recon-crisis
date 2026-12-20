@@ -1290,7 +1290,7 @@ const CrateMapping CrateMappings[] = {
     {"ak47", {"GR_AK47"}},
     {"svddragunov", {"GR_SVD"}},
     {"pk", {"GR_PKM", "GR_RPK74"}}, // a Russian machine gun
-    {"bizon", {"GR_AKS74U"}},
+    {"bizon", {"GR_Bizon", "GR_AKS74U"}},
     {"lawlauncher", {"LAWLauncher", "GR_AT4"}},
     {"carlgustavlauncher", {"CarlGustavLauncher"}},
     {"aalauncher", {"AALauncher"}},

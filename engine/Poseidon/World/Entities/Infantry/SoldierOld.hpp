@@ -1311,6 +1311,8 @@ class Man : public Person
     float BoltHandlePulled(const WeaponType* weapon) const;
     // or by itself, as the weapon fires (`sinceShot` seconds after the last one)
     float BoltHandleCycled(const WeaponType* weapon, float sinceShot) const;
+    // or is held back by an empty magazine, until the reload lets it go (the M14's)
+    float BoltHandleHeld(const WeaponType* weapon) const;
     // a pistol's slide held back by an empty magazine (1; let go in the reload: to
     // 0); the pistol he changes the magazine of (null: none), and that as his hand has it
     float SlideHeld(const WeaponType* weapon) const;

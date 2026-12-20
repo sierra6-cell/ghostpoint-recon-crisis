@@ -1065,7 +1065,14 @@ void Landscape::ExplosionDammageEffects(EntityAI* owner, Shot* shot, Object* dir
                 if (scorch)
                 {
                     shape = scorch;
-                    transform.SetScale(EffectTuning::ScorchSize(type->indirectHit, type->indirectHitRange) *
+                    // (a vehicle blown up: no shot's, its own)
+                    const Transport* wreck = shot ? nullptr : dyn_cast<Transport>(directHit);
+                    const float size =
+                        wreck && wreck->GetShape()
+                            ? EffectTuning::VehicleScorchSize(type->indirectHit, type->indirectHitRange,
+                                                              wreck->GetShape()->GeometrySphere())
+                            : EffectTuning::ScorchSize(type->indirectHit, type->indirectHitRange);
+                    transform.SetScale(size *
                                        (0.85f + 0.3f * GRandGen.RandomValue()));
                 }
                 // small/big explosion
