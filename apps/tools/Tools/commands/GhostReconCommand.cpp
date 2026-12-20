@@ -5848,6 +5848,10 @@ const BoltHandlePlace BoltHandles[] = {{"ak47", {-0.004f, 0.308f, 0.086f}, {0.02
                                        {"9a91", {0.0053f, -0.2935f, -0.0007f}, {0.0122f, -0.262f, 0.0308f}},
                                        {"uzi", {-0.0208f, 0.1682f, 0.1027f}, {-0.0009f, 0.1878f, 0.1189f}},
                                        {"uzisd", {-0.0208f, 0.1682f, 0.1027f}, {-0.0009f, 0.1878f, 0.1189f}}};
+// The self-loading rifles, whose stoppages are cleared by holding the reload key (the
+// engine's StoppageClear); not the machine guns, the RPK, or the submachine guns.
+const std::set<std::string> ClearedByHand = {"m4",   "m16", "sr25", "ak47", "ak74", "aks74u",
+                                             "9a91", "vss", "svd",  "m14",  "m82"};
 // those of them pulled by the left hand over the top of the weapon (Yev 12-13)
 const std::set<std::string> OverTopHandles = {"9a91", "uzi", "uzisd"};
 // how far back the left hand holds a weapon short in front, from where the
@@ -6151,6 +6155,56 @@ void AddRifleActionPoints(GR::Model& model, const std::string& source)
     }
 }
 
+// The charging handle at the receiver's rear (the part "CockingHandle"): where the left
+// hand takes it, at its left end, and that all the way back, as far as the bolt goes.
+void AddChargingPoints(GR::Model& model, const std::string& source)
+{
+    if (source == "sr25")
+    {
+        // (a piece of the receiver's mesh: taken out of it)
+        SplitPart(model, {-0.0310f, 0.0570f, 0.1119f}, {0.0115f, 0.0725f, 0.1240f}, "CockingHandle");
+    }
+    const auto handle = std::find_if(model.objects.begin(), model.objects.end(), [](const GR::GeometryObject& g)
+                                     { return Lower(g.name) == "cockinghandle"; });
+    if (handle == model.objects.end() || handle->positions.empty())
+    {
+        return;
+    }
+    GR::Vec3 lo{1e9f, 1e9f, 1e9f}, hi{-1e9f, -1e9f, -1e9f};
+    for (const auto& p : handle->positions)
+    {
+        lo = {std::min(lo.x, p.x), std::min(lo.y, p.y), std::min(lo.z, p.z)};
+        hi = {std::max(hi.x, p.x), std::max(hi.y, p.y), std::max(hi.z, p.z)};
+    }
+    float back = 0.07f;
+    const auto point = [&](const std::string& name)
+    {
+        return std::find_if(model.points.begin(), model.points.end(),
+                            [&](const GR::AttachPoint& p) { return Lower(p.name) == name; });
+    };
+    if (const auto front = point("bolt_front"), rear = point("bolt_rear");
+        front != model.points.end() && rear != model.points.end())
+    {
+        back = front->position.y - rear->position.y;
+    }
+    const GR::Vec3 tip{lo.x + 0.004f, lo.y + 0.003f, (lo.z + hi.z) / 2};
+    const std::pair<const char*, GR::Vec3> places[] = {{"Charging_Handle_Tip", tip},
+                                                       {"Charging_Handle_Rear", {tip.x, tip.y - back, tip.z}}};
+    for (const auto& [name, at] : places)
+    {
+        if (point(Lower(name)) != model.points.end())
+        {
+            continue;
+        }
+        GR::AttachPoint p;
+        p.axisX = {1, 0, 0}, p.axisY = {0, 1, 0}, p.axisZ = {0, 0, 1};
+        p.name = name, p.position = at;
+        model.points.push_back(p);
+    }
+    std::cout << "  " << source << ": its charging handle at (" << tip.x << ", " << tip.y << ", " << tip.z << "), "
+              << back * 100 << " cm back" << std::endl;
+}
+
 // Its bolt catch's or handle's point, and the handle a part of its own that
 // comes back with the hand. A "Bolt_Catch" or "Bolt_Handle_Tip" empty in the
 // .blend is kept instead.
@@ -6189,6 +6243,10 @@ void AddBoltPoints(GR::Model& model, const std::string& source)
         add("Bolt_Knob", knob);
         std::cout << "  " << source << ": a bolt action, its axis at (" << axis.x << ", " << axis.y << ", " << axis.z
                   << "), its knob at (" << knob.x << ", " << knob.y << ", " << knob.z << ")" << std::endl;
+    }
+    if (source == "m4" || source == "m16" || source == "sr25")
+    {
+        AddChargingPoints(model, source);
     }
     for (const auto& c : BoltCatches)
     {
@@ -28756,6 +28814,17 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
             {
                 cfg << "\t\tboltCatchSound[]={\"\\gr\\s\\bolt_catch.wav\",0.001,1};\n";
             }
+            // (and its charging handle, pulled)
+            static const bool pull = WriteBoltRackSound(cwaDir, staging.parent_path() / "stocksounds",
+                                                        staging / "s" / "bolt_rack.wav");
+            if (pull)
+            {
+                cfg << "\t\tboltOpenSound[]={\"\\gr\\s\\bolt_rack.wav\",0.001,1};\n";
+            }
+        }
+        if (ClearedByHand.count(boltOf) > 0)
+        {
+            cfg << "\t\tclearStoppage=1;\n";
         }
         for (const ActionPlace& a : Actions)
         {

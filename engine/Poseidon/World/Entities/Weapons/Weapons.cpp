@@ -835,7 +835,7 @@ void WeaponType::InitShape() const
                 }
             }
             _hasSlide = _hasHammer = _hasSelector = false;
-            _boltAlone = _hasDustCover = false;
+            _boltAlone = _hasDustCover = _hasChargingHandle = false;
             _magazineWay = -VUp;
             if (Shape* mem = _model->MemoryLevel(); mem && _boltHandleBack.SquareSize() > 0.5f)
             {
@@ -849,6 +849,13 @@ void WeaponType::InitShape() const
                 {
                     _hasDustCover = true;
                     _dustCoverAxis = mem->NamedPosition("dustcover_axis");
+                }
+                if (mem->PointIndex("charging_handle_tip") >= 0 && mem->PointIndex("charging_handle_rear") >= 0)
+                {
+                    _hasChargingHandle = true;
+                    _chargingTip = mem->NamedPosition("charging_handle_tip");
+                    _chargingTravel = std::clamp(
+                        (mem->NamedPosition("charging_handle_rear") - _chargingTip) * _boltHandleBack, 0.02f, 0.2f);
                 }
                 if (mem->PointIndex("hammer_axis") >= 0)
                 {
@@ -1029,6 +1036,10 @@ void WeaponType::InitShape() const
                     else if (strcmp(s, "dustcover") == 0)
                     {
                         _partKind[i] = PartDustCover;
+                    }
+                    else if (strcmp(s, "cockinghandle") == 0)
+                    {
+                        _partKind[i] = PartChargingHandle;
                     }
                     else if (strcmp(s, "charginghandleforward") == 0)
                     {
@@ -1994,7 +2005,7 @@ void WeaponType::PoseAction(LODShape* shape, int level, float slide, float hamme
     }
 }
 
-void WeaponType::PoseRifleAction(LODShape* shape, int level, float back, float open) const
+void WeaponType::PoseRifleAction(LODShape* shape, int level, float back, float open, float handle) const
 {
     for (int i = 0; i < _parts.Size(); i++)
     {
@@ -2010,6 +2021,10 @@ void WeaponType::PoseRifleAction(LODShape* shape, int level, float back, float o
         else if (_hasDustCover && _partKind[i] == PartDustCover)
         {
             _parts[i].Transform(shape, RifleAction::Cover(_boltHandleBack, _dustCoverAxis, open), level);
+        }
+        else if (_hasChargingHandle && _partKind[i] == PartChargingHandle)
+        {
+            _parts[i].Transform(shape, Matrix4(MTranslation, _boltHandleBack * handle), level);
         }
     }
 }
@@ -2377,6 +2392,8 @@ void WeaponType::Init(const char* name)
     {
         _selectorAngles[i] = entry && i < entry->GetSize() ? static_cast<float>((*entry)[i]) * H_PI / 180 : 0.0f;
     }
+    entry = cls.FindEntry("clearStoppage");
+    _clearStoppage = entry && static_cast<int>(*entry) != 0;
     entry = cls.FindEntry("feedCoverAngle");
     _feedCoverAngle = entry ? static_cast<float>(*entry) : 0.0f;
     entry = cls.FindEntry("foregripPoint");

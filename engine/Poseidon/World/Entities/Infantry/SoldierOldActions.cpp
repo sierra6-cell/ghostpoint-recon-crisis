@@ -321,7 +321,15 @@ void Soldier::KeyboardPilot(float deltaT, SimulationImportance prec)
         ToggleWeaponLowered();
     }
 
-    if (input.GetActionToDo(UAReloadMagazine))
+    // (a self-loading rifle in his hands: tapped he reloads, held he clears a stoppage)
+    const bool reloadPressed = input.GetActionToDo(UAReloadMagazine), clears = CanClearStoppage();
+    const bool reloadTapped = _reloadKey.Update(input.GetAction(UAReloadMagazine) > 0, reloadPressed, clears, deltaT);
+    if (_reloadKey.Held())
+    {
+        _reloadKey.Spend();
+        ClearStoppage();
+    }
+    if (clears ? reloadTapped : reloadPressed)
     {
         if (DisableWeaponsLong())
         {

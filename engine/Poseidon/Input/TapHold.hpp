@@ -10,6 +10,8 @@ class TapHold
   public:
     static constexpr float Tap = 0.2f; // seconds: released within, a tap
 
+    explicit TapHold(float tap = Tap) : _tap(tap) {}
+
     // `down`: held this frame; `pressed`: went down in it (it may be up again
     // already); `allowed`: else nothing, and a press begun then counts for
     // nothing until it is let go. True as a tap ends.
@@ -39,7 +41,10 @@ class TapHold
         return false;
     }
 
-    bool Held() const { return _state == State::Down && _time >= Tap; }
+    bool Held() const { return _state == State::Down && _time >= _tap; }
+
+    // What it is held for is done: nothing more until it is let go.
+    void Spend() { _state = _state == State::Down ? State::Ignored : _state; }
 
   private:
     enum class State
@@ -51,12 +56,13 @@ class TapHold
 
     bool Release()
     {
-        const bool tap = _state == State::Down && _time < Tap;
+        const bool tap = _state == State::Down && _time < _tap;
         _state = State::Up;
         _time = 0;
         return tap;
     }
 
+    float _tap;
     State _state = State::Up;
     float _time = 0;
 };

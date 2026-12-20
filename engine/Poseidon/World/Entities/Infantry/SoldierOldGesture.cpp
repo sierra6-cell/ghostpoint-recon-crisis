@@ -65,6 +65,7 @@ void MovesType::LoadMoveGestures()
     GestureInfo& flip = _gestures[GestureMagFlip];
     flip = reload;
     flip.speed = 1 / EntityAI::DoubleMagazineFlipTime;
+    _gestures[GestureClearStoppage] = reload; // (its own time and pose: SimulateClearing, PoseClearing)
 }
 
 namespace
@@ -686,9 +687,10 @@ Matrix4 Man::EasedHand(const LeftArmRig& arm, const Matrix4Array& matrix, const 
     using namespace MagazineGripping;
     // (the hand's own way round an optic to the handle is left to it)
     float most = Wrist::Bend;
-    if (weapon->_boltHandleOver && weapon->_opticFitted && _boltCatchTime > 0)
+    const float round = ClearingStoppage() ? _gestureElapsed - StoppageClear::Lead : _boltCatchTime;
+    if (weapon->_boltHandleOver && weapon->_opticFitted && round > 0)
     {
-        most += SmoothStep(0, OverTop::Round::Canted, _boltCatchTime) * (H_PI - most);
+        most += SmoothStep(0, OverTop::Round::Canted, round) * (H_PI - most);
     }
     const Vector3 shoulder = matrix[arm.bicep].FastTransform(arm.shoulder);
     Vector3 elbow = matrix[arm.bicep].FastTransform(arm.elbow);
@@ -1005,6 +1007,10 @@ float Man::BoltHandlePulled(const WeaponType* weapon) const
     {
         return _beltRight ? BeltRight::Pulled(_beltRight, BeltTime()) : BeltReload::Pulled(_beltOpen, BeltTime());
     }
+    if (weapon->_hasBoltHandle && ClearingStoppage())
+    {
+        return ClearPulled(weapon);
+    }
     if (_boltCatchTime <= 0 || !weapon->_hasBoltHandle || _currentWeapon < 0 || _currentWeapon >= NMagazineSlots() ||
         GetMagazineSlot(_currentWeapon)._weapon != weapon ||
         (_gestureAction != GestureMagFlip && _gestureAction != ManActReloadMagazine))
@@ -1051,6 +1057,11 @@ float Man::BoltAloneBack(const WeaponType* weapon, float sinceShot) const
         return 0;
     }
     const float travel = weapon->_boltAloneTravel;
+    // (pulled back by its charging handle)
+    if (const float pulled = std::min(ClearPulled(weapon), travel); pulled > 0 && !BoltHeldBack(_currentWeapon))
+    {
+        return pulled;
+    }
     if (_boltCatchTime >= 0 && _currentWeapon >= 0 && _currentWeapon < NMagazineSlots() &&
         GetMagazineSlot(_currentWeapon)._weapon == weapon &&
         (_gestureAction == GestureMagFlip || _gestureAction == ManActReloadMagazine))
@@ -2156,6 +2167,7 @@ void Man::SimulateHandlingMotion(float deltaT)
         using namespace MagazineGripping;
         to = HandlingMotion::Bolt(BoltNow(weapon)) +
              HandlingMotion::Handle(std::clamp(BoltHandlePulled(weapon) / weapon->_boltHandleTravel, 0.0f, 1.0f)) +
+             HandlingMotion::Handle(weapon->_hasChargingHandle ? ClearPulled(weapon) / weapon->_chargingTravel : 0) +
              HandlingMotion::Handle(PumpWeapon() == weapon ? PumpAction::Back(_pumpTime) : 0) +
              HandlingMotion::Click(_selectorTime);
         if (_gestureAction == GestureMagFlip)
@@ -2322,6 +2334,147 @@ bool Man::FlipDoubleMagazine(int slot, int magazine)
     return true;
 }
 
+StoppageClear::Kind Man::ClearKind(const WeaponType* weapon) const
+{
+    using namespace StoppageClear;
+    if (!weapon || !weapon->_clearStoppage || !weapon->_model)
+    {
+        return None;
+    }
+    if (weapon->_hasBoltHandle)
+    {
+        return !weapon->_boltHandleOver ? Right : weapon->_opticFitted ? OverOptic : Over;
+    }
+    return weapon->_hasChargingHandle ? Rear : None;
+}
+
+bool Man::CanClearStoppage() const
+{
+    return _currentWeapon >= 0 && _currentWeapon < NMagazineSlots() && Type()->_priWeaponIndex >= 0 &&
+           IsPrimaryWeaponInMove() && ClearKind(GetMagazineSlot(_currentWeapon)._weapon) != StoppageClear::None;
+}
+
+bool Man::ClearStoppage()
+{
+    if (_isDead || _gestureAction >= 0 || !CanClearStoppage() || !EnableWeaponManipulation() ||
+        !StartGesture(GestureClearStoppage, static_cast<int>(GetHandlingStance()), nullptr))
+    {
+        return false;
+    }
+    _clearedWeapon = GetMagazineSlot(_currentWeapon)._weapon;
+    return true;
+}
+
+float Man::ClearPulled(const WeaponType* weapon) const
+{
+    if (!ClearingStoppage() || weapon != _clearedWeapon)
+    {
+        return 0;
+    }
+    return StoppageClear::Pulled(ClearKind(weapon), _gestureElapsed - StoppageClear::Lead,
+                                 weapon->_hasBoltHandle ? weapon->_boltHandleTravel : weapon->_chargingTravel);
+}
+
+void Man::SimulateClearing(float deltaT)
+{
+    const WeaponType* weapon = CanClearStoppage() ? GetMagazineSlot(_currentWeapon)._weapon : nullptr;
+    const StoppageClear::Kind kind = ClearKind(weapon);
+    // (another weapon chosen, or his hands in other moves: no more of it)
+    if (kind == StoppageClear::None || weapon != _clearedWeapon)
+    {
+        _gestureAction = -1;
+        return;
+    }
+    const float was = _gestureElapsed - StoppageClear::Lead, now = was + deltaT;
+    const auto passed = [&](float at) { return was < at && now >= at; };
+    _gestureElapsed += deltaT;
+    _gestureTime = std::min(_gestureElapsed / StoppageClear::Time(kind), 0.999f);
+    if (passed(StoppageClear::SoundAt(kind)))
+    {
+        PlayBoltSound(weapon->_boltOpenSound.name.GetLength() > 0 ? weapon->_boltOpenSound : weapon->_boltCatchSound);
+    }
+    // (the bolt throws its dust cover open as it starts back, and it stays so)
+    if (weapon->_hasDustCover && weapon != _dustCoverWeapon && ClearPulled(weapon) > 0.005f)
+    {
+        _dustCoverWeapon = weapon;
+        _dustCover = 0;
+    }
+    if (passed(StoppageClear::ReleaseAt(kind)))
+    {
+        // (a round that did not cycle the action: the next one chambered)
+        if (Magazine* magazine = GetMagazineSlot(_currentWeapon)._magazine)
+        {
+            magazine->_uncycled = false;
+        }
+    }
+    if (_gestureElapsed >= StoppageClear::Time(kind))
+    {
+        _gestureAction = -1;
+    }
+}
+
+void Man::PoseClearing(Matrix4Array& matrix) const
+{
+    using namespace MagazineGripping;
+    const LeftArmRig& left = Type()->_moveType->GetLeftArm();
+    const LeftArmRig& right = Type()->_moveType->GetRightArm();
+    if (!left.valid || !right.valid || !CanClearStoppage() ||
+        matrix.Size() <= std::max({left.bicep, left.forearm, left.hand, left.gun, right.bicep, right.forearm, right.hand}))
+    {
+        return;
+    }
+    const WeaponType* weapon = GetMagazineSlot(_currentWeapon)._weapon;
+    const StoppageClear::Kind kind = ClearKind(weapon);
+    const Vector3 back = weapon->_boltHandleBack;
+    const Matrix4 was = matrix[left.gun] * WeaponOnGun(weapon), toGun = was.InverseGeneral();
+    const Matrix4 restLeft = toGun * matrix[left.hand], restRight = toGun * matrix[right.hand];
+
+    // the weapon canted about his right wrist, and off his shoulder a little
+    const int stance = std::clamp(_gestureStance, 0, 2);
+    const bool rested = BipodOpen(weapon);
+    const float by = StoppageClear::Canting(kind, _gestureElapsed);
+    const float cant = (kind == StoppageClear::OverOptic ? OverTop::Round::Cant : StoppageClear::Cant) *
+                       (rested ? StoppageClear::Rested : 1.0f);
+    const StoppageClear::Away away = StoppageClear::AwayOf(kind, stance, rested);
+    Vector3 ahead = -was.Rotate(back);
+    ahead = Vector3(ahead.X(), 0, ahead.Z());
+    ahead = ahead.SquareSize() > 1e-4f ? ahead.Normalized() : VZero;
+    Matrix4 moved =
+        OverTop::Roll(was.Rotate(back), was.Rotate(VUp), matrix[right.hand].FastTransform(right.wrist), cant * by);
+    moved.SetPosition(moved.Position() + (ahead * away.ahead - VUp * away.down) * by);
+    matrix[left.gun] = moved * matrix[left.gun];
+    if (const int barrel = Type()->_moveType->GetSkeleton()->FindBone("roura"); barrel >= 0 && barrel < matrix.Size())
+    {
+        matrix[barrel] = moved * matrix[barrel];
+    }
+    const Matrix4 on = moved * was;
+
+    // the one hand to the handle, the other holding on
+    const float since = _gestureElapsed - StoppageClear::Lead;
+    Matrix4 hands[2] = {on * restLeft, on * restRight};
+    if (since > 0 && kind == StoppageClear::Right)
+    {
+        // (standing back on an empty magazine already: a tug)
+        const float held = BoltHandleHeld(weapon);
+        hands[1] = on * BoltHandle::Hand(restRight, weapon->_boltHandleTip + back * held, back, since,
+                                         held > 0 ? BoltHandle::Tug : weapon->_boltHandleTravel);
+    }
+    else if (since > 0)
+    {
+        const bool round = kind == StoppageClear::OverOptic;
+        const Vector3 tip = weapon->_hasBoltHandle ? weapon->_boltHandleTip : weapon->_chargingTip;
+        const float travel = weapon->_hasBoltHandle ? weapon->_boltHandleTravel : weapon->_chargingTravel;
+        const Matrix4 hand =
+            on * (round ? OverTop::HandRound(restLeft, left.wrist, VUp, restLeft, tip, back,
+                                             std::min(since, OverTop::Round::Time), travel)
+                        : StoppageClear::LeftHand(restLeft, left.wrist, tip, back, since, travel));
+        const Matrix4 eased = EasedHand(left, matrix, weapon, hand);
+        hands[0] = BeltReload::Between(round ? hands[0] : hand, eased, left.wrist, StoppageClear::Busy(kind, since), VZero);
+    }
+    ReachLeftArm(left, matrix, hands[0], 1);
+    ReachLeftArm(right, matrix, hands[1], 1);
+}
+
 bool Man::SwitchingWeapon() const
 {
     return SwitchMoveInfo() != nullptr;
@@ -2385,7 +2538,7 @@ bool Man::SwitchWeaponWalking(MoveId wanted)
     {
         return true; // (this one first)
     }
-    if ((_gestureAction >= 0 && _gestureAction != GestureMagFlip) || _primaryMove.context ||
+    if (!GestureGivesWay() || _primaryMove.context ||
         _externalMove.id != MoveIdNone || _externalQueue.Size() > 0 || _queueMove.Size() > 1)
     {
         return false;

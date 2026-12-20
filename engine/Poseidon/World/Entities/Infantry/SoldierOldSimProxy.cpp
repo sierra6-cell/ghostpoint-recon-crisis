@@ -727,10 +727,11 @@ void Man::PoseWeapon(const WeaponType* weapon, LODShapeWithShadow* pshape, int p
         // (its bolt handle in his right one, or going with the bolt as it fires)
         weapon->ShiftBoltHandle(pshape, pLevel,
                                 std::max({BoltHandlePulled(weapon), BoltHandleCycled(weapon, sinceShot), BoltHandleHeld(weapon)}));
-        if (weapon->_boltAlone || weapon->_hasDustCover)
+        if (weapon->_boltAlone || weapon->_hasDustCover || weapon->_hasChargingHandle)
         {
             weapon->PoseRifleAction(pshape, pLevel, BoltAloneBack(weapon, sinceShot),
-                                    weapon == _dustCoverWeapon ? _dustCover : 0.0f);
+                                    weapon == _dustCoverWeapon ? _dustCover : 0.0f,
+                                    weapon->_hasChargingHandle ? ClearPulled(weapon) : 0.0f);
         }
         if (weapon->_hasSlide || weapon->_hasHammer || weapon->_hasSelector)
         {
@@ -2395,8 +2396,8 @@ bool Man::PlayGesture(ManAction action, ActionContextBase* context)
 
 bool Man::StartGesture(int action, int stance, ActionContextBase* context)
 {
-    // (turning a double magazine over gives way to anything else)
-    if ((_gestureAction >= 0 && _gestureAction != GestureMagFlip) || _isDead)
+    // (turning a double magazine over and clearing a stoppage give way to anything else)
+    if (!GestureGivesWay() || _isDead)
     {
         return false;
     }
@@ -2450,6 +2451,11 @@ void Man::SimulateGesture(float deltaT)
         _gestureAction = -1;
         _gestureContext = nullptr;
         _switchPending = MoveIdNone;
+        return;
+    }
+    if (ClearingStoppage())
+    {
+        SimulateClearing(deltaT);
         return;
     }
     // (a reload with a crew-served weapon's assistant beside him: faster)
@@ -2591,6 +2597,12 @@ void Man::LayerGesture(Matrix4Array& matrix) const
         CantWeapon(matrix);
         LeftArmFlip(matrix);
         RightArmRack(matrix);
+        return;
+    }
+    if (ClearingStoppage())
+    {
+        LeftArmShortFront(matrix);
+        PoseClearing(matrix);
         return;
     }
     if (BeltWeapon())

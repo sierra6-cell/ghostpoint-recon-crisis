@@ -2120,7 +2120,7 @@ void World::Simulate(float deltaT, bool& enableDraw)
     // reloading takes the rifle off the eye: out of the sights (he aims again
     // himself once the new magazine is in)
     if (const Man* man = person ? dynamic_cast<const Man*>(person.GetLink()) : nullptr;
-        man && _camTypeMain == CamGunner && man->IsActionInProgress(MFReload))
+        man && _camTypeMain == CamGunner && (man->IsActionInProgress(MFReload) || man->ClearingStoppage()))
     {
         _camTypeMain = _cameraExternal ? CamExternal : CamInternal;
     }
