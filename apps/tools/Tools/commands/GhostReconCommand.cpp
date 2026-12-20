@@ -5819,11 +5819,22 @@ struct BoltHandlePlace
 // A whole bolt carrier goes back until its front is this far behind the magazine
 // (so it clears the round, whatever its length; metres).
 constexpr float BehindMagazine = 0.010f;
+// ... but those whose front is not the bolt's: their own (metres). The M14's part is its
+// operating rod's handle, ahead of its bolt: this takes its bolt's face behind the magazine.
+struct BoltStroke
+{
+    const char* source;
+    float back;
+};
+const BoltStroke BoltStrokes[] = {{"m14", 0.041f}};
+// held back by the empty magazine, until let go (the engine: WeaponType::_boltStaysBack)
+const std::set<std::string> BoltsStayBack = {"m14"};
 const BoltHandlePlace BoltHandles[] = {{"ak47", {-0.004f, 0.308f, 0.086f}, {0.020f, 0.318f, 0.098f}},
                                        {"ak74", {-0.004f, 0.308f, 0.086f}, {0.020f, 0.318f, 0.098f}},
                                        {"aks74u", {-0.004f, 0.308f, 0.086f}, {0.020f, 0.318f, 0.098f}},
                                        {"rpk74", {-0.004f, 0.308f, 0.086f}, {0.020f, 0.318f, 0.098f}},
                                        {"vss", {0.004f, -0.296f, -0.012f}, {0.023f, -0.283f, -0.002f}},
+                                       {"bizon", {0.0025f, -0.063f, 0.040f}, {0.0215f, 0.014f, 0.067f}},
                                        {"m14", {0.0115f, 0.2505f, 0.0915f}, {0.026f, 0.2555f, 0.1025f}},
                                        {"m82", {0.008f, 0.324f, 0.080f}, {0.043f, 0.329f, 0.092f}},
                                        // (where the SVD's is painted on, without its part)
@@ -6040,7 +6051,7 @@ const ActionPlace Actions[] = {{"m92fs", 0.048f, 40, 0, 0, 0},  {"m92fssd", 0.04
                                {"glock17sd", 0.044f, 0, 0, 0, 0}, {"ak47", 0, 0, 17, 5, -3},
                                {"ak74", 0, 0, 17, 5, -3},       {"aks74u", 0, 0, 17, 5, -3},
                                {"rpk74", 0, 0, 17, 5, -3},      {"vss", 0, 0, 17, 5, -3},
-                               {"svd", 0, 0, 17, -3, -3}};
+                               {"svd", 0, 0, 17, -3, -3},       {"bizon", 0, 0, 17, 5, -3}};
 
 // A pistol's magazine's way out of its grip: the middles of its top and of its foot.
 void AddPistolPoints(GR::Model& model)
@@ -6186,7 +6197,11 @@ void AddBoltPoints(GR::Model& model, const std::string& source)
                 const std::optional<float> magazine = MagazineRear(model);
                 if (front - rear > 0.05f && magazine && front > *magazine)
                 {
-                    const float stroke = front - *magazine + BehindMagazine;
+                    float stroke = front - *magazine + BehindMagazine;
+                    for (const BoltStroke& own : BoltStrokes)
+                    {
+                        stroke = source == own.source ? own.back : stroke;
+                    }
                     add("Bolt_Handle_Rear", {tip.x, tip.y - stroke, tip.z});
                     std::cout << "  " << source << ": its whole bolt carrier, " << stroke * 100 << " cm back"
                               << std::endl;
@@ -6195,6 +6210,10 @@ void AddBoltPoints(GR::Model& model, const std::string& source)
             if (over)
             {
                 add("Bolt_Handle_Over", tip);
+            }
+            if (BoltsStayBack.count(source) > 0)
+            {
+                add("Bolt_Stays_Back", tip);
             }
         }
     }
@@ -6282,6 +6301,11 @@ const WeaponPlan WeaponPlans[] = {
     // Desert Siege's 9A-91, which came without weapon data: on the AKS-74U's,
     // with its own magazine, muzzle velocity and rounds (PAB9)
     {"AKS74U.GUN", "GR_9A91", "AK74SU", "9A-91", true, GR::SightKind::AK, "w_9a91.qob", nullptr, nullptr, 20, 270},
+    // the PP-19 Bizon (the user's bizon.blend), the Spetsnaz's: 64 rounds of 9x18 in its
+    // helical magazine, which the left hand holds from below, lower than a fore-end;
+    // single shots and full auto, no burst
+    {"mp5.GUN", "GR_Bizon", "HK", "PP-19 Bizon", true, GR::SightKind::AK, "w_bizon9mm.qob", nullptr,
+     "\t\tleftHandDrop=0.046;\n", 64, 320},
     // the AS Val and the VSS Vintorez (the user's vss.blend, Yev 11-30; two
     // weapons, Yev 12-12; their attachments the AttachmentFamilies'): on the
     // 9A-91's model for its points, with their integral suppressor, single
@@ -6342,7 +6366,7 @@ struct RemovedWeapon
 const RemovedWeapon RemovedWeapons[] = {
     {"GR_M9", "GR_M92FS"},      {"GR_M9SD", "GR_M92FSSD"},  {"GR_M1911", "GR_M92FS"},  {"GR_HK4", "GR_Makarov"},
     {"GR_OICW", "GR_M4"},       {"GR_OICWGL", "GR_M16_ig"},  {"GR_AN94", "GR_AK74"},    {"GR_AN94GL", "GR_AK74_ig"},
-    {"GR_Groza", "GR_9A91"},    {"GR_Bizon", "GR_AKS74U"},  {"GR_FAL", "GR_M14"},      {"GR_SA25", "GR_Uzi"},
+    {"GR_Groza", "GR_9A91"},    {"GR_FAL", "GR_M14"},      {"GR_SA25", "GR_Uzi"},
     {"GR_Z84", "GR_Uzi"},       {"GR_VZ58", "GR_AK47"},     {"GR_DP", "GR_PKM"},       {"GR_RP46", "GR_PKM"},
     {"GR_MG3", "GR_M240"},      {"GR_PSG1", "GR_SR25"},     {"GR_L96", "GR_M24"},      {"GR_M98", "GR_M24"},
     {"GR_MM1", "GR_M4"},        {"GR_SVDS", "GR_SVD"},
@@ -6871,10 +6895,10 @@ const WeaponPool WeaponPools[] = {
      GR_EAST_PISTOLS, GR_EAST_LAUNCHERS},
     {"East", "Sniper", R"("GR_SVD","GR_VSS","GR_AK74")", GR_EAST_PISTOLS, ""},
     // (the AKM theirs as the AKMS, its folding stock: GR_AK47_ix; every
-    // attachment theirs, AttachmentOption::forWho; the AS Val theirs alone; and all their side's
+    // attachment theirs, AttachmentOption::forWho; the AS Val and the Bizon theirs alone; and all their side's
     // weapons, as the Black Ops)
     {"East", "Spetsnaz",
-     R"("GR_AKS74U","GR_AK47_ix","GR_AK74","GR_9A91","GR_ASVal","GR_AK47","GR_AK74_ig",)"
+     R"("GR_AKS74U","GR_AK47_ix","GR_Bizon","GR_AK74","GR_9A91","GR_ASVal","GR_AK47","GR_AK74_ig",)"
      R"("GR_PKM","GR_RPK74","GR_SVD","GR_VSS")",
      GR_EAST_PISTOLS, GR_EAST_LAUNCHERS},
     {"Resistance", "Rifleman", R"("GR_AK47","GR_AK74","GR_AKS74U","GR_M16","GR_Uzi")",
@@ -6948,7 +6972,7 @@ const std::vector<Calibre> Calibres = {
     // 9x19: 400 m/s, 335 m/s at 100 m
     {-0.00170f, {"GR_MP5", "GR_MP5SD", "GR_M92FS", "GR_M92FSSD", "HK", "CZ75", "GR_CZ75", "GR_Glock17", "GR_Glock17SD", "GR_Uzi", "GR_UziSD"}},
     // 9x18, .380, .45 ACP, 7.62x25: slower, blunter pistol rounds
-    {-0.00180f, {"GR_Makarov", "Tokarev", "GR_TT33"}},
+    {-0.00180f, {"GR_Makarov", "GR_Bizon", "Tokarev", "GR_TT33"}},
 };
 
 // The bulletAirFriction (and bulletPenetration) lines for magazine class
@@ -7109,12 +7133,12 @@ std::string MagazineLabel(const std::string& weapon, const std::string& rounds)
         {"9x39", {"GR_9A91", "GR_ASVal", "GR_VSS"}},
         {".50 BMG", {"GR_M82"}},
         {"9mm", {"GR_MP5", "GR_MP5SD", "GR_M92FS", "GR_M92FSSD", "GR_CZ75", "GR_Glock17", "GR_Glock17SD", "GR_Uzi", "GR_UziSD"}},
-        {"9x18", {"GR_Makarov"}},
+        {"9x18", {"GR_Makarov", "GR_Bizon"}},
         {"7.62x25", {"GR_TT33"}},
     };
     static const std::vector<std::pair<const char*, const char*>> feeds = {
         {"GR_M249", "Belt"}, {"GR_M240", "Belt"}, {"GR_M240NV", "Belt"}, {"GR_M60", "Belt"},
-        {"GR_PKM", "Belt"},  
+        {"GR_PKM", "Belt"},  {"GR_Bizon", "Helical Mag"},
     };
     const char* calibre = nullptr;
     for (const Feed& f : calibres)
@@ -7316,6 +7340,7 @@ SightMarks SightMarksFor(GR::SightKind kind, const std::string& weapon)
         {"762", 713, -0.00149f, {"GR_AK47"}},
         {"svd", 804, -0.00078f, {"GR_SVD"}},
         {"939", 290, -0.00056f, {"GR_VSS", "GR_ASVal", "GR_9A91"}},
+        {"918", 320, -0.00180f, {"GR_Bizon"}},
     };
     const char* const own = kind == GR::SightKind::ACOG ? "556" : kind == GR::SightKind::PVS4 ? "m80" : "545";
     for (const Round& r : rounds)
@@ -7330,7 +7355,8 @@ SightMarks SightMarksFor(GR::SightKind kind, const std::string& weapon)
         if (strcmp(r.tag, own) != 0)
         {
             found.tag = r.tag;
-            const std::vector<float> ranges = slow                         ? std::vector<float>{200, 300, 400}
+            const std::vector<float> ranges = !strcmp(r.tag, "918")       ? std::vector<float>{150, 200, 250}
+                                              : slow                       ? std::vector<float>{200, 300, 400}
                                               : kind == GR::SightKind::PVS4 ? std::vector<float>{400, 600, 800, 1000}
                                               : kind == GR::SightKind::ACOG ? std::vector<float>{400, 500, 600, 700, 800}
                                                                             : std::vector<float>{400, 500, 600, 700};
@@ -7398,6 +7424,7 @@ float WeaponGroupMoa(const std::string& className)
         {"GR_M240", 4.0f},   // M240 from the bipod
         {"GR_M240NV", 4.0f},
         {"GR_9A91", 5.0f},   // 9A-91, subsonic 9x39
+        {"GR_Bizon", 5.0f},  // PP-19 Bizon
         {"GR_VSS", 1.5f},    // VSS, SP-5 (a marksman's rifle)
         {"GR_ASVal", 3.5f},  // AS Val, SP-6
         {"GR_Makarov", 7.0f}, // Makarov PM
@@ -21085,6 +21112,22 @@ AttachmentFamily AttachmentFamilies[] = { // (OfferDoubleMagazine adds to them)
      "AK74GrenadeLauncher",
      "GrenadesMuzzle",
      {{"r", {GR::SightKind::OKP7, "okp7"}}, {"p", {GR::SightKind::Kashtan, "1p78"}}, {"n", {GR::SightKind::PN58, "1pn58"}}}},
+    // The PP-19 Bizon (the user's bizon.blend): its iron sights (50 to 150 m), the OKP-7
+    // and the 1PN58; a suppressor
+    {"GR_Bizon",
+     "i",
+     "rifle",
+     {{"Optic",
+       {{"i", "Iron sights", {}, "\t\tsightRangeMax=150;\n\t\tsightRanges[]={50,100,150};\n"},
+        {"r", "OKP-7", {"sight_okp-7"}, NoSightRange},
+        {"n", "1PN58", {"sight_1pn58"}, NoSightRange}}},
+      {"Muzzle", {{"", "None", {}}, {"s", "Suppressor", {"suppressor"}}}}},
+     {},
+     {},
+     false,
+     "AK74GrenadeLauncher",
+     "GrenadesMuzzle",
+     {{"r", {GR::SightKind::OKP7, "okp7"}}, {"n", {GR::SightKind::PN58, "1pn58"}}}},
     // The M60 (m60.blend): the standard barrel, always with its bipod, or the
     // M60E3's short one ("Commando"): lighter, with a foregrip and a bipod of its
     // own that comes off; it kicks a little more and spreads a little wider.
@@ -21270,7 +21313,7 @@ float BareWeight(const std::string& weapon)
     static const std::map<std::string, float> kg = {
         {"GR_M16", 3.8f},       {"GR_M4", 3.2f},      {"GR_M4CCO", 3.6f},   {"GR_M16GL", 5.6f},   {"GR_SA80", 5.0f},
         {"GR_AK47", 3.9f},      {"GR_AK74", 3.6f},    {"GR_AK74GL", 5.3f},  {"GR_AKS74U", 3.0f},  {"GR_RPK74", 5.5f},
-        {"GR_MP5", 3.3f},       {"GR_MP5SD", 3.7f},   {"GR_Uzi", 4.1f},     {"GR_UziSD", 4.7f},   {"GR_9A91", 2.6f},
+        {"GR_MP5", 3.3f},       {"GR_MP5SD", 3.7f},   {"GR_Uzi", 4.1f},     {"GR_UziSD", 4.7f},   {"GR_9A91", 2.6f},   {"GR_Bizon", 3.3f},
         {"GR_ASVal", 3.0f},     {"GR_VSS", 2.9f},     {"GR_M14", 5.0f},     {"GR_M24", 5.1f},     {"GR_SR25", 5.6f},
         {"GR_M82", 13.5f},      {"GR_SVD", 4.2f},     {"GR_HuntingRifle", 4.2f}, {"GR_M249", 10.1f},
         {"GR_M240", 15.2f},     {"GR_M240NV", 16.9f}, {"GR_M60", 13.4f},    {"GR_PKM", 11.4f},    {"GR_AT4", 6.7f},
@@ -21320,7 +21363,7 @@ float BareBalance(const std::string& weapon)
     static const std::map<std::string, float> ahead = {
         {"GR_M16", 0.17f},   {"GR_M4", 0.13f},    {"GR_M4CCO", 0.13f}, {"GR_M16GL", 0.21f}, {"GR_SA80", -0.02f},
         {"GR_AK47", 0.15f},  {"GR_AK74", 0.15f},  {"GR_AK74GL", 0.19f}, {"GR_AKS74U", 0.09f}, {"GR_RPK74", 0.20f},
-        {"GR_MP5", 0.08f},   {"GR_MP5SD", 0.11f}, {"GR_Uzi", 0.02f},   {"GR_UziSD", 0.07f}, {"GR_9A91", 0.07f},
+        {"GR_MP5", 0.08f},   {"GR_MP5SD", 0.11f}, {"GR_Uzi", 0.02f},   {"GR_UziSD", 0.07f}, {"GR_9A91", 0.07f}, {"GR_Bizon", 0.12f},
         {"GR_ASVal", 0.11f}, {"GR_VSS", 0.11f},   {"GR_M14", 0.18f},   {"GR_M24", 0.18f},   {"GR_SR25", 0.17f},
         {"GR_M82", 0.24f},   {"GR_SVD", 0.19f},   {"GR_HuntingRifle", 0.17f}, {"GR_M249", 0.14f}, {"GR_M240", 0.17f},
         {"GR_M240NV", 0.16f}, {"GR_M60", 0.20f},  {"GR_PKM", 0.18f}};
@@ -23524,12 +23567,14 @@ std::string BuildAttachmentFamilies(const fs::path& staging, const std::vector<s
         // the Spetsnaz: AKS-74Us and AKMS; sights by day, always suppressed at
         // night, some with a night sight or a flashlight (Yev 12-08); and the
         // AS Val (Yev 12-08: never seen before, not on these lists)
-        const bool val = GBlendParts.count("GR_ASVal") > 0;
+        const bool val = GBlendParts.count("GR_ASVal") > 0, bizon = GBlendParts.count("GR_Bizon") > 0;
         table << "class CfgGRSpetsnaz\n{\n"
               << "\tday[]={\"GR_AKS74U\",\"GR_AKS74U_r\",\"GR_AKS74U\",\"GR_AK47_ix\",\"GR_AK47_rx\",\"GR_AK47_px\""
+              << (bizon ? ",\"GR_Bizon\",\"GR_Bizon\",\"GR_Bizon_r\"" : "")
               << (val ? ",\"GR_ASVal\",\"GR_ASVal\",\"GR_ASVal_r\"" : "") << "};\n"
               << "\tnight[]={\"GR_AKS74U_is\",\"GR_AKS74U_rs\",\"GR_AKS74U_ns\",\"GR_AK47_isx\",\"GR_AK47_rsx\",\"GR_AK47_nsx\","
                  "\"GR_AKS74U_isj\",\"GR_AKS74U_isw\",\"GR_AK47_isjx\",\"GR_AKS74U_isl\",\"GR_AKS74U_rsl\""
+              << (bizon ? ",\"GR_Bizon_is\",\"GR_Bizon_ns\",\"GR_Bizon_rs\"" : "")
               << (val ? ",\"GR_ASVal_n\",\"GR_ASVal_r\",\"GR_ASVal_ij\"" : "") << "};\n"
               << "};\n";
     }
@@ -27623,7 +27668,7 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
                 // left where the stock models had them, half a metre back): set
                 // in the hand by it
                 // (only these: the PKM's Grip marks its own frame's origin)
-                static const std::set<std::string> gripAligned = {"GR_9A91", "GR_VSS", "GR_ASVal", "GR_SVD"};
+                static const std::set<std::string> gripAligned = {"GR_9A91", "GR_VSS", "GR_ASVal", "GR_SVD", "GR_Bizon"};
                 GR::Vec3 toHand{0, 0, 0};
                 // (the SR-25's pistol grip and trigger stand that much further
                 // back in its model than the M4's and M16's: both his hands
@@ -28228,10 +28273,10 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
                 fire.push_back(f);
             }
         }
-        // the AKs and the 9A-91 fire single shots or full auto, no burst
-        // (Ghost Recon gave the AKS-74U one)
+        // the AKs, the Bizon and the 9A-91 fire single shots or full auto, no burst
+        // (Ghost Recon gave the AKS-74U and the Bizon one)
         const std::string firing = plan.className;
-        if ((firing.rfind("GR_AK", 0) == 0 || firing == "GR_9A91" || firing == "GR_M14") && fire.size() > 1)
+        if ((firing.rfind("GR_AK", 0) == 0 || firing == "GR_9A91" || firing == "GR_Bizon" || firing == "GR_M14") && fire.size() > 1)
         {
             fire.erase(std::remove_if(fire.begin(), fire.end(),
                                       [](const FireOption& f) { return f.rounds > 1 && !f.fullAuto; }),
@@ -28729,7 +28774,7 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
         }
         // a pistol round's case, not a rifle's (Yev 12-14; the 9x39s keep theirs)
         {
-            static const std::set<std::string> submachineGuns = {"GR_MP5", "GR_MP5SD", "GR_Uzi", "GR_UziSD"};
+            static const std::set<std::string> submachineGuns = {"GR_MP5", "GR_MP5SD", "GR_Uzi", "GR_UziSD", "GR_Bizon"};
             if (std::string(plan.base) == PistolBase || submachineGuns.count(plan.className))
             {
                 cfg << "\t\tcartridge=\"GR_PistolCase\";\n";

@@ -5,6 +5,8 @@
 #include <Poseidon/World/Simulation/Animation/RtAnimation.hpp>
 #include <Evaluator/express.hpp>
 
+#include <vector>
+
 
 
 namespace Poseidon
@@ -431,6 +433,7 @@ class SmokeSource: public CloudletSource
 	// (a wreck's: one standing column, so many metres tall, not puffs, where the mod has its sheet)
 	void SetStandingColumn(float height) {_standing = height;}
 	float _standing = 0, _standingNext = 0;
+	float _standingLoop = -1; // (where its sheet's loop is, its own)
 	float GetSize() const {return _size;}
 	float GetSourceSize() const {return _sourceSize;}
 	void SetSourceSize(float sourceSize)
@@ -486,6 +489,20 @@ class SmokeSourceVehicle: public Entity,public SmokeSource
 	float _cookOffNext = 0, _sparkNext = 0;
 	float _cookOffSize = 1;
 	float _jetSize = 0;       // m: a jet of fire to come (0: none)
+	// the blast's size and foot, and the smoke it leaves hanging over the wreck
+	float _blastSize = 0, _cloudDelay = -1;
+	Vector3 _blastFoot = VZero;
+	// its ammunition going off at random as it burns: how many more times, the
+	// seconds to the next, and the burning pieces in the air (SimulatePops)
+	struct Flung
+	{
+		Vector3 pos, speed;
+		float left = 0, whole = 1, puff = 0;
+	};
+	int _popsLeft = 0;
+	bool _popsHeavy = false, _settled = false;
+	float _popNext = 0;
+	std::vector<Flung> _flung;
 	bool _burning = false;    // the flames at the smoke's foot
 	float _minExplosionFactor,_maxExplosionFactor;
 	Poseidon::Foundation::Time _explosionTime;
@@ -506,6 +523,7 @@ class SmokeSourceVehicle: public Entity,public SmokeSource
 	}
 
 	void SimulateExplosion();
+	void SimulatePops( float deltaT, SimulationImportance prec );
 	void Simulate( float deltaT, SimulationImportance prec ) override;
 	void Sound( bool inside, float deltaT ) override;
 	void UnloadSound() override;

@@ -173,63 +173,76 @@ static void SparkFan(Vector3Par pos, int count, float speed)
     }
 }
 
-// A big explosion all of one piece (CfgGRParticles blastSmoke, blastFire, blastDust: two
-// pictures of the same simulated fireball, its smoke and its fire, and the dust driven out
-// along the ground): the fire burns out inside the smoke it makes, which hangs on as the
-// crater's thin smoke (Crater) takes over. `size` m across, its foot at `pos`.
-static bool StandingBlast(Vector3Par pos, float size, bool onGround)
+// The dust driven out along the ground by a burst there (CfgGRParticles blastDust), `wide`
+// m across, behind it, so seen to either side.
+static void BlastDust(Vector3Par pos, float wide, float seconds)
 {
-    const float seconds = 1.8f + 0.16f * size, lingering = 3.0f + 0.15f * size;
-    const Vector3 middle = pos + VUp * (0.5f * size);
-    Cloudlet* smoke = StandingPuff("blastSmoke", middle, size, seconds, lingering);
-    if (!smoke)
-    {
-        return false;
-    }
-    const float shade = EffectTuning::BlastSmokeShade * (0.8f + 0.5f * GRandGen.RandomValue());
-    smoke->SetColor(Color(shade, shade * 0.97f, shade * 0.93f, 0));
-    Ref<CloudletTTable> plain = new CloudletTTable();
-    plain->Add(10000, HWhite);
-    smoke->SetTemperature(1500, -1500 / seconds, plain); // (a thermal sight's: hot, cooling)
-    GLOB_WORLD->AddCloudlet(smoke);
-    // (the fire a little toward the eye, so drawn over its smoke)
-    Vector3 toward = VZero;
+    Vector3 away = VZero;
     if (GLOB_SCENE && GLOB_SCENE->GetCamera())
     {
-        toward = GLOB_SCENE->GetCamera()->Position() - middle;
-        toward = toward.SquareSize() > 1 ? toward.Normalized() * 0.3f : VZero;
+        away = pos - GLOB_SCENE->GetCamera()->Position();
+        away = away.SquareSize() > 1 ? away.Normalized() * 0.6f : VZero;
     }
-    if (Cloudlet* fire = StandingPuff("blastFire", middle + toward, size, seconds, lingering))
+    if (Cloudlet* dust = StandingPuff("blastDust", pos + VUp * (0.42f * wide) + away, wide, 1.6f * seconds, 2.4f * seconds))
     {
-        fire->SetTemperature(1900, -1300 / seconds, plain);
-        GLOB_WORLD->AddCloudlet(fire);
+        const float snow = Season().snow;
+        Color tint = snow > 0.3f ? Color(0.92f, 0.94f, 0.97f) : GroundDustColor(pos);
+        tint.SetA(0);
+        dust->SetColor(tint);
+        dust->SetAlpha(EffectTuning::BlastDustThick);
+        GLOB_WORLD->AddCloudlet(dust);
     }
-    if (onGround)
-    {
-        // (behind it, so seen to either side: before it, it hid the fire)
-        const float wide = EffectTuning::BlastDustWide * size;
-        if (Cloudlet* dust = StandingPuff("blastDust", pos + VUp * (0.42f * wide) - toward * 2, wide, seconds * 1.2f, lingering * 1.3f))
-        {
-            const float snow = Season().snow;
-            Color tint = snow > 0.3f ? Color(0.92f, 0.94f, 0.97f) : GroundDustColor(pos);
-            tint.SetA(0);
-            dust->SetColor(tint);
-            dust->SetAlpha(EffectTuning::BlastDustThick);
-            GLOB_WORLD->AddCloudlet(dust);
-        }
-    }
-    SparkFan(pos + VUp * 0.5f, toInt(EffectTuning::FanSparks * std::min(size / 12.0f, 1.8f)), 7 + 0.9f * size);
-    return true;
 }
 
-bool AnchoredBlast(Vector3Par pos, float size)
+// A plain puff of smoke, put exactly (never thinned), that swells from `from` of its
+// size and thins away, drifting a little with the wind.
+static void SmokePuff(Vector3Par pos, Vector3Par speed, float size, float from, float shade, float alpha, float in,
+                      float lives, float out, float drift)
 {
-    const float ground = GLandscape ? GLandscape->RoadSurfaceY(pos.X(), pos.Z()) : pos.Y();
-    if (StandingBlast(pos, size * EffectTuning::BlastSheetSize, pos.Y() - ground < 2.5f))
+    static auto& white = *new Ref<CloudletTTable>();
+    if (!white)
     {
-        return true;
+        white = new CloudletTTable();
+        white->Add(10000, HWhite);
     }
-    if (!BurstAt(pos, size, 1.9f + 0.3f * GRandGen.RandomValue()))
+    Cloudlet* puff = new Cloudlet(GLOB_SCENE->Preloaded(CloudletBasic), 1.0f, 0.5f);
+    const Vector3 wind = GLandscape ? GLandscape->GetWind() * drift : VZero;
+    puff->SetExact(true);
+    puff->SetFades(in, out);
+    puff->SetTimeToLive(lives);
+    puff->SetGrowUp(in + lives + out, size);
+    puff->SetGrowFrom(from);
+    puff->SetAlpha(alpha);
+    puff->SetSpeed(speed);
+    puff->SetClimbRate(0, 0, 10);
+    puff->SetDrag(0.5f, wind.X(), wind.Z());
+    puff->SetColor(Color(shade, shade * 0.98f, shade * 0.96f, 0));
+    puff->SetTemperature(300, 0, white);
+    puff->SetPosition(pos);
+    GLOB_WORLD->AddCloudlet(puff);
+}
+
+// The smoke a blown up vehicle's fireball leaves hanging over it, `size` m across the
+// blast, as the fire in it dies: gone when its rising column takes over (CloudClears).
+static void LingeringCloud(Vector3Par pos, float size)
+{
+    using namespace EffectTuning;
+    float angle = GRandGen.RandomValue() * 2 * H_PI;
+    for (int i = 0; i < CloudPuffs; i++, angle += 2.4f)
+    {
+        const float out = i == 0 ? 0.0f : size * (0.12f + 0.16f * GRandGen.RandomValue());
+        const Vector3 dir(std::cos(angle), 0, std::sin(angle));
+        const float up = size * (0.2f + 0.3f * GRandGen.RandomValue());
+        SmokePuff(pos + dir * out + VUp * up, dir * (0.04f * size) + VUp * (0.35f + 0.5f * GRandGen.RandomValue()),
+                  size * (0.5f + 0.2f * GRandGen.RandomValue()), 0.6f, CloudShade * (0.8f + 0.5f * GRandGen.RandomValue()),
+                  CloudThick, 1.2f, CloudHangs * (0.8f + 0.4f * GRandGen.RandomValue()), CloudThins, 0.25f);
+    }
+}
+
+bool AnchoredBlast(Vector3Par pos, float size, float seconds, bool dust)
+{
+    seconds *= 0.95f + 0.1f * GRandGen.RandomValue();
+    if (!BurstAt(pos, size, seconds))
     {
         return false;
     }
@@ -238,10 +251,33 @@ bool AnchoredBlast(Vector3Par pos, float size)
     for (int i = 0; i < 2; i++, angle += 2.2f + GRandGen.RandomValue() * 1.8f)
     {
         const float small = size * (0.45f + 0.2f * GRandGen.RandomValue());
-        const Vector3 off(std::cos(angle) * 0.26f * size, 0.05f * size * GRandGen.RandomValue(), std::sin(angle) * 0.26f * size);
-        BurstAt(pos + off, small, 1.3f + 0.5f * GRandGen.RandomValue());
+        const Vector3 off(std::cos(angle) * 0.26f * size, 0.02f * size * GRandGen.RandomValue(), std::sin(angle) * 0.26f * size);
+        BurstAt(pos + off, small, seconds * (0.7f + 0.25f * GRandGen.RandomValue()));
     }
+    if (dust)
+    {
+        BlastDust(pos, EffectTuning::BlastDustWide * size, seconds);
+    }
+    SparkFan(pos + VUp * 0.5f, toInt(EffectTuning::FanSparks * std::min(size / 12.0f, 1.8f)), 7 + 0.9f * size);
     return true;
+}
+
+// What a destroyed vehicle had aboard to go off: 0 nothing (a horn's is no ammunition), 1
+// small arms' only, 2 shells, rockets or missiles.
+static int AmmunitionAboard(const Object* object)
+{
+    const EntityAI* vehicle = dyn_cast<const EntityAI>(object);
+    int most = 0;
+    for (int i = 0; vehicle && i < vehicle->NMagazines(); i++)
+    {
+        const Magazine* magazine = vehicle->GetMagazine(i);
+        const MagazineType* type = magazine ? magazine->_type.GetRef() : nullptr;
+        if (type && type->_maxAmmo > 0 && type->_modes.Size() > 0 && type->_modes[0] && type->_modes[0]->_ammo)
+        {
+            most = std::max(most, EffectTuning::PopsOf(type->_modes[0]->_ammo->hit, type->_modes[0]->_ammo->indirectHit));
+        }
+    }
+    return most;
 }
 
 // (a shell's burst big enough: above a grenade's and an autocannon round's)
@@ -428,20 +464,27 @@ bool SmokeSource::Simulate(Vector3Par pos, Vector3Par speed, float deltaT, Simul
         {
             _standingNext = ColumnTime;
             const float height = _standing * (0.55f + 0.45f * _inOutDensity);
-            const float loop = GRandGen.RandomValue();
+            if (_standingLoop < 0)
+            {
+                _standingLoop = GRandGen.RandomValue();
+            }
+            const float loop = _standingLoop;
             for (const bool upper : {false, true})
             {
                 const float tall = upper ? ColumnUpperSize * height : height;
-                Cloudlet* column = StandingPuff("smokeColumn", pos, tall, ColumnTime, ColumnFade);
+                // (a sheet of tall frames, twice as high as wide; else of square ones)
+                const bool slim = GRParticleShape("smokeColumnTall") != nullptr;
+                const float wide = slim ? 0.5f * tall : tall;
+                Cloudlet* column = StandingPuff(slim ? "smokeColumnTall" : "smokeColumn", pos, wide, ColumnTime, ColumnFade);
                 if (!column)
                 {
                     break;
                 }
                 column->SetFadeIn(ColumnFade);
                 column->SetFlipbookLoop(upper ? 1.5f * ColumnLoop : ColumnLoop, upper ? loop + 0.4f : loop);
-                column->SetGrowUp(0, tall);
+                column->SetGrowUp(0, wide);
                 column->SetStanding(upper ? pos + VUp * (ColumnUpperFrom * height) : pos - VUp * 0.5f, tall,
-                                    upper ? 1.5f : 1.0f);
+                                    upper ? 1.15f : 1.0f);
                 column->_belowLean = upper ? ColumnUpperFrom * height : 0.0f;
                 column->SetColor(Color(_cloudletColor.R(), _cloudletColor.G(), _cloudletColor.B(), 0));
                 column->SetAlpha((upper ? ColumnUpperThick : 1.0f) * std::min(0.35f + _inOutDensity, 1.0f));
@@ -678,11 +721,31 @@ void SmokeSourceVehicle::SimulateExplosion()
             _darkFire.SetFlipbookRate(EffectTuning::ExplosionFlip);
             _darkFire.SetTimes(EffectTuning::VehicleFireDuration, _darkFire.GetAnimPeriod());
             _fire.Start(fireTime);
-            // (its fire and smoke: one blast standing where it went off)
-            if (!AnchoredBlast(Position() - VUp * 0.5f, 15 + 9 * fireSize))
+            // (its fire and smoke: one blast standing where it went off, on the ground
+            // if that is right under it)
+            Vector3 foot = Position() - VUp * 0.5f;
+            const float ground = GLandscape->RoadSurfaceY(foot.X(), foot.Z());
+            if (foot.Y() - ground < 4)
+            {
+                foot = Vector3(foot.X(), ground - 0.2f, foot.Z());
+            }
+            _blastSize = EffectTuning::VehicleBlastSize * (15 + 9 * fireSize);
+            if (!AnchoredBlast(foot, _blastSize, EffectTuning::VehicleBlastTime, false))
             {
                 _darkFire.Start(fireTime);
+                _blastSize = 0;
             }
+            _blastFoot = foot;
+            _cloudDelay = _blastSize > 0 ? EffectTuning::CloudDelay : -1;
+            // (its ammunition going off now and then as it burns)
+            if (const int pops = AmmunitionAboard(GetObject()))
+            {
+                _popsLeft = toInt((pops > 1 ? EffectTuning::PopsHeavy : EffectTuning::PopsLight) *
+                                  (0.7f + 0.6f * GRandGen.RandomValue()));
+                _popsHeavy = pops > 1;
+                _popNext = EffectTuning::PopsFrom + GRandGen.RandomValue();
+            }
+            SetSimulationPrecision(0.03f);
             {
                 const float at[3] = {Position().X(), Position().Y() + 1, Position().Z()};
                 Poseidon::BlastHalo::Add(at, 14 + 16 * fireSize, 0.8f, Glob.time.toFloat());
@@ -716,6 +779,7 @@ void SmokeSourceVehicle::SimulateExplosion()
             if (GRParticleShape("smokeColumn"))
             {
                 SetColor(EffectTuning::ColumnColor * (0.8f + 0.5f * GRandGen.RandomValue()));
+                _standingNext = EffectTuning::CloudClears; // (as the blast's own cloud thins)
                 SetStandingColumn(EffectTuning::ColumnHeight * (0.8f + 0.6f * fireSize) * (0.9f + 0.2f * GRandGen.RandomValue()));
             }
             // (much aboard: it burns out in one tall jet of fire)
@@ -725,7 +789,7 @@ void SmokeSourceVehicle::SimulateExplosion()
             }
             // with flames still licking at its foot
             _burning = true;
-            _embers.SetSize(EffectTuning::EmberSize * 0.2f, 0.5f * _sourceSize);
+            _embers.SetSize(EffectTuning::EmberSize * EffectTuning::WreckFireSize, 0.5f * _sourceSize);
             _embers.SetSourceTimes(0, EffectTuning::EmberLive * rndTime, EffectTuning::EmberOut);
             // sound of explosion
             const ParamEntry& par = Pars >> "CfgDestroy" >> "EngineHit";
@@ -748,6 +812,86 @@ void SmokeSourceVehicle::SimulateExplosion()
     }
 }
 
+// Its ammunition going off in the fire, one round or a few at a time: a small burst on the
+// wreck with a grenade's bang, and burning pieces flung up out of it in arcs, each
+// trailing smoke.
+void SmokeSourceVehicle::SimulatePops(float deltaT, SimulationImportance prec)
+{
+    using namespace EffectTuning;
+    if (_popsLeft > 0 && (_popNext -= deltaT) <= 0)
+    {
+        _popsLeft--;
+        _popNext = PopInterval(GRandGen.RandomValue(), GRandGen.RandomValue());
+        const float angle = GRandGen.RandomValue() * 2 * H_PI, out = 1.4f * GRandGen.RandomValue();
+        const Vector3 at = Position() + Vector3(std::cos(angle) * out, 0.2f, std::sin(angle) * out);
+        const float size = (_popsHeavy ? PopSizeHeavy : PopSizeLight) * (0.7f + 0.6f * GRandGen.RandomValue());
+        if (::EnableVisualEffects(Position(), prec))
+        {
+            BurstAt(at, size, 0.7f + 0.3f * GRandGen.RandomValue());
+            SparkFan(at + VUp * 0.5f, 6 + toInt(size), 9);
+            const int pieces = 2 + toIntFloor(GRandGen.RandomValue() * (_popsHeavy ? 5 : 3));
+            for (int i = 0; i < pieces && _flung.size() < 16; i++)
+            {
+                const float azimuth = GRandGen.RandomValue() * 2 * H_PI, tilt = 0.12f + 0.65f * GRandGen.RandomValue();
+                const float speed = FlungSpeedMin + (FlungSpeedMax - FlungSpeedMin) * GRandGen.RandomValue();
+                Flung piece;
+                piece.speed = Vector3(std::sin(tilt) * std::cos(azimuth), std::cos(tilt), std::sin(tilt) * std::sin(azimuth)) * speed;
+                piece.pos = at + VUp * 0.6f;
+                piece.left = FlungTime * (0.7f + 0.6f * GRandGen.RandomValue());
+                piece.whole = piece.left;
+                // (the spark itself falls as `piece` does here)
+                _sparks.SetSize(FlungSize * (0.8f + 0.5f * GRandGen.RandomValue()));
+                _sparks.SetTimes(piece.left, 0.2f);
+                _sparks.SetTemperatures(2600.0f, -900.0f / piece.left);
+                Cloudlet* spark = _sparks.Drop(piece.pos, piece.speed);
+                spark->SetSideSpeed(0, 0, 0, 0);
+                GLOB_WORLD->AddCloudlet(spark);
+                _flung.push_back(piece);
+            }
+            SetupSparks(_sparks);
+        }
+        const ParamEntry* grenade = (Pars >> "CfgAmmo").FindEntry("GrenadeHand");
+        if (const ParamEntry* sound = grenade ? grenade->FindEntry("soundHit") : nullptr)
+        {
+            SoundPars pars;
+            GetValue(pars, *sound);
+            IWave* wave = GSoundScene->OpenAndPlayOnce(pars.name, at, VZero, pars.vol * (_popsHeavy ? 0.6f : 0.3f),
+                                                       pars.freq * ((_popsHeavy ? 1.0f : 1.3f) + 0.35f * GRandGen.RandomValue()));
+            if (wave)
+            {
+                GSoundScene->SimulateSpeedOfSound(wave);
+                GSoundScene->AddSound(wave);
+            }
+        }
+    }
+    for (size_t i = 0; i < _flung.size();)
+    {
+        Flung& piece = _flung[i];
+        piece.left -= deltaT;
+        piece.speed[1] = std::max(piece.speed[1] - 9.8f * deltaT, -25.0f);
+        piece.pos += piece.speed * deltaT;
+        if (piece.left <= 0 || piece.pos.Y() < GLandscape->SurfaceY(piece.pos.X(), piece.pos.Z()))
+        {
+            _flung[i] = _flung.back();
+            _flung.pop_back();
+            continue;
+        }
+        if ((piece.puff -= deltaT) <= 0)
+        {
+            piece.puff = FlungPuffEvery;
+            const float left = piece.left / piece.whole; // (thinner as it burns out)
+            SmokePuff(piece.pos, piece.speed * 0.08f + VUp * 0.2f, FlungPuffSize * (0.8f + 0.5f * GRandGen.RandomValue()), 0.2f,
+                      FlungPuffShade, 0.2f + 0.35f * left, 0.04f, 0.3f, 1.6f + 1.2f * GRandGen.RandomValue(), 0.4f);
+        }
+        i++;
+    }
+    if (_exploded && !_settled && _popsLeft <= 0 && _flung.empty() && _cookOffDelay <= 0 && _cookOffTime <= 0)
+    {
+        _settled = true;
+        SetSimulationPrecision(0.15f);
+    }
+}
+
 void SmokeSourceVehicle::Simulate(float deltaT, SimulationImportance prec)
 {
     SimulateExplosion();
@@ -756,6 +900,11 @@ void SmokeSourceVehicle::Simulate(float deltaT, SimulationImportance prec)
     {
         canDelete = true;
     }
+    if (_cloudDelay > 0 && (_cloudDelay -= deltaT) <= 0 && ::EnableVisualEffects(Position(), prec))
+    {
+        LingeringCloud(_blastFoot, _blastSize);
+    }
+    SimulatePops(deltaT, prec);
     if (_cookOffDelay > 0)
     {
         _cookOffDelay -= deltaT;
@@ -790,21 +939,12 @@ void SmokeSourceVehicle::Simulate(float deltaT, SimulationImportance prec)
             const float tilt = GRandGen.RandomValue() * maxTilt;
             return Vector3(sinf(tilt) * cosf(azimuth), cosf(tilt), sinf(tilt) * sinf(azimuth));
         };
-        // (bursts of fire here and there on the hull, each staying where it is)
+        // (with the blast's own sheet, its fire hides them)
         const bool sheet = GRParticleShape("cloudletExpl") != nullptr;
-        for (_cookOffNext -= deltaT; _cookOffNext <= 0;
-             _cookOffNext += sheet ? EffectTuning::CookOffBurstInterval : EffectTuning::CookOffInterval)
+        for (_cookOffNext -= deltaT; _cookOffNext <= 0; _cookOffNext += EffectTuning::CookOffInterval)
         {
-            if (!visible)
+            if (!visible || sheet)
             {
-                continue;
-            }
-            if (sheet)
-            {
-                const float angle = GRandGen.RandomValue() * 2 * H_PI, out = 1.8f * GRandGen.RandomValue();
-                BurstAt(Position() + Vector3(std::cos(angle) * out, 0.4f, std::sin(angle) * out),
-                        EffectTuning::CookOffBurstSize * (0.7f + 0.6f * GRandGen.RandomValue()),
-                        0.8f + 0.4f * GRandGen.RandomValue());
                 continue;
             }
             const float speed = EffectTuning::CookOffSpeedMin +
@@ -2580,10 +2720,11 @@ void Explosion::Simulate(float deltaT, SimulationImportance prec)
             {
                 const float at[3] = {pos.X(), pos.Y(), pos.Z()};
                 Poseidon::BlastHalo::Add(at, 18 + 14 * floatMin(_exSize, 1.5f), 0.85f, Glob.time.toFloat());
-                // (its fire and smoke standing on the ground where it burst, or up where it did)
+                // (its fire, smoke and dust standing on the ground where it burst, or up where it did)
                 const float ground = GLandscape->RoadSurfaceY(pos[0], pos[2]);
                 AnchoredBlast(pos[1] - ground < 2 * coreSize ? Vector3(pos[0], ground - 0.3f, pos[2]) : pos,
-                              9 + 9 * floatMin(_exSize, 1.5f));
+                              EffectTuning::ShellBlastSize * (9 + 9 * floatMin(_exSize, 1.5f)), EffectTuning::ShellBlastTime,
+                              pos[1] - ground < 2 * coreSize);
             }
             GLOB_WORLD->AddCloudlet(core);
             _fire.SetTimes(duration, animPeriod);

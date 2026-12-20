@@ -1015,6 +1015,30 @@ float Man::BoltHandlePulled(const WeaponType* weapon) const
                                    : MagazineGripping::BoltHandle::Pulled(_boltCatchTime, weapon->_boltHandleTravel);
 }
 
+float Man::BoltHandleHeld(const WeaponType* weapon) const
+{
+    if (!weapon->_boltStaysBack || weapon->_muzzles.Size() == 0)
+    {
+        return 0;
+    }
+    if (_boltCatchTime >= 0 && _currentWeapon >= 0 && _currentWeapon < NMagazineSlots() &&
+        GetMagazineSlot(_currentWeapon)._weapon == weapon &&
+        (_gestureAction == GestureMagFlip || _gestureAction == ManActReloadMagazine))
+    {
+        return MagazineGripping::BoltHandle::Held(_boltCatchTime, weapon->_boltHandleTravel);
+    }
+    for (int i = 0; i < NMagazineSlots(); i++)
+    {
+        const MagazineSlot& slot = GetMagazineSlot(i);
+        if (slot._weapon == weapon && slot._muzzle == weapon->_muzzles[0])
+        {
+            const Magazine* magazine = slot._magazine;
+            return !magazine || (magazine->_ammo <= 0 && !magazine->_uncycled) ? weapon->_boltHandleTravel : 0.0f;
+        }
+    }
+    return 0;
+}
+
 float Man::BoltHandleCycled(const WeaponType* weapon, float sinceShot) const
 {
     if (sinceShot < 0 || sinceShot >= MagazineGripping::BoltHandle::ShotMost || !weapon->HandleReciprocates())
@@ -1340,7 +1364,7 @@ float Man::LeftArmShortFront(Matrix4Array& matrix) const
     {
         return LeftArmForegrip(matrix);
     }
-    if (!weapon || !weapon->_model || (weapon->_leftHandBack <= 0 && !belt && !onStock) || weapon->_boltHandleBack.SquareSize() < 0.5f ||
+    if (!weapon || !weapon->_model || (weapon->_leftHandBack <= 0 && weapon->_leftHandDrop <= 0 && !belt && !onStock) || weapon->_boltHandleBack.SquareSize() < 0.5f ||
         !arm.valid || !IsPrimaryWeaponInMove() ||
         matrix.Size() <= std::max({arm.bicep, arm.forearm, arm.hand, arm.gun}))
     {
@@ -1364,9 +1388,9 @@ float Man::LeftArmShortFront(Matrix4Array& matrix) const
     {
         hand = WeaponHold::UnderBox(at, held, arm.wrist);
     }
-    else if (!foregrip && (belt || weapon->_leftHandBack > 0))
+    else if (!foregrip && (belt || weapon->_leftHandBack > 0 || weapon->_leftHandDrop > 0))
     {
-        hand.SetPosition(hand.Position() + (belt ? MagazineGripping::BeltFront::Aside(back) : back * weapon->_leftHandBack));
+        hand.SetPosition(hand.Position() + (belt ? MagazineGripping::BeltFront::Aside(back) : back * weapon->_leftHandBack - VUp * weapon->_leftHandDrop));
     }
     const Vector3 left = VUp.CrossProduct(back);
     if (stock > 0)
@@ -1492,9 +1516,12 @@ void Man::RightArmRack(Matrix4Array& matrix) const
     }
     const Matrix4 on = matrix[arm.gun] * WeaponOnGun(weapon);
     const Matrix4 rest = on.InverseGeneral() * matrix[arm.hand];
+    // (a bolt that stands back already: to the handle where it is, and a tug)
+    const bool back = weapon->_boltStaysBack;
+    const Vector3 tip = weapon->_boltHandleTip + weapon->_boltHandleBack * (back ? weapon->_boltHandleTravel : 0.0f);
     ReachLeftArm(arm, matrix,
-                 on * MagazineGripping::BoltHandle::Hand(rest, weapon->_boltHandleTip, weapon->_boltHandleBack,
-                                                         _boltCatchTime, weapon->_boltHandleTravel),
+                 on * MagazineGripping::BoltHandle::Hand(rest, tip, weapon->_boltHandleBack, _boltCatchTime,
+                                                         back ? MagazineGripping::BoltHandle::Tug : weapon->_boltHandleTravel),
                  1);
 }
 

@@ -209,6 +209,7 @@ class Helicopter: public Transport
 	unsigned _wreckShed = 0;
 	// (each part's hurt so far, while it flies: enough and it breaks away)
 	float _pieceHurt[32] = {};
+	bool _tailRotorBreaks = true; // (what last wore its tail rotor could tear it off)
 
 	Vector3 AnimatePoint( int level, int index ) const override;
 	void AnimateMatrix(Matrix4 &mat, int level, int selection) const override;

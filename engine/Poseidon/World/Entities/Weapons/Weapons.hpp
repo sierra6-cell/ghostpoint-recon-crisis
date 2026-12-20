@@ -396,8 +396,10 @@ public:
 	// goes with it (ShiftBoltHandle)
 	// (_boltHandleOver: pulled by the left hand over the top, OverTop)
 	// (_opticFitted: an optic on it, over such a handle: OverTop::Round)
-	mutable bool _boltHandleOver = false, _opticFitted = false;
+	// (_boltStaysBack: held back by an empty magazine, let go by a tug: "bolt_stays_back")
+	mutable bool _boltHandleOver = false, _opticFitted = false, _boltStaysBack = false;
 	float _leftHandBack = 0; // the left hand further back along it (ShortFront)
+	float _leftHandDrop = 0; // or lower, under a magazine along its barrel (the Bizon's)
 	float _feedCoverAngle = 0; // how far its feed cover opens (feedCoverAngle, degrees; 0: BeltReload's)
 	mutable bool _hasBoltHandle = false;
 	mutable Vector3 _boltHandleTip = VZero, _boltHandleBack = VZero;
