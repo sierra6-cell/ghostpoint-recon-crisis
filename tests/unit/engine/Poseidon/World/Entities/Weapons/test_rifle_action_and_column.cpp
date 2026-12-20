@@ -4,6 +4,7 @@
 #include <Poseidon/Graphics/Rendering/Effects/EffectTuning.hpp>
 #include <Poseidon/Graphics/Rendering/Effects/StandingSheet.hpp>
 #include <Poseidon/World/Entities/Weapons/RifleAction.hpp>
+#include <Poseidon/World/Entities/Weapons/StoppageClear.hpp>
 
 using Catch::Approx;
 using namespace Poseidon;
@@ -18,8 +19,8 @@ TEST_CASE("Dust cover: shut it is as modelled, open it lies out and down", "[rif
         const Matrix4 open = RifleAction::Cover(back, hinge, 1);
         CHECK(open.FastTransform(hinge).Distance(hinge) < 1e-5f);
         const Vector3 lies = open.FastTransform(top) - hinge;
-        CHECK(lies.DotProduct(right) > 0.01f);
-        CHECK(lies.Y() < -0.005f);
+        CHECK(lies.DotProduct(right) > 0.005f);
+        CHECK(lies.Y() < -0.015f);
         CHECK(lies.Size() == Approx(0.02f).margin(1e-5f));
     }
 }
@@ -29,6 +30,72 @@ TEST_CASE("Bolt held back goes home once its catch is struck", "[rifle-action]")
     CHECK(RifleAction::LetGo(0, 0.39f, 0.04f, 0.07f) == Approx(0.07f));
     CHECK(RifleAction::LetGo(0.38f, 0.39f, 0.04f, 0.07f) == Approx(0.07f));
     CHECK(RifleAction::LetGo(0.44f, 0.39f, 0.04f, 0.07f) == 0.0f);
+}
+
+TEST_CASE("Stoppage cleared: the handle goes all the way back and home, the weapon level again", "[rifle-action]")
+{
+    using namespace StoppageClear;
+    for (const Kind kind : {Right, Over, OverOptic, Rear})
+    {
+        const float travel = 0.07f;
+        float most = 0, wasBack = 0, wasCant = 0;
+        for (float t = 0; t <= Time(kind); t += 0.005f)
+        {
+            const float back = Pulled(kind, t - Lead, travel), cant = Canting(kind, t);
+            most = std::max(most, back);
+            CHECK(std::fabs(cant - wasCant) < 0.03f);
+            CHECK(back >= 0);
+            // (pulled only once it is canted)
+            CHECK((back <= 0 || cant > 0.9f));
+            wasBack = back, wasCant = cant;
+        }
+        CHECK(most == Approx(travel).margin(1e-3f));
+        CHECK(wasBack == 0.0f);
+        CHECK(Canting(kind, Time(kind)) == Approx(0).margin(1e-5f));
+        CHECK(SoundAt(kind) < ReleaseAt(kind));
+        CHECK(ReleaseAt(kind) < Time(kind) - Lead);
+        CHECK(Time(kind) < 2.0f);
+    }
+}
+
+TEST_CASE("Stoppage cleared: the left hand goes to the handle and back without a jump", "[rifle-action]")
+{
+    for (const float way : {-1.0f, 1.0f}) // (the weapon's model either way round)
+    {
+        for (const float arm : {-1.0f, 1.0f})
+        {
+            const Vector3 back(way, 0, 0), up(0, 1, 0), right = back.CrossProduct(up), wrist(arm * 0.638f, 1.42f, 0);
+            const Vector3 tip = up * 0.1f - right * 0.02f;
+            // under the fore-end, the palm up, the fingers ahead and to the right
+            const Vector3 fingers = (right * 0.6f - back * 0.8f).Normalized();
+            Matrix4 rest = MIdentity;
+            rest.SetDirectionAside(fingers * arm);
+            rest.SetDirectionUp(-up);
+            rest.SetDirection((fingers * arm).CrossProduct(-up));
+            rest.SetPosition(VZero);
+            rest.SetPosition(back * -0.3f - up * 0.05f - right * 0.08f - rest.Rotate(wrist));
+            const auto hand = [&](float since) { return StoppageClear::LeftHand(rest, wrist, tip, back, since, 0.07f); };
+            CHECK(hand(0).FastTransform(wrist).Distance(rest.FastTransform(wrist)) < 1e-4f);
+            CHECK(hand(StoppageClear::Home).DirectionUp().Distance(rest.DirectionUp()) < 1e-3f);
+            Matrix4 was = hand(0);
+            for (float t = 0.01f; t <= StoppageClear::Home; t += 0.01f)
+            {
+                const Matrix4 now = hand(t);
+                CHECK(now.DirectionUp().Size() == Approx(1).margin(1e-3f));
+                CHECK(now.DirectionUp().Distance(was.DirectionUp()) < 0.25f);
+                CHECK(now.DirectionAside().Distance(was.DirectionAside()) < 0.25f);
+                CHECK(now.FastTransform(wrist).Distance(was.FastTransform(wrist)) < 0.05f);
+                was = now;
+            }
+            // on it: the wrist a hand's length to its left, above it; gone back with it
+            const Vector3 on = hand(StoppageClear::Pull).FastTransform(wrist) - tip;
+            CHECK(on.DotProduct(right) < -0.07f);
+            CHECK(on.Y() > 0);
+            const Vector3 gone =
+                hand(StoppageClear::Release).FastTransform(wrist) - hand(StoppageClear::Pull).FastTransform(wrist);
+            CHECK(gone.DotProduct(back) == Approx(0.07f).margin(1e-3f));
+        }
+    }
 }
 
 TEST_CASE("Rounds burning off go off 0.5 to 1.5 m from the middle, none below it", "[blast]")

@@ -426,7 +426,14 @@ public:
 	mutable float _boltAloneTravel = 0;
 	mutable Vector3 _dustCoverAxis = VZero;
 	// (`back` metres; `open` 0 to 1)
-	void PoseRifleAction(LODShape* shape, int level, float back, float open) const;
+	void PoseRifleAction(LODShape* shape, int level, float back, float open, float handle) const;
+	// or a charging handle at its rear (the M4's: the part "cockinghandle"), pulled by the
+	// left hand from "charging_handle_tip" to "charging_handle_rear"; and whether its
+	// stoppages are cleared by hand (config clearStoppage): StoppageClear
+	mutable bool _hasChargingHandle = false;
+	mutable Vector3 _chargingTip = VZero;
+	mutable float _chargingTravel = 0.07f;
+	bool _clearStoppage = false;
 	// or a cocking handle that locks back (CockingHandle: the MP5's), slapped to
 	// let the bolt go (its point "bolt_catch" too): "cocking_front", "cocking_rear"
 	mutable bool _hasCocking = false, _cockingDrawn = false;
@@ -503,7 +510,7 @@ public:
 	// are fired; PartLinkPort the cover over their way out, "linkportcover", open)
 	// (PartFeedCover a belt gun's feed cover, "feedcover", and PartCoverSight the
 	// sights on it, "att_optic...": MoveBelt)
-	enum {PartPlain, PartFeedCover, PartCoverSight, PartBipodFolded, PartBipodOpen, PartPouch, PartAmmoBox, PartSpareMagazine, PartModeSwitch, PartMagazine, PartVenturiClosed, PartVenturiOpen, PartCasing, PartChargingForward, PartChargingRear, PartMagazineFirst, PartMagazineSecond, PartBoltHandle, PartBolt, PartLaunchBarrel, PartLaunchSight, PartLaunchRound, PartLaunchCase, PartPump, PartSlide, PartHammer, PartSelector, PartDustCover, PartLinkPort, PartRound};
+	enum {PartPlain, PartFeedCover, PartCoverSight, PartBipodFolded, PartBipodOpen, PartPouch, PartAmmoBox, PartSpareMagazine, PartModeSwitch, PartMagazine, PartVenturiClosed, PartVenturiOpen, PartCasing, PartChargingForward, PartChargingRear, PartMagazineFirst, PartMagazineSecond, PartBoltHandle, PartBolt, PartLaunchBarrel, PartLaunchSight, PartLaunchRound, PartLaunchCase, PartPump, PartSlide, PartHammer, PartSelector, PartDustCover, PartChargingHandle, PartLinkPort, PartRound};
 	mutable AutoArray<int> _partKind;
 	// where a magazine is held (model space) and half its thickness there
 	struct MagazineHold {Vector3 spot = VZero; float half = 0.01f;};

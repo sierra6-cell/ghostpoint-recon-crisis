@@ -14,7 +14,7 @@ namespace Poseidon::RifleAction
 {
 using Foundation::Vector3;
 
-constexpr float CoverOpen = 2.2f;    // radians from shut, out and down to its stop
+constexpr float CoverOpen = 2.72f;   // radians from shut, out and down to its stop
 constexpr float CoverThrown = 0.04f; // s it takes, sprung
 
 // The cover `open` (0 shut, 1 open) about the point `hinge` on its lower edge. `back`: the

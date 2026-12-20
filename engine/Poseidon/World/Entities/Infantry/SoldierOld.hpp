@@ -7,6 +7,8 @@
 #include <Poseidon/World/Entities/Weapons/HandlingMotion.hpp>
 #include <Poseidon/World/Entities/Weapons/LauncherReload.hpp>
 #include <Poseidon/World/Entities/Weapons/ReloadPace.hpp>
+#include <Poseidon/World/Entities/Weapons/StoppageClear.hpp>
+#include <Poseidon/Input/TapHold.hpp>
 #include <Poseidon/World/Simulation/Animation/Animation.hpp>
 #include <Poseidon/AI/AI.hpp>
 #include <Poseidon/World/Entities/Infantry/Head.hpp>
@@ -365,6 +367,7 @@ enum ExtraGesture
 {
     GestureHandGunReload = ManActN, // the pistol's reload
     GestureMagFlip,                 // a double magazine turned over: the left arm alone (LeftArmFlip)
+    GestureClearStoppage,           // a stoppage cleared: canted, the handle pulled (PoseClearing)
     GestureRifleAway,               // rifle put away, then the pistol drawn
     GestureHandGunDraw,
     GestureHandGunAway, // the pistol put away, then the rifle drawn
@@ -834,6 +837,9 @@ class Man : public Person
     // an empty MP5's cocking handle drawn back first: seconds of it (below 0:
     // not; CockingHandle), the rest of the reload waiting
     float _cockTime = -1;
+    // the reload key: tapped he reloads, held he clears a stoppage; the weapon he clears
+    TapHold _reloadKey{StoppageClear::Press};
+    const WeaponType* _clearedWeapon = nullptr;
     // a bolt action worked after a shot: seconds of it (BoltAction::AfterShot; below
     // 0: not), with which weapon, and whether the spent case is still in it
     float _boltTime = -1;
@@ -1268,6 +1274,18 @@ class Man : public Person
     // (and the sights) kept on target. How far it has the pair of magazines out
     // of its place, in the weapon model's frame.
     bool FlipDoubleMagazine(int slot, int magazine);
+    // A stoppage cleared (StoppageClear): the weapon canted to the left, its handle
+    // pulled and let go. Which kind of handle the one in his hands has (None: not a
+    // self-loading rifle), and how far back it is in metres.
+    StoppageClear::Kind ClearKind(const WeaponType* weapon) const;
+    bool CanClearStoppage() const;
+    bool ClearStoppage();
+    bool ClearingStoppage() const { return _gestureAction == GestureClearStoppage; }
+    float ClearPulled(const WeaponType* weapon) const;
+    void SimulateClearing(float deltaT);
+    void PoseClearing(Matrix4Array& matrix) const;
+    // (a gesture that gives way to any other)
+    bool GestureGivesWay() const { return _gestureAction < 0 || _gestureAction == GestureMagFlip || ClearingStoppage(); }
     Matrix4 MagazineFlipOffset(const WeaponType* weapon) const;
     // (which way round a pair that turns over goes: its top towards his left hand)
     float MagazineFlipSign(const WeaponType* weapon) const;
@@ -1516,8 +1534,8 @@ class Man : public Person
     MOVE_INFO_TEST(EnableFistStroke)
     MOVE_INFO_TEST(EnableGunStroke)
     bool EnableBinocular() const { return !SwitchingWeapon() && EnableTest(&MoveInfo::EnableBinocular); }
-    bool WeaponsDisabled() const { return SwitchingWeapon() || EnableTest(&MoveInfo::WeaponsDisabled); }
-    bool EnableOptics() const { return !SwitchingWeapon() && EnableTest(&MoveInfo::EnableOptics); }
+    bool WeaponsDisabled() const { return SwitchingWeapon() || ClearingStoppage() || EnableTest(&MoveInfo::WeaponsDisabled); }
+    bool EnableOptics() const { return !SwitchingWeapon() && !ClearingStoppage() && EnableTest(&MoveInfo::EnableOptics); }
     bool DisableWeaponsLong() const { return SwitchingWeapon() || EnableTest(&MoveInfo::DisableWeaponsLong); }
     MOVE_INFO_TEST(ShowWeaponAim)
 

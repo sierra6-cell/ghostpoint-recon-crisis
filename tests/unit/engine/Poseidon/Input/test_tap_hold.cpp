@@ -29,6 +29,22 @@ TEST_CASE("TapHold: a short press is a tap, on release, and never held", "[Input
     CHECK_FALSE(key.Update(false, false, true, Frame));
 }
 
+TEST_CASE("TapHold: spent, it is held no more until it is let go", "[Input][TapHold]")
+{
+    TapHold key(0.3f);
+    bool early = false;
+    CHECK_FALSE(Press(key, 0.2f, early)); // (its own length of a tap)
+    CHECK(key.Update(false, false, true, Frame));
+    CHECK(Press(key, 0.4f, early));
+    key.Spend();
+    CHECK_FALSE(key.Held());
+    CHECK_FALSE(key.Update(true, false, true, Frame));
+    CHECK_FALSE(key.Held());
+    CHECK_FALSE(key.Update(false, false, true, Frame));
+    CHECK_FALSE(Press(key, 0.1f, early));
+    CHECK(key.Update(false, false, true, Frame));
+}
+
 TEST_CASE("TapHold: a long press is held, and its release no tap", "[Input][TapHold]")
 {
     TapHold key;

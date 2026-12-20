@@ -677,7 +677,7 @@ bool Man::ReloadMagazine(int slotIndex, int iMagazine)
 
 bool Man::EnableWeaponManipulation() const
 {
-    if (IsActionInProgress(MFReload))
+    if (IsActionInProgress(MFReload) || ClearingStoppage())
     {
         return false;
     }
