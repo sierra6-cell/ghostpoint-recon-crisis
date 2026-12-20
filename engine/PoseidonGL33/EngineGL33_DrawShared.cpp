@@ -124,8 +124,47 @@ void EngineGL33::DrawDecal(Vector3Par screen, float rhw, float sizeX, float size
 // puffs of a plume are not one texture stamped over and over), shaded from its
 // top to its bottom as the sky lights it. Not clipped by hand: the corners go
 // off the screen as they may and the GPU clips them.
+// (a flipbook's frame blending into its next in the one draw: vsScreen knows it by this
+// specular colour, its blue how far; two draws over each other were thicker between the
+// frames than on them, a flicker)
+static PackedColor NextFrameMark(float next)
+{
+    return PackedColor(1, 254, std::clamp(static_cast<int>(next * 255 + 0.5f), 0, 255), 255);
+}
+
+void EngineGL33::DrawSheetPiece(const SheetCorner* corners, int n, const MipInfo& mip, int specFlags, float next)
+{
+    constexpr int Most = 8;
+    if (n < 3 || n > Most)
+    {
+        return;
+    }
+    TLVertex v[Most];
+    VertexIndex indices[Most];
+    const bool alphaFog = (specFlags & IsAlphaFog) != 0;
+    for (int i = 0; i < n; i++)
+    {
+        const SheetCorner& c = corners[i];
+        v[i].pos = c.pos;
+        v[i].rhw = c.rhw;
+        v[i].t0.u = c.uv[0], v[i].t0.v = c.uv[1];
+        v[i].t1.u = c.uvNext[0], v[i].t1.v = c.uvNext[1];
+        v[i].color = alphaFog ? c.color : PackedColor(c.color | 0xff000000);
+        v[i].specular = !alphaFog ? PackedColor(0xff000000 - (c.color & 0xff000000))
+                        : next > 0 ? NextFrameMark(next)
+                                   : PackedColor(0xff000000);
+        indices[i] = static_cast<VertexIndex>(i);
+    }
+    SwitchRenderMode(RMTris);
+    BeginScreenPass();
+    AddVertices(v, n);
+    QueuePrepareTriangle(mip, specFlags);
+    QueueFan(indices, n);
+}
+
 void EngineGL33::DrawSprite(Vector3Par screen, float rhw, float sizeX, float sizeY, float angle, PackedColor top,
-                            PackedColor bottom, const MipInfo& mip, int specFlags, const float* uv)
+                            PackedColor bottom, const MipInfo& mip, int specFlags, const float* uv,
+                            const float* uvNext, float next)
 {
     const float cx = screen.X(), cy = screen.Y(), z = screen.Z();
     const float c = std::cos(angle), s = std::sin(angle);
@@ -153,11 +192,14 @@ void EngineGL33::DrawSprite(Vector3Par screen, float rhw, float sizeX, float siz
         v[i].rhw = rhw;
         v[i].t0.u = ux > 0 ? r[2] : r[0];
         v[i].t0.v = uy > 0 ? r[3] : r[1];
+        const float* r1 = uvNext ? uvNext : r;
+        v[i].t1.u = ux > 0 ? r1[2] : r1[0];
+        v[i].t1.v = uy > 0 ? r1[3] : r1[1];
         const PackedColor color = mix(top, bottom, std::clamp(0.5f + 0.5f * dy / reach, 0.0f, 1.0f));
         if (specFlags & IsAlphaFog)
         {
             v[i].color = color;
-            v[i].specular = PackedColor(0xff000000);
+            v[i].specular = uvNext && next > 0 ? NextFrameMark(next) : PackedColor(0xff000000);
         }
         else
         {

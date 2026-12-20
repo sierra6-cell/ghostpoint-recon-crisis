@@ -44,6 +44,8 @@ const int UnitStatusBase = 0x00010000;
 #define IS_UNIT_STATUS_BRANCH(ver) (SERIAL_BRANCH(ver) == UnitStatusBase)
 #endif
 
+struct StandingSheet;
+
 class DammageRegions
 {
 	friend class Object;
@@ -440,6 +442,9 @@ class Object: public NetworkObject, public FrameBase, public IAnimator
 	virtual bool FlipbookLoops() const {return false;}
 	// (a flame sheet leaning its way, world space; false: standing up)
 	virtual bool FlameLean(Vector3& lean) const {return false;}
+	// (smoke standing in the world, not a billboard: up to two sheets of it on one foot, the
+	// farther drawn first; how many)
+	virtual int StandingSheets(StandingSheet sheets[2]) const {(void)sheets; return 0;}
 	// Draw object as 2D layer. Only simple rectangles are allowed in 2D layers.
 	void Draw2D( int level );
 	// Draw given shape as 2D layer. Only simple rectangles are allowed in 2D layers.

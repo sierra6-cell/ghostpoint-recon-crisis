@@ -57,6 +57,7 @@ out vec3 vNormalW;  // (the snow: none on screen draws)
 out vec3 vWorldAbs;
 out vec4 vSnowRest;
 out vec4 vSnowBody;
+out float vNextFrame; // (a flipbook's puff: how far its frame is into the next, at vUV1: EngineGL33::DrawSprite)
 
 void main() {
     float w = 1.0 / aRhw;
@@ -65,7 +66,9 @@ void main() {
     gl_Position.z = aPos.z * w;
     gl_Position.w = w;
     vColor = aColor;
-    vSpecColor = vec4(aSpecular.rgb, 0.0); // (its alpha the fog's, vFogTC: never FLIR heat, which turned black overlays white)
+    bool frames = abs(aSpecular.r * 255.0 - 1.0) < 0.5 && abs(aSpecular.g * 255.0 - 254.0) < 0.5;
+    vNextFrame = frames ? aSpecular.b : 0.0;
+    vSpecColor = vec4(frames ? vec3(0.0) : aSpecular.rgb, 0.0); // (its alpha the fog's, vFogTC: never FLIR heat, which turned black overlays white)
     vUV0 = aUV0;
     vUV1 = aUV1;
     vFogTC = aSpecular.a;
@@ -140,6 +143,7 @@ out vec3 vNormalW;  // the snow (Season.hpp): which way it faces, where it is in
 out vec3 vWorldAbs;
 out vec4 vSnowRest;
 out vec4 vSnowBody;
+out float vNextFrame; // (screen draws only)
 
 void main() {
     vec3 madePos = pos, madeNormal = normal;
@@ -288,6 +292,7 @@ void main() {
     float dist = length(worldPos.xyz - camPos.xyz);
     float fogFactor = clamp(1.0 - (dist - fogParam.x) * fogParam.y, 0.0, 1.0);
     vFogTC = (fogParam.z > 0.5) ? fogFactor : 1.0;
+    vNextFrame = 0.0;
 
     vUV0 = (texCtrl.x > 0.5) ? (texMat0 * vec4(uv, 0, 1)).xy : uv;
     vUV1 = (texCtrl.y > 0.5) ? (texMat1 * vec4(uv, 0, 1)).xy : uv;
@@ -337,6 +342,7 @@ in vec3 vNormalW;
 in vec3 vWorldAbs;
 in vec4 vSnowRest; // (men and vehicles: the model's own snow data, attribute 3)
 in vec4 vSnowBody; // (attribute 4)
+in float vNextFrame; // (a flipbook puff: how far into the frame at vUV1)
 
 out vec4 fragColor;
 
@@ -640,6 +646,12 @@ void main() {
         if (grain < gone) discard;
     }
     vec4 t0s = texture(tex0, vUV0);
+    if (vNextFrame > 0.0) {
+        // (each frame's colour by how much of it there is)
+        vec4 t1s = texture(tex0, vUV1);
+        float a = mix(t0s.a, t1s.a, vNextFrame);
+        t0s = vec4(mix(t0s.rgb * t0s.a, t1s.rgb * t1s.a, vNextFrame) / max(a, 0.0001), a);
+    }
     t0s.rgb = GpSeason(t0s.rgb, vUV0); // (the season's colours)
     if (gpLeafGone) discard;
     vec4 r0 = vColor * t0s;

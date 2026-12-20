@@ -5828,7 +5828,7 @@ struct BoltStroke
 };
 const BoltStroke BoltStrokes[] = {{"m14", 0.041f}};
 // held back by the empty magazine, until let go (the engine: WeaponType::_boltStaysBack)
-const std::set<std::string> BoltsStayBack = {"m14"};
+const std::set<std::string> BoltsStayBack = {"m14", "svd"};
 const BoltHandlePlace BoltHandles[] = {{"ak47", {-0.004f, 0.308f, 0.086f}, {0.020f, 0.318f, 0.098f}},
                                        {"ak74", {-0.004f, 0.308f, 0.086f}, {0.020f, 0.318f, 0.098f}},
                                        {"aks74u", {-0.004f, 0.308f, 0.086f}, {0.020f, 0.318f, 0.098f}},
@@ -6090,6 +6090,67 @@ void AddPistolPoints(GR::Model& model)
     }
 }
 
+// A rifle's bolt that moves alone, its charging handle still, and the cover over its port
+// (the M4's and M16's parts "Bolt" and "DustCover"; the engine's RifleAction): how far the
+// bolt goes, as a whole carrier's, until its front is behind the magazine; and the cover's
+// hinge, its lower edge.
+void AddRifleActionPoints(GR::Model& model, const std::string& source)
+{
+    auto part = [&](const char* name) -> const GR::GeometryObject*
+    {
+        const auto o = std::find_if(model.objects.begin(), model.objects.end(),
+                                    [&](const GR::GeometryObject& g) { return Lower(g.name) == name; });
+        return o == model.objects.end() || o->positions.empty() ? nullptr : &*o;
+    };
+    auto add = [&](const char* name, const GR::Vec3& at)
+    {
+        if (std::any_of(model.points.begin(), model.points.end(),
+                        [&](const GR::AttachPoint& p) { return Lower(p.name) == Lower(name); }))
+        {
+            return;
+        }
+        GR::AttachPoint p;
+        p.axisX = {1, 0, 0}, p.axisY = {0, 1, 0}, p.axisZ = {0, 0, 1};
+        p.name = name, p.position = at;
+        model.points.push_back(p);
+    };
+    auto middle = [](const GR::GeometryObject& o, float top)
+    {
+        GR::Vec3 lo{1e9f, 1e9f, 1e9f}, hi{-1e9f, -1e9f, -1e9f};
+        for (const auto& p : o.positions)
+        {
+            if (p.z <= top)
+            {
+                lo = {std::min(lo.x, p.x), std::min(lo.y, p.y), std::min(lo.z, p.z)};
+                hi = {std::max(hi.x, p.x), std::max(hi.y, p.y), std::max(hi.z, p.z)};
+            }
+        }
+        return std::pair<GR::Vec3, GR::Vec3>{lo, hi};
+    };
+    const std::optional<float> magazine = MagazineRear(model);
+    if (const auto* bolt = part("bolt"); bolt && magazine)
+    {
+        const auto [lo, hi] = middle(*bolt, 1e9f);
+        const GR::Vec3 front{(lo.x + hi.x) / 2, hi.y, (lo.z + hi.z) / 2};
+        const float back = hi.y - *magazine + BehindMagazine;
+        add("Bolt_Front", front);
+        add("Bolt_Rear", {front.x, front.y - back, front.z});
+        std::cout << "  " << source << ": its bolt alone, " << back * 100 << " cm back" << std::endl;
+    }
+    if (const auto* cover = part("dustcover"))
+    {
+        float foot = 1e9f;
+        for (const auto& p : cover->positions)
+        {
+            foot = std::min(foot, p.z);
+        }
+        const auto [lo, hi] = middle(*cover, foot + 0.002f);
+        add("DustCover_Axis", {(lo.x + hi.x) / 2, (lo.y + hi.y) / 2, (lo.z + hi.z) / 2});
+        std::cout << "  " << source << ": its dust cover, hinged at (" << (lo.x + hi.x) / 2 << ", " << (lo.y + hi.y) / 2
+                  << ", " << (lo.z + hi.z) / 2 << ")" << std::endl;
+    }
+}
+
 // Its bolt catch's or handle's point, and the handle a part of its own that
 // comes back with the hand. A "Bolt_Catch" or "Bolt_Handle_Tip" empty in the
 // .blend is kept instead.
@@ -6117,7 +6178,11 @@ void AddBoltPoints(GR::Model& model, const std::string& source)
                   << ", " << front.z << "), in its notch at (" << rear.x << ", " << rear.y << ", " << rear.z << ")"
                   << std::endl;
     }
-    if (GR::Vec3 axis, knob; BoltActionPoints(model, axis, knob))
+    if (source == "m4" || source == "m16")
+    {
+        AddRifleActionPoints(model, source);
+    }
+    else if (GR::Vec3 axis, knob; BoltActionPoints(model, axis, knob))
     {
         GBoltActions.insert(source);
         add("Bolt_Axis", axis);

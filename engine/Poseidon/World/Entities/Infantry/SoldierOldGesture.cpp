@@ -1041,7 +1041,60 @@ float Man::BoltHandleHeld(const WeaponType* weapon) const
 
 float Man::BoltHandleCycled(const WeaponType* weapon, float sinceShot) const
 {
-    if (sinceShot < 0 || sinceShot >= MagazineGripping::BoltHandle::ShotMost || !weapon->HandleReciprocates())
+    return weapon->HandleReciprocates() ? CycledByShot(weapon, sinceShot, weapon->_boltHandleTravel) : 0.0f;
+}
+
+float Man::BoltAloneBack(const WeaponType* weapon, float sinceShot) const
+{
+    if (!weapon->_boltAlone || weapon->_muzzles.Size() == 0)
+    {
+        return 0;
+    }
+    const float travel = weapon->_boltAloneTravel;
+    if (_boltCatchTime >= 0 && _currentWeapon >= 0 && _currentWeapon < NMagazineSlots() &&
+        GetMagazineSlot(_currentWeapon)._weapon == weapon &&
+        (_gestureAction == GestureMagFlip || _gestureAction == ManActReloadMagazine))
+    {
+        using namespace MagazineGripping;
+        return RifleAction::LetGo(_boltCatchTime, BoltCatch::Slap, BoltHandle::Home, travel);
+    }
+    for (int i = 0; i < NMagazineSlots(); i++)
+    {
+        const MagazineSlot& slot = GetMagazineSlot(i);
+        if (slot._weapon == weapon && slot._muzzle == weapon->_muzzles[0])
+        {
+            // (fired empty: as the last shot sent it back, it stays)
+            if (slot._magazine && slot._magazine->_ammo <= 0 && !slot._magazine->_uncycled)
+            {
+                return sinceShot >= 0 && sinceShot < MagazineGripping::BoltHandle::ShotBack
+                           ? CycledByShot(weapon, sinceShot, travel)
+                           : travel;
+            }
+            break;
+        }
+    }
+    return CycledByShot(weapon, sinceShot, travel);
+}
+
+void Man::SimulateDustCover(float deltaT)
+{
+    if (!_dustCoverWeapon)
+    {
+        return;
+    }
+    // (another weapon chosen: shut as he put it away)
+    if (_currentWeapon >= 0 && _currentWeapon < NMagazineSlots() && GetMagazineSlot(_currentWeapon)._weapon != _dustCoverWeapon)
+    {
+        _dustCoverWeapon = nullptr;
+        _dustCover = 0;
+        return;
+    }
+    _dustCover = std::min(_dustCover + deltaT / RifleAction::CoverThrown, 1.0f);
+}
+
+float Man::CycledByShot(const WeaponType* weapon, float sinceShot, float travel) const
+{
+    if (sinceShot < 0 || sinceShot >= MagazineGripping::BoltHandle::ShotMost)
     {
         return 0;
     }
@@ -1062,7 +1115,7 @@ float Man::BoltHandleCycled(const WeaponType* weapon, float sinceShot) const
             interval = std::min(interval, mode->_reloadTime);
         }
     }
-    return MagazineGripping::BoltHandle::Cycled(sinceShot, interval, weapon->_boltHandleTravel);
+    return MagazineGripping::BoltHandle::Cycled(sinceShot, interval, travel);
 }
 
 float Man::SlideHeld(const WeaponType* weapon) const
@@ -2094,6 +2147,7 @@ void Man::SimulateBelt(float deltaT)
 void Man::SimulateHandlingMotion(float deltaT)
 {
     SimulateSelector(deltaT);
+    SimulateDustCover(deltaT);
     HandlingMotion::Push to;
     const WeaponType* weapon =
         _currentWeapon >= 0 && _currentWeapon < NMagazineSlots() ? GetMagazineSlot(_currentWeapon)._weapon : nullptr;

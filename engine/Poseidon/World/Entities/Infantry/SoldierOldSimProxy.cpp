@@ -695,6 +695,11 @@ void Man::PoseWeapon(const WeaponType* weapon, LODShapeWithShadow* pshape, int p
         // (its bolt handle in his right one, or going with the bolt as it fires)
         weapon->ShiftBoltHandle(pshape, pLevel,
                                 std::max({BoltHandlePulled(weapon), BoltHandleCycled(weapon, sinceShot), BoltHandleHeld(weapon)}));
+        if (weapon->_boltAlone || weapon->_hasDustCover)
+        {
+            weapon->PoseRifleAction(pshape, pLevel, BoltAloneBack(weapon, sinceShot),
+                                    weapon == _dustCoverWeapon ? _dustCover : 0.0f);
+        }
         if (weapon->_hasSlide || weapon->_hasHammer || weapon->_hasSelector)
         {
             const float held = SlideHeld(weapon);

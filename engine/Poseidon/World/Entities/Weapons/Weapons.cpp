@@ -835,9 +835,21 @@ void WeaponType::InitShape() const
                 }
             }
             _hasSlide = _hasHammer = _hasSelector = false;
+            _boltAlone = _hasDustCover = false;
             _magazineWay = -VUp;
             if (Shape* mem = _model->MemoryLevel(); mem && _boltHandleBack.SquareSize() > 0.5f)
             {
+                if (mem->PointIndex("bolt_front") >= 0 && mem->PointIndex("bolt_rear") >= 0 && !_hasBolt)
+                {
+                    _boltAlone = true;
+                    _boltAloneTravel = std::clamp(
+                        (mem->NamedPosition("bolt_rear") - mem->NamedPosition("bolt_front")) * _boltHandleBack, 0.0f, 0.2f);
+                }
+                if (mem->PointIndex("dustcover_axis") >= 0)
+                {
+                    _hasDustCover = true;
+                    _dustCoverAxis = mem->NamedPosition("dustcover_axis");
+                }
                 if (mem->PointIndex("hammer_axis") >= 0)
                 {
                     _hasHammer = true;
@@ -1013,6 +1025,10 @@ void WeaponType::InitShape() const
                     else if (strcmp(s, "fire_selector") == 0)
                     {
                         _partKind[i] = PartSelector;
+                    }
+                    else if (strcmp(s, "dustcover") == 0)
+                    {
+                        _partKind[i] = PartDustCover;
                     }
                     else if (strcmp(s, "charginghandleforward") == 0)
                     {
@@ -1938,6 +1954,26 @@ void WeaponType::PoseAction(LODShape* shape, int level, float slide, float hamme
             moved = PistolAction::Turn(_boltHandleBack, _selectorAxis, selector);
         }
         _parts[i].Transform(shape, moved, level);
+    }
+}
+
+void WeaponType::PoseRifleAction(LODShape* shape, int level, float back, float open) const
+{
+    for (int i = 0; i < _parts.Size(); i++)
+    {
+        // (always: another man's may have it otherwise)
+        if (_parts[i].GetSelection(level) < 0)
+        {
+            continue;
+        }
+        if (_boltAlone && _partKind[i] == PartBolt)
+        {
+            _parts[i].Transform(shape, Matrix4(MTranslation, _boltHandleBack * back), level);
+        }
+        else if (_hasDustCover && _partKind[i] == PartDustCover)
+        {
+            _parts[i].Transform(shape, RifleAction::Cover(_boltHandleBack, _dustCoverAxis, open), level);
+        }
     }
 }
 

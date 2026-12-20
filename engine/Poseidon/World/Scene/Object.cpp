@@ -2,6 +2,7 @@
 
 #include <Poseidon/World/Scene/Object.hpp>
 #include <Poseidon/World/Scene/Object2DMapping.hpp>
+#include <Poseidon/Graphics/Rendering/Effects/StandingSheet.hpp>
 #include <Poseidon/Graphics/Core/TLVertex.hpp>
 #include <Poseidon/World/Scene/Scene.hpp>
 #include <Poseidon/UI/Settings/AspectRatio.hpp>
@@ -1107,6 +1108,102 @@ Flipbook FlipbookOf(Texture* texture)
     known.emplace(texture, book);
     return book;
 }
+
+// Smoke standing in the world (StandingSheet.hpp): each sheet in pieces, every corner of them
+// where it is in the world, so it stays on its foot however the camera turns.
+void DrawStanding(const StandingSheet* sheets, int n, const Object& object, const Flipbook& book, ColorVal color, bool lit,
+                  const MipInfo& mip, int special)
+{
+    const Camera& camera = *GScene->GetCamera();
+    Matrix4Val project = camera.Projection();
+    const Vector3 eye = camera.Position();
+    const float nearest = std::max(static_cast<float>(camera.Near()) * 1.5f, 0.2f);
+    const bool thermal = GEngine->ThermalScene();
+    const bool alphaFog = render::Has(render::SplitLegacy(special).backend, render::Backend::IsAlphaFog);
+    const bool fire = (book.upright || book.add) && !thermal;
+    Color base = color;
+    if ((fire || book.own) && !thermal)
+    {
+        const Color seen = GEngine->GetAccomodateEye();
+        base = Color(seen.R(), seen.G(), seen.B(), color.A());
+    }
+    const float day = 1.0f - std::clamp(GScene->MainLight()->NightEffect(), 0.0f, 1.0f);
+    const bool shaded = lit && !book.own && !book.add && !thermal;
+    struct Corner
+    {
+        Vector3 view;
+        float u, v, r, g, b, a;
+    };
+    for (int s = 0; s < n; s++)
+    {
+        const StandingSheet& sheet = sheets[s];
+        const Standing::Facing facing = Standing::Face(sheet, eye);
+        const bool loops = object.FlipbookLoops();
+        const float f = std::clamp(sheet.phase, 0.0f, 0.9999f) * static_cast<float>(loops ? book.frames : book.frames - 1);
+        const int i0 = std::min(static_cast<int>(f), book.frames - 1);
+        const int i1 = loops ? (i0 + 1) % book.frames : std::min(i0 + 1, book.frames - 1);
+        const float next = alphaFog ? f - static_cast<float>(i0) : 0.0f;
+        float uvA[4], uvB[4];
+        book.Frame(i0, uvA);
+        book.Frame(i1, uvB);
+        Corner grid[Standing::Up + 1][Standing::Across + 1];
+        for (int y = 0; y <= Standing::Up; y++)
+        {
+            for (int x = 0; x <= Standing::Across; x++)
+            {
+                Corner& c = grid[y][x];
+                c.u = static_cast<float>(x) / Standing::Across;
+                c.v = static_cast<float>(y) / Standing::Up;
+                const Vector3 at = Standing::Point(sheet, facing, c.u, c.v);
+                c.view = GScene->ScaledInvTransform() * at;
+                // (lit from above, its foot in its own shade)
+                const float shade = shaded ? 1 + day * 0.4f * (0.14f + (-0.34f - 0.14f) * c.v) : 1.0f;
+                c.r = base.R() * shade, c.g = base.G() * shade, c.b = base.B() * shade;
+                c.a = alphaFog ? base.A() * sheet.alpha * Standing::CloseFade(at.Distance(eye)) : base.A();
+            }
+        }
+        for (int y = 0; y < Standing::Up; y++)
+        {
+            for (int x = 0; x < Standing::Across; x++)
+            {
+                Corner piece[8] = {grid[y][x], grid[y][x + 1], grid[y + 1][x + 1], grid[y + 1][x]};
+                const int corners = Standing::CutNear(piece, 4, nearest, [](const Corner& c) { return c.view.Z(); },
+                    [](const Corner& a, const Corner& b, float t)
+                    {
+                        auto mix = [t](float p, float q) { return p + (q - p) * t; };
+                        return Corner{a.view + (b.view - a.view) * t, mix(a.u, b.u), mix(a.v, b.v), mix(a.r, b.r),
+                                      mix(a.g, b.g), mix(a.b, b.b), mix(a.a, b.a)};
+                    });
+                if (corners < 3)
+                {
+                    continue;
+                }
+                Engine::SheetCorner out[8];
+                bool seen = false;
+                for (int i = 0; i < corners; i++)
+                {
+                    const Corner& c = piece[i];
+                    const float invZ = 1 / c.view.Z();
+                    // (a little nearer than it is: over the wreck it rises from)
+                    const float front = std::max(c.view.Z() - 2.0f, nearest);
+                    out[i].pos = Vector3(project(0, 2) + project(0, 0) * c.view.X() * invZ,
+                                         project(1, 2) + project(1, 1) * c.view.Y() * invZ,
+                                         project(2, 2) + project.Position()[2] / front);
+                    out[i].rhw = invZ;
+                    out[i].color = PackedColor(Color(c.r, c.g, c.b, c.a));
+                    out[i].uv[0] = uvA[0] + (uvA[2] - uvA[0]) * c.u, out[i].uv[1] = uvA[1] + (uvA[3] - uvA[1]) * c.v;
+                    out[i].uvNext[0] = uvB[0] + (uvB[2] - uvB[0]) * c.u;
+                    out[i].uvNext[1] = uvB[1] + (uvB[3] - uvB[1]) * c.v;
+                    seen = seen || !alphaFog || c.a > 0.002f;
+                }
+                if (seen)
+                {
+                    GEngine->DrawSheetPiece(out, corners, mip, fire ? (special | IsLight) : special, next);
+                }
+            }
+        }
+    }
+}
 } // namespace
 
 void Object::DrawDecal(int forceLOD, ClipFlags clipFlags, const FrameBase& pos)
@@ -1132,6 +1229,9 @@ void Object::DrawDecal(int forceLOD, ClipFlags clipFlags, const FrameBase& pos)
 
     const Camera& camera = *GScene->GetCamera();
 
+    StandingSheet standing[2];
+    const int standingSheets = StandingSheets(standing);
+
     // following line is faster version
     Vector3 posp = GScene->ScaledInvTransform() * pos.Position();
 
@@ -1140,7 +1240,11 @@ void Object::DrawDecal(int forceLOD, ClipFlags clipFlags, const FrameBase& pos)
     float nearest = camera.Near() * CloudletClippingCoef();
     if (posp.Z() < nearest)
     {
-        return;
+        if (!standingSheets)
+        {
+            return;
+        }
+        posp[2] = nearest; // (its middle behind the camera: each corner by itself, below)
     }
 
     float size = Scale();
@@ -1165,7 +1269,7 @@ void Object::DrawDecal(int forceLOD, ClipFlags clipFlags, const FrameBase& pos)
     float sizeX = +project(0, 0) * size * invW * camera.InvLeft() * 0.5;
     float sizeY = -project(1, 1) * size * invW * camera.InvTop() * 0.5;
 
-    if (sizeX * sizeY >= 0.5)
+    if (sizeX * sizeY >= 0.5 || standingSheets)
     {
         // never draw too small objects
         Texture* texture = shape->FaceIndexed(0).GetTexture();
@@ -1271,6 +1375,12 @@ void Object::DrawDecal(int forceLOD, ClipFlags clipFlags, const FrameBase& pos)
             // life the puff is, faded into the next so it billows, not steps
             const Flipbook book = FlipbookOf(texture);
             const float phase = std::clamp(FlipbookPhase(), 0.0f, 0.9999f);
+            if (standingSheets)
+            {
+                DrawStanding(standing, standingSheets, *this, book, colorI, mat != MSShining, mip, special);
+                Deanimate(forceLOD);
+                return;
+            }
             // a spark: a thin streak from where it was a moment ago to where it
             // is, glowing (added to what is behind it), its colour its heat
             if (book.streak)
@@ -1398,22 +1508,8 @@ void Object::DrawDecal(int forceLOD, ClipFlags clipFlags, const FrameBase& pos)
                 float uvA[4], uvB[4];
                 book.Frame(i, uvA);
                 book.Frame(j, uvB);
-                // (the two frames' opacities adding up to the puff's: the
-                // first's share under, the next's over it)
-                Color topA = top, bottomA = bottom;
-                topA.SetA(top.A() * (1 - blend));
-                bottomA.SetA(bottom.A() * (1 - blend));
-                GEngine->DrawSprite(posp, rhw, sizeX, halfY, angle, PackedColor(topA), PackedColor(bottomA), mip, puffSpecial,
-                                    uvA);
-                if (blend > 0.02f)
-                {
-                    auto over = [blend](float a) { return std::min(a * blend / std::max(1 - a * (1 - blend), 0.05f), 1.0f); };
-                    Color topB = top, bottomB = bottom;
-                    topB.SetA(over(top.A()));
-                    bottomB.SetA(over(bottom.A()));
-                    GEngine->DrawSprite(posp, rhw, sizeX, halfY, angle, PackedColor(topB), PackedColor(bottomB), mip,
-                                        puffSpecial, uvB);
-                }
+                GEngine->DrawSprite(posp, rhw, sizeX, halfY, angle, PackedColor(top), PackedColor(bottom), mip, puffSpecial,
+                                    uvA, uvB, blend);
             }
         }
         else

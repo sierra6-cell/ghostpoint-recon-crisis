@@ -161,12 +161,16 @@ class Cloudlet: public Smoke
 	void SetStill() {_still = _exact = true;}
 	bool StandsStill() const override {return _still;}
 	// (a column of smoke standing on a burning wreck: still, `height` m tall from
-	// `foot`, its sheet going round; leaning as the wind blows, `lean` of it, and
-	// further as that freshens)
+	// `foot`, its sheet going round; bending as the wind blows, `lean` of it, slowly as
+	// that changes; a thinner one carrying it on above, if SetCarriedOn)
 	float _height = 0, _windLean = 0;
-	Vector3 _foot = VZero, _leanNow = VZero;
-	float _belowLean = 0; // (it goes on from another so far down: m above that one's foot)
+	Vector3 _foot = VZero, _drift = VZero;
+	bool _drifts = false, _carriedOn = false;
 	void SetStanding(Vector3Par foot, float height, float lean) {_foot = foot; _height = height; _windLean = lean; SetStill();}
+	void SetCarriedOn() {_carriedOn = true;}
+	int StandingSheets(StandingSheet sheets[2]) const override;
+	// (its source gone: it thins away over `time` s)
+	void FadeNow(float time);
 	void SetLean(Vector3Par lean) {_lean = lean;}
 	bool FlameLean(Vector3& lean) const override { lean = _lean; return _lean.SquareSize() > 1e-6f; }
 	void SetTemperature(float t, float dt, CloudletTTable *table);
@@ -433,7 +437,10 @@ class SmokeSource: public CloudletSource
 	// (a wreck's: one standing column, so many metres tall, not puffs, where the mod has its sheet)
 	void SetStandingColumn(float height) {_standing = height;}
 	float _standing = 0, _standingNext = 0;
-	float _standingLoop = -1; // (where its sheet's loop is, its own)
+	// (that column: one of them for as long as it smokes; a new one every half minute, fading
+	// into the last, was thin between them)
+	Ref<Cloudlet> _column;
+	~SmokeSource();
 	float GetSize() const {return _size;}
 	float GetSourceSize() const {return _sourceSize;}
 	void SetSourceSize(float sourceSize)
@@ -491,6 +498,7 @@ class SmokeSourceVehicle: public Entity,public SmokeSource
 	float _jetSize = 0;       // m: a jet of fire to come (0: none)
 	// the blast's size and foot, and the smoke it leaves hanging over the wreck
 	float _blastSize = 0, _cloudDelay = -1;
+	bool _blastOnGround = true;
 	Vector3 _blastFoot = VZero;
 	// its ammunition going off at random as it burns: how many more times, the
 	// seconds to the next, and the burning pieces in the air (SimulatePops)
