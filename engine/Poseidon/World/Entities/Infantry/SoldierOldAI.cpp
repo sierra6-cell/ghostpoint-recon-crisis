@@ -1296,6 +1296,12 @@ void Soldier::FireWeaponEffects(int weapon, const Magazine* magazine, EntityAI* 
             _lastBulletTimes[0] = Glob.uiTime;
             _lastBulletWeapon = slot._weapon;
             _lastBulletTime = Glob.uiTime;
+            if (slot._weapon && slot._weapon->_hasDustCover && slot._muzzle == slot._weapon->_muzzles[0] &&
+                _dustCoverWeapon != slot._weapon)
+            {
+                _dustCoverWeapon = slot._weapon;
+                _dustCover = 0;
+            }
             if (weapon == _currentWeapon && BoltWeapon())
             {
                 _boltTime = 0;

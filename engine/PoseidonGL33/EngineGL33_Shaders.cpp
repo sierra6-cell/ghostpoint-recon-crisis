@@ -78,6 +78,7 @@ out vec3 vLocalTint; // what local lights tint (the material; 0 = not lit by the
 // (the lit pixel shaders' snow inputs: none here)
 out vec4 vSnowRest;
 out vec4 vSnowBody;
+out float vNextFrame; // (a flipbook's puff: how far its frame is into the next, at vUV1: EngineGL33::DrawSprite)
 void main() {
     vSnowRest = vec4(0.0);
     vSnowBody = vec4(0.0);
@@ -87,7 +88,9 @@ void main() {
     gl_Position.z = aPos.z * w;
     gl_Position.w = w;
     vColor = aColor;
-    vSpecColor = vec4(aSpecular.rgb, 0.0); // (its alpha the fog's, vFogTC: never FLIR heat, which turned black overlays white)
+    bool frames = abs(aSpecular.r * 255.0 - 1.0) < 0.5 && abs(aSpecular.g * 255.0 - 254.0) < 0.5;
+    vNextFrame = frames ? aSpecular.b : 0.0;
+    vSpecColor = vec4(frames ? vec3(0.0) : aSpecular.rgb, 0.0); // (its alpha the fog's, vFogTC: never FLIR heat, which turned black overlays white)
     vUV0 = aUV0;
     vUV1 = aUV1;
     vFogTC = aSpecular.a;
@@ -181,6 +184,7 @@ layout(location = 5) in vec4 aCloth;
 
 out vec4 vSnowRest;
 out vec4 vSnowBody;
+out float vNextFrame; // (screen draws only)
 out vec4 vColor;
 out vec4 vSpecColor;
 out vec2 vUV0;
@@ -193,6 +197,7 @@ out vec3 vToSun;
 out vec3 vLocalTint; // what local lights tint (the material; 0 = not lit by them)
 
 void main() {
+    vNextFrame = 0.0;
     vec3 madePos = pos, madeNormal = normal;
     float mayGo = cloth.x > 0.0 ? length(aCloth.xyz) : 0.0;
     if (mayGo > 0.0) {
@@ -1732,6 +1737,7 @@ uniform sampler2DArray shadowMap; // unit 2 — cascade depth-map array (unused 
 in vec3 vWorldRel;
 in vec4 vSnowRest;
 in vec4 vSnowBody;
+in float vNextFrame; // (a flipbook puff: how far into the frame at vUV1)
 in vec3 vNormal;
 in vec3 vSunCol;
 in vec3 vToSun;
@@ -1929,6 +1935,12 @@ void main() {
         if (grain < gone) discard;
     }
     vec4 t0s = texture(tex0, vUV0);
+    if (vNextFrame > 0.0) {
+        // (each frame's colour by how much of it there is)
+        vec4 t1s = texture(tex0, vUV1);
+        float a = mix(t0s.a, t1s.a, vNextFrame);
+        t0s = vec4(mix(t0s.rgb * t0s.a, t1s.rgb * t1s.a, vNextFrame) / max(a, 0.0001), a);
+    }
     float snowCov = 0.0;
     if (skySeason2.w > 0.5 && dot(vWorldRel, vWorldRel) > 0.0 && dot(vNormal, vNormal) > 0.0) {
         if (!GpSeasonFoliage(t0s.rgb, vUV0, GpCls())) discard;
@@ -2777,7 +2789,9 @@ out vec3 vLocalTint; // what local lights tint (the material; 0 = not lit by the
 // (the lit pixel shaders' snow inputs: none here)
 out vec4 vSnowRest;
 out vec4 vSnowBody;
+out float vNextFrame; // (screen draws only)
 void main() {
+    vNextFrame = 0.0;
     vSnowRest = vec4(0.0);
     vSnowBody = vec4(0.0);
     vec4 worldPos = worldArr[gl_InstanceID] * vec4(pos, 1.0);

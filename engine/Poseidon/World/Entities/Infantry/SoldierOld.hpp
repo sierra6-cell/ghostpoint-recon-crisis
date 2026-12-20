@@ -880,6 +880,10 @@ class Man : public Person
     const WeaponType* _selectorWeapon = nullptr;
     int _selectorMode = -1;
     bool _selectorSafe = false;
+    // the rifle whose dust cover is open, thrown so by its first shot since he took it
+    // (RifleAction), and how far it is
+    const WeaponType* _dustCoverWeapon = nullptr;
+    float _dustCover = 0;
     // a launcher's round likewise (LeftArmLaunch), and how far up its sight is
     mutable Matrix4 _launchHeld = MIdentity;
     float _launchSight = 0;
@@ -1321,6 +1325,11 @@ class Man : public Person
     // the fire selector, turned to the mode chosen (safe: lowered or not in his hands)
     float SelectorAngle(const WeaponType* weapon) const;
     void SimulateSelector(float deltaT);
+    void SimulateDustCover(float deltaT);
+    // a bolt that goes back alone (RifleAction): how far, metres
+    float BoltAloneBack(const WeaponType* weapon, float sinceShot) const;
+    // the bolt as it goes back and home with a shot, `travel` metres
+    float CycledByShot(const WeaponType* weapon, float sinceShot, float travel) const;
     void LeftArmCock(Matrix4Array& matrix) const;
     void CantWeapon(Matrix4Array& matrix) const; // (to the left hand, for a handle over the top)
     // (a short weapon: ShortFront; a belt-fed one's box: BeltFront; a foregrip:

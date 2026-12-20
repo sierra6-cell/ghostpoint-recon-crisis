@@ -6,6 +6,7 @@
 #include <Poseidon/Graphics/Rendering/Effects/Downwash.hpp>
 #include <Poseidon/Graphics/Rendering/Effects/HeatHaze.hpp>
 #include <Poseidon/Graphics/Rendering/Effects/EffectTuning.hpp>
+#include <Poseidon/Graphics/Rendering/Effects/StandingSheet.hpp>
 #include <Poseidon/World/Scene/Scene.hpp>
 #include <Poseidon/World/World.hpp>
 #include <Poseidon/World/Terrain/Landscape.hpp>
@@ -195,9 +196,9 @@ static void BlastDust(Vector3Par pos, float wide, float seconds)
 }
 
 // A plain puff of smoke, put exactly (never thinned), that swells from `from` of its
-// size and thins away, drifting a little with the wind.
-static void SmokePuff(Vector3Par pos, Vector3Par speed, float size, float from, float shade, float alpha, float in,
-                      float lives, float out, float drift)
+// size and thins away, its own speed dying (`drag` of it a second) into a little of the wind.
+static void SmokePuff(Vector3Par pos, Vector3Par speed, float size, float from, ColorVal color, float alpha, float in,
+                      float lives, float out, float drift, float drag = 0.5f)
 {
     static auto& white = *new Ref<CloudletTTable>();
     if (!white)
@@ -215,27 +216,60 @@ static void SmokePuff(Vector3Par pos, Vector3Par speed, float size, float from, 
     puff->SetAlpha(alpha);
     puff->SetSpeed(speed);
     puff->SetClimbRate(0, 0, 10);
-    puff->SetDrag(0.5f, wind.X(), wind.Z());
-    puff->SetColor(Color(shade, shade * 0.98f, shade * 0.96f, 0));
+    puff->SetDrag(drag, wind.X(), wind.Z());
+    puff->SetColor(Color(color.R(), color.G(), color.B(), 0));
     puff->SetTemperature(300, 0, white);
     puff->SetPosition(pos);
     GLOB_WORLD->AddCloudlet(puff);
 }
 
-// The smoke a blown up vehicle's fireball leaves hanging over it, `size` m across the
-// blast, as the fire in it dies: gone when its rising column takes over (CloudClears).
-static void LingeringCloud(Vector3Par pos, float size)
+static Color Grey(float shade)
+{
+    return Color(shade, shade * 0.98f, shade * 0.96f);
+}
+
+// Dust and smoke driven out along the ground from a vehicle that blew up, all round, and
+// hiding it: fast at first, slowing within a second or two, and settling as the rising
+// column takes over (CloudClears). `size` m across the blast.
+static void RollingCloud(Vector3Par pos, float size, bool onGround)
 {
     using namespace EffectTuning;
-    float angle = GRandGen.RandomValue() * 2 * H_PI;
-    for (int i = 0; i < CloudPuffs; i++, angle += 2.4f)
+    const auto random = [](float from, float to) { return from + (to - from) * GRandGen.RandomValue(); };
+    const float snow = Season().snow;
+    const Color ground = snow > 0.3f ? Color(0.86f, 0.88f, 0.91f) : GroundDustColor(pos);
+    const auto dusty = [&](float share, float shade)
     {
-        const float out = i == 0 ? 0.0f : size * (0.12f + 0.16f * GRandGen.RandomValue());
+        const float s = 1 - share;
+        return Color(ground.R() * share + shade * s, ground.G() * share + shade * s, ground.B() * share + shade * s);
+    };
+    // over the wreck itself, darker
+    float angle = GRandGen.RandomValue() * 2 * H_PI;
+    for (int i = 0; i < CloudOver; i++, angle += 2.4f)
+    {
         const Vector3 dir(std::cos(angle), 0, std::sin(angle));
-        const float up = size * (0.2f + 0.3f * GRandGen.RandomValue());
-        SmokePuff(pos + dir * out + VUp * up, dir * (0.04f * size) + VUp * (0.35f + 0.5f * GRandGen.RandomValue()),
-                  size * (0.5f + 0.2f * GRandGen.RandomValue()), 0.6f, CloudShade * (0.8f + 0.5f * GRandGen.RandomValue()),
-                  CloudThick, 1.2f, CloudHangs * (0.8f + 0.4f * GRandGen.RandomValue()), CloudThins, 0.25f);
+        const float wide = size * random(0.3f, 0.38f);
+        SmokePuff(pos + dir * (i == 0 ? 0.0f : random(1.0f, 2.8f)) + VUp * (0.26f * wide), dir * random(0.5f, 1.5f), wide, 0.45f,
+                  onGround ? dusty(0.35f, 0.1f) : Grey(0.1f), CloudThick, 0.15f, random(1.4f, 2.0f), CloudSettles, 0.15f);
+    }
+    if (!onGround)
+    {
+        return;
+    }
+    // and out from it, two rolls of it, the second slower
+    for (int roll = 0; roll < 2; roll++)
+    {
+        const int puffs = roll == 0 ? CloudRound : CloudRound * 2 / 3;
+        angle = GRandGen.RandomValue() * 2 * H_PI;
+        for (int i = 0; i < puffs; i++, angle += 2 * H_PI / puffs)
+        {
+            const float a = angle + random(-0.2f, 0.2f);
+            const Vector3 dir(std::cos(a), 0, std::sin(a));
+            const float wide = size * random(0.24f, 0.34f);
+            const float speed = size * CloudSpeed * CloudDrag * random(0.8f, 1.2f) * (roll == 0 ? 1.0f : 0.5f);
+            SmokePuff(pos + dir * 1.5f + VUp * (0.2f * wide), dir * speed, wide, 0.3f, dusty(random(0.55f, 0.8f), 0.14f),
+                      CloudThick * (roll == 0 ? 0.8f : 1.0f), 0.1f, random(0.7f, 1.3f), CloudSettles * random(0.7f, 1.0f), 0.25f,
+                      CloudDrag);
+        }
     }
 }
 
@@ -433,6 +467,14 @@ bool GetPos(Poseidon::Foundation::Vector3P&, const class GameValue&);
 namespace Poseidon
 {
 
+SmokeSource::~SmokeSource()
+{
+    if (_column)
+    {
+        _column->FadeNow(4.0f);
+    }
+}
+
 bool SmokeSource::Simulate(Vector3Par pos, Vector3Par speed, float deltaT, SimulationImportance prec)
 {
     if (_inTime > 0)
@@ -456,39 +498,32 @@ bool SmokeSource::Simulate(Vector3Par pos, Vector3Par speed, float deltaT, Simul
     }
     if (_standing > 0 && EnableVisualEffects(pos, prec))
     {
-        // one column, each stretch of it fading into the next, and a thinner one
-        // carrying it on above, further downwind
+        // one column for as long as it smokes
         using namespace EffectTuning;
         _standingNext -= deltaT;
-        if (_standingNext <= 0 && GLOB_WORLD)
+        if (_column && _column->RefCounter() <= 1)
         {
-            _standingNext = ColumnTime;
-            const float height = _standing * (0.55f + 0.45f * _inOutDensity);
-            if (_standingLoop < 0)
+            _column = nullptr; // (the world has let it go)
+        }
+        if (_standingNext <= 0 && !_column && GLOB_WORLD)
+        {
+            // (a sheet of tall frames, twice as high as wide; else of square ones)
+            const bool slim = GRParticleShape("smokeColumnTall") != nullptr;
+            const float wide = slim ? 0.5f * _standing : _standing;
+            _column = StandingPuff(slim ? "smokeColumnTall" : "smokeColumn", pos, wide, std::max(_timeToLive, 0.1f),
+                                   std::max(_outTime, 1.0f));
+            if (_column)
             {
-                _standingLoop = GRandGen.RandomValue();
-            }
-            const float loop = _standingLoop;
-            for (const bool upper : {false, true})
-            {
-                const float tall = upper ? ColumnUpperSize * height : height;
-                // (a sheet of tall frames, twice as high as wide; else of square ones)
-                const bool slim = GRParticleShape("smokeColumnTall") != nullptr;
-                const float wide = slim ? 0.5f * tall : tall;
-                Cloudlet* column = StandingPuff(slim ? "smokeColumnTall" : "smokeColumn", pos, wide, ColumnTime, ColumnFade);
-                if (!column)
-                {
-                    break;
-                }
-                column->SetFadeIn(ColumnFade);
-                column->SetFlipbookLoop(upper ? 1.5f * ColumnLoop : ColumnLoop, upper ? loop + 0.4f : loop);
-                column->SetGrowUp(0, wide);
-                column->SetStanding(upper ? pos + VUp * (ColumnUpperFrom * height) : pos - VUp * 0.5f, tall,
-                                    upper ? 1.15f : 1.0f);
-                column->_belowLean = upper ? ColumnUpperFrom * height : 0.0f;
-                column->SetColor(Color(_cloudletColor.R(), _cloudletColor.G(), _cloudletColor.B(), 0));
-                column->SetAlpha((upper ? ColumnUpperThick : 1.0f) * std::min(0.35f + _inOutDensity, 1.0f));
-                GLOB_WORLD->AddCloudlet(column);
+                _column->SetFadeIn(std::max(ColumnIn, _inTime)); // (as thick as the smoke gets, not as it is yet)
+                _column->SetFlipbookLoop(ColumnLoop, GRandGen.RandomValue());
+                _column->SetGrowUp(ColumnGrow, wide); // (rising from the wreck to its height)
+                _column->SetGrowFrom(0.3f);
+                _column->SetStanding(pos - VUp * 0.5f, _standing, 1.0f);
+                _column->SetCarriedOn();
+                _column->SetColor(Color(_cloudletColor.R(), _cloudletColor.G(), _cloudletColor.B(), 0));
+                _column->SetAlpha(_timeToLive > 0 ? 1.0f : _inOutDensity);
+                _column->SetSimulationPrecision(0.02f);
+                GLOB_WORLD->AddCloudlet(_column);
             }
         }
     }
@@ -768,7 +803,8 @@ void SmokeSourceVehicle::SimulateExplosion()
             // if that is right under it)
             Vector3 foot = Position() - VUp * 0.5f;
             const float ground = GLandscape->RoadSurfaceY(foot.X(), foot.Z());
-            if (foot.Y() - ground < 4)
+            _blastOnGround = foot.Y() - ground < 4;
+            if (_blastOnGround)
             {
                 foot = Vector3(foot.X(), ground - 0.2f, foot.Z());
             }
@@ -866,8 +902,8 @@ void SmokeSourceVehicle::SimulateExplosion()
     }
 }
 
-// Its ammunition going off in the fire, one round or a few at a time: a small burst on the
-// wreck with a grenade's bang, and burning pieces flung up out of it in arcs, each
+// Its ammunition going off in the fire, one round or a few at a time, each somewhere else on
+// the wreck: a grenade's flash and bang, and burning pieces flung up out of it in arcs, each
 // trailing smoke.
 void SmokeSourceVehicle::SimulatePops(float deltaT, SimulationImportance prec)
 {
@@ -876,13 +912,16 @@ void SmokeSourceVehicle::SimulatePops(float deltaT, SimulationImportance prec)
     {
         _popsLeft--;
         _popNext = PopInterval(GRandGen.RandomValue(), GRandGen.RandomValue());
-        const float angle = GRandGen.RandomValue() * 2 * H_PI, out = 1.4f * GRandGen.RandomValue();
-        const Vector3 at = Position() + Vector3(std::cos(angle) * out, 0.2f, std::sin(angle) * out);
-        const float size = (_popsHeavy ? PopSizeHeavy : PopSizeLight) * (0.7f + 0.6f * GRandGen.RandomValue());
+        float off[3];
+        PopOffset(GRandGen.RandomValue(), GRandGen.RandomValue(), GRandGen.RandomValue(), off);
+        const Vector3 at = Position() + VUp * 0.6f + Vector3(off[0], off[1], off[2]);
         if (::EnableVisualEffects(Position(), prec))
         {
-            BurstAt(at, size, 0.7f + 0.3f * GRandGen.RandomValue());
-            SparkFan(at + VUp * 0.5f, 6 + toInt(size), 9);
+            // (the flash a hand grenade's or an M203 round's burst is, here only: seen, no harm)
+            auto* flash = new Explosion(nullptr, nullptr, _popsHeavy ? PopFlashHeavy : PopFlashLight);
+            flash->SetPosition(at);
+            GLOB_WORLD->AddAnimal(flash);
+            SparkFan(at, _popsHeavy ? 10 : 8, 9);
             const int pieces = 2 + toIntFloor(GRandGen.RandomValue() * (_popsHeavy ? 5 : 3));
             for (int i = 0; i < pieces && _flung.size() < 16; i++)
             {
@@ -890,7 +929,7 @@ void SmokeSourceVehicle::SimulatePops(float deltaT, SimulationImportance prec)
                 const float speed = FlungSpeedMin + (FlungSpeedMax - FlungSpeedMin) * GRandGen.RandomValue();
                 Flung piece;
                 piece.speed = Vector3(std::sin(tilt) * std::cos(azimuth), std::cos(tilt), std::sin(tilt) * std::sin(azimuth)) * speed;
-                piece.pos = at + VUp * 0.6f;
+                piece.pos = at;
                 piece.left = FlungTime * (0.7f + 0.6f * GRandGen.RandomValue());
                 piece.whole = piece.left;
                 // (the spark itself falls as `piece` does here)
@@ -935,7 +974,7 @@ void SmokeSourceVehicle::SimulatePops(float deltaT, SimulationImportance prec)
             piece.puff = FlungPuffEvery;
             const float left = piece.left / piece.whole; // (thinner as it burns out)
             SmokePuff(piece.pos, piece.speed * 0.08f + VUp * 0.2f, FlungPuffSize * (0.8f + 0.5f * GRandGen.RandomValue()), 0.2f,
-                      FlungPuffShade, 0.2f + 0.35f * left, 0.04f, 0.3f, 1.6f + 1.2f * GRandGen.RandomValue(), 0.4f);
+                      Grey(FlungPuffShade), 0.2f + 0.35f * left, 0.04f, 0.3f, 1.6f + 1.2f * GRandGen.RandomValue(), 0.4f);
         }
         i++;
     }
@@ -956,7 +995,7 @@ void SmokeSourceVehicle::Simulate(float deltaT, SimulationImportance prec)
     }
     if (_cloudDelay > 0 && (_cloudDelay -= deltaT) <= 0 && ::EnableVisualEffects(Position(), prec))
     {
-        LingeringCloud(_blastFoot, _blastSize);
+        RollingCloud(_blastFoot, _blastSize, _blastOnGround);
     }
     SimulatePops(deltaT, prec);
     if (_cookOffDelay > 0)
@@ -1583,25 +1622,70 @@ void Cloudlet::Simulate(float deltaT, SimulationImportance prec)
     if (_height > 0 && GLandscape)
     {
         // (smoke rising as fast as EffectTuning::ColumnRise, carried as far as the wind
-        // goes meanwhile; a gust bends it slowly)
+        // goes meanwhile; a gust of a second or two hardly bends it)
         const Vector3 air = GLandscape->GetWind();
-        const auto leaning = [&](float share)
+        Vector3 drift = Vector3(air.X(), 0, air.Z()) * (_windLean / EffectTuning::ColumnRise);
+        if (drift.SquareSize() > 1.2f * 1.2f)
         {
-            Vector3 lean = VUp + Vector3(air.X(), 0, air.Z()) * (share / EffectTuning::ColumnRise);
-            return lean.Normalized();
-        };
-        const Vector3 lean = leaning(_windLean);
-        _leanNow = _leanNow.SquareSize() < 0.5f ? lean : (_leanNow + (lean - _leanNow) * std::min(0.4f * deltaT, 1.0f)).Normalized();
-        _lean = _leanNow;
-        const Vector3 below = _belowLean > 0 ? leaning(1.0f) : VUp;
-        const Vector3 foot = _foot + Vector3(below.X(), 0, below.Z()) * (_belowLean / std::max(below.Y(), 0.2f));
-        SetPosition(foot + _leanNow * (0.5f * _height * _growSize));
+            drift = drift.Normalized() * 1.2f;
+        }
+        _drift = _drifts ? _drift + (drift - _drift) * std::min(EffectTuning::ColumnBends * deltaT, 1.0f) : drift;
+        _drifts = true;
+        SetPosition(_foot + VUp * (0.5f * _height * _growSize));
     }
 
     _t += _dt * deltaT;
     _constantColor = PackedColor(_cloudletColor * _cloudletTTable->GetColor(_t));
 
     Smoke::Simulate(deltaT, prec);
+}
+
+int Cloudlet::StandingSheets(StandingSheet sheets[2]) const
+{
+    if (_height <= 0 || _growSize <= 0)
+    {
+        return 0;
+    }
+    using namespace EffectTuning;
+    StandingSheet own;
+    own.foot = _foot;
+    own.tall = _height * _growSize;
+    own.wide = _size * _growSize;
+    own.drift = _drift;
+    own.reach = 1.5f * _height;
+    own.phase = FlipbookPhase();
+    int n = 0;
+    if (_carriedOn)
+    {
+        // (the farther up, drawn first)
+        StandingSheet above = own;
+        above.from = ColumnUpperFrom * own.tall;
+        above.tall = ColumnUpperSize * own.tall;
+        above.wide = ColumnUpperSize * own.wide;
+        above.alpha = ColumnUpperThick;
+        const float turns = Glob.time.toFloat() / (1.5f * ColumnLoop) + _loopOffset + 0.4f;
+        above.phase = turns - std::floor(turns);
+        sheets[n++] = above;
+    }
+    sheets[n++] = own;
+    return n;
+}
+
+void Cloudlet::FadeNow(float time)
+{
+    if (_fadeInTime > 0 || _timeToLive > 0)
+    {
+        // (from as thick as it is now)
+        _alpha *= _fadeInTime > 0 ? 1 - _fadeInTime * _fadeInInv : 1.0f;
+        _fadeInTime = 0;
+        _timeToLive = 0;
+        SetFadeOut(time);
+    }
+    else if (_fadeOutTime > time)
+    {
+        _alpha *= _fadeOutTime * _fadeOutInv;
+        SetFadeOut(time);
+    }
 }
 
 float Cloudlet::ThermalHeat() const

@@ -608,16 +608,24 @@ constexpr float CookOffTimeMin = 1.2f;       // seconds
 // standing column, the jet of fire from a wreck with much aboard)
 constexpr float VehicleBlastSize = 1.3f, VehicleBlastTime = 3.2f; // x the size by its charge; s
 constexpr float ShellBlastSize = 1.2f, ShellBlastTime = 2.5f;
-// the smoke a vehicle's blast leaves hanging over it, from CloudDelay s; its column
-// of smoke rises from CloudClears s, as that thins
-constexpr float CloudDelay = 1.3f, CloudHangs = 4.5f, CloudThins = 7.0f, CloudClears = 8.0f;
-constexpr int CloudPuffs = 8;
-constexpr float CloudShade = 0.09f, CloudThick = 0.7f;
+// the dust and smoke it drives out along the ground, hiding the vehicle, from CloudDelay s;
+// its column of smoke rises from CloudClears s, as that settles
+constexpr float CloudDelay = 0.2f, CloudSettles = 3.0f, CloudClears = 2.6f;
+constexpr int CloudOver = 6, CloudRound = 15; // puffs on the wreck; out from it, the first roll
+constexpr float CloudThick = 0.8f;
+constexpr float CloudSpeed = 0.42f, CloudDrag = 1.6f; // how far it goes, x the blast's size; 1/s slowing
 // An armed vehicle's ammunition going off as it burns: about how many times, from
 // PopsFrom s after it blew up
 constexpr float PopsFrom = 3.5f;
 constexpr float PopsLight = 8, PopsHeavy = 16;
-constexpr float PopSizeLight = 2.2f, PopSizeHeavy = 3.8f; // m
+constexpr float PopFlashLight = 0.18f, PopFlashHeavy = 0.25f; // (Explosion's size: a hand grenade's is 0.25)
+// each from where the last was not: 0.5 to 1.5 m from the middle any way but down, by three
+// random numbers
+inline void PopOffset(float a, float b, float c, float off[3])
+{
+    const float out = 0.5f + a, up = 0.7f * b, flat = std::sqrt(1 - up * up), angle = 6.2831853f * c;
+    off[0] = out * flat * std::cos(angle), off[1] = out * up, off[2] = out * flat * std::sin(angle);
+}
 // 1 small arms', 2 shells', rockets' and missiles', 0 nothing that goes off
 inline int PopsOf(float hit, float indirectHit)
 {
@@ -638,7 +646,8 @@ constexpr float BlastDustThick = 0.8f;
 constexpr int FanSparks = 46;                // at 12 m
 constexpr float FanSparkSize = 0.2f;         // m
 constexpr float ColumnHeight = 27.0f;        // m, a wreck's
-constexpr float ColumnTime = 24.0f, ColumnFade = 6.0f; // s: each stretch of it, and fading into the next
+constexpr float ColumnIn = 2.5f, ColumnGrow = 9.0f; // s: thickening, and rising to its height
+constexpr float ColumnBends = 0.05f;         // 1/s: how slowly the wind bends it
 constexpr float ColumnLoop = 13.0f;          // s its sheet takes to go round: it rises 1.5 m/s or so
 constexpr float ColumnUpperSize = 1.7f, ColumnUpperFrom = 0.55f, ColumnUpperThick = 0.6f;
 constexpr float ColumnRise = 8.0f;           // m/s: how fast it rises against the wind

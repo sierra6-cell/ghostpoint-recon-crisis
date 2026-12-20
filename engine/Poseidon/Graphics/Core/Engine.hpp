@@ -745,13 +745,34 @@ class Engine : public IGraphicsEngine
                    int specFlags) override = 0; // 3D rectangle
     // a puff of smoke: the decal turned `angle` (radians) about its middle, its
     // colour from `top` at the screen's top to `bottom` (lit from above)
+    // (`uv` its frame on a sheet, `uvNext` the next one and how far it is into that, 0..1)
     virtual void DrawSprite(Vector3Par pos, float rhw, float sizeX, float sizeY, float angle, PackedColor top,
-                            PackedColor bottom, const MipInfo& mip, int specFlags, const float* uv = nullptr)
+                            PackedColor bottom, const MipInfo& mip, int specFlags, const float* uv = nullptr,
+                            const float* uvNext = nullptr, float next = 0)
     {
         (void)angle;
         (void)uv;
+        (void)uvNext;
+        (void)next;
         (void)bottom;
         DrawDecal(pos, rhw, sizeX, sizeY, top, mip, specFlags);
+    }
+    // a piece of a sheet of smoke standing in the world: convex, all of it in front of the
+    // camera, each corner at its own depth
+    struct SheetCorner
+    {
+        Vector3 pos; // on the screen, as DrawSprite's
+        float rhw;
+        PackedColor color;
+        float uv[2], uvNext[2];
+    };
+    virtual void DrawSheetPiece(const SheetCorner* corners, int n, const MipInfo& mip, int specFlags, float next)
+    {
+        (void)corners;
+        (void)n;
+        (void)mip;
+        (void)specFlags;
+        (void)next;
     }
     void Draw2D(const Draw2DPars& pars, const Rect2DAbs& rect,
                 const Rect2DAbs& clip = Rect2DClipAbs) override = 0; // 2D rectangle

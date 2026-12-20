@@ -442,6 +442,7 @@ list(APPEND POSEIDON_TEST_SOURCES
     World/Entities/Weapons/test_bolt_action.cpp
     World/Entities/Weapons/test_pistol_action.cpp
     World/Entities/Weapons/test_bolt_and_blast.cpp
+    World/Entities/Weapons/test_rifle_action_and_column.cpp
     World/Entities/Weapons/test_weapon_handling.cpp
     Game/Campaign/test_campaign_model.cpp
     Game/Campaign/test_positions.cpp

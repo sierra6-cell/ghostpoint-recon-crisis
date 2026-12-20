@@ -29,6 +29,7 @@ using Poseidon::Foundation::Time;
 #include <Poseidon/Foundation/Platform/AppConfig.hpp>
 #include <Poseidon/UI/Settings/GameSettingsConfig.hpp>
 #include <Poseidon/Graphics/Core/Engine.hpp>
+#include <Poseidon/Graphics/Rendering/Effects/StandingSheet.hpp>
 #include <Poseidon/Graphics/Textures/TextureBank.hpp>
 #include <Poseidon/Graphics/Rendering/Lighting/Lights.hpp>
 #include <Poseidon/World/Terrain/Landscape.hpp>
@@ -1042,19 +1043,36 @@ void Scene::CloudletForDrawing(Object* obj)
     Vector3Val pos = obj->Position();
     float radius = obj->GetRadius();
 
+    // (smoke standing on its foot: all of it, and in order by where that foot is, not by
+    // its middle's depth, which changes as the camera looks up and down)
+    StandingSheet standing[2];
+    const int sheets = obj->StandingSheets(standing);
+    Vector3 middle = pos;
+    if (sheets)
+    {
+        float top = 0;
+        for (int i = 0; i < sheets; i++)
+        {
+            top = std::max(top, standing[i].from + standing[i].tall);
+            radius = std::max(radius, standing[i].wide);
+        }
+        middle = Standing::Middle(standing[0], 0.5f * top);
+        radius = 0.5f * middle.Distance(standing[0].foot) * 2 + radius;
+    }
+
     // perform clip test
-    if (_camera->IsClipped(pos, radius, 1))
+    if (_camera->IsClipped(middle, radius, 1))
     {
         return;
     }
 
-    Vector3 cPos = GScene->ScaledInvTransform() * pos;
+    Vector3 cPos = GScene->ScaledInvTransform() * (sheets ? standing[0].foot + VUp * 1.5f : pos);
 
     // camera plane clip test
     // perform more distant clipping than normal
     // in case of real 3d object peform normal clipping
     float nearest = _camera->Near() * obj->CloudletClippingCoef();
-    if (cPos.Z() < nearest)
+    if (cPos.Z() < nearest && !sheets)
     {
         return;
     }
