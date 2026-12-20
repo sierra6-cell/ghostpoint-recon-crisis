@@ -71,6 +71,41 @@ TEST_CASE("Smoke column stays on its foot and turns smoothly as he walks by", "[
     }
 }
 
+TEST_CASE("Smoke column shows its drawn side to the camera from all round", "[blast]")
+{
+    // (the engine draws only what goes clockwise on the screen)
+    StandingSheet s;
+    s.foot = Vector3(100, 5, 200);
+    s.tall = 22, s.wide = 11, s.reach = 33;
+    s.drift = Vector3(0.6f, 0, 0.2f);
+    for (int turn = 0; turn < 24; turn++)
+    {
+        for (const float height : {1.7f, 60.0f})
+        {
+            const float a = turn * 0.2618f;
+            const Vector3 eye = s.foot + Vector3(40 * std::cos(a), height, 40 * std::sin(a));
+            const Vector3 ahead = (s.foot + VUp * 11 - eye).Normalized();
+            const Vector3 right = VUp.CrossProduct(ahead).Normalized(), up = ahead.CrossProduct(right);
+            // (looking north, its right is east)
+            CHECK(Vector3(0, 1, 0).CrossProduct(Vector3(0, 0, 1)).X() > 0.99f);
+            const Standing::Facing f = Standing::Face(s, eye);
+            const auto screen = [&](float u, float v)
+            {
+                const Vector3 to = Standing::Point(s, f, u, v) - eye;
+                return Vector3(to.DotProduct(right) / to.DotProduct(ahead), -to.DotProduct(up) / to.DotProduct(ahead), 0);
+            };
+            const Vector3 piece[4] = {screen(0, 0), screen(1, 0), screen(1, 1), screen(0, 1)};
+            CHECK(Standing::Clockwise(piece, 4, [](const Vector3& p) { return p; }));
+            CHECK(piece[3].X() < piece[2].X());
+            CHECK(piece[0].Y() < piece[3].Y());
+        }
+    }
+    const Vector3 square[4] = {Vector3(-1, -1, 0), Vector3(1, -1, 0), Vector3(1, 1, 0), Vector3(-1, 1, 0)}; // (DrawSprite's)
+    CHECK(Standing::Clockwise(square, 4, [](const Vector3& p) { return p; }));
+    const Vector3 back[4] = {square[3], square[2], square[1], square[0]};
+    CHECK(!Standing::Clockwise(back, 4, [](const Vector3& p) { return p; }));
+}
+
 TEST_CASE("Smoke column's pieces are cut where they come too near", "[blast]")
 {
     struct P
