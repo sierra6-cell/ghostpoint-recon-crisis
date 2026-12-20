@@ -808,7 +808,8 @@ void WeaponType::InitShape() const
                     if (_hasBoltHandle)
                     {
                         _boltHandleTip = mem->NamedPosition("bolt_handle_tip");
-                        _boltHandleTravel = MagazineGripping::BoltHandle::Travel;
+                        _boltHandleTravel = _boltHandleOver ? MagazineGripping::OverTop::Travel
+                                                            : MagazineGripping::BoltHandle::Travel;
                         if (mem->PointIndex("bolt_handle_rear") >= 0)
                         {
                             _boltHandleTravel = std::clamp(
@@ -828,6 +829,26 @@ void WeaponType::InitShape() const
                         _boltAxis = mem->NamedPosition("bolt_axis");
                         _boltKnob = mem->NamedPosition("bolt_knob");
                     }
+                }
+            }
+            _hasSlide = _hasHammer = _hasSelector = false;
+            _magazineWay = -VUp;
+            if (Shape* mem = _model->MemoryLevel(); mem && _boltHandleBack.SquareSize() > 0.5f)
+            {
+                if (mem->PointIndex("hammer_axis") >= 0)
+                {
+                    _hasHammer = true;
+                    _hammerAxis = mem->NamedPosition("hammer_axis");
+                }
+                if (mem->PointIndex("selector_axis") >= 0)
+                {
+                    _hasSelector = true;
+                    _selectorAxis = mem->NamedPosition("selector_axis");
+                }
+                if (mem->PointIndex("magazine_top") >= 0 && mem->PointIndex("magazine_foot") >= 0)
+                {
+                    const Vector3 way = mem->NamedPosition("magazine_foot") - mem->NamedPosition("magazine_top");
+                    _magazineWay = way.SquareSize() > 1e-6f ? way.Normalized() : _magazineWay;
                 }
             }
             _animFire.Init(_model, "zasleh", nullptr);
@@ -976,6 +997,19 @@ void WeaponType::InitShape() const
                     else if (strcmp(s, "bolt_handle") == 0)
                     {
                         _partKind[i] = PartBoltHandle;
+                    }
+                    else if (strcmp(s, "slide") == 0)
+                    {
+                        _partKind[i] = PartSlide;
+                        _hasSlide = true;
+                    }
+                    else if (strcmp(s, "hammer") == 0)
+                    {
+                        _partKind[i] = PartHammer;
+                    }
+                    else if (strcmp(s, "fire_selector") == 0)
+                    {
+                        _partKind[i] = PartSelector;
                     }
                     else if (strcmp(s, "charginghandleforward") == 0)
                     {
@@ -1910,6 +1944,37 @@ void WeaponType::ShiftBoltHandle(LODShape* shape, int level, float pulled) const
     }
 }
 
+void WeaponType::PoseAction(LODShape* shape, int level, float slide, float hammer, float selector) const
+{
+    if (!_hasSlide && !_hasHammer && !_hasSelector)
+    {
+        return;
+    }
+    for (int i = 0; i < _parts.Size(); i++)
+    {
+        const int kind = _partKind[i];
+        if ((kind != PartSlide && kind != PartHammer && kind != PartSelector) || _parts[i].GetSelection(level) < 0)
+        {
+            continue;
+        }
+        // (always: another man's may have it otherwise)
+        Matrix4 moved = MIdentity;
+        if (kind == PartSlide)
+        {
+            moved.SetPosition(_boltHandleBack * slide);
+        }
+        else if (kind == PartHammer && _hasHammer)
+        {
+            moved = PistolAction::Turn(_boltHandleBack, _hammerAxis, hammer);
+        }
+        else if (kind == PartSelector && _hasSelector)
+        {
+            moved = PistolAction::Turn(_boltHandleBack, _selectorAxis, selector);
+        }
+        _parts[i].Transform(shape, moved, level);
+    }
+}
+
 void WeaponType::DrawCocking(LODShape* shape, int level, float drawn) const
 {
     if (drawn <= 0 && !_cockingDrawn)
@@ -2264,6 +2329,15 @@ void WeaponType::Init(const char* name)
     _handheldSwayCoef = entry ? static_cast<float>(*entry) : 1.0f;
     entry = cls.FindEntry("handheldRecoilCoef");
     _handheldRecoilCoef = entry ? static_cast<float>(*entry) : 1.0f;
+    entry = cls.FindEntry("slideTravel");
+    _slideTravel = entry ? std::clamp(static_cast<float>(*entry), 0.0f, 0.1f) : PistolAction::Travel;
+    entry = cls.FindEntry("hammerAngle");
+    _hammerAngle = entry ? static_cast<float>(*entry) * H_PI / 180 : 0.0f;
+    entry = cls.FindEntry("selectorAngles");
+    for (int i = 0; i < PistolAction::Selects; i++)
+    {
+        _selectorAngles[i] = entry && i < entry->GetSize() ? static_cast<float>((*entry)[i]) * H_PI / 180 : 0.0f;
+    }
     entry = cls.FindEntry("feedCoverAngle");
     _feedCoverAngle = entry ? static_cast<float>(*entry) : 0.0f;
     entry = cls.FindEntry("foregripPoint");
@@ -2277,7 +2351,7 @@ void WeaponType::Init(const char* name)
         GetValue(_boltCatchSound, *sound);
     }
     for (auto [name, pars] : {std::pair{"boltOpenSound", &_boltOpenSound}, std::pair{"boltCloseSound", &_boltCloseSound},
-                              std::pair{"boltRoundSound", &_boltRoundSound}, std::pair{"beltCockSound", &_beltCockSound},
+                              std::pair{"boltRoundSound", &_boltRoundSound}, std::pair{"selectorSound", &_selectorSound}, std::pair{"beltCockSound", &_beltCockSound},
                               std::pair{"coverOpenSound", &_coverOpenSound}, std::pair{"coverShutSound", &_coverShutSound},
                               std::pair{"beltBoxSound", &_beltBoxSound}, std::pair{"beltLinkSound", &_beltLinkSound}})
     {

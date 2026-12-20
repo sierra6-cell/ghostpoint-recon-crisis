@@ -1921,7 +1921,16 @@ void EntityAI::ThrowCartridge(int weapon, const AmmoType* type)
                 Entity* fx = CreateThing(spent, pos, vel);
                 if (fx)
                 {
-                    // any additional processing
+                    // thrown out turning over, not as it lay in the chamber
+                    float length = PistolAction::CaseLength;
+                    if (const LODShape* shape = fx->GetShape())
+                    {
+                        length = (shape->Max() - shape->Min()).Size();
+                    }
+                    const Vector3 turn = PistolAction::Tumble(GRandGen.RandomValue(), GRandGen.RandomValue(),
+                                                              GRandGen.RandomValue(), length);
+                    fx->SetAngVelocity(pos.DirectionUp() * turn.X() + pos.DirectionAside() * turn.Y() +
+                                       pos.Direction() * turn.Z());
                 }
             }
         }

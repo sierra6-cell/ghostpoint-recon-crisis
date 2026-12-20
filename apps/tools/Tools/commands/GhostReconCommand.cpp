@@ -5815,14 +5815,14 @@ struct BoltHandlePlace
 {
     const char* source;
     GR::Vec3 lo, hi;
-    float stroke = 0; // how far back it goes, where it is the whole bolt carrier (0: the engine's)
 };
-// (an AK's: its handle nearly to the end of the slot in the cover)
-constexpr float AkStroke = 0.125f;
-const BoltHandlePlace BoltHandles[] = {{"ak47", {-0.004f, 0.308f, 0.086f}, {0.020f, 0.318f, 0.098f}, AkStroke},
-                                       {"ak74", {-0.004f, 0.308f, 0.086f}, {0.020f, 0.318f, 0.098f}, AkStroke},
-                                       {"aks74u", {-0.004f, 0.308f, 0.086f}, {0.020f, 0.318f, 0.098f}, AkStroke},
-                                       {"rpk74", {-0.004f, 0.308f, 0.086f}, {0.020f, 0.318f, 0.098f}, AkStroke},
+// A whole bolt carrier goes back until its front is this far behind the magazine
+// (so it clears the round, whatever its length; metres).
+constexpr float BehindMagazine = 0.010f;
+const BoltHandlePlace BoltHandles[] = {{"ak47", {-0.004f, 0.308f, 0.086f}, {0.020f, 0.318f, 0.098f}},
+                                       {"ak74", {-0.004f, 0.308f, 0.086f}, {0.020f, 0.318f, 0.098f}},
+                                       {"aks74u", {-0.004f, 0.308f, 0.086f}, {0.020f, 0.318f, 0.098f}},
+                                       {"rpk74", {-0.004f, 0.308f, 0.086f}, {0.020f, 0.318f, 0.098f}},
                                        {"vss", {0.004f, -0.296f, -0.012f}, {0.023f, -0.283f, -0.002f}},
                                        {"m14", {0.0115f, 0.2505f, 0.0915f}, {0.026f, 0.2555f, 0.1025f}},
                                        {"m82", {0.008f, 0.324f, 0.080f}, {0.043f, 0.329f, 0.092f}},
@@ -5995,6 +5995,90 @@ bool CockingPoints(const GR::Model& model, GR::Vec3& front, GR::Vec3& rear)
     return end("charginghandleforward", false, front) && end("charginghandlerear", true, rear);
 }
 
+// Where a weapon's magazine ends behind, at its top (of several, the first named).
+std::optional<float> MagazineRear(const GR::Model& model)
+{
+    const GR::GeometryObject* magazine = nullptr;
+    for (const auto& o : model.objects)
+    {
+        const std::string n = Lower(o.name);
+        if ((n.rfind("magazine", 0) == 0 || n.rfind("mag_", 0) == 0) && n.find("double") == std::string::npos &&
+            !o.positions.empty() && (!magazine || n < Lower(magazine->name)))
+        {
+            magazine = &o;
+        }
+    }
+    if (!magazine)
+    {
+        return std::nullopt;
+    }
+    float top = -1e9f, rear = 1e9f;
+    for (const auto& p : magazine->positions)
+    {
+        top = std::max(top, p.z);
+    }
+    for (const auto& p : magazine->positions)
+    {
+        rear = p.z > top - 0.03f ? std::min(rear, p.y) : rear;
+    }
+    return rear;
+}
+
+// What turns and slides on a weapon (the engine's PistolAction), where its model
+// has the part: a pistol's slide (metres back) and hammer (degrees from the pin to
+// cocked), by eye from the real ones and what clears the slide; a fire selector
+// (degrees up from its place in the model: safe, automatic, single).
+struct ActionPlace
+{
+    const char* source;
+    float slide, hammer;
+    float safe, automatic, single;
+};
+const ActionPlace Actions[] = {{"m92fs", 0.048f, 40, 0, 0, 0},  {"m92fssd", 0.048f, 40, 0, 0, 0},
+                               {"cz75", 0.046f, 40, 0, 0, 0},   {"makarov", 0.036f, 40, 0, 0, 0},
+                               {"tt33", 0.050f, 40, 0, 0, 0},   {"glock17", 0.044f, 0, 0, 0, 0},
+                               {"glock17sd", 0.044f, 0, 0, 0, 0}, {"ak47", 0, 0, 17, 5, -3},
+                               {"ak74", 0, 0, 17, 5, -3},       {"aks74u", 0, 0, 17, 5, -3},
+                               {"rpk74", 0, 0, 17, 5, -3},      {"vss", 0, 0, 17, 5, -3},
+                               {"svd", 0, 0, 17, -3, -3}};
+
+// A pistol's magazine's way out of its grip: the middles of its top and of its foot.
+void AddPistolPoints(GR::Model& model)
+{
+    for (const auto& o : model.objects)
+    {
+        if (Lower(o.name) != "magazine" || o.positions.empty())
+        {
+            continue;
+        }
+        float top = -1e9f, foot = 1e9f;
+        for (const auto& p : o.positions)
+        {
+            top = std::max(top, p.z), foot = std::min(foot, p.z);
+        }
+        const auto middle = [&](float from, float to)
+        {
+            GR::Vec3 lo{1e9f, 1e9f, 1e9f}, hi{-1e9f, -1e9f, -1e9f};
+            for (const auto& p : o.positions)
+            {
+                if (p.z >= from && p.z <= to)
+                {
+                    lo = {std::min(lo.x, p.x), std::min(lo.y, p.y), std::min(lo.z, p.z)};
+                    hi = {std::max(hi.x, p.x), std::max(hi.y, p.y), std::max(hi.z, p.z)};
+                }
+            }
+            return GR::Vec3{(lo.x + hi.x) / 2, (lo.y + hi.y) / 2, (lo.z + hi.z) / 2};
+        };
+        GR::AttachPoint p;
+        p.axisX = {1, 0, 0}, p.axisY = {0, 1, 0}, p.axisZ = {0, 0, 1};
+        p.name = "Magazine_Top", p.position = middle(top - 0.02f, top);
+        model.points.push_back(p);
+        p.name = "Magazine_Foot", p.position = middle(foot, foot + 0.02f);
+        model.points.push_back(p);
+        return;
+    }
+}
+
 // Its bolt catch's or handle's point, and the handle a part of its own that
 // comes back with the hand. A "Bolt_Catch" or "Bolt_Handle_Tip" empty in the
 // .blend is kept instead.
@@ -6092,17 +6176,19 @@ void AddBoltPoints(GR::Model& model, const std::string& source)
                       << (modelled ? "its own part" : handle ? "taken out of the rifle" : "not modelled") << ", its tip at ("
                       << tip.x << ", " << tip.y << ", " << tip.z << ")" << std::endl;
             add("Bolt_Handle_Tip", tip);
-            if (modelled && h.stroke > 0)
+            if (modelled)
             {
                 float front = -1e9f, rear = 1e9f;
                 for (const auto& p : own->positions)
                 {
                     front = std::max(front, p.y), rear = std::min(rear, p.y);
                 }
-                if (front - rear > 0.05f)
+                const std::optional<float> magazine = MagazineRear(model);
+                if (front - rear > 0.05f && magazine && front > *magazine)
                 {
-                    add("Bolt_Handle_Rear", {tip.x, tip.y - h.stroke, tip.z});
-                    std::cout << "  " << source << ": its whole bolt carrier, " << h.stroke * 100 << " cm back"
+                    const float stroke = front - *magazine + BehindMagazine;
+                    add("Bolt_Handle_Rear", {tip.x, tip.y - stroke, tip.z});
+                    std::cout << "  " << source << ": its whole bolt carrier, " << stroke * 100 << " cm back"
                               << std::endl;
                 }
             }
@@ -22449,6 +22535,35 @@ bool WriteBeltSounds(const fs::path& cwaDir, const fs::path& work, const fs::pat
     return true;
 }
 
+// A fire selector's click: the bolt's going home, short and high, twice close
+// together (off one stop, onto the next).
+bool WriteSelectorSound(const fs::path& cwaDir, const fs::path& work, const fs::path& out)
+{
+    int rate = 0;
+    const std::vector<float> home = BoltHomeSound(cwaDir, work, rate);
+    if (home.empty() || rate <= 0)
+    {
+        std::cerr << "  warning: no sound for the fire selectors" << std::endl;
+        return false;
+    }
+    std::vector<float> s(static_cast<size_t>(0.13f * rate), 0.0f);
+    for (const auto& [at, pitch, level] : {std::tuple{0.0f, 2.2f, 0.30f}, std::tuple{0.055f, 1.8f, 0.50f}})
+    {
+        const size_t start = static_cast<size_t>(at * rate), length = static_cast<size_t>(0.07f * rate);
+        for (size_t i = 0; i < length && start + i < s.size(); i++)
+        {
+            const float from = i * pitch, t = static_cast<float>(i) / rate, left = static_cast<float>(length - i) / rate;
+            const size_t a = static_cast<size_t>(from);
+            if (a + 1 < home.size())
+            {
+                s[start + i] += (home[a] + (home[a + 1] - home[a]) * (from - a)) * level * std::min({1.0f, t / 0.001f, left / 0.02f});
+            }
+        }
+    }
+    WriteMonoWav(out, rate, s);
+    return true;
+}
+
 // The same bolt in three for a reload: opened, a round pushed in (the click of its
 // handle, short and soft) and closed.
 bool WriteBoltReloadSounds(const fs::path& bolt, const fs::path& folder)
@@ -27146,7 +27261,11 @@ std::string BuildPistolCase(const fs::path& staging)
     const auto bytes = Poseidon::PistolCase::Model();
     std::ofstream(staging / "w" / "pistol_case.p3d", std::ios::binary)
         .write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
-    return "\tclass GR_PistolCase: FxCartridge\n\t{\n\t\tmodel=\"\\gr\\w\\pistol_case\";\n\t};\n";
+    const auto fifty = Poseidon::PistolCase::Model(Poseidon::PistolCase::Fifty);
+    std::ofstream(staging / "w" / "50_case.p3d", std::ios::binary)
+        .write(reinterpret_cast<const char*>(fifty.data()), static_cast<std::streamsize>(fifty.size()));
+    return "\tclass GR_PistolCase: FxCartridge\n\t{\n\t\tmodel=\"\\gr\\w\\pistol_case\";\n\t};\n"
+           "\tclass GR_50Case: FxCartridge\n\t{\n\t\tmodel=\"\\gr\\w\\50_case\";\n\t};\n";
 }
 
 // The sniper scopes' pictures, each once for all the weapons with one.
@@ -27497,6 +27616,7 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
                 const bool lowerInHand = std::string(plan.base) == PistolBase;
                 if (lowerInHand)
                 {
+                    AddPistolPoints(mine);
                     LowerInHand(mine, true, PistolDrop(plan.className));
                 }
                 // a rifle with a Grip empty (Yev's, 12-11: the 9A-91, VSS and SVD,
@@ -28527,6 +28647,35 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
                 cfg << "\t\tboltCatchSound[]={\"\\gr\\s\\bolt_catch.wav\",0.001,1};\n";
             }
         }
+        for (const ActionPlace& a : Actions)
+        {
+            if (boltOf != a.source)
+            {
+                continue;
+            }
+            if (a.slide > 0)
+            {
+                cfg << "\t\tslideTravel=" << a.slide << ";\n\t\thammerAngle=" << a.hammer << ";\n";
+            }
+            else
+            {
+                cfg << "\t\tselectorAngles[]={" << a.safe << "," << a.automatic << "," << a.single << "};\n";
+            }
+        }
+        // a mode switch, or a safety: its click
+        if (const std::string& text = GModeText[plan.className]; [&]
+            {
+                const size_t modes = text.find("\t\tmodes[]={"), end = text.find("};", modes);
+                return modes != std::string::npos && text.find(',', modes) < end;
+            }() || boltOf == "svd")
+        {
+            static const bool sound = WriteSelectorSound(cwaDir, staging.parent_path() / "stocksounds",
+                                                         staging / "s" / "selector.wav");
+            if (sound)
+            {
+                cfg << "\t\tselectorSound[]={\"\\gr\\s\\selector.wav\",0.0005,1};\n";
+            }
+        }
         if (boltOf == "uzi" || boltOf == "uzisd")
         {
             cfg << "\t\tleftHandBack=" << UziLeftHandBack << ";\n";
@@ -28584,6 +28733,10 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
             if (std::string(plan.base) == PistolBase || submachineGuns.count(plan.className))
             {
                 cfg << "\t\tcartridge=\"GR_PistolCase\";\n";
+            }
+            if (std::string(plan.className) == "GR_M82")
+            {
+                cfg << "\t\tcartridge=\"GR_50Case\";\n";
             }
         }
         // a weapon with attachments: its parts, and those its own combination hides
