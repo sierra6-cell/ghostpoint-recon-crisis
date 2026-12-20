@@ -176,8 +176,9 @@ void main() {
     vec2 bend = (n1 * 1.3 + n2 * 0.9) * vAmp * mask;
     bend.x *= uTarget.y / uTarget.x; // (screen heights to the picture's own)
     // (blended in by the same mask: sheets that overlap keep each other's bend)
-    // (softest at its source: a fire's foot, a motor's nozzle; Yev 12-20)
-    float foot = 1.0 - 0.65 * smoothstep(-0.3, rise * 0.6, vLocal.y);
+    // (a fire's: softest at its foot, Yev 12-20; flames rise 2, a rocket's
+    // exhaust 1.2 keeps its blur throughout)
+    float foot = uShape.y > 1.6 ? 1.0 - 0.65 * smoothstep(-0.3, rise * 0.6, vLocal.y) : 1.0;
     vec3 c = uBlur > 0.0 ? softWide(uv + bend, 1.0 + 8.0 * uBlur * mask * foot) : texture(scene, uv + bend).rgb;
     fragColor = vec4(c, smoothstep(0.0, 0.35, mask));
 }
