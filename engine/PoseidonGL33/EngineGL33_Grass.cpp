@@ -67,6 +67,9 @@ out vec3 vNormal;
 out vec3 vSunCol;
 out vec3 vToSun;
 out vec3 vLocalTint;
+// (the lit pixel shader's snow inputs: grass is neither man nor vehicle)
+out vec4 vSnowRest;
+out vec4 vSnowBody;
 
 // the same hash and patch noise as GroundClutterModel.cpp
 uint hash2(uint x, uint y) {
@@ -119,6 +122,8 @@ void hide() {
 }
 
 void main() {
+    vSnowRest = vec4(0.0);
+    vSnowBody = vec4(0.0);
     int n = int(uRing2.x);
     int ix = gl_InstanceID % n;
     int iz = gl_InstanceID / n;
