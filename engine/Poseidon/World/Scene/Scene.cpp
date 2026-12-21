@@ -498,6 +498,13 @@ void Scene::MainLightChanged()
     lighting = lighting * GEngine->GetAccomodateEye();
     lighting.SaturateMinMax();
     Color color = _skyColor * lighting;
+    if (GetLandscape())
+    {
+        // (the same as the sky: TLVertexTable::DoSkyLighting)
+        const OvercastTone tone = GetLandscape()->SkyTone();
+        lighting = Overcast::Light(tone, lighting);
+        color = _skyColor * Overcast::Mul(tone, lighting) + Overcast::Add(tone, lighting);
+    }
     color.SaturateMinMax();
     color.SetA(1);
     // FLIR: the cold sky, and the haze the far ground fades into

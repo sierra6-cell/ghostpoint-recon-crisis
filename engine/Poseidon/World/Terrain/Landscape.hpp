@@ -1,6 +1,7 @@
 #pragma once
 
 #include <Poseidon/Graphics/Textures/TextureBank.hpp>
+#include <Poseidon/World/Terrain/OvercastTone.hpp>
 #include <Poseidon/World/Scene/Object.hpp>
 #include <Poseidon/AI/Path/AITypes.hpp>
 #include <Poseidon/Foundation/Containers/BankArray.hpp>
@@ -323,7 +324,8 @@ class Weather
 
 	void SetOvercast( Landscape *land, float overcast );
 	void SetRain (float density, float time);
-	float GetOvercast() const;
+	// (of the sky's picture; -1 before it is set)
+	float GetOvercast() const {return _overcastSetSky;}
 
 	void SetFog( Landscape *land, float fog );
 	float GetFog() const {return _fogSet;}
@@ -815,6 +817,8 @@ class Landscape: public SerializeClass
 	Texture *SkyTexture();
 	float CloudsPosition() const {return _weather._cloudsPos;}
 	float SkyThrough() const {return _weather._skyThrough;}
+	// a closed sky's cooler grey, whiter in winter: the sky, its clouds and the fog
+	Poseidon::OvercastTone SkyTone() const;
 	float CloudsAlpha() const {return _weather._cloudsAlpha;}
 	float CloudsBrightness() const {return _weather._cloudsBrightness;}
 		
