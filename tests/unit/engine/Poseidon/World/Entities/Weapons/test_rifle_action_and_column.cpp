@@ -2,6 +2,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <Poseidon/Graphics/Rendering/Effects/EffectTuning.hpp>
+#include <Poseidon/Graphics/Rendering/Effects/ColumnSheets.hpp>
 #include <Poseidon/Graphics/Rendering/Effects/StandingSheet.hpp>
 #include <Poseidon/World/Entities/Weapons/RifleAction.hpp>
 #include <Poseidon/World/Entities/Weapons/StoppageClear.hpp>
@@ -191,6 +192,80 @@ TEST_CASE("Smoke column's pieces are cut where they come too near", "[blast]")
     CHECK(Standing::CutNear(behind, 4, 0.5f, depth, mix) == 0);
     CHECK(Standing::CloseFade(0.5f) == 0);
     CHECK(Standing::CloseFade(10) == 1);
+}
+
+TEST_CASE("Smoke column: every layer at one scale and gone at one height", "[blast]")
+{
+    for (int wreck = 0; wreck < 20; wreck++)
+    {
+        StandingSheet own;
+        own.foot = Vector3(100 + wreck * 13.7f, 5, 200 + wreck * 7.1f);
+        own.tall = 27, own.wide = 13.5f, own.reach = 40;
+        for (float now = 0; now < 60; now += 0.7f)
+        {
+            StandingSheet sheets[Standing::MaxSheets];
+            const int n = Standing::ColumnSheets(own, 2, now, 0.37f, sheets);
+            REQUIRE(n <= Standing::MaxSheets);
+            float least = 1e6f, most = 0;
+            for (int i = 0; i < n; i++)
+            {
+                const StandingSheet& s = sheets[i];
+                CHECK(s.column == sheets[0].column);
+                // (nothing of it past there)
+                CHECK(Standing::ColumnFade(s, 0.3f, s.column, 20) == Approx(0).margin(1e-4f));
+                CHECK(s.vFrom >= -1e-4f);
+                CHECK(s.vTo <= 1.0001f);
+                // (m of smoke for each m of picture, across and up)
+                const float up = s.tall / (2 * (s.vTo - s.vFrom)), across = s.wide;
+                CHECK(up / across < 1.35f);
+                CHECK(up / across > 0.95f);
+                least = std::min(least, across), most = std::max(most, across);
+            }
+            CHECK(most / least < 2.7f);
+        }
+    }
+}
+
+TEST_CASE("Smoke column: each wreck's its own, always the same one", "[blast]")
+{
+    float lowest = 10, highest = 0;
+    for (int i = 0; i < 40; i++)
+    {
+        const Vector3 foot(1000 + i * 9.3f, 0, 2000 - i * 4.7f);
+        const Standing::Character a = Standing::CharacterOf(foot), b = Standing::CharacterOf(foot);
+        CHECK(a.top == b.top);
+        for (const float x : {a.top, a.wide, a.thick, a.pace})
+        {
+            CHECK(x >= 0.74f);
+            CHECK(x <= 1.31f);
+        }
+        lowest = std::min(lowest, a.top), highest = std::max(highest, a.top);
+    }
+    CHECK(highest - lowest > 0.25f);
+}
+
+TEST_CASE("Smoke column rolls inside its sheets, still at their edges, soft over the ground", "[blast]")
+{
+    StandingSheet s;
+    s.tall = 18, s.wide = 14, s.column = 36, s.billow = 0.055f, s.from = 5;
+    float moved = 0;
+    for (float churn = 0; churn < 6.3f; churn += 0.3f)
+    {
+        s.churn = churn;
+        for (const float x : {0.0f, 1.0f})
+        {
+            CHECK(Standing::Rolled(s, x, 0.4f).u == Approx(x).margin(1e-5f));
+            CHECK(Standing::Rolled(s, 0.4f, x).v == Approx(x).margin(1e-5f));
+        }
+        const Standing::Taken t = Standing::Rolled(s, 0.25f, 0.5f);
+        moved = std::max(moved, std::fabs(t.u - 0.25f));
+        CHECK(std::fabs(t.u - 0.25f) < 0.09f);
+        CHECK(std::fabs(t.v - 0.5f) < 0.09f);
+    }
+    CHECK(moved > 0.03f);
+    CHECK(Standing::ColumnFade(s, 0.5f, 14, -1) == 0);
+    CHECK(Standing::ColumnFade(s, 0.5f, 14, 0.5f) < 0.25f);
+    CHECK(Standing::ColumnFade(s, 0.5f, 14, 5) == Approx(1));
 }
 
 TEST_CASE("Smoke column leans downwind more the higher it goes, its foot on the wreck", "[blast]")

@@ -741,6 +741,18 @@ void ShapeBank::ReleaseAllVBuffers()
         });
 }
 
+bool LODShape::HasVBuffer() const
+{
+    for (int l = 0; l < NLevels(); l++)
+    {
+        if (Level(l) && Level(l)->GetVertexBuffer())
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
 void LODShape::OptimizeRendering()
 {
     LODShape* shape = this;

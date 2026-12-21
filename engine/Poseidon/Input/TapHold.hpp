@@ -12,22 +12,23 @@ class TapHold
 
     explicit TapHold(float tap = Tap) : _tap(tap) {}
 
-    // `down`: held this frame; `pressed`: went down in it (it may be up again
-    // already); `allowed`: else nothing, and a press begun then counts for
-    // nothing until it is let go. True as a tap ends.
+    // `down`: held this frame; `pressed`: went down in it; `allowed`: else
+    // nothing, and a press begun then counts for nothing until it is let go.
+    // True as a tap ends. (A key pressed at the end of a frame reads as not held
+    // yet in it: whether it was let go again only the next one tells.)
     bool Update(bool down, bool pressed, bool allowed, float deltaT)
     {
         if (!allowed)
         {
             _time = 0;
-            _state = down ? State::Ignored : State::Up;
+            _state = down || pressed ? State::Ignored : State::Up;
             return false;
         }
         if (_state == State::Up && (down || pressed))
         {
             _state = State::Down;
             _time = 0;
-            return !down && Release();
+            return false;
         }
         if (_state == State::Up)
         {
