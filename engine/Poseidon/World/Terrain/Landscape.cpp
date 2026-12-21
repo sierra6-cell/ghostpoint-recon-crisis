@@ -737,6 +737,12 @@ void Landscape::SetSkyTexture(Texture* texture)
     _world->GetScene()->CalculateSkyColor(texture);
 }
 
+Poseidon::OvercastTone Landscape::SkyTone() const
+{
+    const Poseidon::SeasonState& season = Poseidon::Season();
+    return Poseidon::Overcast::Tone(_weather.GetOvercast(), season.snow, season.snowPrecip ? season.snowing : 0.0f);
+}
+
 Texture* Landscape::SkyTexture()
 {
     return _weather.SkyTexture();

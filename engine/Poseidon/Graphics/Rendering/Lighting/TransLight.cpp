@@ -675,6 +675,7 @@ void TLVertexTable::DoSkyLighting(const VertexTable& mesh, int spec)
     const int size = NVertex();
     const UVPair* tex = mesh._tex.Data();
     PoseidonAssert(_posTrans.Size() == size);
+    const OvercastTone tone = GLandscape ? GLandscape->SkyTone() : OvercastTone();
     for (i = 0; i < size; i++)
     {
         TLVertex& v = SetVertex(i);
@@ -695,8 +696,12 @@ void TLVertexTable::DoSkyLighting(const VertexTable& mesh, int spec)
 #endif
 
         PoseidonAssert(spec & IsAlphaFog);
-        v.color = PackedColorRGB(colorI * accom, 255);
-        v.specular = PackedBlack;
+        // (a closed sky greyed and cooled, the fog the same: Scene::MainLightChanged)
+        Color light = colorI * accom;
+        light.SaturateMinMax();
+        light = Overcast::Light(tone, light);
+        v.color = PackedColorRGB(Overcast::Mul(tone, light), 255);
+        v.specular = PackedColorRGB(Overcast::Add(tone, light), 255);
         v.t0 = tex[i];
     }
 }
@@ -819,7 +824,9 @@ void TLVertexTable::DoCloudLighting(const VertexTable& mesh, int spec)
     mat.forcedDiffuse = HBlack;
     mat.specFlags = 0;
     sun->SetMaterial(mat);
-    colorI = sun->FullResult(1.0) * factor;
+    const OvercastTone tone = land ? land->SkyTone() : OvercastTone();
+    factor += Overcast::SnowClouds * tone.closed * tone.white;
+    colorI = Overcast::Light(tone, sun->FullResult(1.0)) * factor;
     colorI.SetA(alpha);
     colorI = colorI * accom;
     PackedColor color(colorI);

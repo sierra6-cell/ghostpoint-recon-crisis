@@ -1305,12 +1305,18 @@ vec3 GpCellBlend(vec3 c, vec2 p, vec3 ownAvg) {
 vec3 GpSkyColor(vec3 dir, vec3 horizon) {
     float ov = skySunCol.w, day = skyToSun.w;
     float h = clamp(dir.y, 0.0, 1.0);
+    // (the stock haze colour leans brown-yellow; pull that cast towards a
+    // neutral, slightly cool grey of the same brightness, more so the more
+    // overcast, so sky and fog read grey-blue rather than brown)
+    float lum = dot(horizon, vec3(0.299, 0.587, 0.114));
+    float warm = clamp((horizon.r + horizon.g * 0.5 - horizon.b * 1.5) / max(lum, 0.02), 0.0, 1.0);
+    horizon = mix(horizon, lum * vec3(0.96, 1.0, 1.06), warm * mix(0.35, 0.6, ov));
     vec3 zen = horizon * mix(vec3(0.52, 0.70, 1.12), vec3(0.94), ov);
     vec3 c = mix(horizon, zen, pow(h, 0.45));
     float mu = max(dot(dir, skyToSun.xyz), 0.0);
     float low = 1.0 - smoothstep(0.0, 0.35, skyToSun.y);
     float band = clamp(low * (1.0 - 0.8 * ov) * pow(1.0 - h, 4.0) * (0.3 + 0.7 * pow(mu, 3.0)) * day, 0.0, 1.0);
-    c = mix(c, c * vec3(1.45, 0.95, 0.62) + skySunCol.rgb * 0.08, band);
+    c = mix(c, c * vec3(1.35, 0.97, 0.72) + skySunCol.rgb * 0.08, band);
     c += skySunCol.rgb * (pow(mu, 12.0) * 0.16 + pow(mu, 220.0) * 0.45) * (1.0 - 0.85 * ov) * day;
     return c;
 }

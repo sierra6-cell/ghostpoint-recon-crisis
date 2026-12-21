@@ -364,6 +364,7 @@ list(APPEND POSEIDON_TEST_SOURCES
     Input/test_response_curve.cpp
     Input/test_combo_detector.cpp
     Input/test_tap_hold.cpp
+    World/Terrain/test_overcast_tone.cpp
     Input/test_viewer_controller.cpp
     Input/test_viewer_controls_apply.cpp
     Input/test_pilot_controller.cpp
