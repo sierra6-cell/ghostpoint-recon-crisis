@@ -1879,6 +1879,55 @@ vec3 LocalLighting(vec3 p, vec3 n) {
 out vec4 fragColor;
 
 )" GP_SKY_GLSL GP_WET_GLSL R"(
+// Raindrops on a surface seen from outside (glass, and a vehicle's steep
+// sides: Yev 12-21), laid out in metres on it by its texture's own mapping,
+// so they sit on it however the vehicle moves; from the cockpit
+// ApplyScreenRain's drops are on the glass instead. gloss: 1 glass, less on
+// paint. Returns the colour with the drops on it.
+vec4 GpSurfaceDrops(vec4 r0, vec3 nrm, vec3 viewDir, vec3 sunL, float sunVis, float gloss) {
+    float gDist = length(vWorldRel);
+    float gAmt = clamp(max(skyRain.z, skyRain.x * 0.6), 0.0, 1.0);
+    // (none while it snows, nor while snow lies and no rain falls; Yev 11-30)
+    if (skySeason2.w > 0.5 && (skySeason.w > 0.01 || (skySeason.z > 0.05 && skyRain.z < 0.02))) gAmt = 0.0;
+    vec3 gdp = dFdx(vWorldRel), gdq = dFdy(vWorldRel);
+    vec2 gux = dFdx(vUV0), guy = dFdy(vUV0);
+    if ((WC & 256) == 0 && gAmt > 0.02 && screenLit.z < 0.5 && gDist < 70.0) {
+        float det = gux.x * guy.y - gux.y * guy.x;
+        if (abs(det) > 1e-12) {
+            vec3 dPdu = (gdp * guy.y - gdq * gux.y) / det;
+            vec3 dPdv = (gdq * gux.x - gdp * guy.x) / det;
+            float su = length(dPdu), sv = length(dPdv);
+            vec3 eu = dPdu / max(su, 1e-6), ev = dPdv / max(sv, 1e-6);
+            vec2 dn = vec2(-eu.y, -ev.y);
+            float occG;
+            float gExpo = GpRainExposure(vWorldRel + nrm * 0.35, false, occG);
+            if (length(dn) > 0.2 && gExpo > 0.02) {
+                dn = normalize(dn);
+                vec2 gq = vec2(vUV0.x * su, vUV0.y * sv);
+                vec3 gd = GpGlassDrops(gq, dn, skyWorld.z, gAmt * gExpo, gDist * 0.0013);
+                vec2 gx = vec2(-dn.y, dn.x);
+                vec3 wdx = gx.x * eu + gx.y * ev, wdy = dn.x * eu + dn.y * ev;
+                vec3 nD = normalize(nrm + (gd.x * wdx + gd.y * wdy) * 0.9);
+                vec3 rD = reflect(-viewDir, nD);
+                vec3 skyD = GpSkyColor(normalize(vec3(rD.x, max(rD.y, 0.03), rD.z)), fogColor.rgb);
+                float frD = 0.04 + 0.96 * pow(1.0 - max(dot(nD, viewDir), 0.0), 5.0);
+                float glD = pow(max(dot(nD, normalize(normalize(vToSun) + viewDir)), 0.0), 120.0) * 3.0;
+                float rimD = smoothstep(0.5, 1.0, length(gd.xy));
+                vec3 dropC = r0.rgb * (0.85 - 0.35 * rimD) + skyD * (0.08 + frD * 0.45) * gloss + sunL * (sunVis * glD);
+                float mD = gd.z * (1.0 - smoothstep(45.0, 70.0, gDist));
+                // (a texture mapping too stretched or squashed to lay drops on: none)
+                bool sane = su > 0.02 && su < 30.0 && sv > 0.02 && sv < 30.0 &&
+                            !any(isnan(dropC)) && !any(isinf(dropC)) && !isnan(mD);
+                if (sane) {
+                    r0.rgb = mix(r0.rgb, min(dropC, vec3(1.5)), clamp(mD, 0.0, 1.0));
+                    r0.a = clamp(r0.a + clamp(mD, 0.0, 1.0) * 0.35 * gloss, 0.0, 1.0);
+                }
+            }
+        }
+    }
+    return r0;
+}
+
 void main() {
     // (the face as seen, for the snow: which way it really faces, whatever its
     // normals say; taken here, in uniform flow)
@@ -2059,6 +2108,15 @@ void main() {
     if (snowCov > 0.0) r0.rgb = mix(r0.rgb, preWet, snowCov * 0.85); // (snow isn't wet and glossy)
     if ((GP_WETCUT & 33554432) != 0 && thermal.y < 0.5 && bumpCtl.z < 2.5)
         r0.rgb = GpReliefDbg(r0.rgb, GpCls(), false);
+    // a vehicle's steep and upright sides (not men; not glass, which has its
+    // own above): drops on the paint too, a little less glossy (Yev 12-21)
+    if (seasonObj.w < 0.5 && seasonObj.x > -0.5 && bumpCtl.z < 2.5 && thermal.y < 0.5 &&
+        dot(vWorldRel, vWorldRel) > 0.0 && dot(vNormal, vNormal) > 0.0 && abs(normalize(vNormal).y) < 0.75) {
+        vec3 vdV = normalize(-vWorldRel);
+        float steep = 1.0 - smoothstep(0.55, 0.75, abs(normalize(vNormal).y));
+        vec4 wetV = GpSurfaceDrops(r0, nrm, vdV, vSunCol, sunVis, 0.7);
+        r0 = mix(r0, wetV, steep);
+    }
     // metal on guns: a sun glint and a sheen of the sky at grazing angles,
     // only where the texture is dark and grey (blued or parkerised steel,
     // black finish), not wood, paint or cloth; glass glints all over
@@ -2079,48 +2137,8 @@ void main() {
             r0.rgb += refl;
             r0.a = clamp(r0.a + dot(refl, vec3(0.33)), 0.0, 1.0); // seen on clear glass too
             // rain on it (seen from outside; from the cockpit ApplyScreenRain's
-            // drops are on it): laid out in metres on the glass by its texture's
-            // own mapping, so they sit on it however the vehicle moves
-            float gDist = length(vWorldRel);
-            float gAmt = clamp(max(skyRain.z, skyRain.x * 0.6), 0.0, 1.0);
-            // (none while it snows, nor while snow lies and no rain falls; Yev 11-30)
-            if (skySeason2.w > 0.5 && (skySeason.w > 0.01 || (skySeason.z > 0.05 && skyRain.z < 0.02))) gAmt = 0.0;
-            vec3 gdp = dFdx(vWorldRel), gdq = dFdy(vWorldRel);
-            vec2 gux = dFdx(vUV0), guy = dFdy(vUV0);
-            if ((WC & 256) == 0 && gAmt > 0.02 && screenLit.z < 0.5 && gDist < 70.0) {
-                float det = gux.x * guy.y - gux.y * guy.x;
-                if (abs(det) > 1e-12) {
-                    vec3 dPdu = (gdp * guy.y - gdq * gux.y) / det;
-                    vec3 dPdv = (gdq * gux.x - gdp * guy.x) / det;
-                    float su = length(dPdu), sv = length(dPdv);
-                    vec3 eu = dPdu / max(su, 1e-6), ev = dPdv / max(sv, 1e-6);
-                    vec2 dn = vec2(-eu.y, -ev.y);
-                    float occG;
-                    float gExpo = GpRainExposure(vWorldRel + nrm * 0.35, false, occG);
-                    if (length(dn) > 0.2 && gExpo > 0.02) {
-                        dn = normalize(dn);
-                        vec2 gq = vec2(vUV0.x * su, vUV0.y * sv);
-                        vec3 gd = GpGlassDrops(gq, dn, skyWorld.z, gAmt * gExpo, gDist * 0.0013);
-                        vec2 gx = vec2(-dn.y, dn.x);
-                        vec3 wdx = gx.x * eu + gx.y * ev, wdy = dn.x * eu + dn.y * ev;
-                        vec3 nD = normalize(nrm + (gd.x * wdx + gd.y * wdy) * 0.9);
-                        vec3 rD = reflect(-viewDir, nD);
-                        vec3 skyD = GpSkyColor(normalize(vec3(rD.x, max(rD.y, 0.03), rD.z)), fogColor.rgb);
-                        float frD = 0.04 + 0.96 * pow(1.0 - max(dot(nD, viewDir), 0.0), 5.0);
-                        float glD = pow(max(dot(nD, normalize(normalize(vToSun) + viewDir)), 0.0), 120.0) * 3.0;
-                        float rimD = smoothstep(0.5, 1.0, length(gd.xy));
-                        vec3 dropC = r0.rgb * (0.85 - 0.35 * rimD) + skyD * (0.08 + frD * 0.45) + glassSun * (sunVis * glD);
-                        float mD = gd.z * (1.0 - smoothstep(45.0, 70.0, gDist));
-                        // (a texture mapping too stretched or squashed to lay drops on: none)
-                        bool sane = su > 0.02 && su < 30.0 && sv > 0.02 && sv < 30.0 &&
-                                    !any(isnan(dropC)) && !any(isinf(dropC)) && !isnan(mD);
-                        if (sane) {
-                            r0.rgb = mix(r0.rgb, min(dropC, vec3(1.5)), clamp(mD, 0.0, 1.0));
-                            r0.a = clamp(r0.a + clamp(mD, 0.0, 1.0) * 0.35, 0.0, 1.0);
-                        }
-                    }
-                }
-            }
+            // drops are on it)
+            r0 = GpSurfaceDrops(r0, nrm, viewDir, glassSun, sunVis, 1.0);
         } else {
             float metal = bumpCtl.z * (1.0 - smoothstep(0.12, 0.35, sat)) * (1.0 - smoothstep(0.45, 0.8, mx));
             // (above 1, a broader sheen too: the M60 MG)

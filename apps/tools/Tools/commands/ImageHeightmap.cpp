@@ -34,10 +34,13 @@
 #include <CLI/Option.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <filesystem>
+#include <fstream>
 #include <iostream>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -198,6 +201,9 @@ struct Params
     float strength = 1.0f;
     float slope = 1.0f;      // target 98th-percentile surface slope at strength 1
     float maskMarkings = -1; // <0: auto (hulls only)
+    // areas kept flat whatever is painted there (scope lenses' painted
+    // reflections, Yev 12-21): centre u, v and radius, in 0..1 of the texture
+    std::vector<std::array<float, 3>> flatDiscs;
 };
 
 struct Result
@@ -255,6 +261,21 @@ Result MakeHeight(const Poseidon::DecodedImage& img, const Params& p)
             {
                 mask.v[i] = 0.0f;
                 trimMasked = true;
+            }
+    }
+    for (const auto& d : p.flatDiscs)
+    {
+        const float r2 = d[2] * d[2];
+        for (int y = 0; y < h; y++)
+            for (int x = 0; x < w; x++)
+            {
+                const float du = (static_cast<float>(x) + 0.5f) / w - d[0];
+                const float dv = (static_cast<float>(y) + 0.5f) / h - d[1];
+                if (du * du + dv * dv <= r2)
+                {
+                    mask.v[static_cast<size_t>(y) * w + x] = 0.0f;
+                    trimMasked = true;
+                }
             }
     }
     // soften and grow the mask a little so a marking's outline doesn't emboss
@@ -427,6 +448,7 @@ void SetupImageHeightmap(CLI::App& image)
     static float slope = -1.0f;
     static std::string previewDir;
     static bool skipAlpha = false;
+    static std::string flatFile;
     cmd->add_option("textures", textures,
                     "Texture names as the game knows them (data\\t72_back.pac, eden\\st.paa) or file paths")
         ->required();
@@ -439,6 +461,9 @@ void SetupImageHeightmap(CLI::App& image)
     cmd->add_option("--slope", slope,
                     "Surface tilt the strong bumps reach at strength 1 (default: ground 0.5, stone and hull 1.0)");
     cmd->add_option("--preview", previewDir, "Also write each height map as a PNG here, to look at");
+    cmd->add_option("--flat", flatFile,
+                    "Text file of areas kept flat (scope lenses): lines '<texture name part> <u> <v> <radius>', "
+                    "u, v, radius in 0..1 of the texture (top left 0,0); '#' starts a comment");
 
     cmd->callback(
         []()
@@ -474,6 +499,29 @@ void SetupImageHeightmap(CLI::App& image)
                           : groupStr == "weapon" ? Group::Weapon
                                                  : GuessGroup(tex);
                 p.strength = strength >= 0.0f ? strength : GroupStrength(p.group);
+                if (!flatFile.empty())
+                {
+                    std::ifstream in(flatFile);
+                    if (!in)
+                    {
+                        std::cerr << "Error: cannot read " << flatFile << std::endl;
+                        failed++;
+                        continue;
+                    }
+                    const std::string texLower = Lower(tex);
+                    std::string line;
+                    while (std::getline(in, line))
+                    {
+                        const size_t hash = line.find('#');
+                        if (hash != std::string::npos)
+                            line.resize(hash);
+                        std::istringstream ls(line);
+                        std::string part;
+                        float u = 0, v = 0, r = 0;
+                        if (ls >> part >> u >> v >> r && r > 0 && texLower.find(Lower(part)) != std::string::npos)
+                            p.flatDiscs.push_back({u, v, r});
+                    }
+                }
                 p.slope = slope > 0.0f ? slope : (p.group == Group::Ground ? 0.5f : 1.0f);
                 // work at the size the map will be written at (see below): a
                 // 2048 texture is halved first, which is also 4x faster
