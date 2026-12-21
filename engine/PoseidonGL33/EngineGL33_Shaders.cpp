@@ -4853,7 +4853,9 @@ void main()
             }
             lit /= float(N);
             float phase = 0.15 + 1.4 * pow(mu, 6.0) + 0.6 * low * pow(mu, 2.0);
-            c += skySunCol.rgb * phase * (lit - 0.72) * 0.30 * beamK * (1.0 - fadeH * 0.4);
+            // (eased in just above the horizon: no line where the sky starts;
+            // round a half-lit baseline, so they read as light, not a dim band)
+            c += skySunCol.rgb * phase * (lit - 0.5) * 0.30 * beamK * (1.0 - fadeH * 0.4) * smoothstep(0.004, 0.04, dir.y);
         }
     }
     fragColor = vec4(max(c, vec3(0.0)), 1.0);
