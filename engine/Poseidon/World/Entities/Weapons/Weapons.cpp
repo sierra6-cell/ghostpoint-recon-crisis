@@ -774,6 +774,7 @@ void WeaponType::InitShape() const
     {
         bool shadow = true;
         _model = Shapes.New(GetShapeName(wModelName), false, shadow);
+        _buffered = false;
         FixReversedNormals(_model, "Weapon");
         ComputeSnowRest(_model, true); // (its snow stays on the same parts as it is held; never caked like boots)
         // (modelCollapsedFor: classes deriving from this one, with models of their own, have no collapsed form)
@@ -1423,6 +1424,19 @@ void WeaponType::ShowParts(const PartState& state) const
     if (!_model)
     {
         return;
+    }
+    // (a gun picked or come by after the mission loaded missed ShapeBank::OptimizeAll:
+    // without its buffers the processor draws it, and its covers hang still)
+    if (!_buffered)
+    {
+        _buffered = true;
+        for (LODShapeWithShadow* model : {_model.GetRef(), _modelCollapsed.GetRef()})
+        {
+            if (model && !model->HasVBuffer())
+            {
+                model->OptimizeRendering();
+            }
+        }
     }
     const RString shown = ShownMagazine(state.magazine);
     // a charging handle: pulled back at the reload's start, the magazine out

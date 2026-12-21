@@ -431,6 +431,7 @@ public:
 	// left hand from "charging_handle_tip" to "charging_handle_rear"; and whether its
 	// stoppages are cleared by hand (config clearStoppage): StoppageClear
 	mutable bool _hasChargingHandle = false;
+	mutable bool _buffered = false; // (its model's vertex buffers seen to: ShowParts)
 	mutable Vector3 _chargingTip = VZero;
 	mutable float _chargingTravel = 0.07f;
 	bool _clearStoppage = false;

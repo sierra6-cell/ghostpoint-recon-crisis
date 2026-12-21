@@ -1175,9 +1175,16 @@ void DrawStanding(const StandingSheet* sheets, int n, const Object& object, cons
                     const float shade = shaded ? 1 + day * 0.4f * (0.14f + (-0.34f - 0.14f) * c.v) : 1.0f;
                     c.r = base.R() * shade, c.g = base.G() * shade, c.b = base.B() * shade;
                 }
-                // (each puff of a column soft at its top and foot, where the next overlaps it)
-                const float edge = sheet.column > 0 ? std::min(1.0f, 4 * c.v) * std::min(1.0f, 5 * (1 - c.v)) : 1.0f;
+                float edge = 1;
+                if (sheet.column > 0)
+                {
+                    const float ground = GLandscape ? at.Y() - GLandscape->SurfaceY(at.X(), at.Z()) : 10.0f;
+                    edge = Standing::ColumnFade(sheet, c.v, sheet.from + sheet.tall * (1 - c.v), ground);
+                }
                 c.a = alphaFog ? base.A() * sheet.alpha * edge * Standing::CloseFade(at.Distance(eye)) : base.A();
+                // (from here on where in its picture it is taken from)
+                const Standing::Taken taken = Standing::Rolled(sheet, c.u, c.v);
+                c.u = taken.u, c.v = taken.v;
             }
         }
         for (int y = 0; y < Standing::Up; y++)

@@ -58,8 +58,26 @@ TEST_CASE("TapHold: a long press is held, and its release no tap", "[Input][TapH
 TEST_CASE("TapHold: down and up within one frame is a tap", "[Input][TapHold]")
 {
     TapHold key;
-    CHECK(key.Update(false, true, true, Frame));
+    CHECK_FALSE(key.Update(false, true, true, Frame));
+    CHECK(key.Update(false, false, true, Frame));
     CHECK_FALSE(key.Update(false, false, true, Frame));
+}
+
+TEST_CASE("TapHold: a key not yet held in the frame it goes down in can still be held", "[Input][TapHold]")
+{
+    TapHold key(0.3f);
+    CHECK_FALSE(key.Update(false, true, true, Frame));
+    for (float t = 0; t < 0.4f; t += Frame)
+    {
+        CHECK_FALSE(key.Update(true, false, true, Frame));
+    }
+    CHECK(key.Held());
+    key.Spend();
+    CHECK_FALSE(key.Update(false, false, true, Frame));
+    // (begun where it isn't allowed: nothing, as any other)
+    CHECK_FALSE(key.Update(false, true, false, Frame));
+    CHECK_FALSE(key.Update(true, false, true, 1.0f));
+    CHECK_FALSE(key.Held());
 }
 
 TEST_CASE("TapHold: a press begun where it isn't allowed counts for nothing", "[Input][TapHold]")

@@ -25,13 +25,16 @@ struct StandingSheet
     // (one of the puffs the column is built of)
     float turn = 0;        // rad: turned that far from facing the camera, about its middle line
     Vector3 offset = VZero; // m: its middle line off the column's, level
-    float column = 0;      // m: the whole column's height (0: not lit as a column)
+    float column = 0;      // m: the height the whole column is gone at (0: not lit or faded as one)
     float glow = 0;        // 0..1: fire light on its foot at night
+    float vFrom = 0, vTo = 1; // the part of its picture it shows, from its top down
+    float billow = 0;      // how far its smoke rolls about in it, x its width
+    float churn = 0;       // rad: how far round that is
 };
 
 namespace Standing
 {
-constexpr int Across = 4, Up = 14; // the pieces it is drawn in
+constexpr int Across = 6, Up = 14; // the pieces it is drawn in
 constexpr int MaxSheets = 8;       // a column's sheets at most
 constexpr float CloseFrom = 0.8f, CloseOver = 5.0f; // m: thinning away as the camera comes into it
 
@@ -117,6 +120,52 @@ bool Clockwise(const Corner* corners, int n, At at)
         area += a.X() * b.Y() - b.X() * a.Y();
     }
     return area >= 0;
+}
+
+// Where in its picture a point of it is taken from (u, v 0..1 as drawn), its smoke rolling:
+// every bit of it goes round a small circle, up the middle and down at the sides, the next a
+// little later, so its edges curl and turn over; still along the sheet's own edges.
+struct Taken
+{
+    float u, v;
+};
+inline Taken Rolled(const StandingSheet& s, float u, float v)
+{
+    Taken t{u, s.vFrom + (s.vTo - s.vFrom) * v};
+    if (s.billow <= 0)
+    {
+        return t;
+    }
+    const float side = std::sin(6.2831853f * u); // (the two sides the opposite way round)
+    const float still = std::min(1.0f, 5 * u) * std::min(1.0f, 5 * (1 - u)) * std::min(1.0f, 5 * v) * std::min(1.0f, 5 * (1 - v));
+    const float shape = s.tall / std::max(s.wide, 0.1f);
+    const float a = s.churn + 7.0f * v * shape, b = 1.7f * s.churn + 13.0f * v * shape + 5.0f * u;
+    const float by = s.billow * still;
+    t.u += by * side * (std::cos(a) + 0.45f * std::cos(b));
+    t.v += by * (std::sin(a) + 0.45f * std::sin(b)) * (s.vTo - s.vFrom) / std::max(shape, 0.1f);
+    t.u = std::clamp(t.u, 0.0f, 1.0f), t.v = std::clamp(t.v, 0.0f, 1.0f);
+    return t;
+}
+
+// A column's thickness at a point of a sheet `up` m over its foot, `v` down it, `ground` m
+// over the ground there: soft at each sheet's own top and foot where the next overlaps it;
+// all of them thinning away over the same last stretch; and coming in softly over the ground
+// and what lies on it, no hard line where the sheet cuts into them.
+constexpr float GroundSoft = 3.2f; // m
+inline float ColumnFade(const StandingSheet& s, float v, float up, float ground)
+{
+    if (s.column <= 0)
+    {
+        return 1;
+    }
+    const auto smooth = [](float t) { return t = std::clamp(t, 0.0f, 1.0f), t * t * (3 - 2 * t); };
+    if (s.billow <= 0) // (one sheet alone: a jet of fire)
+    {
+        return std::min(1.0f, 4 * v) * std::min(1.0f, 5 * (1 - v));
+    }
+    const float ends = std::min(1.0f, 4 * v) * (s.from > 0 ? std::min(1.0f, 5 * (1 - v)) : 1.0f);
+    const float top = 1 - smooth((up / s.column - 0.55f) / 0.45f);
+    return ends * top * (0.12f + 0.88f * smooth(ground / GroundSoft)) * smooth(ground / 0.5f + 0.5f);
 }
 
 inline float CloseFade(float distance)

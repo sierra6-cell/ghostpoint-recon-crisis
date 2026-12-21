@@ -608,9 +608,9 @@ constexpr float VehicleBlastSize = 1.3f, VehicleBlastTime = 3.2f; // x the size 
 constexpr float ShellBlastSize = 1.2f, ShellBlastTime = 2.5f;
 // the dust and smoke it drives out along the ground, hiding the vehicle, from CloudDelay s;
 // its column of smoke rises from CloudClears s, as that settles
-constexpr float CloudDelay = 0.2f, CloudSettles = 3.0f, CloudClears = 2.6f;
+constexpr float CloudDelay = 0.2f, CloudSettles = 5.5f, CloudClears = 3.6f;
 constexpr int CloudOver = 6, CloudRound = 15; // puffs on the wreck; out from it, the first roll
-constexpr float CloudThick = 0.8f;
+constexpr float CloudThick = 0.95f;
 constexpr float CloudSpeed = 0.42f, CloudDrag = 1.6f; // how far it goes, x the blast's size; 1/s slowing
 // An armed vehicle's ammunition going off as it burns: about how many times, from
 // PopsFrom s after it blew up
@@ -647,7 +647,10 @@ constexpr float ColumnHeight = 27.0f;        // m, a wreck's
 constexpr float ColumnIn = 2.5f, ColumnGrow = 9.0f; // s: thickening, and rising to its height
 constexpr float ColumnBends = 0.05f;         // 1/s: how slowly the wind bends it
 constexpr float ColumnLoop = 13.0f;          // s its sheet takes to go round: it rises 1.5 m/s or so
-constexpr float ColumnUpperSize = 1.7f, ColumnUpperFrom = 0.55f, ColumnUpperThick = 0.6f;
+constexpr float ColumnTop = 1.75f;           // x its height: where the last of it is gone
+constexpr float ColumnUpperWide = 1.35f, ColumnUpperFrom = 0.4f, ColumnUpperThick = 0.55f; // x its width; x where it is gone
+constexpr float ColumnBillow = 0.055f;       // x a sheet's width: how far its smoke rolls about
+constexpr float ColumnFootTall = 0.4f;       // x where it is gone: the steady one on the wreck
 constexpr float ColumnRise = 8.0f;           // m/s: how fast it rises against the wind
 inline const Color ColumnColor(0.1f, 0.097f, 0.093f);
 // The column built of puffs: a steady one on the wreck and ColumnPuffs rising
@@ -656,8 +659,8 @@ inline const Color ColumnColor(0.1f, 0.097f, 0.093f);
 // foot at night
 constexpr int ColumnPuffs = 5;
 constexpr float ColumnPuffRise = 22.0f;          // s
-constexpr float ColumnPuffTall = 0.42f;          // x the column's height
-constexpr float ColumnPuffWide = 0.65f, ColumnPuffSpread = 1.25f; // x its width: at the foot, more at the top
+constexpr float ColumnPuffTall = 0.5f;           // x where the column is gone
+constexpr float ColumnPuffWide = 0.65f, ColumnPuffSpread = 1.0f; // x its width: at the foot, more at the top
 constexpr float ColumnPuffTurn = 0.45f;          // rad either way at most
 constexpr float ColumnPuffAside = 0.12f;         // x its width: off the column's middle line
 constexpr float ColumnGreyUp = 0.16f;            // added to its colour at the top

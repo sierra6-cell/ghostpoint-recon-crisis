@@ -892,6 +892,7 @@ class LODShape: public RefCountWithLinks
 	bool GetAllowAnimation() const {return _allowAnimation;} // non static usage detected
 
 	void OptimizeRendering();
+	bool HasVBuffer() const; // any level's
 	void CalculateBoundingSphere();
 	void CalculateBoundingSphereRadius();
 	void CalculateMinMax( bool recalcLevels=false );
