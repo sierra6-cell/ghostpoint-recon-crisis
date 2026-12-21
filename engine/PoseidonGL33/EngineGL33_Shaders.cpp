@@ -170,6 +170,7 @@ layout(std140) uniform SkyConstants {
     vec4 skySeason;
     vec4 skySeason2;
     vec4 skySeason3;
+    vec4 skyCloud;
 };
 uniform sampler2D terrHeight;    // unit 9
 uniform sampler2DArray oceanTex; // unit 12
@@ -1161,6 +1162,51 @@ vec3 GpSnowLit(vec3 lit, vec3 nrm, vec3 p, float sunVis, vec3 toSun, vec3 sunCol
 // meet at the horizon: the scene's own horizon colour (sky texture, time of
 // day, weather, the goggles), a deeper blue overhead, a warm band round the
 // sun's side of the horizon when it is low, a glow round the sun.
+// The clouds' noise (an integer hash: a float one loses its precision far
+// from the origin and cut the clouds along straight lines), shared by the
+// sky, the ground's cloud shadows and the sun's rays.
+#define GP_CLOUD_GLSL R"(
+float GpCHash(vec2 p) {
+    ivec2 k = ivec2(floor(p + 0.5));
+    uint h = uint(k.x) * 0x8da6b343u ^ uint(k.y) * 0xd8163841u;
+    h ^= h >> 13u; h *= 0x5bd1e995u; h ^= h >> 15u;
+    return float(h & 0xffffffu) / 16777216.0;
+}
+float GpCNoise(vec2 p) {
+    vec2 i = floor(p), f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(GpCHash(i), GpCHash(i + vec2(1, 0)), f.x), mix(GpCHash(i + vec2(0, 1)), GpCHash(i + vec2(1, 1)), f.x), f.y);
+}
+float GpCFbm(vec2 p, int oct) {
+    float a = 0.5, v = 0.0;
+    mat2 r = mat2(0.8, -0.6, 0.6, 0.8);
+    for (int i = 0; i < oct; i++) {
+        v += a * GpCNoise(p);
+        p = r * p * 2.03 + 17.1;
+        a *= 0.5;
+    }
+    return v;
+}
+float GpCPuffs(vec2 p, int oct) {
+    float v = 0.0, a = 0.55;
+    for (int i = 0; i < oct; i++) {
+        float n = GpCNoise(p);
+        v += a * (1.0 - abs(2.0 * n - 1.0));
+        p = mat2(0.8, -0.6, 0.6, 0.8) * p * 2.1 + 9.7;
+        a *= 0.48;
+    }
+    return v;
+}
+// how much cloud stands over a place, 0..1 (detail 0: the broad shapes
+// only, cheap, for shadows and rays; 1: as the sky draws them)
+float GpCloudHeap(vec2 p, float cover, int detail) {
+    float big = GpCNoise(p * 0.42 + 3.1) * 0.65 + GpCNoise(p * 0.95 + 11.0) * 0.35; // (where the heaps gather, and the gaps)
+    float f = detail > 0 ? mix(GpCFbm(p * 1.25, 5), 1.0 - 0.95 * GpCPuffs(p * 1.7, 5), 0.35)
+                         : mix(GpCFbm(p * 1.25, 3), 1.0 - 0.95 * GpCPuffs(p * 1.7, 2), 0.35);
+    float n = big * 0.62 + f * 0.48;
+    return smoothstep(0.0, 0.30, n - (1.0 - cover) * 0.92);
+}
+)"
 #define GP_SKY_GLSL R"(
 #ifndef GP_WETCUT
 #define GP_WETCUT 0
@@ -1187,6 +1233,7 @@ layout(std140) uniform SkyConstants {
     vec4 skySeason; // the season (Season.hpp): leaves turned, leaves fallen, snow lying, snow falling now
     vec4 skySeason2;// fresh spring green, grass browned, the snow melting, 1 = seasons on
     vec4 skySeason3;// men and vehicles: their tops' snow gone, what is caked low on them slush, mud; 1 = the mission began in a snowstorm
+    vec4 skyCloud;  // the clouds' drift (noise units), 0, how dark their shadows on the ground 0..1 (0 = none)
 };
 // How warm a surface looks through the FLIR (0..1, white hot) with no heat
 // of its own: from what it is made of (its texture's ThermalClass; the
@@ -1705,6 +1752,26 @@ vec3 GpShoreGround(vec3 c, vec3 light, vec3 worldRel, vec3 ownAvg) {
     c *= 1.0 - 0.32 * wet * (1.0 - under);
     return c;
 }
+)" GP_CLOUD_GLSL R"(
+// The heaped clouds over a place: where the sky draws them, the ground's
+// shadow and the sun's rays agree. Their base 1300 m up; p in noise units
+// (0.55 per km of the world, anchored to it, plus the wind's drift).
+const float kGpCloudBase = 1300.0;
+float GpCloudCover() { return clamp(0.36 + 0.42 * skySunCol.w, 0.0, 0.9); }
+float GpCloudClosed() { return smoothstep(0.55, 0.95, skySunCol.w); }
+vec2 GpCloudP(vec2 worldXZ) { return worldXZ * 0.00055 + skyCloud.xy; }
+// how much of the sun's light the clouds let through to a point (camera-relative)
+float GpCloudSunAt(vec3 worldRel, int detail) {
+    float sy = skyToSun.y;
+    if (skyCloud.w <= 0.0 || sy < 0.04) return 1.0;
+    float k = skyCloud.w * (1.0 - GpCloudClosed()) * smoothstep(0.04, 0.22, sy) * skyToSun.w;
+    if (k <= 0.0) return 1.0;
+    float y = skyCam.x + worldRel.y;
+    vec2 xz = skyWorld.xy + worldRel.xz + skyToSun.xz * (max(kGpCloudBase - y, 50.0) / sy);
+    float d = GpCloudHeap(GpCloudP(xz), GpCloudCover(), detail);
+    return 1.0 - k * smoothstep(0.05, 0.65, d);
+}
+float GpCloudSun(vec3 worldRel) { return GpCloudSunAt(worldRel, 0); }
 )"
 
 // PSNormal — diffuse * texture + specular + fog + night vision
@@ -1963,6 +2030,7 @@ void main() {
     // so it shows in shade and under head-on sun too (flat surfaces: x1)
     float skyTilt = (0.7 + 0.3 * nrm.y) / max(0.7 + 0.3 * normalize(vNormal).y, 0.1);
     vec3 local = dot(vLocalTint, vLocalTint) > 0.0 ? LocalLighting(vWorldRel, nrm) * vLocalTint : vec3(0.0);
+    sunVis *= GpCloudSun(vWorldRel); // (the clouds' shadows drifting over)
     vec4 lc = vec4(clamp(vColor.rgb * skyTilt + vSunCol * (max(0.0, dot(nrm, normalize(vToSun))) * sunVis) + local, 0.0, 1.0), vColor.a);
     // No gl_FragDepth — opaque draws use DepthMode::Normal (stencil
     // ALWAYS+REPLACE 0).  Even if early-Z fires the stencil write
@@ -2393,6 +2461,7 @@ void main() {
     // so it shows in shade and under head-on sun too (flat surfaces: x1)
     float skyTilt = (0.7 + 0.3 * nrm.y) / max(0.7 + 0.3 * normalize(vNormal).y, 0.1);
     vec3 local = dot(vLocalTint, vLocalTint) > 0.0 ? LocalLighting(vWorldRel, nrm) * vLocalTint : vec3(0.0);
+    sunVis *= GpCloudSun(vWorldRel); // (the clouds' shadows drifting over)
     vec4 lc = vec4(clamp(vColor.rgb * skyTilt + vSunCol * (max(0.0, dot(nrm, normalize(vToSun))) * sunVis) + local, 0.0, 1.0), vColor.a);
     // No gl_FragDepth — see PSNormal.
     vec4 t1 = texture(tex1, vUV1);
@@ -2652,6 +2721,7 @@ void main() {
     // the sun lit per pixel: interpolated normal, shadowed
     vec3 nrm = normalize(vNormal);
     vec3 local = dot(vLocalTint, vLocalTint) > 0.0 ? LocalLighting(vWorldRel, nrm) * vLocalTint : vec3(0.0);
+    sunVis *= GpCloudSun(vWorldRel); // (the clouds' shadows drifting over)
     vec4 lc = vec4(clamp(vColor.rgb + vSunCol * (max(0.0, dot(nrm, normalize(vToSun))) * sunVis) + local, 0.0, 1.0), vColor.a);
     // No gl_FragDepth — see PSNormal.
     vec4 t0 = texture(tex0, vUV0);
@@ -3377,7 +3447,7 @@ void EngineGL33::InitVertexShaders()
 
     // the sky's constants (binding 3): all zero = the plain distance fog
     {
-        const float zero[108] = {};
+        const float zero[112] = {};
         glGenBuffers(1, &s_skyUBO);
         glBindBuffer(GL_UNIFORM_BUFFER, s_skyUBO);
         glBufferData(GL_UNIFORM_BUFFER, sizeof(zero), zero, GL_DYNAMIC_DRAW);
@@ -4527,7 +4597,11 @@ static const char* s_psShaftMaskGLSL = R"(#version 330 core
 in vec2 vUV;
 uniform sampler2D src;
 uniform vec4 sun;     // xy sun on screen (uv), z width/height, w brightness threshold
+uniform vec3 uDir, uAside, uUp; // the view's rays, as the sky's (per unit of the screen)
+uniform vec4 uCloudA; // camera x, z (m), the clouds' drift (noise units)
+uniform vec4 uCloudB; // cover, camera height (m), 1 = the clouds block the rays, 0
 out vec4 fragColor;
+)" GP_CLOUD_GLSL R"(
 void main()
 {
     // what can shine through: bright sky and cloud, most near the sun
@@ -4536,6 +4610,17 @@ void main()
     float m = smoothstep(sun.w, sun.w + 0.35, l);
     vec2 d = (vUV - sun.xy) * vec2(sun.z, 1.0);
     m *= exp(-dot(d, d) * 1.5);
+    // the heaped clouds block it (the same clouds the sky draws, at their
+    // broad shapes): the light comes through their gaps and thin edges
+    if (uCloudB.z > 0.5 && m > 0.0) {
+        vec3 dir = normalize(uDir + (vUV.x * 2.0 - 1.0) * uAside + (vUV.y * 2.0 - 1.0) * uUp);
+        if (dir.y > 0.004) {
+            float base = max(1300.0 - uCloudB.y, 200.0);
+            float t = base / (dir.y + 0.045 * exp(-dir.y * 14.0));
+            float k = GpCloudHeap((uCloudA.xy + dir.xz * t) * 0.00055 + uCloudA.zw, uCloudB.x, 0);
+            m *= 1.0 - 0.92 * smoothstep(0.08, 0.6, k) * smoothstep(0.004, 0.03, dir.y);
+        }
+    }
     fragColor = vec4(c * m, 1.0);
 }
 )";
@@ -4689,52 +4774,89 @@ void main()
 static const char s_psSkyGLSL[] = R"(#version 330 core
 uniform vec3 uHorizon;
 #define fogColor vec4(uHorizon, 1.0)
-uniform vec4 uCloud; // drift x, z (m), coverage add, 0
+uniform vec4 uCloud; // (unused: the drift is skyCloud's)
 in vec3 vRay;
 out vec4 fragColor;
 )" GP_SKY_GLSL R"(
-float h21(vec2 p) {
-    p = fract(p * vec2(123.34, 456.21));
-    p += dot(p, p + 45.32);
-    return fract(p.x * p.y);
-}
-float vnoise(vec2 p) {
-    vec2 i = floor(p), f = fract(p);
-    f = f * f * (3.0 - 2.0 * f);
-    return mix(mix(h21(i), h21(i + vec2(1, 0)), f.x), mix(h21(i + vec2(0, 1)), h21(i + vec2(1, 1)), f.x), f.y);
-}
-float fbm(vec2 p) {
-    float a = 0.5, v = 0.0;
-    mat2 r = mat2(0.8, -0.6, 0.6, 0.8);
-    for (int i = 0; i < 5; i++) {
-        v += a * vnoise(p);
-        p = r * p * 2.03 + 17.1;
-        a *= 0.5;
-    }
-    return v;
-}
+// Painted rather than photographed, but alive (Yev 12-21): thin high streaks
+// combed out by the wind; heaped clouds 1.3 km up, lit from the sun's side
+// and flat grey beneath, with a bright rim towards the sun; a closed sky one
+// soft ceiling with slow darker bellies and torn scraps under it. The heaps
+// stand over fixed places (GpCloudHeap), so their shadows on the ground and
+// the rays of light through their gaps line up with them.
 void main()
 {
     vec3 dir = normalize(vRay);
-    vec3 c = GpSkyColor(dir, uHorizon);
-    // a layer of soft clouds 2.5 km up, more of them the more overcast;
-    // brighter on the sun's side, darker where thick, gone into the haze
-    // towards the horizon
-    if (dir.y > 0.01) {
+    vec3 hz = uHorizon;
+    vec3 c = GpSkyColor(dir, hz);
+    if (dir.y > 0.004) {
         float ov = skySunCol.w, day = skyToSun.w;
-        vec2 p = (dir.xz * (2500.0 / dir.y) + uCloud.xy) / 2200.0;
-        float n = fbm(p);
-        float n2 = fbm(p * 2.7 + vec2(5.2, 1.3));
-        float cover = clamp(0.30 + 0.55 * ov + uCloud.z, 0.0, 0.95);
-        float dens = smoothstep(1.0 - cover, 1.0 - cover + 0.28, n * 0.8 + n2 * 0.2);
-        float horizonFade = smoothstep(0.01, 0.18, dir.y);
+        float closed = GpCloudClosed();
+        float white = clamp(max(skySeason.z, skySeason.w), 0.0, 1.0);
+        float g = dot(hz, vec3(0.3, 0.59, 0.11));
         float mu = max(dot(dir, skyToSun.xyz), 0.0);
-        vec3 base = uHorizon * mix(1.12, 0.72, dens * (0.4 + 0.6 * ov));
-        vec3 lit = skySunCol.rgb * (0.25 + 0.75 * pow(mu, 5.0)) * (1.0 - 0.7 * dens) * (1.0 - 0.75 * ov) * day;
-        vec3 cloud = base + lit * 0.55;
-        c = mix(c, cloud, dens * horizonFade * 0.92);
+        float low = 1.0 - smoothstep(0.0, 0.35, skyToSun.y);
+        float fadeH = smoothstep(0.015, 0.16, dir.y);
+        // where the ray meets the clouds' base (bent near the horizon so the
+        // far clouds don't stretch out to nothing)
+        float base = max(kGpCloudBase - skyCam.x, 200.0);
+        float t = base / (dir.y + 0.045 * exp(-dir.y * 14.0));
+        vec2 p = GpCloudP(skyWorld.xy + dir.xz * t);
+        vec3 heaps = c;
+        if (closed < 0.999) {
+            // high thin streaks, combed out by the wind, drifting slower
+            vec2 hp = dir.xz * (8.0 / (dir.y + 0.06)) * 0.16 + skyCloud.xy * 0.25;
+            hp = mat2(0.86, -0.5, 0.5, 0.86) * hp;
+            float st = GpCFbm(vec2(hp.x * 0.55, hp.y * 2.6) + vec2(GpCFbm(hp * 0.7, 3) * 1.6, 0.0), 5);
+            float wisps = smoothstep(0.50, 0.86, st) * (1.0 - closed) * fadeH * 0.42;
+            vec3 wc = mix(hz * 1.18, skySunCol.rgb * vec3(0.98, 0.97, 0.96), (0.35 + 0.3 * low) * day);
+            heaps = mix(heaps, wc, wisps);
+            // heaped clouds: lit from the sun's side, flat and grey beneath
+            float cover = GpCloudCover();
+            float d = GpCloudHeap(p, cover, 1);
+            if (d > 0.001) {
+                vec2 sd = normalize(skyToSun.xz + 1e-4) * (0.10 + 0.16 * low);
+                float shade = 0.5 * GpCloudHeap(p + sd, cover, 1) + 0.5 * GpCloudHeap(p + sd * 2.4, cover, 0);
+                float thick = d * d;
+                float lit = clamp(1.0 - 0.85 * shade * (0.35 + 0.65 * thick) - 0.25 * thick, 0.0, 1.0);
+                vec3 under = mix(hz, vec3(g) * vec3(0.95, 0.98, 1.05), 0.6) * mix(0.80, 0.70, ov);
+                vec3 sunGrey = mix(skySunCol.rgb, vec3(dot(skySunCol.rgb, vec3(0.3, 0.59, 0.11))), 0.45 * low);
+                vec3 top = mix(hz * 1.22, sunGrey * vec3(0.99, 0.97, 0.94), (0.62 - 0.15 * low) * day);
+                vec3 cl = mix(under, top, lit);
+                cl += skySunCol.rgb * pow(mu, 10.0) * (1.0 - d) * d * 1.3 * day; // (the rim towards the sun)
+                cl = mix(cl, cl * vec3(1.12, 0.90, 0.74), low * day * lit * (0.2 + 0.8 * mu) * 0.4);
+                heaps = mix(heaps, cl, smoothstep(0.02, 0.75, d) * fadeH * 0.95);
+            }
+        }
+        vec3 shut = c;
+        if (closed > 0.001) {
+            // a closed sky: one soft ceiling with slow, darker bellies, and torn scraps below it
+            float bel = GpCFbm(p * 0.55 + vec2(GpCFbm(p * 0.4, 3) * 1.1, 3.0), 4), fine = GpCFbm(p * 1.9 + 7.0, 3);
+            vec3 ceil_ = hz * (mix(1.10, 0.74, smoothstep(0.28, 0.74, bel)) + 0.10 * (fine - 0.5));
+            float scr = smoothstep(0.52, 0.78, GpCFbm(vec2(p.x * 1.5, p.y * 2.3) + skyCloud.xy * 1.0 + 21.0, 4)) * (1.0 - 0.75 * white);
+            ceil_ = mix(ceil_, hz * vec3(0.62, 0.645, 0.68), scr * 0.55);
+            shut = mix(c, ceil_, smoothstep(0.004, 0.24, dir.y));
+        }
+        c = mix(heaps, shut, closed);
+        // rays of light slanting down through the gaps (crepuscular rays):
+        // the air under the clouds, in and out of their shadows, along the
+        // ray; brightest looking towards a low sun, none under a closed sky
+        float beamK = skyCloud.w * (1.0 - closed) * day * smoothstep(0.04, 0.12, skyToSun.y);
+        if (beamK > 0.0) {
+            const int N = 6;
+            float far = min(t, 7000.0);
+            float jit = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+            float lit = 0.0;
+            for (int i = 0; i < N; i++) {
+                float s = far * (float(i) + jit) / float(N);
+                lit += GpCloudSunAt(dir * s, 0);
+            }
+            lit /= float(N);
+            float phase = 0.15 + 1.4 * pow(mu, 6.0) + 0.6 * low * pow(mu, 2.0);
+            c += skySunCol.rgb * phase * (lit - 0.72) * 0.30 * beamK * (1.0 - fadeH * 0.4);
+        }
     }
-    fragColor = vec4(c, 1.0);
+    fragColor = vec4(max(c, vec3(0.0)), 1.0);
 }
 )";
 
@@ -5658,6 +5780,29 @@ bool EngineGL33::DrawSkyBackground()
             glBufferSubData(GL_UNIFORM_BUFFER, 64 * sizeof(float), sizeof(rainCtl), rainCtl);
             glBufferSubData(GL_UNIFORM_BUFFER, 70 * sizeof(float), sizeof(float), &s_gpRain.walls);
         }
+        // the clouds drift with the wind (faster up there), carried on from
+        // frame to frame so a change of wind does not jump them; in the
+        // clouds' noise units (0.55 per km), wrapped far out (about 3,600 km)
+        {
+            const float now = Glob.time.toFloat();
+            const float dt = s_cloudTime < 0 ? 0.0f : std::clamp(now - s_cloudTime, 0.0f, 1.0f);
+            s_cloudTime = now;
+            if (GLandscape)
+            {
+                const Vector3 wind = GLandscape->GetWind();
+                s_cloudX = std::fmod(s_cloudX - wind.X() * 3.0f * 0.00055f * dt, 2000.0f);
+                s_cloudZ = std::fmod(s_cloudZ - wind.Z() * 3.0f * 0.00055f * dt, 2000.0f);
+            }
+            // how dark the clouds' shadows on the ground are (and the rays
+            // through their gaps); GHOSTPOINT_CLOUD_SHADOW overrides, 0 = off
+            static const float shadowK = [] {
+                const char* e = std::getenv("GHOSTPOINT_CLOUD_SHADOW");
+                return e ? std::clamp(static_cast<float>(std::atof(e)), 0.0f, 1.0f) : 0.75f;
+            }();
+            const float cloud[4] = {s_cloudX, s_cloudZ, 0.0f, stockSky ? 0.0f : shadowK};
+            glBindBuffer(GL_UNIFORM_BUFFER, s_skyUBO);
+            glBufferSubData(GL_UNIFORM_BUFFER, 108 * sizeof(float), sizeof(cloud), cloud);
+        }
         _waterRefrPending = false;
         _waterRefrAllowed = !stockSky;
         UploadReflectionConstants(!stockSky);
@@ -5717,20 +5862,6 @@ bool EngineGL33::DrawSkyBackground()
     glUniform3f(s_skyLocAside, a.X() * il, a.Y() * il, a.Z() * il);
     glUniform3f(s_skyLocUp, u.X() * it, u.Y() * it, u.Z() * it);
     glUniform3f(s_skyLocHorizon, _frameState.fogColor[0], _frameState.fogColor[1], _frameState.fogColor[2]);
-    {
-        // the clouds drift with the wind (faster up there), carried on from
-        // frame to frame so a change of wind does not jump them
-        const float now = Glob.time.toFloat();
-        const float dt = s_cloudTime < 0 ? 0.0f : std::clamp(now - s_cloudTime, 0.0f, 1.0f);
-        s_cloudTime = now;
-        if (GLandscape)
-        {
-            const Vector3 wind = GLandscape->GetWind();
-            s_cloudX = std::fmod(s_cloudX - wind.X() * 3.0f * dt, 2.2e6f);
-            s_cloudZ = std::fmod(s_cloudZ - wind.Z() * 3.0f * dt, 2.2e6f);
-        }
-        glUniform4f(s_skyLocCloud, s_cloudX, s_cloudZ, 0.0f, 0.0f);
-    }
     GL33Bind::Vao(s_skyVao);
     glDrawArrays(GL_TRIANGLES, 0, 3);
     GL33Bind::Vao(static_cast<GLuint>(prevVao));
@@ -5837,6 +5968,13 @@ void EngineGL33::ApplySceneGrade()
             shaft = (1.0f - night) * std::clamp(1.8f - off, 0.0f, 1.0f) * std::clamp(z * 2.0f, 0.0f, 1.0f) *
                     std::clamp(toSun.Y() * 15.0f + 0.5f, 0.0f, 1.0f);
             sunCol = sun->SunColor();
+            // (a closed sky lets no rays through: Yev 12-21, the gaps do)
+            if (GLandscape)
+            {
+                const float ov = std::clamp(1.0f - GLandscape->SkyThrough(), 0.0f, 1.0f);
+                const float t = std::clamp((ov - 0.55f) / 0.4f, 0.0f, 1.0f);
+                shaft *= 1.0f - t * t * (3.0f - 2.0f * t);
+            }
         }
     }
     // strength, brightness threshold, decay per step; GHOSTPOINT_SHAFTS="s,t,d"
@@ -5853,6 +5991,33 @@ void EngineGL33::ApplySceneGrade()
         glBindFramebuffer(GL_FRAMEBUFFER, _gradeFbo[2]);
         glUseProgram(_gradeProg[3]);
         glUniform4f(_gradeLocShaftSun, sunU, sunV, static_cast<float>(w) / h, shaftTune[1]);
+        {
+            // (the sky's clouds, so the rays come through their gaps)
+            static GLuint locProg = 0;
+            static GLint locDir = -1, locAside = -1, locUp = -1, locA = -1, locB = -1;
+            if (locProg != _gradeProg[3])
+            {
+                locProg = _gradeProg[3];
+                locDir = glGetUniformLocation(locProg, "uDir");
+                locAside = glGetUniformLocation(locProg, "uAside");
+                locUp = glGetUniformLocation(locProg, "uUp");
+                locA = glGetUniformLocation(locProg, "uCloudA");
+                locB = glGetUniformLocation(locProg, "uCloudB");
+            }
+            const Camera* cam = GScene->GetCamera();
+            const Vector3 d = cam->Direction(), a = cam->DirectionAside(), u = cam->DirectionUp();
+            const float il = cam->InvLeft() != 0 ? 1.0f / cam->InvLeft() : 1.0f;
+            const float it = cam->InvTop() != 0 ? 1.0f / cam->InvTop() : 1.0f;
+            const Vector3 pos = cam->Position();
+            const float overcast = GLandscape ? std::clamp(1.0f - GLandscape->SkyThrough(), 0.0f, 1.0f) : 0.0f;
+            const bool clouds = !std::getenv("GHOSTPOINT_STOCK_SKY") && !ThermalScene();
+            glUniform3f(locDir, d.X(), d.Y(), d.Z());
+            glUniform3f(locAside, a.X() * il, a.Y() * il, a.Z() * il);
+            glUniform3f(locUp, u.X() * it, u.Y() * it, u.Z() * it);
+            glUniform4f(locA, static_cast<float>(pos.X()), static_cast<float>(pos.Z()), s_cloudX, s_cloudZ);
+            glUniform4f(locB, std::clamp(0.36f + 0.42f * overcast, 0.0f, 0.9f), static_cast<float>(pos.Y()),
+                        clouds ? 1.0f : 0.0f, 0.0f);
+        }
         glBindTexture(GL_TEXTURE_2D, _gradeTex[0]);
         glDrawArrays(GL_TRIANGLES, 0, 3);
         // added onto the glow, which the composite scales by its strength
