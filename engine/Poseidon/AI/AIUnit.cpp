@@ -2,6 +2,7 @@
 #include <Poseidon/AI/AI.hpp>
 #include <Poseidon/UI/Locale/Stringtable/CodepageTranscode.hpp>
 #include <Poseidon/AI/AIRadio.hpp>
+#include <Poseidon/AI/GhostReconVoice.hpp>
 #include <Poseidon/Core/Global.hpp>
 #include <Poseidon/Core/Config/UserConfig.hpp>
 #include <Poseidon/World/Scene/Scene.hpp>
@@ -1265,6 +1266,27 @@ EntityAI* AIUnit::GetVehicle() const
     {
         return _person.GetLink();
     }
+}
+
+Speaker* AIUnit::GetSpeaker() const
+{
+    const RString name = GhostReconVoice::RadioSpeaker(this);
+    if (name.GetLength() == 0)
+    {
+        return _speaker;
+    }
+    if (!_grSpeaker || strcmp(name, _grSpeakerName) != 0)
+    {
+        const ParamEntry* entry = (Pars >> "CfgVoice").FindEntry(name);
+        if (!entry)
+        {
+            return _speaker;
+        }
+        Ref<BasicSpeaker> basic = new BasicSpeaker(*entry);
+        _grSpeaker = new Speaker(basic, 1.0f);
+        _grSpeakerName = name;
+    }
+    return _grSpeaker;
 }
 
 void AIUnit::SetSpeaker(RString speaker, float pitch)

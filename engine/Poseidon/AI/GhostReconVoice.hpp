@@ -60,5 +60,10 @@ float SayStart(const AIUnit* unit, Vector3Par at, int mission, int part);
 
 // The unit's Ghost Recon voice ("tm1", ...), or empty.
 RString VoiceName(const AIUnit* unit);
+
+// The CfgVoice class with the radio words in the unit's Ghost Recon voice (its
+// CfgGhostReconVoices "speaker": the British voices'), or empty: the stock
+// speaker then.
+RString RadioSpeaker(const AIUnit* unit);
 } // namespace GhostReconVoice
 } // namespace Poseidon

@@ -5862,7 +5862,7 @@ const BoltHandlePlace BoltHandles[] = {{"ak47", {-0.004f, 0.308f, 0.086f}, {0.02
 // engine's StoppageClear); not the machine guns, the RPK, or the submachine guns.
 const std::set<std::string> ClearedByHand = {"m4",   "m16", "sr25", "ak47", "ak74", "aks74u", "9a91", "vss",
                                              "svd",  "m14", "m82",  "sa80", "c7",   "c7a1",   "c8",   "c8a1",
-                                             "rpk74", "bizon", "uzi", "uzisd", "mp5"};
+                                             "rpk74", "bizon", "uzi", "uzisd", "mp5", "aug"};
 // Rounds each weapon fires on average between stoppages, clean and cool (the engine's
 // StoppageChance wears it down): from trials' figures where known (the M4's 3,600 mean
 // rounds between stoppages, the M249's and M60's poor field records, the M240's and
@@ -5873,7 +5873,7 @@ const std::map<std::string, int> StoppageRounds = {
     {"ak74", 7000},   {"aks74u", 4000}, {"rpk74", 6000}, {"9a91", 2500},  {"vss", 2500},   {"svd", 4000},
     {"bizon", 2500},  {"mp5", 5000},   {"uzi", 4000},   {"uzisd", 3000}, {"m249", 1500},  {"m240", 8000},
     {"m60", 1200},    {"pkm", 8000},   {"m92fs", 5000}, {"m92fssd", 4000}, {"glock17", 10000},
-    {"glock17sd", 8000}, {"cz75", 5000}, {"makarov", 4000}, {"tt33", 2000}};
+    {"glock17sd", 8000}, {"cz75", 5000}, {"makarov", 4000}, {"tt33", 2000}, {"aug", 6000}};
 // those of them pulled by the left hand over the top of the weapon (Yev 12-13)
 const std::set<std::string> OverTopHandles = {"9a91", "uzi", "uzisd"};
 // how far back the left hand holds a weapon short in front, from where the
@@ -6395,6 +6395,12 @@ const WeaponPlan WeaponPlans[] = {
     {"m16.GUN", "GR_M16", "M16", "M16A4", true, GR::SightKind::Reflex},
     {"m4.GUN", "GR_M4", "M4", "M4A1", true, GR::SightKind::Reflex},
     {"sa80.GUN", "GR_SA80", "M16", "SA80", true, GR::SightKind::SUSAT},
+    // the Steyr AUG (the user's steyr.blend, the stock model, in Ghost Recon's frame as
+    // aug.blend), the West's special forces': on the M16's data, its own 30-round
+    // magazines and 1.5x optic, held by its fore grip; its charging handle the MP5's
+    // way (back in its notch to reload, slapped down)
+    {"m16.GUN", "GR_AUG", "M16", "Steyr AUG", true, GR::SightKind::AUG, nullptr, nullptr,
+     "\t\tforegripPoint=\"aug_foregrip\";\n\t\tforegrip=1;\n"},
     // the Canadian C7 and C8 (the user's C7, C7A1, C8 and C8A1 .blends, made from his
     // M16 and M4): the C7 and C8 with their carry handles, the A1s flat-topped with the
     // ELCAN C79; on the M16's and the M4's data
@@ -7079,7 +7085,7 @@ struct WeaponPool
     R"("GR_TOWTraverse","GR_TOWTripod","GR_TOWSight","GR_TOWMissiles")"
 const WeaponPool WeaponPools[] = {
     {"West", "Rifleman",
-     R"("GR_M16","GR_M4","GR_M4_c","GR_M16_igl","GR_SA80","GR_MP5","GR_MP5SD")", GR_WEST_PISTOLS,
+     R"("GR_M16","GR_M4","GR_M4_c","GR_M16_igl","GR_MP5","GR_MP5SD")", GR_WEST_PISTOLS,
      GR_WEST_CREW},
     {"West", "Support", R"("GR_M249","GR_M240","GR_M240NV","GR_M60")", GR_WEST_PISTOLS, ""},
     {"West", "Specialist", R"("GR_M4","GR_M4_c","GR_M16","GR_MP5","GR_MP5SD")", GR_WEST_PISTOLS,
@@ -7089,11 +7095,12 @@ const WeaponPool WeaponPools[] = {
      GR_WEST_PISTOLS, ""},
     // (the Black Ops: the suppressed MP5 first, any of its combinations theirs; and
     // all their side's weapons, the machine guns and sniper rifles too)
-    {"West", "BlackOps", R"("GR_MP5_s","GR_Uzi","GR_M4","GR_M4_c","GR_M16","GR_SR25","GR_M16_igl","GR_SA80","GR_MP5","GR_MP5SD","Steyr",)"
+    // (the SA80 the British special forces' only)
+    {"West", "BlackOps", R"("GR_MP5_s","GR_Uzi","GR_M4","GR_M4_c","GR_M16","GR_SR25","GR_M16_igl","GR_MP5","GR_MP5SD","GR_AUG",)"
      R"("GR_M249","GR_M240","GR_M240NV","GR_M60","GR_M24","GR_M14","GR_M82")", GR_WEST_PISTOLS,
      GR_WEST_LAUNCHERS},
     // (the British special forces: the SA80, the C7s and C8s, the Minimi and the GPMG)
-    {"West", "UKSF", R"("GR_SA80","GR_C8A1","GR_C8","GR_C7A1","GR_C7","GR_Minimi","GR_GPMG","Steyr")", GR_WEST_PISTOLS,
+    {"West", "UKSF", R"("GR_SA80","GR_C8A1","GR_C8","GR_C7A1","GR_C7","GR_Minimi","GR_GPMG","GR_AUG")", GR_WEST_PISTOLS,
      GR_WEST_LAUNCHERS},
     {"East", "Rifleman", R"("GR_AK74","GR_AK47","GR_AKS74U","GR_AK74_ig","GR_9A91")",
      GR_EAST_PISTOLS, ""},
@@ -7156,7 +7163,7 @@ struct Calibre
 };
 const std::vector<Calibre> Calibres = {
     // 5.56x45 M855: 948 m/s, 543 m/s at 500 m
-    {M855Drag, {"GR_M16", "GR_M4", "GR_SA80", "GR_M249", "GR_C7", "GR_C7A1", "GR_C8", "GR_C8A1", "GR_Minimi", "M16", "M4"}, 4.5f},
+    {M855Drag, {"GR_M16", "GR_M4", "GR_SA80", "GR_AUG", "GR_M249", "GR_C7", "GR_C7A1", "GR_C8", "GR_C8A1", "GR_Minimi", "M16", "M4"}, 4.5f},
     // 5.45x39 7N6: 880 m/s, 520 m/s
     {-0.00105f, {"GR_AK74", "GR_AKS74U", "GR_RPK74", "AK74", "AK74SU"}, 4.5f},
     // 7.62x39 M43: 715 m/s, 340 m/s
@@ -7334,7 +7341,7 @@ std::string MagazineLabel(const std::string& weapon, const std::string& rounds)
         std::vector<const char*> weapons;
     };
     static const std::vector<Feed> calibres = {
-        {"5.56", {"GR_M16", "GR_M4", "GR_M4CCO", "GR_SA80", "GR_M249", "GR_C7", "GR_C7A1", "GR_C8", "GR_C8A1", "GR_Minimi"}},
+        {"5.56", {"GR_M16", "GR_M4", "GR_M4CCO", "GR_SA80", "GR_AUG", "GR_M249", "GR_C7", "GR_C7A1", "GR_C8", "GR_C8A1", "GR_Minimi"}},
         {"5.45", {"GR_AK74", "GR_AKS74U", "GR_RPK74"}},
         {"7.62x39", {"GR_AK47"}},
         {"7.62", {"GR_M240", "GR_M240NV", "GR_M60", "GR_GPMG", "GR_M24", "GR_M14", "GR_SR25"}},
@@ -7585,6 +7592,8 @@ const ScopeSpec WeaponScopes[] = {
     {"GR_SVD", 4, PsoPicture, nullptr},  // PSO-1, 4x
     // SUSAT, 4x; no bipod and a plain rifle's handling despite the scope
     {"GR_SA80", 4, nullptr, "\t\thandling=\"rifle\";\n\t\tbipod=0;\n"},
+    // the AUG's own, 1.5x
+    {"GR_AUG", 1.5f, nullptr, "\t\thandling=\"rifle\";\n\t\tbipod=0;\n"},
     // the ELCAN C79, 3.4x: likewise
     {"GR_C7A1", 3.4f, nullptr, "\t\thandling=\"rifle\";\n\t\tbipod=0;\n"},
     {"GR_C8A1", 3.4f, nullptr, "\t\thandling=\"rifle\";\n\t\tbipod=0;\n"},
@@ -7622,6 +7631,7 @@ float WeaponGroupMoa(const std::string& className)
         {"GR_M4", 3.5f},     // M4A1, shorter barrel
         {"GR_M4CCO", 3.5f},  // the same, with a red dot
         {"GR_SA80", 3.0f},   // L85A1
+        {"GR_AUG", 3.0f},    // AUG A1, its 20-inch barrel
         {"GR_C7", 3.0f},     // C7, its 20-inch barrel as the M16's
         {"GR_C7A1", 3.0f},
         {"GR_C8", 3.5f},     // C8, its short barrel as the M4's
@@ -18490,6 +18500,18 @@ const VoiceSet VoiceSets[] = {{"Origmiss", "M_Voice_1", "tm1"},
 // squad, and the Russian.
 const char* const USVoices = "\t\tgrVoices[]={\"tm1\",\"tm2\",\"tmp\"};\n";
 const char* const RussianVoices = "\t\tgrVoices[]={\"em1\"};\n";
+// The British special forces' voices, made with a speech generator outside the
+// build (not in any install, never in the repository): <mod>\voices_uk\<voice>\lines,
+// Ghost Recon's categories as <voice>_<category><n>.wav, and \words, the stock
+// radio words by their paths as .wss. Their leaders take the officers' (the first
+// two); without all of them the British keep the US voices.
+const char* const UKVoiceNames[] = {"ukg", "ukl", "uk243", "uk258", "uk274", "uk246", "uk260", "uk237"};
+const char* const UKVoices = "\t\tgrVoices[]={\"uk243\",\"uk258\",\"uk274\",\"uk246\",\"uk260\",\"uk237\"};\n"
+                             "\t\tgrLeaderVoices[]={\"ukg\",\"ukl\"};\n";
+fs::path GUKVoiceFolder;
+bool GUKVoicesBuilt = false;
+// their CfgVoice classes (in config-final: CfgVoice is the stock's)
+std::string GUKRadioVoices;
 
 std::string BuildVoices(const fs::path& grDir, const fs::path& staging)
 {
@@ -18525,9 +18547,58 @@ std::string BuildVoices(const fs::path& grDir, const fs::path& staging)
     fs::create_directories(staging / "v");
     std::ostringstream cfg;
     cfg << "class CfgGhostReconVoices\n{\n";
+    struct VoiceSource
+    {
+        fs::path folder;
+        std::string prefix;
+        bool british;
+    };
+    std::vector<VoiceSource> sources;
     for (const VoiceSet& voice : VoiceSets)
     {
-        fs::path folder = grDir / "Mods" / voice.mod / "Sound" / voice.folder;
+        sources.push_back({grDir / "Mods" / voice.mod / "Sound" / voice.folder, voice.prefix, false});
+    }
+    GUKVoicesBuilt = true;
+    for (const char* uk : UKVoiceNames)
+    {
+        GUKVoicesBuilt = GUKVoicesBuilt && fs::is_directory(GUKVoiceFolder / uk / "lines") &&
+                         fs::is_directory(GUKVoiceFolder / uk / "words");
+    }
+    GUKRadioVoices.clear();
+    if (GUKVoicesBuilt)
+    {
+        for (const char* uk : UKVoiceNames)
+        {
+            sources.push_back({GUKVoiceFolder / uk / "lines", uk, true});
+            // the radio words: \gr\vu\<voice>\<path>.wss
+            int words = 0;
+            const fs::path from = GUKVoiceFolder / uk / "words";
+            for (const auto& entry : fs::recursive_directory_iterator(from))
+            {
+                if (!entry.is_regular_file() || Ext(Lower(entry.path().filename().string())) != ".wss")
+                {
+                    continue;
+                }
+                const fs::path to = staging / "vu" / uk / fs::relative(entry.path(), from);
+                fs::create_directories(to.parent_path());
+                auto sound = ReadFile(entry.path());
+                std::ofstream(to, std::ios::binary)
+                    .write(reinterpret_cast<const char*>(sound.data()), static_cast<std::streamsize>(sound.size()));
+                words++;
+            }
+            GUKRadioVoices += std::string("\tclass ") + uk + "\n\t{\n\t\tvariants[]={1};\n\t\tdirectories[]={\"\\gr\\vu\\" +
+                              uk + "\\\",\"\\gr\\vu\\" + uk + "\\\"};\n\t\tname=\"" + uk + "\";\n\t};\n";
+            std::cout << "British voice " << uk << ": " << words << " radio words" << std::endl;
+        }
+    }
+    else
+    {
+        std::cout << "British voices: not all in " << GUKVoiceFolder.string() << ", the British keep the US voices"
+                  << std::endl;
+    }
+    for (const VoiceSource& voice : sources)
+    {
+        const fs::path& folder = voice.folder;
         if (!fs::is_directory(folder))
         {
             continue;
@@ -18574,6 +18645,10 @@ std::string BuildVoices(const fs::path& grDir, const fs::path& staging)
             }
         }
         cfg << "\tclass " << voice.prefix << "\n\t{\n";
+        if (voice.british)
+        {
+            cfg << "\t\tspeaker=\"" << voice.prefix << "\";\n";
+        }
         for (const auto& [category, files] : lines)
         {
             cfg << "\t\t" << category << "[]={";
@@ -21671,7 +21746,7 @@ std::vector<std::string> StockNotIts(const std::string& weapon)
 float BareWeight(const std::string& weapon)
 {
     static const std::map<std::string, float> kg = {
-        {"GR_M16", 3.8f},       {"GR_M4", 3.2f},      {"GR_M4CCO", 3.6f},   {"GR_M16GL", 5.6f},   {"GR_SA80", 4.6f},
+        {"GR_M16", 3.8f},       {"GR_M4", 3.2f},      {"GR_M4CCO", 3.6f},   {"GR_M16GL", 5.6f},   {"GR_SA80", 4.6f}, {"GR_AUG", 4.1f},
         {"GR_C7", 3.9f},        {"GR_C7A1", 3.8f},    {"GR_C8", 3.2f},      {"GR_C8A1", 3.1f},
         {"GR_Minimi", 9.4f},    {"GR_GPMG", 15.2f},
         {"GR_AK47", 3.9f},      {"GR_AK74", 3.6f},    {"GR_AK74GL", 5.3f},  {"GR_AKS74U", 3.0f},  {"GR_RPK74", 5.5f},
@@ -21726,7 +21801,7 @@ float OptionWeight(const std::string& weapon, const AttachmentOption& option)
 float BareBalance(const std::string& weapon)
 {
     static const std::map<std::string, float> ahead = {
-        {"GR_M16", 0.17f},   {"GR_M4", 0.13f},    {"GR_M4CCO", 0.13f}, {"GR_M16GL", 0.21f}, {"GR_SA80", -0.02f},
+        {"GR_M16", 0.17f},   {"GR_M4", 0.13f},    {"GR_M4CCO", 0.13f}, {"GR_M16GL", 0.21f}, {"GR_SA80", -0.02f}, {"GR_AUG", -0.03f},
         {"GR_AK47", 0.15f},  {"GR_AK74", 0.15f},  {"GR_AK74GL", 0.19f}, {"GR_AKS74U", 0.09f}, {"GR_RPK74", 0.20f},
         {"GR_MP5", 0.08f},   {"GR_MP5SD", 0.11f}, {"GR_Uzi", 0.02f},   {"GR_UziSD", 0.07f}, {"GR_9A91", 0.07f}, {"GR_Bizon", 0.12f},
         {"GR_ASVal", 0.11f}, {"GR_VSS", 0.11f},   {"GR_M14", 0.18f},   {"GR_M24", 0.18f},   {"GR_SR25", 0.17f},
@@ -28058,7 +28133,7 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
                 // in the hand by it
                 // (only these: the PKM's Grip marks its own frame's origin)
                 static const std::set<std::string> gripAligned = {"GR_9A91", "GR_VSS", "GR_ASVal", "GR_SVD", "GR_Bizon",
-                                                                  "GR_SA80"};
+                                                                  "GR_SA80", "GR_AUG"};
                 GR::Vec3 toHand{0, 0, 0};
                 // (the SR-25's pistol grip and trigger stand that much further
                 // back in its model than the M4's and M16's: both his hands
@@ -32485,6 +32560,7 @@ void SetupMod(CLI::App& gr)
                 GModelFolder = mod / "models";
                 GTextureFolder = mod / "textures";
                 GIconFolder = mod / "icons";
+                GUKVoiceFolder = mod / "voices_uk";
                 // Built next to the mod, not in it (the game loads the mod folder and
                 // would take an unpacked addon in it for one of its own), in a new
                 // folder each time: files of the previous build cannot always be
@@ -33716,7 +33792,7 @@ void SetupMod(CLI::App& gr)
                         {
                             stock << GrFacesLine(RussianFaces);
                         }
-                        else if (voices == USVoices && soldier.model)
+                        else if ((voices == USVoices || voices == UKVoices) && soldier.model)
                         {
                             stock << USFacesLine(model);
                         }
@@ -33766,7 +33842,7 @@ void SetupMod(CLI::App& gr)
                                       << "\";\n\t\tmodel=\"\\gr\\" << pool->models[i] << "\";\n";
                                 // the faces for this model's headdress (helmet or not)
                                 const std::string variantModel = pool->models[i];
-                                if (voices == USVoices)
+                                if (voices == USVoices || voices == UKVoices)
                                 {
                                     stock << USFacesLine(variantModel);
                                 }
@@ -33789,7 +33865,7 @@ void SetupMod(CLI::App& gr)
                     // the British special forces (new classes)
                     for (const auto& uk : UKSoldiers)
                     {
-                        replace(uk, USVoices, "CfgMovesGRW");
+                        replace(uk, GUKVoicesBuilt ? UKVoices : USVoices, "CfgMovesGRW");
                     }
                     // Resistance -> Ghost Recon's Georgian rebels (crew and pilots
                     // keep their stock models).
@@ -35412,6 +35488,11 @@ void SetupMod(CLI::App& gr)
                             final << "\tclass gr_m60: Default\n\t{\n\t\tsections[]={\"cislo\",\"grupa\",\"side\",\"sektor\",\"clan\",\"podsvit pristroju\",\"poskozeni\",\"l svetlo\",\"p svetlo\",\"zasleh\",\"zadni svetlo\",\"brzdove svetlo\",\"pruh\"};\n\t};\n";
                         }
                         final << "};\n";
+                        // the British voices' radio words (CfgVoice is the stock's)
+                        if (!GUKRadioVoices.empty())
+                        {
+                            final << "class CfgVoice\n{\n" << GUKRadioVoices << "};\n";
+                        }
                         std::ofstream(bin / "config-final.cpp") << final.str();
                     }
                     const fs::path overlay = stagingRoot / "stock_classes.cpp";
