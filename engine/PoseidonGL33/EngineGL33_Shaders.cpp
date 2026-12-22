@@ -1217,7 +1217,7 @@ layout(std140) uniform SkyConstants {
     vec4 skyCam;    // camera height (m), fog height falloff (1/m), on, sea level (m)
     vec4 skyWorld;  // camera x, z (m), time (s), 1 when the sea's maps are loaded
     vec4 skyScreen; // 1/width, 1/height, viewport x, y (for the sea's refraction)
-    vec4 skyRefr;   // 1 when the scene under the sea was copied this frame, 0, 0, 0
+    vec4 skyRefr;   // 1 when the scene under the sea was copied this frame; the projection's A, B, W2 (W2 0: no depth copy)
     vec4 skyTerr;   // 1/terrain grid (m), terrain size, 1/land cell (m), cells; 0 = no island maps
     vec4 skyOcean;  // 1 when the ocean waves are on, whitecaps 0..1, significant wave height (m), wind x
     vec4 skyOceanL; // 1/size (m) of its three tiles, wind z
@@ -1285,6 +1285,7 @@ uniform sampler2DArray oceanTex; // the sea's waves: slope x, z, whitecap, heigh
 uniform sampler2D waterNrm;  // the sea's small-wave normal map (unit 5)
 uniform sampler2D waterFoam; // the shore's foam (unit 6)
 uniform sampler2D waterRefr; // the scene drawn before the sea, i.e. the sea floor (unit 8)
+uniform sampler2D waterRefrDepth; // and its depth (unit 18)
 uniform sampler2D terrHeight; // the island's heights, one texel per terrain vertex (unit 9)
 uniform sampler2D terrCells;  // each land cell's texture's average colour (unit 10)
 // The sea's depth (m) at world p from the island's heights, smooth (a cubic
@@ -1663,7 +1664,26 @@ vec4 GpWater(vec4 col, vec3 light, vec3 worldRel, float sunVis, float shallow) {
     // waves and fading with depth (red goes first, so it turns teal)
     if (skyRefr.x > 0.5) {
         float d = 4.0 * (1.0 - shallow);
-        vec2 suv = (gl_FragCoord.xy - skyScreen.zw) * skyScreen.xy + n.xz * ((GP_WETCUT & 4194304) != 0 ? 0.0 : 0.07) * clamp(d * 1.5, 0.0, 1.0) * (1.0 - far);
+        vec2 suv0 = (gl_FragCoord.xy - skyScreen.zw) * skyScreen.xy;
+        vec2 suv = suv0 + n.xz * ((GP_WETCUT & 4194304) != 0 ? 0.0 : 0.07) * clamp(d * 1.5, 0.0, 1.0) * (1.0 - far);
+        // how much water really lies in front of what is under this pixel:
+        // a wading man's legs or a hull just under the surface show through
+        // even where the sea floor is far down (the map's depth alone hid them)
+        if (skyRefr.w != 0.0) {
+            float ws = skyRefr.w * skyRefr.z / (gl_FragCoord.z * skyRefr.w - skyRefr.x);
+            float db = textureLod(waterRefrDepth, suv, 0.0).r;
+            float wb = skyRefr.w * skyRefr.z / (db * skyRefr.w - skyRefr.x);
+            if (wb < ws) {
+                // (the bent look-up landed on something above the water: look
+                // straight behind instead, so the waterline doesn't smear)
+                suv = suv0;
+                db = textureLod(waterRefrDepth, suv, 0.0).r;
+                wb = skyRefr.w * skyRefr.z / (db * skyRefr.w - skyRefr.x);
+            }
+            // (view distance to along-the-ray length; a little water always)
+            float path = max(wb - ws, 0.0) * dist / max(ws, 0.01);
+            if (db < 0.9999) d = min(d, path);
+        }
         vec3 refr = texture(waterRefr, suv).rgb;
         vec3 trans = exp(-d * vec3(0.85, 0.32, 0.26)) * (1.0 - smoothstep(1.3, 2.6, d));
         body = mix(body, refr * vec3(0.86, 1.0, 0.97), trans);
@@ -3354,6 +3374,9 @@ static void BindWaterSamplers(GLuint prog)
     const GLint refr = glGetUniformLocation(prog, "waterRefr");
     if (refr >= 0)
         glUniform1i(refr, 8);
+    const GLint refrD = glGetUniformLocation(prog, "waterRefrDepth");
+    if (refrD >= 0)
+        glUniform1i(refrD, 18);
     const GLint terrH = glGetUniformLocation(prog, "terrHeight");
     if (terrH >= 0)
         glUniform1i(terrH, 9);
@@ -5165,6 +5188,12 @@ GLuint s_refrTex = 0, s_refrFbo = 0;
 int s_refrW = 0, s_refrH = 0;
 void* s_refrContext = nullptr;
 bool s_refrFailed = false;
+// and its depth (unit 18), so the sea knows how much water lies in front of
+// what is under it: a wading soldier's legs or a boat's hull show through the
+// water even where the sea is deep. GHOSTPOINT_NO_SEA_DEPTH: by the map only.
+GLuint s_refrDepTex = 0, s_refrDepFbo = 0;
+int s_refrDepW = 0, s_refrDepH = 0;
+bool s_refrDepFailed = false;
 } // namespace
 
 namespace Poseidon
@@ -5176,6 +5205,77 @@ GLuint GpTerrainHeights(const float*& params)
     return s_terrParams[1] > 0.5f ? s_terrHeightTex : 0;
 }
 } // namespace Poseidon
+
+// The depth under the sea, next to its picture (unit 18). False when it can't
+// be copied (too few texture units, or the window's depth is in another
+// format), and the sea then goes by the map's depth alone.
+bool EngineGL33::CopyWaterRefractionDepth(const int* vp, int drawFbo)
+{
+    static const bool off = std::getenv("GHOSTPOINT_NO_SEA_DEPTH") != nullptr;
+    static int units = -1;
+    if (units < 0)
+    {
+        GLint n = 0;
+        glGetIntegerv(GL_MAX_TEXTURE_IMAGE_UNITS, &n);
+        units = n;
+    }
+    if (off || units < 19 || s_refrDepFailed)
+        return false;
+    if (!s_refrDepTex || s_refrDepW != vp[2] || s_refrDepH != vp[3])
+    {
+        if (!s_refrDepTex)
+            glGenTextures(1, &s_refrDepTex);
+        if (!s_refrDepFbo)
+            glGenFramebuffers(1, &s_refrDepFbo);
+        s_refrDepW = vp[2];
+        s_refrDepH = vp[3];
+        glActiveTexture(GL_TEXTURE18);
+        glBindTexture(GL_TEXTURE_2D, s_refrDepTex);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH24_STENCIL8, s_refrDepW, s_refrDepH, 0, GL_DEPTH_STENCIL,
+                     GL_UNSIGNED_INT_24_8, nullptr);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_COMPARE_MODE, GL_NONE);
+        glActiveTexture(GL_TEXTURE0);
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, s_refrDepFbo);
+        glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_TEXTURE_2D, s_refrDepTex, 0);
+        glDrawBuffer(GL_NONE);
+        const bool ok = glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, static_cast<GLuint>(drawFbo));
+        if (!ok)
+        {
+            LOG_ERROR(Graphics, "GL33: sea depth target incomplete; sea by map depth only");
+            s_refrDepFailed = true;
+            return false;
+        }
+    }
+    // (a blit also resolves a multisampled depth; the scissor would clip it)
+    const GLboolean scissor = glIsEnabled(GL_SCISSOR_TEST);
+    glDisable(GL_SCISSOR_TEST);
+    while (glGetError() != GL_NO_ERROR)
+    {
+    }
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, static_cast<GLuint>(drawFbo));
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, s_refrDepFbo);
+    glBlitFramebuffer(vp[0], vp[1], vp[0] + vp[2], vp[1] + vp[3], 0, 0, s_refrDepW, s_refrDepH,
+                      GL_DEPTH_BUFFER_BIT, GL_NEAREST);
+    const bool blitOk = glGetError() == GL_NO_ERROR;
+    if (scissor)
+        glEnable(GL_SCISSOR_TEST);
+    if (!blitOk)
+    {
+        LOG_ERROR(Graphics, "GL33: could not copy the depth under the sea; sea by map depth only");
+        s_refrDepFailed = true;
+        return false;
+    }
+    // on unit 18 (outside the bind cache's units; the active unit is put back)
+    glActiveTexture(GL_TEXTURE18);
+    glBindTexture(GL_TEXTURE_2D, s_refrDepTex);
+    glActiveTexture(GL_TEXTURE0);
+    return true;
+}
 
 // Before the first sea draw of a frame: copy what is drawn so far (the sea
 // floor, the beach, the sky) into a texture on unit 8, for the sea's
@@ -5192,6 +5292,9 @@ void EngineGL33::CopyWaterRefraction()
         s_refrTex = s_refrFbo = 0;
         s_refrW = s_refrH = 0;
         s_refrFailed = false;
+        s_refrDepTex = s_refrDepFbo = 0;
+        s_refrDepW = s_refrDepH = 0;
+        s_refrDepFailed = false;
     }
     if (s_refrFailed)
         return;
@@ -5234,6 +5337,7 @@ void EngineGL33::CopyWaterRefraction()
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, s_refrFbo);
     glBlitFramebuffer(vp[0], vp[1], vp[0] + vp[2], vp[1] + vp[3], 0, 0, s_refrW, s_refrH, GL_COLOR_BUFFER_BIT,
                       GL_NEAREST);
+    const bool depthOk = CopyWaterRefractionDepth(vp, drawFbo);
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, static_cast<GLuint>(drawFbo));
     glBindFramebuffer(GL_READ_FRAMEBUFFER, static_cast<GLuint>(readFbo));
 
@@ -5242,8 +5346,18 @@ void EngineGL33::CopyWaterRefraction()
     glBindTexture(GL_TEXTURE_2D, s_refrTex);
     glActiveTexture(GL_TEXTURE0);
 
-    const float screen[8] = {1.0f / static_cast<float>(vp[2]), 1.0f / static_cast<float>(vp[3]),
-                             static_cast<float>(vp[0]), static_cast<float>(vp[1]), 1.0f, 0, 0, 0};
+    // skyRefr: 1, then the projection's A, B and W2 (depth back to view
+    // distance; W2 0 when there is no depth copy)
+    const float* P = reinterpret_cast<const float*>(&_frameState.projection);
+    const bool perspective = depthOk && P[11] != 0.0f && P[15] == 0.0f;
+    const float screen[8] = {1.0f / static_cast<float>(vp[2]),
+                             1.0f / static_cast<float>(vp[3]),
+                             static_cast<float>(vp[0]),
+                             static_cast<float>(vp[1]),
+                             1.0f,
+                             perspective ? P[10] : 0.0f,
+                             perspective ? P[14] : 0.0f,
+                             perspective ? P[11] : 0.0f};
     glBindBuffer(GL_UNIFORM_BUFFER, s_skyUBO);
     glBufferSubData(GL_UNIFORM_BUFFER, 16 * sizeof(float), sizeof(screen), screen);
 }
