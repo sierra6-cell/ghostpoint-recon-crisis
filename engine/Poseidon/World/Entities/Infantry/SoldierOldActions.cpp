@@ -324,6 +324,14 @@ void Soldier::KeyboardPilot(float deltaT, SimulationImportance prec)
     // (a self-loading rifle in his hands: tapped he reloads, held he clears a stoppage)
     const bool reloadPressed = input.GetActionToDo(UAReloadMagazine), clears = CanClearStoppage();
     const bool reloadTapped = _reloadKey.Update(input.GetAction(UAReloadMagazine) > 0, reloadPressed, clears, deltaT);
+    if (input.GetAction(UAReloadMagazine) > 0)
+    {
+        _clearKeyUntil = Glob.time.toFloat() + 0.2f;
+    }
+    else
+    {
+        _clearKeyUntil = -1;
+    }
     if (_reloadKey.Held())
     {
         _reloadKey.Spend();

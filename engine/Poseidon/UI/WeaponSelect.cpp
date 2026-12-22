@@ -27,6 +27,7 @@
 #include <filesystem>
 #include <map>
 #include <set>
+#include <sstream>
 
 #include <string>
 #include <vector>
@@ -385,7 +386,10 @@ std::vector<int> ChoicesOf(const AttachmentFamily& family, const std::string& we
 
 // Options that go only with another (the 9A-91's bipod on its suppressor):
 // the one just picked in slot `picked` brings what it needs along; any other
-// whose need is gone goes back to its slot's default.
+// whose need is gone goes back to its slot's default. A need of "!" and codes
+// (comma between: the SA80's rifle grenade, not on its compact or LSW barrel)
+// those it may not go with: picked, it puts them back to their slots' defaults;
+// one of them picked, it goes back to its own.
 void ApplyNeeds(const AttachmentFamily& family, std::vector<int>& choice, size_t picked)
 {
     auto has = [&](const std::string& code)
@@ -399,11 +403,53 @@ void ApplyNeeds(const AttachmentFamily& family, std::vector<int>& choice, size_t
         }
         return false;
     };
+    auto toDefault = [&](size_t t)
+    {
+        for (size_t o = 0; o < family.slots[t].codes.size(); o++)
+        {
+            if (family.slots[t].codes[o].empty())
+            {
+                choice[t] = static_cast<int>(o);
+                break;
+            }
+        }
+    };
+    // (the one picked first: what it rules out goes, before what others need is looked at)
+    for (int pass = 0; pass < 2; pass++)
+    {
+        for (size_t s = 0; s < family.slots.size(); s++)
+        {
+            const AttachmentSlot& slot = family.slots[s];
+            const std::string need = choice[s] < static_cast<int>(slot.needs.size()) ? slot.needs[choice[s]] : "";
+            if (need.size() < 2 || need[0] != '!' || (pass == 0) != (s == picked))
+            {
+                continue;
+            }
+            std::stringstream list(need.substr(1));
+            for (std::string code; std::getline(list, code, ',');)
+            {
+                for (size_t t = 0; t < family.slots.size(); t++)
+                {
+                    if (t != s && !code.empty() && family.slots[t].codes[choice[t]] == code)
+                    {
+                        if (s == picked)
+                        {
+                            toDefault(t);
+                        }
+                        else
+                        {
+                            toDefault(s);
+                        }
+                    }
+                }
+            }
+        }
+    }
     for (size_t s = 0; s < family.slots.size(); s++)
     {
         const AttachmentSlot& slot = family.slots[s];
         const std::string need = choice[s] < static_cast<int>(slot.needs.size()) ? slot.needs[choice[s]] : "";
-        if (need.empty() || has(need))
+        if (need.empty() || need[0] == '!' || has(need))
         {
             continue;
         }

@@ -1,7 +1,8 @@
 #pragma once
 
 // A self-loading rifle's stoppage cleared by hand: the weapon canted to the left, its
-// handle pulled and let go. (The action alone so far: there are no stoppages yet.)
+// handle pulled and held back as long as the key is, the round in the chamber thrown out
+// (one less in the magazine), then let go. (There are no stoppages yet.)
 
 #include <Poseidon/World/Entities/Weapons/MagazineGrip.hpp>
 
@@ -81,6 +82,20 @@ inline float ReleaseAt(Kind kind)
     return kind == Right       ? MagazineGripping::BoltHandle::Release
            : kind == OverOptic ? MagazineGripping::OverTop::Round::Release
                                : Release;
+}
+
+// Where the handle waits, fully back, while the reload key is still held ("since" the
+// hand set off): the round out of it then, and let go only once the key is.
+inline float HoldAt(Kind kind)
+{
+    return ReleaseAt(kind) - 0.02f;
+}
+
+// The hand's time `deltaT` on from `since`: kept at HoldAt while the key is `held`.
+inline float Advance(Kind kind, float since, float deltaT, bool held)
+{
+    const float now = since + deltaT;
+    return held && since <= HoldAt(kind) ? std::min(now, HoldAt(kind)) : now;
 }
 
 // How far from his eye and down (metres) the weapon goes with it: a handle at its rear

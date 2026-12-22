@@ -835,7 +835,7 @@ void WeaponType::InitShape() const
                     }
                 }
             }
-            _hasSlide = _hasHammer = _hasSelector = false;
+            _hasSlide = _hasHammer = _hasSelector = _hasRifleGrenade = false;
             _boltAlone = _hasDustCover = _hasChargingHandle = false;
             _magazineWay = -VUp;
             if (Shape* mem = _model->MemoryLevel(); mem && _boltHandleBack.SquareSize() > 0.5f)
@@ -1012,6 +1012,11 @@ void WeaponType::InitShape() const
                     else if (strstr(s, "m203_round"))
                     {
                         _partKind[i] = PartLaunchRound;
+                    }
+                    else if (strcmp(s, "riflegrenade") == 0)
+                    {
+                        _partKind[i] = PartRifleGrenade;
+                        _hasRifleGrenade = true;
                     }
                     else if (strcmp(s, "bolt") == 0)
                     {
@@ -1473,7 +1478,7 @@ void WeaponType::ShowParts(const PartState& state) const
                              (kind == PartChargingForward && (state.cockingBack >= 0 ? state.cockingBack > 0 : state.reloading)) ||
                              (kind == PartChargingRear && (state.cockingBack >= 0 ? state.cockingBack == 0 : !state.reloading)) ||
                              (kind == PartModeSwitch && state.mode.GetLength() > 0 && stricmp(state.mode, _partMode[i]) != 0) ||
-                             (kind == PartLaunchRound && !state.launchRound) ||
+                             ((kind == PartLaunchRound || kind == PartRifleGrenade) && !state.launchRound) ||
                              (kind == PartLaunchCase && !state.launchCase) ||
                              (kind == PartLinkPort && !state.portOpen) ||
                              (kind < 0 && (state.beltByHand ? !state.link[-kind].shown

@@ -45,7 +45,8 @@ inline Look LookOf(const char* name)
         const char* name;
         Look look;
     } Known[] = {{"pso", {6, 68}},         {"sight_pso", {6, 68}},       {"sight_1p78", {8.9f, 68}},
-                 {"sight_1pn58", {10, 68}}, {"att_optic_acog", {8, 38}}, {"att_optic_anpvs4", {10, 68}}};
+                 {"sight_1pn58", {10, 68}}, {"att_optic_acog", {8, 38}}, {"att_optic_anpvs4", {10, 68}},
+                 {"att_optic_susat", {5.5f, 30}}, {"att_optic_l5a1", {10, 68}}};
     for (const auto& known : Known)
     {
         if (strncmp(name, known.name, strlen(known.name)) == 0)
@@ -85,7 +86,8 @@ constexpr float LagMost = 0.045f;
 // Whether a weapon model's selection (in lower case) is a magnified scope.
 inline bool IsScope(const char* name)
 {
-    for (const char* prefix : {"pso", "sight_pso", "sight_1p78", "sight_1pn58", "att_optic_acog", "att_optic_anpvs4"})
+    for (const char* prefix : {"pso", "sight_pso", "sight_1p78", "sight_1pn58", "att_optic_acog", "att_optic_anpvs4",
+                               "att_optic_susat", "att_optic_l5a1"})
     {
         if (strncmp(name, prefix, strlen(prefix)) == 0)
         {
@@ -114,7 +116,7 @@ constexpr float CupShown = 0.08f;
 constexpr float ThickCupShown = 0.11f;
 inline float CupOf(const char* name)
 {
-    for (const char* prefix : {"pso", "sight_pso", "att_optic_anpvs4"})
+    for (const char* prefix : {"pso", "sight_pso", "att_optic_anpvs4", "att_optic_l5a1"})
     {
         if (strncmp(name, prefix, strlen(prefix)) == 0)
         {
