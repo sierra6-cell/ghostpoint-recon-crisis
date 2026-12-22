@@ -1938,7 +1938,8 @@ LODShapeWithShadow* Man::GetOpticsModel(Person* person)
     {
         return nullptr;
     }
-    if (!EnableOptics())
+    // (nor with a rifle grenade chosen: aimed by eye over it)
+    if (!EnableViewThroughOptics())
     {
         return nullptr;
     }

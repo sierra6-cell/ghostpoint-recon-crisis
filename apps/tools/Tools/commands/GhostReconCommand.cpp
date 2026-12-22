@@ -1018,7 +1018,8 @@ const SightSpec SightSpecs[] = {
     {"pgo", GR::SightKind::PGO, UnmagnifiedSightZoom / 2.7f},             // RPG-29's 1P38, 2.7x
     {"acog", GR::SightKind::ACOG, UnmagnifiedSightZoom / 4},              // ACOG TA01, 4x
     {"susat", GR::SightKind::SUSAT, UnmagnifiedSightZoom / 4},            // SUSAT L9A1, 4x
-    {"elcan", GR::SightKind::Elcan, UnmagnifiedSightZoom / 3.4f},         // ELCAN C79 / M145, 3.4x
+    {"elcan", GR::SightKind::Elcan, UnmagnifiedSightZoom / 3.4f},         // ELCAN M145, 3.4x
+    {"c79", GR::SightKind::C79, UnmagnifiedSightZoom / 3.4f},             // ELCAN C79, 3.4x
     {"aug", GR::SightKind::AUG, UnmagnifiedSightZoom / 1.5f},             // Steyr AUG, 1.5x
     {"g36", GR::SightKind::G36, UnmagnifiedSightZoom / 3},                // G36's HKV, 3x
     {"reflex", GR::SightKind::Reflex, 0},                                 // Trijicon reflex, 1x
@@ -1593,7 +1594,8 @@ std::string WriteSight(const fs::path& staging, GR::SightKind kind, float zoom, 
         case GR::SightKind::SUSAT:
         case GR::SightKind::Kashtan: WriteLitReticle(staging, file, img, false); break;
         // (the ELCAN's tip, green)
-        case GR::SightKind::Elcan: WriteLitReticle(staging, file, img, false, 1, true); break;
+        case GR::SightKind::Elcan:
+        case GR::SightKind::C79: WriteLitReticle(staging, file, img, false, 1, true); break;
         case GR::SightKind::Reflex:
         case GR::SightKind::Aimpoint:
         case GR::SightKind::OKP7: WriteLitReticle(staging, file, img, false, 0.06f); break;
@@ -6405,9 +6407,9 @@ const WeaponPlan WeaponPlans[] = {
     // M16 and M4): the C7 and C8 with their carry handles, the A1s flat-topped with the
     // ELCAN C79; on the M16's and the M4's data
     {"m16.GUN", "GR_C7", "M16", "C7", true, GR::SightKind::M16},
-    {"m16.GUN", "GR_C7A1", "M16", "C7A1", true, GR::SightKind::Elcan},
+    {"m16.GUN", "GR_C7A1", "M16", "C7A1", true, GR::SightKind::C79},
     {"m4.GUN", "GR_C8", "M4", "C8", true, GR::SightKind::M16},
-    {"m4.GUN", "GR_C8A1", "M4", "C8A1", true, GR::SightKind::Elcan},
+    {"m4.GUN", "GR_C8A1", "M4", "C8A1", true, GR::SightKind::C79},
     // the M4 with an Aimpoint red dot (M68 CCO): Island Thunder's SOPMOD model, its
     // suppressor off (the M4's data and sounds), for the XMS soldiers; the stock M4
     // magazines
@@ -6637,6 +6639,9 @@ const ExtraSoldier ExtraSoldiers[] = {
     // L85; the G36 soldier: Klaus Henkel, the German one
     {"Mods/Origmiss/Character/Specialists/nigel_tunney.chr", "uk_tunney", "sp_"},
     {"Mods/Origmiss/Character/Specialists/klaus_henkel.chr", "de_henkel", "sp_"},
+    // the British regular: Ghost Recon's UN peacekeeper (in DPM), his blue beret dyed
+    // tan (TanBeret)
+    {"Mods/Origmiss/Character/Allied/npc_un_peacekeeper.chr", "uk_un", ""}, // (no prefix: the names fit)
     // variants a class's soldiers are chosen from at random (SoldierModels):
     // Island Thunder's Ghosts, the plain US soldier, the woodland Russians'
     // other kits and the southern (summer) Russians; tank crews; the US
@@ -6723,6 +6728,11 @@ std::string USFacesLine(const std::string& model)
     {
         return GrFacesLine(USFaces);
     }
+    // (in a beret: the plain faces)
+    if (model == "uk_un")
+    {
+        return GrFacesLine(RussianFaces);
+    }
     if (unhelmeted.count(model))
     {
         return GrFacesLine(USSniperFaces);
@@ -6772,11 +6782,11 @@ const SoldierModels SoldierModelPools[] = {
     {"SoldierWPilot", {"us_pilot1", "us_pilot2", "us_pilot3"}},
     {"GR_SoldierWJetPilot", {"us_pilot1", "us_pilot2", "us_pilot3"}},
     {"SoldierWLAWSniper", {"us_sniper", "us_sniper_it"}},
-    // the British special forces: Nigel Tunney and Jack Stone
-    {"GR_SoldierUKSF", {"uk_tunney", "bo_stone"}},
-    {"GR_SoldierUKSFMG", {"uk_tunney", "bo_stone"}},
-    {"GR_SoldierUKSFGPMG", {"bo_stone", "uk_tunney"}},
-    {"GR_SoldierUKSFMarksman", {"uk_tunney", "bo_stone"}},
+    // the British special forces: Nigel Tunney, Jack Stone and the British regular
+    {"GR_SoldierUKSF", {"uk_tunney", "bo_stone", "uk_un"}},
+    {"GR_SoldierUKSFMG", {"uk_tunney", "bo_stone", "uk_un"}},
+    {"GR_SoldierUKSFGPMG", {"bo_stone", "uk_tunney", "uk_un"}},
+    {"GR_SoldierUKSFMarksman", {"uk_tunney", "bo_stone", "uk_un"}},
     // the Black Ops: Ghost Recon's US (male) specialists, Jack Stone kept out for now (Yev)
     {"SoldierWSaboteur", {"bo_ibrahim", "bo_ramirez", "bo_gordon", "bo_jacobs"}},
     {"SoldierWSaboteurPipe", {"bo_ibrahim", "bo_ramirez", "bo_gordon", "bo_jacobs"}},
@@ -7772,11 +7782,22 @@ void WriteBody(std::ostringstream& cfg, const std::vector<std::string>& body,
 }
 
 // A grenade launcher's sight, the user's picture for each range
-// (<mod>\sights\<prefix>_050.png, _100.png and on, every 50 m): the lines for its muzzle, none
-// without the pictures.
+// (<mod>\sights\<prefix>_050.png, _100.png and on, every 50 m, from the first he drew: the
+// C7s' from 100 m): the lines for its muzzle, none without the pictures.
 std::vector<std::pair<std::string, std::string>> GrenadeSightValues(const fs::path& staging, const std::string& prefix)
 {
-    if (GSightFolder.empty() || !fs::exists(GSightFolder / (prefix + "_050.png")))
+    auto drawn = [&](int range)
+    {
+        char file[32];
+        std::snprintf(file, sizeof(file), "%s_%03d.png", prefix.c_str(), range);
+        return !GSightFolder.empty() && fs::exists(GSightFolder / file);
+    };
+    int from = 50;
+    while (from <= 400 && !drawn(from))
+    {
+        from += 50;
+    }
+    if (from > 400)
     {
         return {};
     }
@@ -7789,7 +7810,7 @@ std::vector<std::pair<std::string, std::string>> GrenadeSightValues(const fs::pa
         return sight;
     }
     std::string ranges, models, first;
-    for (int range = 50; range <= 400; range += 50)
+    for (int range = from; range <= 400; range += 50)
     {
         char file[32];
         std::snprintf(file, sizeof(file), "%s_%03d", prefix.c_str(), range);
@@ -21094,7 +21115,7 @@ const AttachmentSlot ScopeOptics = {"Optic",
 const AttachmentSlot Covers = {"Covers", {{"", "None", {}}, {"v", "Covers", {"riflecover", "scopecover"}}}};
 // The C7s and C8s (the user's C7, C7A1, C8 and C8A1 .blends): the C7's and C8's optics on
 // their carry handles, the A1s' on their flat tops (the ELCAN C79 first, theirs as issued,
-// code t); a suppressor; a foregrip or the M203 (the C8's lower handguard under neither);
+// code t, its elevation drum set 100 to 800 m); a suppressor; a foregrip or the M203 (the C8's lower handguard under neither);
 // the PEQ-2 or a flashlight; one or two magazines
 std::vector<AttachmentSlot> C7Slots(bool flatTop, bool lowerGuard)
 {
@@ -21103,7 +21124,8 @@ std::vector<AttachmentSlot> C7Slots(bool flatTop, bool lowerGuard)
     std::vector<const char*> grip = {"att_ub_foregrip"};
     grip.insert(grip.end(), guard.begin(), guard.end());
     AttachmentSlot optic = flatTop ? AttachmentSlot{"Optic",
-                                                    {{"t", "ELCAN C79", {"att_optic_elcan"}, NoSightRange},
+                                                    {{"t", "ELCAN C79", {"att_optic_elcan"},
+                                                      "\t\tsightRangeMax=800;\n\t\tsightRanges[]={100,200,300,400,500,600,700,800};\n"},
                                                      {"i", "Iron sights", {"att_carryhandle"}, SightRange800},
                                                      {"r", "Reflex", {"att_optic_reflex"}, NoSightRange},
                                                      {"c", "CCO", {"att_optic_cco"}, NoSightRange},
@@ -23908,7 +23930,13 @@ std::string BuildAttachmentFamilies(const fs::path& staging, const std::vector<s
                         << family.launcherMuzzle << ": GrenadeLauncher\n\t\t{\n";
                     std::vector<std::pair<std::string, std::string>> launcherValues = {
                         {"muzzlePos", "\"usti granatometu\""}, {"muzzleEnd", "\"konec granatometu\""}};
-                    const auto sight = GrenadeSightValues(staging, std::string(family.launcherWeapon) == "AK74GrenadeLauncher" ? "GP25" : "M203");
+                    // (the C7s' and C8s' M203: its own pictures, the user's C7M203_*)
+                    const std::string fam = family.weapon;
+                    const bool canadian = fam.rfind("GR_C7", 0) == 0 || fam.rfind("GR_C8", 0) == 0;
+                    const auto sight = GrenadeSightValues(
+                        staging, std::string(family.launcherWeapon) == "AK74GrenadeLauncher" ? "GP25"
+                                 : canadian && fs::exists(GSightFolder / "C7M203_100.png") ? "C7M203"
+                                                                                          : "M203");
                     launcherValues.insert(launcherValues.end(), sight.begin(), sight.end());
                     if (std::string(family.launcherWeapon) == "M16GrenadeLauncher")
                     {
@@ -28754,6 +28782,27 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
                                       [](const FireOption& f) { return f.rounds > 1 && !f.fullAuto; }),
                        fire.end());
         }
+        // the C7s and the AUG, made on the M16A2's file (single shots and bursts): single
+        // shots and full auto, as theirs are, the burst made full auto with the M4's report
+        if (firing.rfind("GR_C7", 0) == 0 || firing == "GR_AUG")
+        {
+            for (FireOption& f : fire)
+            {
+                if (f.rounds > 1 && !f.fullAuto)
+                {
+                    f.rounds = 1;
+                    f.fullAuto = true;
+                    if (const fs::path src = FindInInstall(grDir, "Sound", "w_m4_sf.wav"); !src.empty())
+                    {
+                        auto sound = ReadFile(src);
+                        std::ofstream(staging / "s" / "w_m4_sf.wav", std::ios::binary)
+                            .write(reinterpret_cast<const char*>(sound.data()),
+                                   static_cast<std::streamsize>(sound.size()));
+                        f.sound = "{\"\\gr\\s\\w_m4_sf.wav\",1,1}";
+                    }
+                }
+            }
+        }
 
         // Accuracy: a fixed cone, whatever the stance, from the real weapon's
         // group size (WeaponGroupMoa); stance and movement show in sway and
@@ -29547,6 +29596,7 @@ void WriteTestMission(const fs::path& folder)
 bool RecamouflagedBody(const GR::Model& character, const fs::path& chr, GR::CamoPattern jacket,
                        GR::CamoPattern trousers, uint32_t seed, std::string& bodyName, GR::RsbImage& body,
                        std::vector<GR::UniformPart>* maskOut);
+bool TanBeret(const GR::Model& character, const fs::path& chr, const fs::path& staging, const std::string& prefix);
 
 // A Ghost Recon face's blinking picture (<face>_blink.rsb; Island Thunder's
 // <face>_blink_cuba.rsb), looked for as the model's textures are; empty if none.
@@ -32221,6 +32271,10 @@ GR::Model BuildSoldier(const fs::path& chr, const std::string& name, const std::
             }
         }
     }
+    if (name == "uk_un" && !TanBeret(models.front(), chr, staging, prefix))
+    {
+        std::cout << "  uk_un: beret not found, left blue" << std::endl;
+    }
     for (size_t i = 0; i < models.size(); i++)
     {
         ConvertTextures(models[i], sources[i], staging.string(), prefix, true, "soldiers");
@@ -32360,6 +32414,110 @@ GR::CamoPattern ParseCamo(const std::string& name)
 
 // A character's body texture (the one its torso uses) re-camouflaged; empty
 // when it has none or it cannot be read.
+// The British regular (Ghost Recon's UN peacekeeper): his blue beret dyed tan, the
+// beret's part of his body picture (his HEAD GEAR's UVs), its bluish pixels given a
+// sand colour of their own brightness; the badge (bright) and the straps (not blue)
+// kept. Written first, as a re-camouflaged body is: ConvertTextures keeps it.
+bool TanBeret(const GR::Model& character, const fs::path& chr, const fs::path& staging, const std::string& prefix)
+{
+    int index = -1;
+    float u0 = 1e9f, v0 = 1e9f, u1 = -1e9f, v1 = -1e9f;
+    for (const auto& obj : character.objects)
+    {
+        for (const auto& mesh : obj.meshes)
+        {
+            if (mesh.materialIndex < character.materials.size() &&
+                Lower(character.materials[mesh.materialIndex].name).find("head gear") != std::string::npos)
+            {
+                index = mesh.textureIndex;
+                for (const auto& uv : mesh.uvs)
+                {
+                    u0 = std::min(u0, uv.x), u1 = std::max(u1, uv.x);
+                    v0 = std::min(v0, uv.y), v1 = std::max(v1, uv.y);
+                }
+            }
+        }
+    }
+    if (index < 0 || index >= static_cast<int>(character.textures.size()) || u1 < u0)
+    {
+        return false;
+    }
+    const std::string bodyName = character.textures[index].name;
+    const fs::path src = FindTexture(chr, FindInstallRoot(chr), bodyName);
+    if (src.empty())
+    {
+        return false;
+    }
+    GR::RsbImage body = GR::ReadRsb(ReadFile(src));
+    if (body.rgba.empty())
+    {
+        return false;
+    }
+    const int x0 = std::clamp(static_cast<int>(std::floor(u0 * body.width)), 0, body.width);
+    const int x1 = std::clamp(static_cast<int>(std::ceil(u1 * body.width)), 0, body.width);
+    const int y0 = std::clamp(static_cast<int>(std::floor(v0 * body.height)), 0, body.height);
+    const int y1 = std::clamp(static_cast<int>(std::ceil(v1 * body.height)), 0, body.height);
+    auto weight = [](float r, float g, float b)
+    {
+        const float hi = std::max({r, g, b}), lo = std::min({r, g, b});
+        const float sat = (hi - lo) / std::max(hi, 1e-4f), light = 0.3f * r + 0.59f * g + 0.11f * b;
+        return b < g - 0.02f ? 0.0f
+                             : std::clamp((b - r + 0.01f) / 0.06f, 0.0f, 1.0f) * std::clamp((sat - 0.02f) / 0.05f, 0.0f, 1.0f) *
+                                   std::clamp((0.85f - light) / 0.1f, 0.0f, 1.0f);
+    };
+    // (the beret's mean brightness: the sand colour at it)
+    double sum = 0;
+    int count = 0;
+    for (int y = y0; y < y1; y++)
+    {
+        for (int x = x0; x < x1; x++)
+        {
+            const uint8_t* px = &body.rgba[(static_cast<size_t>(y) * body.width + x) * 4];
+            const float r = px[0] / 255.0f, g = px[1] / 255.0f, b = px[2] / 255.0f;
+            if (weight(r, g, b) > 0.5f)
+            {
+                sum += 0.3f * r + 0.59f * g + 0.11f * b;
+                count++;
+            }
+        }
+    }
+    if (count < 100)
+    {
+        return false;
+    }
+    const float mean = static_cast<float>(sum / count);
+    constexpr float Sand[3] = {0.60f, 0.53f, 0.41f};
+    for (int y = y0; y < y1; y++)
+    {
+        for (int x = x0; x < x1; x++)
+        {
+            uint8_t* px = &body.rgba[(static_cast<size_t>(y) * body.width + x) * 4];
+            const float c[3] = {px[0] / 255.0f, px[1] / 255.0f, px[2] / 255.0f};
+            const float w = weight(c[0], c[1], c[2]);
+            const float light = (0.3f * c[0] + 0.59f * c[1] + 0.11f * c[2]) / mean;
+            for (int k = 0; k < 3; k++)
+            {
+                const float dyed = std::clamp(Sand[k] * light, 0.0f, 1.0f);
+                px[k] = static_cast<uint8_t>(std::lround(255 * (c[k] * (1 - w) + dyed * w)));
+            }
+        }
+    }
+    const fs::path dst = staging / (prefix + ShortStem(bodyName) + ".paa");
+    if (body.bitsAlpha)
+    {
+        MakeCutout(body.rgba, body.width, body.height);
+    }
+    auto img = Poseidon::Image::FromRGBA(body.width, body.height, body.rgba);
+    if (!Poseidon::PAAEncoder::WritePAA(dst.string(), img,
+                                        body.bitsAlpha ? Poseidon::PixelFormat::ARGB4444 : Poseidon::PixelFormat::DXT1))
+    {
+        throw std::runtime_error("cannot write " + dst.string());
+    }
+    std::cout << "  uk_un: beret dyed tan (" << count << " pixels, " << x0 << "-" << x1 << " x " << y0 << "-" << y1
+              << " of " << body.width << "x" << body.height << ")" << std::endl;
+    return true;
+}
+
 bool RecamouflagedBody(const GR::Model& character, const fs::path& chr, GR::CamoPattern jacket,
                        GR::CamoPattern trousers, uint32_t seed, std::string& bodyName, GR::RsbImage& body,
                        std::vector<GR::UniformPart>* maskOut = nullptr)
