@@ -46,7 +46,8 @@ inline Look LookOf(const char* name)
         Look look;
     } Known[] = {{"pso", {6, 68}},         {"sight_pso", {6, 68}},       {"sight_1p78", {8.9f, 68}},
                  {"sight_1pn58", {10, 68}}, {"att_optic_acog", {8, 38}}, {"att_optic_anpvs4", {10, 68}},
-                 {"att_optic_susat", {5.5f, 30}}, {"att_optic_l5a1", {10, 68}}, {"att_optic_elcan", {8.2f, 60}}};
+                 {"att_optic_susat", {5.5f, 30}}, {"att_optic_l5a1", {10, 68}}, {"att_optic_elcan", {8.2f, 60}},
+                 {"att_optic_aug", {16, 70}}};
     for (const auto& known : Known)
     {
         if (strncmp(name, known.name, strlen(known.name)) == 0)
@@ -87,7 +88,7 @@ constexpr float LagMost = 0.045f;
 inline bool IsScope(const char* name)
 {
     for (const char* prefix : {"pso", "sight_pso", "sight_1p78", "sight_1pn58", "att_optic_acog", "att_optic_anpvs4",
-                               "att_optic_susat", "att_optic_l5a1", "att_optic_elcan"})
+                               "att_optic_susat", "att_optic_l5a1", "att_optic_elcan", "att_optic_aug"})
     {
         if (strncmp(name, prefix, strlen(prefix)) == 0)
         {

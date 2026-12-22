@@ -860,6 +860,22 @@ void Elcan(Picture& p, const IronSightOptions& o)
     ScopeField(p, o);
 }
 
+void C79(Picture& p, const IronSightOptions& o)
+{
+    // ELCAN C79 3.4x, as the Canadian Forces' (the user's picture): a thick post rising
+    // from below the middle to a pointed tip, lit, the aim; a fine horizontal line
+    // through the tip, broken either side (8.5 mrad each way of the tip, then gaps
+    // to 18-27.5 mrad); a short step 2.3 mrad below it, right of the post (2.3 to
+    // 8.5 mrad), for ranging. No drop marks: the drum sets the range.
+    const float t = 0.35f, post = 0.8f, point = 2.2f;
+    p.Add(Polygon({{-post, -point}, {post, -point}, {post, -30.5f}, {-post, -30.5f}}), Ink);
+    p.Add(Polygon({{0, 0}, {post, -point}, {-post, -point}}), ElcanGreen);
+    p.Add(Union({Line(-8.5f, 0, -1.2f, 0, t), Line(1.2f, 0, 8.5f, 0, t), Line(-27.5f, 0, -18, 0, t),
+                 Line(18, 0, 27.5f, 0, t), Line(2.3f, -2.3f, 8.5f, -2.3f, t)}),
+          Ink);
+    ScopeField(p, o);
+}
+
 void Aug(Picture& p, const IronSightOptions& o)
 {
     // Steyr AUG 1.5x: a black ring; a man (1.8 m) at 300 m fills it, from its
@@ -1206,6 +1222,7 @@ std::vector<uint8_t> DrawSightPicture(SightKind kind, const IronSightOptions& op
         case SightKind::ACOG: Acog(p, options); break;
         case SightKind::SUSAT: Susat(p, options); break;
         case SightKind::Elcan: Elcan(p, options); break;
+        case SightKind::C79: C79(p, options); break;
         case SightKind::AUG: Aug(p, options); break;
         case SightKind::G36: G36(p, options); break;
         case SightKind::PVS4: Pvs4(p, options); break;
