@@ -59,6 +59,37 @@ TEST_CASE("Stoppage cleared: the handle goes all the way back and home, the weap
     }
 }
 
+TEST_CASE("Stoppage cleared: the handle stays back while the key is held, then goes home", "[rifle-action]")
+{
+    using namespace StoppageClear;
+    for (const Kind kind : {Right, Over, OverOptic, Rear})
+    {
+        const float travel = 0.07f;
+        CHECK(Pulled(kind, HoldAt(kind), travel) == Approx(travel).margin(1e-4f));
+        // held for two seconds: there all the while, the gesture not over
+        float since = -Lead;
+        int reached = 0;
+        for (int i = 0; i < 600; i++)
+        {
+            const float was = since;
+            since = Advance(kind, since, 1.0f / 60, true);
+            reached += was < HoldAt(kind) && since >= HoldAt(kind);
+            CHECK(since <= HoldAt(kind) + 1e-6f);
+        }
+        CHECK(reached == 1);
+        CHECK(Pulled(kind, since, travel) == Approx(travel).margin(1e-4f));
+        // let go: on through the release and home, never caught again
+        for (int i = 0; i < 120; i++)
+        {
+            since = Advance(kind, since, 1.0f / 60, i < 1);
+        }
+        CHECK(since > Time(kind) - Lead);
+        CHECK(Pulled(kind, since, travel) == 0.0f);
+        // a tap's worth (let go before the hand got there): no wait
+        CHECK(Advance(kind, 0.1f, 0.05f, false) == Approx(0.15f));
+    }
+}
+
 TEST_CASE("Stoppage cleared: the left hand goes to the handle and back without a jump", "[rifle-action]")
 {
     for (const float way : {-1.0f, 1.0f}) // (the weapon's model either way round)

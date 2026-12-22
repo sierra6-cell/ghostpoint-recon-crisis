@@ -840,6 +840,7 @@ class Man : public Person
     // the reload key: tapped he reloads, held he clears a stoppage; the weapon he clears
     TapHold _reloadKey{StoppageClear::Press};
     const WeaponType* _clearedWeapon = nullptr;
+    float _clearKeyUntil = -1; // (the key still down, as last seen: Glob.time it counts till)
     // a bolt action worked after a shot: seconds of it (BoltAction::AfterShot; below
     // 0: not), with which weapon, and whether the spent case is still in it
     float _boltTime = -1;

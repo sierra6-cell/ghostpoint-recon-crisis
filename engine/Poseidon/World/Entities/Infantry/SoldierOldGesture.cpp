@@ -2385,9 +2385,11 @@ void Man::SimulateClearing(float deltaT)
         _gestureAction = -1;
         return;
     }
-    const float was = _gestureElapsed - StoppageClear::Lead, now = was + deltaT;
+    // (the handle kept back while he holds the key)
+    const bool held = Glob.time.toFloat() < _clearKeyUntil;
+    const float was = _gestureElapsed - StoppageClear::Lead, now = StoppageClear::Advance(kind, was, deltaT, held);
     const auto passed = [&](float at) { return was < at && now >= at; };
-    _gestureElapsed += deltaT;
+    _gestureElapsed = now + StoppageClear::Lead;
     _gestureTime = std::min(_gestureElapsed / StoppageClear::Time(kind), 0.999f);
     if (passed(StoppageClear::SoundAt(kind)))
     {
@@ -2398,6 +2400,17 @@ void Man::SimulateClearing(float deltaT)
     {
         _dustCoverWeapon = weapon;
         _dustCover = 0;
+    }
+    // fully back: the round in the chamber out, one less left
+    if (passed(StoppageClear::HoldAt(kind)))
+    {
+        Magazine* magazine = GetMagazineSlot(_currentWeapon)._magazine;
+        const WeaponModeType* mode = GetWeaponMode(_currentWeapon);
+        if (magazine && magazine->_ammo > 0 && mode && mode->_ammo)
+        {
+            magazine->_ammo = magazine->_ammo - 1;
+            ThrowCartridge(_currentWeapon, mode->_ammo);
+        }
     }
     if (passed(StoppageClear::ReleaseAt(kind)))
     {

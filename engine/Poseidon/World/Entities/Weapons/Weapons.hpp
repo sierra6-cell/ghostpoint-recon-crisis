@@ -423,6 +423,8 @@ public:
 	// "bolt_front" to "bolt_rear"; held back by an empty magazine), and the cover over its
 	// port (the part "dustcover", about "dustcover_axis"): RifleAction
 	mutable bool _boltAlone = false, _hasDustCover = false;
+	// a rifle grenade on its muzzle (the SA80's "riflegrenade"): shown while its launcher is loaded
+	mutable bool _hasRifleGrenade = false;
 	mutable float _boltAloneTravel = 0;
 	mutable Vector3 _dustCoverAxis = VZero;
 	// (`back` metres; `open` 0 to 1)
@@ -511,7 +513,7 @@ public:
 	// are fired; PartLinkPort the cover over their way out, "linkportcover", open)
 	// (PartFeedCover a belt gun's feed cover, "feedcover", and PartCoverSight the
 	// sights on it, "att_optic...": MoveBelt)
-	enum {PartPlain, PartFeedCover, PartCoverSight, PartBipodFolded, PartBipodOpen, PartPouch, PartAmmoBox, PartSpareMagazine, PartModeSwitch, PartMagazine, PartVenturiClosed, PartVenturiOpen, PartCasing, PartChargingForward, PartChargingRear, PartMagazineFirst, PartMagazineSecond, PartBoltHandle, PartBolt, PartLaunchBarrel, PartLaunchSight, PartLaunchRound, PartLaunchCase, PartPump, PartSlide, PartHammer, PartSelector, PartDustCover, PartChargingHandle, PartLinkPort, PartRound};
+	enum {PartPlain, PartFeedCover, PartCoverSight, PartBipodFolded, PartBipodOpen, PartPouch, PartAmmoBox, PartSpareMagazine, PartModeSwitch, PartMagazine, PartVenturiClosed, PartVenturiOpen, PartCasing, PartChargingForward, PartChargingRear, PartMagazineFirst, PartMagazineSecond, PartBoltHandle, PartBolt, PartLaunchBarrel, PartLaunchSight, PartLaunchRound, PartLaunchCase, PartRifleGrenade, PartPump, PartSlide, PartHammer, PartSelector, PartDustCover, PartChargingHandle, PartLinkPort, PartRound};
 	mutable AutoArray<int> _partKind;
 	// where a magazine is held (model space) and half its thickness there
 	struct MagazineHold {Vector3 spot = VZero; float half = 0.01f;};

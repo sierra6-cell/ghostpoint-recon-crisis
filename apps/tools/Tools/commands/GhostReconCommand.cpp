@@ -5828,8 +5828,10 @@ struct BoltStroke
 };
 const BoltStroke BoltStrokes[] = {{"m14", 0.041f}};
 // held back by the empty magazine, until let go (the engine: WeaponType::_boltStaysBack)
-const std::set<std::string> BoltsStayBack = {"m14", "svd"};
+const std::set<std::string> BoltsStayBack = {"m14", "svd", "sa80"};
 const BoltHandlePlace BoltHandles[] = {{"ak47", {-0.004f, 0.308f, 0.086f}, {0.020f, 0.318f, 0.098f}},
+                                       // (the SA80's carrier and handle one part of its own, "Bolt_Handle")
+                                       {"sa80", {0, 0, 0}, {0, 0, 0}},
                                        {"ak74", {-0.004f, 0.308f, 0.086f}, {0.020f, 0.318f, 0.098f}},
                                        {"aks74u", {-0.004f, 0.308f, 0.086f}, {0.020f, 0.318f, 0.098f}},
                                        {"rpk74", {-0.004f, 0.308f, 0.086f}, {0.020f, 0.318f, 0.098f}},
@@ -5851,7 +5853,7 @@ const BoltHandlePlace BoltHandles[] = {{"ak47", {-0.004f, 0.308f, 0.086f}, {0.02
 // The self-loading rifles, whose stoppages are cleared by holding the reload key (the
 // engine's StoppageClear); not the machine guns, the RPK, or the submachine guns.
 const std::set<std::string> ClearedByHand = {"m4",   "m16", "sr25", "ak47", "ak74", "aks74u",
-                                             "9a91", "vss", "svd",  "m14",  "m82"};
+                                             "9a91", "vss", "svd",  "m14",  "m82", "sa80"};
 // those of them pulled by the left hand over the top of the weapon (Yev 12-13)
 const std::set<std::string> OverTopHandles = {"9a91", "uzi", "uzisd"};
 // how far back the left hand holds a weapon short in front, from where the
@@ -6232,7 +6234,7 @@ void AddBoltPoints(GR::Model& model, const std::string& source)
                   << ", " << front.z << "), in its notch at (" << rear.x << ", " << rear.y << ", " << rear.z << ")"
                   << std::endl;
     }
-    if (source == "m4" || source == "m16")
+    if (source == "m4" || source == "m16" || source == "sa80") // (the SA80's dust cover alone)
     {
         AddRifleActionPoints(model, source);
     }
@@ -20815,7 +20817,35 @@ struct AttachmentOption
     const char* needs = nullptr;
     // its shots spread this many times as wide (a shorter barrel)
     float spread = 1;
+    // a barrel of its own: its muzzle's point ("hlavne compact": "usti hlavne compact"
+    // and "konec ..."), and that of the suppressor made for it (null: the weapon's own)
+    const char* muzzle = nullptr;
+    const char* sdMuzzle = nullptr;
 };
+
+// Whether an option's `needs` are met by the options picked: another's code, or after
+// "!" codes (comma between) none of which may be picked with it.
+bool OptionNeedsMet(const char* needs, const std::vector<std::string>& picked)
+{
+    if (!needs || !*needs)
+    {
+        return true;
+    }
+    const auto has = [&](const std::string& code) { return std::find(picked.begin(), picked.end(), code) != picked.end(); };
+    if (*needs != '!')
+    {
+        return has(needs);
+    }
+    std::stringstream list(needs + 1);
+    for (std::string code; std::getline(list, code, ',');)
+    {
+        if (!code.empty() && has(code))
+        {
+            return false;
+        }
+    }
+    return true;
+}
 struct AttachmentSlot
 {
     const char* name; // the attachment menu's row
@@ -21278,6 +21308,30 @@ AttachmentFamily AttachmentFamilies[] = { // (OfferDoubleMagazine adds to them)
       {"e3_bipod_left_extended", "m60_barrel_e3"},
       {"e3_bipod_right_extended", "m60_barrel_e3"}},
      false},
+    // The SA80 (the user's SA80.blend of 12-21, the project's copy made from it with its parts
+    // renamed and its muzzles marked): the L85's standard barrel, the L22's compact one or
+    // the L86 LSW's long one with its bipod and rear grip; a suppressor of each short
+    // barrel's own, or a rifle grenade on the standard one's muzzle (aimed by eye, as the
+    // underbarrel launchers are); the SUSAT or the L5A1 night sight; one or two magazines.
+    {"GR_SA80",
+     "u",
+     "receiver",
+     {{"Optic", {{"u", "SUSAT", {"att_optic_susat"}, NoSightRange}, {"n", "L5A1", {"att_optic_l5a1"}, NoSightRange}}},
+      {"Barrel",
+       {{"", "Standard", {"barrel_standard"}},
+        {"c", "Compact", {"barrel_compact"}, "\t\tforegripPoint=\"compact_foregrip\";\n\t\tforegrip=1;\n", nullptr,
+         nullptr, 1.15f, "hlavne compact", "hlavne sd compact"},
+        {"h", "LSW", {"barrel_lsw", "lsw_bipod_collapsed", "lsw_bipod_extended"},
+         "\t\tbipod=1;\n\t\trecoilAutoCoef=0.85;\n", nullptr, nullptr, 0.85f, "hlavne lsw"}}},
+      {"Muzzle",
+       {{"", "None", {}},
+        {"s", "Suppressor", {"att_muzzle_sd", "att_muzzle_sd_compact"}, nullptr, nullptr, "!h"},
+        {"g", "Rifle grenade", {"riflegrenade"}, nullptr, nullptr, "!c,h"}}},
+      {"Magazine",
+       {{"", "Single", {"magazine_stanag"}},
+        {"d", "Double", {"magazine_doublemag", "magazine_doublemag_position1", "magazine_doublemag_position2"}}}}},
+     {},
+     {{"att_muzzle_sd", "barrel_standard"}, {"att_muzzle_sd_compact", "barrel_compact"}}},
 };
 
 // Weapons Ghost Recon made in versions with and without an attachment, each its
@@ -21434,7 +21488,7 @@ std::string StockNotIts(const std::string& weapon)
 float BareWeight(const std::string& weapon)
 {
     static const std::map<std::string, float> kg = {
-        {"GR_M16", 3.8f},       {"GR_M4", 3.2f},      {"GR_M4CCO", 3.6f},   {"GR_M16GL", 5.6f},   {"GR_SA80", 5.0f},
+        {"GR_M16", 3.8f},       {"GR_M4", 3.2f},      {"GR_M4CCO", 3.6f},   {"GR_M16GL", 5.6f},   {"GR_SA80", 4.6f},
         {"GR_AK47", 3.9f},      {"GR_AK74", 3.6f},    {"GR_AK74GL", 5.3f},  {"GR_AKS74U", 3.0f},  {"GR_RPK74", 5.5f},
         {"GR_MP5", 3.3f},       {"GR_MP5SD", 3.7f},   {"GR_Uzi", 4.1f},     {"GR_UziSD", 4.7f},   {"GR_9A91", 2.6f},   {"GR_Bizon", 3.3f},
         {"GR_ASVal", 3.0f},     {"GR_VSS", 2.9f},     {"GR_M14", 5.0f},     {"GR_M24", 5.1f},     {"GR_SR25", 5.6f},
@@ -21458,7 +21512,10 @@ float OptionWeight(const std::string& weapon, const AttachmentOption& option)
         {"LTSU (IR laser)", 0.25f}, {"Flashlight", 0.25f}, {"Flashlight (red)", 0.25f}, {"Flashlight (IR)", 0.25f},
         {"Double", 0.5f},       {"Drum", 1.2f},          {"Bipod", 0.4f},          {"Covers", 0.2f},
         // (the M249's: what it saves)
-        {"Light stock", -0.5f}, {"No heat shield", -0.2f}};
+        {"Light stock", -0.5f}, {"No heat shield", -0.2f},
+        // (the SA80's: its sights; the L22's shorter barrel, the L86's longer, heavier one
+        // with its bipod; a rifle grenade)
+        {"SUSAT", 0.4f}, {"L5A1", 1.0f}, {"Compact", -0.5f}, {"LSW", 1.6f}, {"Rifle grenade", 0.5f}};
     if (std::find_if(option.parts.begin(), option.parts.end(),
                      [](const char* p) { return std::string(p) == "att_carryhandle"; }) != option.parts.end())
     {
@@ -21503,7 +21560,8 @@ float OptionBalance(const AttachmentOption& option)
         // (the M60's: what it loses, its barrel and bipod)
         {"Commando", 0.55f}, {"No bipod", 0.50f},
         // (and the M249's, its stock and its barrel's heat shield)
-        {"Light stock", -0.22f}, {"No heat shield", 0.35f}};
+        {"Light stock", -0.22f}, {"No heat shield", 0.35f},
+        {"Compact", 0.35f}, {"LSW", 0.40f}, {"Rifle grenade", 0.60f}};
     const auto found = ahead.find(option.label);
     return found != ahead.end() ? found->second : 0.07f; // (an optic)
 }
@@ -23453,11 +23511,13 @@ std::string BuildAttachmentFamilies(const fs::path& staging, const std::vector<s
                     label += std::string(" / ") + o.label;
                 }
             }
-            const bool needsMet = std::all_of(pick.begin(), pick.end(), [&](const AttachmentOption* o)
+            std::vector<std::string> pickedCodes;
+            for (const AttachmentOption* o : pick)
             {
-                return !o->needs || std::any_of(pick.begin(), pick.end(), [&](const AttachmentOption* other)
-                                                 { return std::string(other->code) == o->needs; });
-            });
+                pickedCodes.push_back(o->code);
+            }
+            const bool needsMet = std::all_of(pick.begin(), pick.end(), [&](const AttachmentOption* o)
+                                              { return OptionNeedsMet(o->needs, pickedCodes); });
             if (pick != base && needsMet)
             {
                 std::ostringstream& familyCfg = cfg;
@@ -23490,7 +23550,14 @@ std::string BuildAttachmentFamilies(const fs::path& staging, const std::vector<s
                 if (chose("s"))
                 {
                     // fired from the suppressor's end, quietly (the MP5SD's report)
-                    cfg << "\t\tmuzzlePos=\"usti hlavne sd\";\n\t\tmuzzleEnd=\"konec hlavne sd\";\n\t\tsuppressed=1;\n";
+                    // (on a barrel of its own, its suppressor's: the SA80's compact one)
+                    std::string sdPoint = "hlavne sd";
+                    for (const AttachmentOption* o : pick)
+                    {
+                        sdPoint = o->sdMuzzle ? o->sdMuzzle : sdPoint;
+                    }
+                    cfg << "\t\tmuzzlePos=\"usti " << sdPoint << "\";\n\t\tmuzzleEnd=\"konec " << sdPoint
+                        << "\";\n\t\tsuppressed=1;\n";
                     // each mode's report: the MP5SD's single shot or burst, quieter
                     std::string modes = GModeText[weapon];
                     // a weapon with a choice of rounds (the AKM): on its regular,
@@ -23544,6 +23611,12 @@ std::string BuildAttachmentFamilies(const fs::path& staging, const std::vector<s
                 }
                 for (const AttachmentOption* o : pick)
                 {
+                    // (a barrel of its own, nothing on it: fired from its muzzle)
+                    if (o->muzzle && !chose("s"))
+                    {
+                        cfg << "\t\tmuzzlePos=\"usti " << o->muzzle << "\";\n\t\tmuzzleEnd=\"konec " << o->muzzle
+                            << "\";\n";
+                    }
                     if (o->spread != 1)
                     {
                         cfg << WiderSpread(GModeText[weapon], o->spread);
@@ -27791,7 +27864,8 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
                 // left where the stock models had them, half a metre back): set
                 // in the hand by it
                 // (only these: the PKM's Grip marks its own frame's origin)
-                static const std::set<std::string> gripAligned = {"GR_9A91", "GR_VSS", "GR_ASVal", "GR_SVD", "GR_Bizon"};
+                static const std::set<std::string> gripAligned = {"GR_9A91", "GR_VSS", "GR_ASVal", "GR_SVD", "GR_Bizon",
+                                                                  "GR_SA80"};
                 GR::Vec3 toHand{0, 0, 0};
                 // (the SR-25's pistol grip and trigger stand that much further
                 // back in its model than the M4's and M16's: both his hands
@@ -28104,11 +28178,18 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
                 {
                     addMuzzle("granatometu", *gl);
                 }
+                // (a barrel of its own's, "Muzzle_<name>": the M60's short one's, the SA80's;
+                // and its suppressor's, "SuppressorMuzzle_<name>")
                 for (const auto& e : empties)
                 {
-                    if (Lower(e.name) == "muzzle_e3") // (the M60's short barrel's)
+                    const std::string name = Lower(e.name);
+                    if (name.rfind("muzzle_", 0) == 0 && name.size() > 7)
                     {
-                        addMuzzle("hlavne e3", e.position);
+                        addMuzzle("hlavne " + name.substr(7), e.position);
+                    }
+                    else if (name.rfind("suppressormuzzle_", 0) == 0 && name.size() > 17)
+                    {
+                        addMuzzle("hlavne sd " + name.substr(17), e.position);
                     }
                 }
                 if (auto mk = front("att_ub_masterkey"))

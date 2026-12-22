@@ -49,7 +49,8 @@ WeaponType::PartState Man::PartStateOf(const WeaponType* weapon) const
 {
     WeaponType::PartState state;
     state.bipodOpen = BipodOpen(weapon);
-    if (weapon && weapon->_model && weapon->HasLauncher())
+    // (a rifle grenade on the muzzle: there while its launcher is loaded)
+    if (weapon && weapon->_model && (weapon->HasLauncher() || weapon->_hasRifleGrenade))
     {
         state.launchSight = _launchSight * _launchSight * (3 - 2 * _launchSight);
         for (int i = 0; i < NMagazineSlots(); i++)
