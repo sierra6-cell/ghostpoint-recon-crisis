@@ -1533,6 +1533,8 @@ namespace Poseidon
 
 void Landscape::DrawRect(Scene& scene, const LandBegEnd& bigRect)
 {
+    static const bool seaFirst = std::getenv("GPDBG_SEA_FIRST") != nullptr;
+    (void)seaFirst;
     Camera& camera = *scene.GetCamera();
     (void)camera; // May be used in debug builds or future code
 
@@ -1588,10 +1590,15 @@ void Landscape::DrawRect(Scene& scene, const LandBegEnd& bigRect)
             // (the ground first, all of it, then the sea: the sea's refraction
             // copies the ground drawn under it, and the sea floor shares the
             // sea's texture, so reordered queues would mix the two)
-            GEngine->FlushQueues();
-            GEngine->BeginWaterDraws();
-            GEngine->EnableReorderQueues(true);
-            DrawWater(bigRect, scene);
+            // (GPDBG_SEA_FIRST: the sea here, before the objects, as before;
+            // otherwise after them, below)
+            if (seaFirst)
+            {
+                GEngine->FlushQueues();
+                GEngine->BeginWaterDraws();
+                GEngine->EnableReorderQueues(true);
+                DrawWater(bigRect, scene);
+            }
 
             DrawHorizont(scene);
         }
@@ -1603,6 +1610,25 @@ void Landscape::DrawRect(Scene& scene, const LandBegEnd& bigRect)
     // draw non-alpha objects
     scene.DrawObjectsAndShadowsPass1();
     Dev::GFrameProfiler().Mark(Dev::FrameProfiler::PhaseDrawLandObjects);
+
+#if LANDDRAW
+    // the sea after the opaque objects: what stands in it is drawn first, so
+    // its parts under the surface are in the sea's refraction copy (seen
+    // through the water, tinted and bent) instead of hidden behind the sea's
+    // depth (Yev 12-22: men, objects and vehicles in water lost all below it)
+#if _ENABLE_CHEATS
+    if (!CHECK_DIAG(DETransparent) || !CHECK_DIAG(DEForce))
+#endif
+        if (!ENGINE_CONFIG.noLandscape && !seaFirst)
+        {
+            GEngine->FlushQueues();
+            GEngine->BeginWaterDraws();
+            GEngine->EnableReorderQueues(true);
+            DrawWater(bigRect, scene);
+            GEngine->FlushQueues();
+            GEngine->EnableReorderQueues(true);
+        }
+#endif
 
 #if LANDDRAW
 #if _ENABLE_CHEATS
