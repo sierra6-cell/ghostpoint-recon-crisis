@@ -2456,9 +2456,17 @@ void ComputeSnowInside(LODShape* lShape)
                 if (out.DotProduct(d) < -0.25f)
                     continue;
                 faced[i] += weight;
-                const int x = std::clamp(static_cast<int>((pu[i] - u0) / cell), 0, nu - 1);
-                const int y = std::clamp(static_cast<int>((pw[i] - w0) / cell), 0, nw - 1);
-                if (ph[i] >= top[static_cast<size_t>(y) * nu + x] - (0.06f + cell * 1.5f))
+                // (looked from a little way out from its face, 15 cm: an
+                // upright wall's own higher points no longer stand over it, so
+                // a side below its top isn't taken for an inside; a real roof
+                // or overhang above still covers it. Yev 12-22: the HMMWV's
+                // rear doors had mud only on their upper band)
+                const float ol = out.Size();
+                const Vector3 o = ol > 1e-6f ? shape->Pos(i) + out * (0.15f / ol) : shape->Pos(i);
+                const float ou = o.DotProduct(u), ow = o.DotProduct(w), oh = o.DotProduct(d);
+                const int x = std::clamp(static_cast<int>((ou - u0) / cell), 0, nu - 1);
+                const int y = std::clamp(static_cast<int>((ow - w0) / cell), 0, nw - 1);
+                if (oh >= top[static_cast<size_t>(y) * nu + x] - (0.06f + cell * 1.5f))
                     seen[i] += weight;
                 else if (k == 0)
                     roofed[i] = 1;
@@ -2582,7 +2590,34 @@ void ComputeSnowInside(LODShape* lShape)
             // (under its own roof: inside unless it sees nearly all the rest of
             // the sky, a dashboard's top under a cab's roof with open windows)
             if (!wheel[i] && faced[i] > 0 && seen[i] < (roofed[i] ? 0.8f : 0.45f) * faced[i])
-                shape->_snowInside[i] = 1, marked++;
+                shape->_snowInside[i] = 1;
+        }
+        // (the copies of one point, one per face round it with its own normal:
+        // inside only when all of them are, so neighbouring faces agree and
+        // the dirt and snow don't stop along the faces' edges)
+        {
+            std::unordered_map<long long, std::vector<int>> same;
+            for (int i = 0; i < n; i++)
+            {
+                const Vector3 q = shape->Pos(i);
+                const long long key = (static_cast<long long>(std::lround(q[0] * 1000)) * 73856093LL) ^
+                                      (static_cast<long long>(std::lround(q[1] * 1000)) * 19349663LL) ^
+                                      (static_cast<long long>(std::lround(q[2] * 1000)) * 83492791LL);
+                same[key].push_back(i);
+            }
+            for (const auto& [key, list] : same)
+            {
+                if (list.size() < 2)
+                    continue;
+                bool all = true;
+                for (int i : list)
+                    all = all && shape->_snowInside[i];
+                if (!all)
+                    for (int i : list)
+                        shape->_snowInside[i] = 0;
+            }
+            for (int i = 0; i < n; i++)
+                marked += shape->_snowInside[i] ? 1 : 0;
         }
         total += n;
     }
