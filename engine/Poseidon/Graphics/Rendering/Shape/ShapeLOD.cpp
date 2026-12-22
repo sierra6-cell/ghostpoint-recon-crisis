@@ -2699,17 +2699,41 @@ void FixReversedNormals(LODShape* lShape, const char* what)
     if (counted < 8)
         return;
     const int pct = outward * 100 / counted;
-    if (pct < 60) // correct models sit far below; the reversed ones seen were 65-85%
+    // (the faces' own winding is the surer test: the reversed export has
+    // nearly every normal along its face's winding, 97-100% on every carried
+    // Ghost Recon gun; the outward test misread some bulky or splayed ones,
+    // the PKM, M82A1 and M14, which were then lit from behind, pale and
+    // bluish with the sky's sheen, Yev 12-22. GPDBG_NO_WINDING_FLIP: the
+    // outward test alone, to compare)
+    static const bool noWinding = std::getenv("GPDBG_NO_WINDING_FLIP") != nullptr;
+    int along = 0, wound = 0;
+    for (int l = 0; l < lShape->NLevels(); l++)
     {
-        LOG_DEBUG(Graphics, "{} model '{}': normals {}% outward, kept", what, (const char*)lShape->GetName(), pct);
+        if (lShape->Resolution(l) >= 900.0f)
+            continue;
+        const Shape* shape = lShape->Level(l);
+        const float a = WindingAgreement(shape);
+        if (a < 0)
+            continue;
+        int faces = 0;
+        for (Offset o = shape->BeginFaces(); o < shape->EndFaces(); shape->NextFace(o))
+            faces++;
+        along += static_cast<int>(a * faces + 0.5f), wound += faces;
+    }
+    const int alongPct = wound > 0 ? along * 100 / wound : -1;
+    const bool byWinding = !noWinding && alongPct >= 90;
+    if (pct < 60 && !byWinding) // correct models sit far below; the reversed ones seen were 65-85%
+    {
+        LOG_DEBUG(Graphics, "{} model '{}': normals {}% outward, {}% along the winding, kept", what,
+                  (const char*)lShape->GetName(), pct, alongPct);
         return;
     }
     // (soldiers and weapons: their first-person view LODs come from the same
     // reversed export, so they are turned round too, or the moon and sun light
     // the player's own arms and gun from the far side)
     TurnGraphicNormalsRound(lShape, true);
-    LOG_INFO(Graphics, "{} model '{}': normals reversed ({}% outward), turned round in every graphic LOD", what,
-             (const char*)lShape->GetName(), pct);
+    LOG_INFO(Graphics, "{} model '{}': normals reversed ({}% outward, {}% along the winding), turned round in every graphic LOD",
+             what, (const char*)lShape->GetName(), pct, alongPct);
 }
 
 } // namespace Poseidon
