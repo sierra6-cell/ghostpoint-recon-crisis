@@ -694,6 +694,16 @@ bool Man::EnableViewThroughOptics() const
     {
         return false;
     }
+    // (a rifle grenade has no sight: aimed by eye over it)
+    if (_currentWeapon >= 0 && _currentWeapon < NMagazineSlots())
+    {
+        const MagazineSlot& slot = GetMagazineSlot(_currentWeapon);
+        if (slot._weapon && slot._weapon->_hasRifleGrenade && slot._weapon->_muzzles.Size() > 1 &&
+            slot._muzzle == slot._weapon->_muzzles[1])
+        {
+            return false;
+        }
+    }
     return EnableOptics();
 }
 

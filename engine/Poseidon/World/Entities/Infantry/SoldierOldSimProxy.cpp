@@ -53,14 +53,26 @@ WeaponType::PartState Man::PartStateOf(const WeaponType* weapon) const
     if (weapon && weapon->_model && (weapon->HasLauncher() || weapon->_hasRifleGrenade))
     {
         state.launchSight = _launchSight * _launchSight * (3 - 2 * _launchSight);
+        bool launcherLoaded = false;
         for (int i = 0; i < NMagazineSlots(); i++)
         {
             const MagazineSlot& slot = GetMagazineSlot(i);
             if (slot._weapon == weapon && weapon->_muzzles.Size() > 1 && slot._muzzle == weapon->_muzzles[1] &&
                 slot._magazine)
             {
+                launcherLoaded = true;
                 state.launchRound = slot._magazine->_ammo > 0;
                 state.launchCase = !state.launchRound;
+            }
+        }
+        // (a rifle grenade not yet taken to: on the muzzle while he carries one, its
+        // launcher's magazine loaded only when it is first chosen)
+        if (!launcherLoaded && weapon->_hasRifleGrenade && weapon->_muzzles.Size() > 1)
+        {
+            for (int i = 0; i < NMagazines() && !state.launchRound; i++)
+            {
+                const Magazine* magazine = GetMagazine(i);
+                state.launchRound = magazine && magazine->_ammo > 0 && weapon->_muzzles[1]->CanUse(magazine->_type);
             }
         }
         if (LauncherHandled() == weapon)

@@ -2350,8 +2350,18 @@ StoppageClear::Kind Man::ClearKind(const WeaponType* weapon) const
 
 bool Man::CanClearStoppage() const
 {
-    return _currentWeapon >= 0 && _currentWeapon < NMagazineSlots() && Type()->_priWeaponIndex >= 0 &&
-           IsPrimaryWeaponInMove() && ClearKind(GetMagazineSlot(_currentWeapon)._weapon) != StoppageClear::None;
+    if (_currentWeapon < 0 || _currentWeapon >= NMagazineSlots() || Type()->_priWeaponIndex < 0 ||
+        !IsPrimaryWeaponInMove())
+    {
+        return false;
+    }
+    // (not with its grenade launcher or rifle grenade chosen: the weapon's own muzzle only)
+    const MagazineSlot& slot = GetMagazineSlot(_currentWeapon);
+    if (slot._weapon && slot._weapon->_muzzles.Size() > 1 && slot._muzzle != slot._weapon->_muzzles[0])
+    {
+        return false;
+    }
+    return ClearKind(slot._weapon) != StoppageClear::None;
 }
 
 bool Man::ClearStoppage()
