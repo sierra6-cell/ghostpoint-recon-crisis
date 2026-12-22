@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cmath>
 #include <string>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 #include <Poseidon/Foundation/Common/FltOpts.hpp>
@@ -2353,9 +2354,20 @@ void ComputeSnowInside(LODShape* lShape)
                 if (out.DotProduct(d) < -0.25f)
                     continue;
                 faced[i] += weight;
-                const int x = std::clamp(static_cast<int>((pu[i] - u0) / cell), 0, nu - 1);
-                const int y = std::clamp(static_cast<int>((pw[i] - w0) / cell), 0, nw - 1);
-                if (ph[i] >= top[static_cast<size_t>(y) * nu + x] - (0.06f + cell * 1.5f))
+                // (looked from a little way out from its face, 15 cm: an
+                // upright wall's own higher points no longer stand over it, so
+                // a side below its top isn't taken for an inside; a real roof
+                // or overhang above still covers it. The HMMWV's
+                // rear doors had mud only on their upper band)
+                // (not in the crew's views (900-1300): open shells with no
+                // closed hull, where moving in towards the crew takes a point
+                // out from under the little cover it has)
+                const float ol = out.Size();
+                const Vector3 o = ol > 1e-6f && res < 900.0f ? shape->Pos(i) + out * (0.15f / ol) : shape->Pos(i);
+                const float ou = o.DotProduct(u), ow = o.DotProduct(w), oh = o.DotProduct(d);
+                const int x = std::clamp(static_cast<int>((ou - u0) / cell), 0, nu - 1);
+                const int y = std::clamp(static_cast<int>((ow - w0) / cell), 0, nw - 1);
+                if (oh >= top[static_cast<size_t>(y) * nu + x] - (0.06f + cell * 1.5f))
                     seen[i] += weight;
                 else if (k == 0)
                     roofed[i] = 1;
@@ -2479,7 +2491,43 @@ void ComputeSnowInside(LODShape* lShape)
             // (under its own roof: inside unless it sees nearly all the rest of
             // the sky, a dashboard's top under a cab's roof with open windows)
             if (!wheel[i] && faced[i] > 0 && seen[i] < (roofed[i] ? 0.8f : 0.45f) * faced[i])
-                shape->_snowInside[i] = 1, marked++;
+                shape->_snowInside[i] = 1;
+        }
+        // (the copies of one point facing about the same way (within 60
+        // degrees), one per face round it with its own normal: outside when
+        // any of them is, so neighbouring faces agree and the dirt and snow
+        // don't stop along the faces' edges; an inner skin's copies facing
+        // the other way aren't dragged out with the outer's)
+        {
+            std::unordered_map<long long, std::vector<int>> same;
+            for (int i = 0; i < n; i++)
+            {
+                const Vector3 q = shape->Pos(i);
+                const long long key = (static_cast<long long>(std::lround(q[0] * 1000)) * 73856093LL) ^
+                                      (static_cast<long long>(std::lround(q[1] * 1000)) * 19349663LL) ^
+                                      (static_cast<long long>(std::lround(q[2] * 1000)) * 83492791LL);
+                same[key].push_back(i);
+            }
+            for (const auto& [key, list] : same)
+            {
+                if (list.size() < 2)
+                    continue;
+                std::vector<char> out(list.size(), 0);
+                for (size_t a = 0; a < list.size(); a++)
+                {
+                    if (shape->_snowInside[list[a]])
+                        continue;
+                    for (size_t b = 0; b < list.size(); b++)
+                        if (shape->_snowInside[list[b]] && shape->Norm(list[a]).DotProduct(shape->Norm(list[b])) > 0.5f *
+                                                                std::max(1e-6f, shape->Norm(list[a]).Size() * shape->Norm(list[b]).Size()))
+                            out[b] = 1;
+                }
+                for (size_t b = 0; b < list.size(); b++)
+                    if (out[b])
+                        shape->_snowInside[list[b]] = 0;
+            }
+            for (int i = 0; i < n; i++)
+                marked += shape->_snowInside[i] ? 1 : 0;
         }
         total += n;
     }
