@@ -3004,6 +3004,12 @@ bool EntityAI::FireWeapon(int weapon, TargetType* target)
         {
             magazine->_uncycled = true;
             magazine->_burstLeft = 0;
+            // (the action caught short: its dry click, lower and quieter, with the report)
+            if (slot._muzzle && slot._muzzle->_sound.name.GetLength() > 0)
+            {
+                GSoundScene->OpenAndPlayOnce(slot._muzzle->_sound.name, GetWeaponSoundPos(this, weapon), Speed(),
+                                             slot._muzzle->_sound.vol * 0.6f, slot._muzzle->_sound.freq * 0.8f);
+            }
             // (his men clear it themselves at once; the player does it by hand)
             if (GWorld->PlayerOn() != this)
             {

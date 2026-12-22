@@ -1514,7 +1514,8 @@ void InGameUI::DrawUnitInfo(EntityAI* vehicle)
                     }
                 }
             }
-            noAmmo = ammoCur == 0;
+            // (a stoppage shows as empty does, till it is cleared)
+            noAmmo = ammoCur == 0 || magazine->_uncycled;
             if (magazine->_type->_maxAmmo == 1)
             {
                 ammoCur = magazines;

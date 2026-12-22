@@ -6719,7 +6719,9 @@ std::string USFacesLine(const std::string& model)
 {
     if (const std::string ghost = SpecialistGhostFace(model); !ghost.empty())
     {
-        return GrFacesLine(ghost.find("gu_") != std::string::npos ? USFaces : USSniperFaces);
+        return GrFacesLine(ghost.find("gu_") != std::string::npos   ? USFaces
+                           : ghost.find("gf_") != std::string::npos ? RussianFaces
+                                                                     : USSniperFaces);
     }
     static const std::set<std::string> helmeted = {"us_rifleman", "us_support", "us_demolition", "us_soldier"};
     static const std::set<std::string> unhelmeted = {"us_rifleman_it", "us_support_it", "us_demolition_it",
@@ -23674,7 +23676,17 @@ std::string BuildAttachmentFamilies(const fs::path& staging, const std::vector<s
             };
             const auto own = std::find_if(family.ownOptics.begin(), family.ownOptics.end(),
                                           [&](const auto& o) { return code == o.first; });
-            if (code == family.baseOptic)
+            // (the C7s and C8s: the M16's iron sights, the M16's or M4's reflex, 12-22)
+            const bool canadian = weapon.rfind("GR_C7", 0) == 0 || weapon.rfind("GR_C8", 0) == 0;
+            if (canadian && code == "r")
+            {
+                unmagnified(weapon.rfind("GR_C8", 0) == 0 ? "\\gr\\w\\m4_sight" : "\\gr\\w\\m16_sight");
+            }
+            else if (canadian && code == "i")
+            {
+                unmagnified("\\gr\\w\\sight_m16");
+            }
+            else if (code == family.baseOptic)
             {
                 unmagnified("\\gr\\w\\" + Lower(weapon.substr(3)) + "_sight"); // the weapon's own
             }
@@ -28827,7 +28839,10 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
         {
             sightZoom = Sight(*plan.sight).zoom;
             float z = sightZoom > 0 ? sightZoom : zoom.empty() ? UnmagnifiedSightZoom : std::strtof(zoom.c_str(), nullptr);
-            optics = WriteSight(staging, *plan.sight, z, file + "_sight");
+            // (the C7's and C8's carry handle: the M16's picture, 12-22)
+            const std::string cls = plan.className;
+            optics = WriteSight(staging, *plan.sight, z, file + "_sight", false,
+                                cls == "GR_C7" || cls == "GR_C8" ? "sight_m16" : "");
         }
         else if (const char* stockOptics = StockPistolOptics(plan.className))
         {
@@ -30182,10 +30197,16 @@ float GGhostHeadTop = 0;
 std::string SpecialistGhostFace(const std::string& model)
 {
     static const std::set<std::string> strap = {"bo_gordon", "bo_jacobs", "bo_ramirez", "uk_tunney", "de_henkel"};
-    static const std::set<std::string> camo = {"bo_stone", "bo_ibrahim", "res_osadze", "us_gordon"};
+    static const std::set<std::string> camo = {"bo_ibrahim", "res_osadze", "us_gordon"};
+    // (in a balaclava: no camouflage paint round the eyes)
+    static const std::set<std::string> plain = {"bo_stone"};
     if (strap.count(model))
     {
         return "gr\\gu_0.paa";
+    }
+    if (plain.count(model))
+    {
+        return "gr\\gf_0.paa";
     }
     if (camo.count(model))
     {
@@ -32273,7 +32294,7 @@ GR::Model BuildSoldier(const fs::path& chr, const std::string& name, const std::
     }
     if (name == "uk_un" && !TanBeret(models.front(), chr, staging, prefix))
     {
-        std::cout << "  uk_un: beret not found, left blue" << std::endl;
+        std::cout << "  uk_un: his body picture as it is (no blue beret to dye)" << std::endl;
     }
     for (size_t i = 0; i < models.size(); i++)
     {
@@ -32444,8 +32465,9 @@ bool SasBadge(GR::RsbImage& body, int bx0, int bx1, int by0, int by1)
     const float rx = 0.5f * (x1 - x0) + 0.5f, ry = 0.5f * (y1 - y0) + 0.5f;
     auto at = [&](int x, int y) { return &body.rgba[(static_cast<size_t>(y) * body.width + x) * 4]; };
     // (the old badge out: each row from the pixels just outside it)
-    const int ex0 = std::max(bx0 + 1, x0 - 2), ex1 = std::min(bx1 - 1, x1 + 2);
-    for (int y = std::max(by0, y0 - 2); y < std::min(by1, y1 + 2); y++)
+    const int margin = std::max(2, body.width / 256); // (2 pixels at 512, more upscaled)
+    const int ex0 = std::max(bx0 + 1, x0 - margin), ex1 = std::min(bx1 - 1, x1 + margin);
+    for (int y = std::max(by0, y0 - margin); y < std::min(by1, y1 + margin); y++)
     {
         const uint8_t* l = at(ex0 - 1, y);
         const uint8_t* r = at(ex1, y);
@@ -32509,7 +32531,7 @@ bool SasBadge(GR::RsbImage& body, int bx0, int bx1, int by0, int by1)
         return false;
     };
     constexpr int Samples = 4;
-    for (int y = std::max(by0, y0 - 2); y < std::min(by1, y1 + 2); y++)
+    for (int y = std::max(by0, y0 - margin); y < std::min(by1, y1 + margin); y++)
     {
         for (int x = std::max(bx0, static_cast<int>(cx - rx * 1.6f)); x <= std::min(bx1 - 1, static_cast<int>(cx + rx * 1.6f)); x++)
         {
@@ -32588,6 +32610,20 @@ bool TanBeret(const GR::Model& character, const fs::path& chr, const fs::path& s
         return false;
     }
     GR::RsbImage body = GR::ReadRsb(ReadFile(src));
+    // (the user's picture of it, upscaled, where there is one: dyed and badged the same if
+    // its beret is still blue; one he painted tan himself is left as it is)
+    if (const fs::path mine = TextureOverride(Lower(fs::path(bodyName).stem().string()), prefix); !mine.empty())
+    {
+        const Poseidon::Image img = Poseidon::Image::FromFile(mine.string()).ToRGBA();
+        if (img.valid())
+        {
+            body.width = img.width();
+            body.height = img.height();
+            body.rgba = img.data();
+            body.bitsAlpha = 0;
+            std::cout << "  uk_un: his body from " << mine.filename().string() << std::endl;
+        }
+    }
     if (body.rgba.empty())
     {
         return false;
@@ -32620,7 +32656,8 @@ bool TanBeret(const GR::Model& character, const fs::path& chr, const fs::path& s
             }
         }
     }
-    if (count < 100)
+    // (not blue, most of it: already dyed, by the user; ConvertTextures takes his picture)
+    if (count < 100 || count < (x1 - x0) * (y1 - y0) / 4)
     {
         return false;
     }
@@ -32651,6 +32688,12 @@ bool TanBeret(const GR::Model& character, const fs::path& chr, const fs::path& s
         MakeCutout(body.rgba, body.width, body.height);
     }
     auto img = Poseidon::Image::FromRGBA(body.width, body.height, body.rgba);
+    // (as it goes in, for the user to see: <mod>\textures\default\soldiers)
+    if (!GTextureFolder.empty())
+    {
+        fs::create_directories(GTextureFolder / "default" / "soldiers");
+        img.Save((GTextureFolder / "default" / "soldiers" / "uk_un_body_tan_sas.png").string());
+    }
     if (!Poseidon::PAAEncoder::WritePAA(dst.string(), img,
                                         body.bitsAlpha ? Poseidon::PixelFormat::ARGB4444 : Poseidon::PixelFormat::DXT1))
     {
