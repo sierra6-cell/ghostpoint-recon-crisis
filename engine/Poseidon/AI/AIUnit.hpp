@@ -120,6 +120,10 @@ protected:
 	// info
 	int _id;					// id in group
 	SRef<Speaker> _speaker;
+	// the radio words in the unit's Ghost Recon voice, when it has them
+	// (GhostReconVoice::RadioSpeaker): made when first asked for
+	mutable SRef<Speaker> _grSpeaker;
+	mutable RString _grSpeakerName;
 	OLink<Transport> _vehicleAssigned;
 	Semaphore _semaphore;
 	bool _coveringFire = false; // see SetCoveringFire
@@ -239,7 +243,7 @@ public:
 	// access to data members
 	bool IsPlayable() const {return _playable;}
 	void SetPlayable(bool set = true) {_playable = set;}
-	Speaker *GetSpeaker() const {return _speaker;}
+	Speaker *GetSpeaker() const;
 	void SetSpeaker(RString speaker, float pitch);
 	Person* GetPerson() const {return _person;}
 	void SetPerson( Person *vehicle ){_person=vehicle;}

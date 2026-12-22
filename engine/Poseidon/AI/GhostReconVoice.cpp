@@ -124,8 +124,23 @@ const ParamEntry* VoicesOf(const AIUnit* unit)
     return voices && voices->GetSize() > 0 ? voices : nullptr;
 }
 
+// A number of the unit's group, the same each time (its name's).
+unsigned GroupShuffle(const AIUnit* unit)
+{
+    const AIGroup* group = unit->GetGroup();
+    const char* name = group ? group->GetName() : nullptr;
+    unsigned hash = 2166136261u;
+    for (const char* c = name ? name : ""; *c; c++)
+    {
+        hash = (hash ^ static_cast<unsigned char>(*c)) * 16777619u;
+    }
+    return hash;
+}
+
 // The unit's voice: one of its class's, by squad slot, so a squad of the same
-// kit still sounds like different men.
+// kit still sounds like different men. A class with leaders' voices of its own
+// (grLeaderVoices: the British officers') gives its leader one of those, and
+// its men theirs shuffled by group, each squad different.
 RString VoiceOf(const AIUnit* unit)
 {
     const ParamEntry* voices = VoicesOf(unit);
@@ -135,6 +150,17 @@ RString VoiceOf(const AIUnit* unit)
     }
     const int n = voices->GetSize();
     const int slot = unit->ID() > 0 ? unit->ID() - 1 : 0;
+    const ParamEntry* leaders = unit->GetVehicle()->GetType()->GetParamEntry().FindEntry("grLeaderVoices");
+    if (leaders && leaders->GetSize() > 0)
+    {
+        const unsigned shuffle = GroupShuffle(unit);
+        if (unit->IsGroupLeader())
+        {
+            return (*leaders)[static_cast<int>(shuffle % static_cast<unsigned>(leaders->GetSize()))].GetValue();
+        }
+        return (*voices)[static_cast<int>((static_cast<unsigned>(slot) + shuffle) % static_cast<unsigned>(n))]
+            .GetValue();
+    }
     return (*voices)[slot % n].GetValue();
 }
 } // namespace
@@ -159,6 +185,23 @@ RString Line(const AIUnit* unit, const char* category)
 RString VoiceName(const AIUnit* unit)
 {
     return VoiceOf(unit);
+}
+
+RString RadioSpeaker(const AIUnit* unit)
+{
+    RString voice = VoiceOf(unit);
+    if (voice.GetLength() == 0)
+    {
+        return RString();
+    }
+    const ParamEntry* voices = (Pars >> "CfgGhostReconVoices").FindEntry(voice);
+    const ParamEntry* speaker = voices ? voices->FindEntry("speaker") : nullptr;
+    if (!speaker)
+    {
+        return RString();
+    }
+    RString name = *speaker;
+    return name;
 }
 
 float SayStart(const AIUnit* unit, Vector3Par at, int mission, int part)
