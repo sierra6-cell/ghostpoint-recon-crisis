@@ -946,6 +946,14 @@ bool OutOfReach(const CampaignState& state, int siteId);
 // for the debriefing on what was cut off or opened again.
 std::vector<std::string> UpdateSupply(CampaignState& state);
 
+// How much likelier `side`'s weapons are to stop in a mission at `at`
+// (StoppageChance): CutStoppage times when the nearest site of `side` within
+// StoppageReach is cut off from supply (Supplied), and 1 + (1 - morale) times
+// by the mean morale of its units within StoppageReach.
+constexpr float StoppageReach = 3000;
+constexpr float CutStoppage = 2;
+float AreaStoppageFactor(const CampaignState& state, Pos at, Side side);
+
 // His recon patrols (UnitKind::Scout): each turn (EnemyTurn) he sends one
 // (two once on guard) of 3 or 4 from a garrison near our front through a
 // gap of ReconGap or more in it towards a site of ours he has not seen, the

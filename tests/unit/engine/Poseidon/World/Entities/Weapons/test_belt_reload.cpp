@@ -268,3 +268,74 @@ TEST_CASE("a sight over the cover's hinge keeps it from opening into the barrel"
         CHECK(angle < 1.1f);
     }
 }
+
+TEST_CASE("a stoppage's drill: the steps come one after the other", "[beltreload][weapon][stoppage]")
+{
+    const Times& d = Drill;
+    const float steps[] = {0,      Grip,    d.cover, d.opened, d.lift, d.lifted, d.sweep, d.swept, d.close,
+                           d.closed, d.dry, d.cock,  d.cock + Grip, d.cover2, d.opened2, d.belt, d.laid, d.top,
+                           d.shut, d.rest};
+    for (size_t i = 1; i < std::size(steps); i++)
+    {
+        INFO("step " << i);
+        CHECK(steps[i] > steps[i - 1]);
+    }
+}
+
+TEST_CASE("a stoppage's drill opens the cover twice and cocks the gun twice", "[beltreload][weapon][stoppage]")
+{
+    const Place gun = Gun(1).at;
+    const Times& d = Drill;
+    CHECK(Cover(gun, Clearing, Grip) == 0);
+    CHECK(Cover(gun, Clearing, d.lifted) == Approx(CoverAngle));
+    CHECK(Cover(gun, Clearing, d.dry) == Approx(0).margin(1e-5));
+    CHECK(Cover(gun, Clearing, d.laid) == Approx(CoverAngle));
+    CHECK(Cover(gun, Clearing, d.rest) == Approx(0).margin(1e-5));
+    CHECK(Pulled(Clearing, Drawn) == Approx(Travel));
+    CHECK(Pulled(Clearing, d.dry) == 0);
+    CHECK(Pulled(Clearing, d.cock + Drawn) == Approx(Travel));
+    // canted to the left only while the tray is swept
+    CHECK(Cant(Clearing, d.opened) == 0);
+    CHECK(Cant(Clearing, (d.sweep + d.swept) / 2) == Approx(SweepCant));
+    CHECK(Cant(Clearing, d.closed) == 0);
+    CHECK(Cant(true, (d.sweep + d.swept) / 2) == 0);
+}
+
+TEST_CASE("a stoppage's drill draws the belt back into its box and lays it on again", "[beltreload][weapon][stoppage]")
+{
+    const Place gun = Gun(1).at;
+    const Times& d = Drill;
+    const int left = 50;
+    CHECK(BoxShown(Clearing, d.swept));
+    CHECK_FALSE(BoxInHand(Clearing, d.swept));
+    for (int n = 1; n <= gun.rounds; n++)
+    {
+        INFO("round " << n);
+        CHECK(RoundAt(gun, Clearing, n, left, left, MIdentity, d.lift).shown);
+        CHECK(RoundAt(gun, Clearing, n, left, left, MIdentity, d.sweep).shown == (n > gun.Laid()));
+        CHECK(RoundAt(gun, Clearing, n, left, left, MIdentity, d.rest).shown);
+    }
+}
+
+TEST_CASE("a stoppage's drill moves the hands without a jump", "[beltreload][weapon][stoppage]")
+{
+    for (const float turned : {1.0f, -1.0f})
+    {
+        const Setup s = Gun(turned);
+        const float step = 0.005f;
+        Matrix4 left = LeftHand(s.at, Clearing, s.rest, s.vest, s.wrist, 0);
+        Matrix4 right = RightHand(s.at, Clearing, s.right, 0);
+        for (float t = step; t <= Drill.rest; t += step)
+        {
+            const Matrix4 l = LeftHand(s.at, Clearing, s.rest, s.vest, s.wrist, t);
+            const Matrix4 r = RightHand(s.at, Clearing, s.right, t);
+            INFO("at " << t);
+            REQUIRE(l.FastTransform(s.wrist).Distance(left.FastTransform(s.wrist)) < 4 * step);
+            REQUIRE(l.DirectionAside().DotProduct(left.DirectionAside()) > 0.94f);
+            REQUIRE(r.FastTransform(s.wrist * -1).Distance(right.FastTransform(s.wrist * -1)) < 4 * step);
+            left = l, right = r;
+        }
+        CHECK(left.FastTransform(s.wrist).Distance(s.rest.FastTransform(s.wrist)) < 0.01f);
+        CHECK(right.FastTransform(s.wrist * -1).Distance(s.right.FastTransform(s.wrist * -1)) < 0.01f);
+    }
+}

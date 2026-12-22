@@ -719,6 +719,10 @@ class EntityAI: public Entity
 	// (FLIR) its main gun's barrel warmed by firing (0..1), cooling over minutes;
 	// its engine's warmth, up to 1 running, cooling off
 	float _barrelHeat = 0, _barrelHeatAt = 0;
+	// rounds through his weapons this mission (their fouling), and his last shot's time
+	// (the rate he fires at): StoppageChance
+	int _roundsThrough = 0;
+	float _stoppageShotAt = -1;
 	mutable float _engineHeat = 0.4f, _engineHeatAt = -1;
 	float BarrelHeat() const;
 	// (heat haze, Yev 12-19) each of its guns' barrel temperature (C): warmed by

@@ -4930,6 +4930,35 @@ bool Rear(const CampaignState& state, const Site& site)
 }
 } // namespace
 
+float AreaStoppageFactor(const CampaignState& state, Pos at, Side side)
+{
+    const Site* nearest = nullptr;
+    for (const Site& site : state.sites)
+    {
+        if (site.owner == side && Distance(site.pos, at) <= StoppageReach &&
+            (!nearest || Distance(site.pos, at) < Distance(nearest->pos, at)))
+        {
+            nearest = &site;
+        }
+    }
+    float factor = nearest && !Supplied(state, nearest->id) ? CutStoppage : 1.0f;
+    float morale = 0;
+    int units = 0;
+    for (const Unit& unit : state.units)
+    {
+        if (unit.side == side && unit.strength > 0 && Distance(unit.pos, at) <= StoppageReach)
+        {
+            morale += std::clamp(unit.morale, 0.0f, 1.0f);
+            units++;
+        }
+    }
+    if (units > 0)
+    {
+        factor *= 1 + (1 - morale / units);
+    }
+    return factor;
+}
+
 bool Supplied(const CampaignState& state, int siteId)
 {
     const Site* start = state.FindSite(siteId);

@@ -437,6 +437,9 @@ public:
 	mutable Vector3 _chargingTip = VZero;
 	mutable float _chargingTravel = 0.07f;
 	bool _clearStoppage = false;
+	// rounds it fires on average between stoppages, clean and cool ("stoppageRounds";
+	// 0: none). StoppageChance raises it in use.
+	float _stoppageRounds = 0;
 	// or a cocking handle that locks back (CockingHandle: the MP5's), slapped to
 	// let the bolt go (its point "bolt_catch" too): "cocking_front", "cocking_rear"
 	mutable bool _hasCocking = false, _cockingDrawn = false;

@@ -2413,6 +2413,8 @@ void WeaponType::Init(const char* name)
     }
     entry = cls.FindEntry("clearStoppage");
     _clearStoppage = entry && static_cast<int>(*entry) != 0;
+    entry = cls.FindEntry("stoppageRounds");
+    _stoppageRounds = entry ? std::max(0.0f, static_cast<float>(*entry)) : 0.0f;
     entry = cls.FindEntry("feedCoverAngle");
     _feedCoverAngle = entry ? static_cast<float>(*entry) : 0.0f;
     entry = cls.FindEntry("foregripPoint");

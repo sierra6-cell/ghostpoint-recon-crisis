@@ -178,6 +178,8 @@ constexpr Color Black{0, 0, 0, 1};
 constexpr Color Glove{Level(2), Level(2), Level(1), 1};
 // Tritium-lit reticle parts (amber, as the ACOG's, the SUSAT's and the reflex's dot).
 constexpr Color Tritium{Level(15), Level(6), Level(1), 1};
+// The ELCAN's lit tip: green, as its own lamp lights it.
+constexpr Color ElcanGreen{Level(3), Level(14), Level(4), 1};
 // The night sight's reticle, light green: black would be lost on the dark image.
 constexpr Color NightGreen{Level(8), Level(15), Level(8), 1};
 
@@ -819,6 +821,45 @@ void Susat(Picture& p, const IronSightOptions& o)
     ScopeField(p, o);
 }
 
+void Elcan(Picture& p, const IronSightOptions& o)
+{
+    // ELCAN C79 (and the M145, its machine-gun model) 3.4x: a black post
+    // tapering up from the bottom of the field to a lit triangle whose point is
+    // the aim; two horizontal ranging lines either side, the lower through the
+    // point, 2.5 mrad apart (a head, 0.25 m, fills the gap at 100 m; head and
+    // shoulders, 0.5 m, at 200 m; a whole man, 1.5 m, at 600 m), the lower
+    // going on fine to the field's edge;
+    // bullet-drop marks out from the post's sides where the rounds strike at
+    // 400 to 800 m (o.marks), numbered in hundreds.
+    const float t = 0.22f;
+    p.Add(Polygon({{-1.1f, -3.0f}, {1.1f, -3.0f}, {3.6f, -200}, {-3.6f, -200}}), Ink);
+    p.Add(Polygon({{0, 0}, {1.05f, -2.9f}, {-1.05f, -2.9f}}), ElcanGreen);
+    std::vector<Sdf> k = {Line(-60, 0, -3.5f, 0, t),     Line(3.5f, 0, 60, 0, t),
+                          Line(-22, 0, -3.5f, 0, 2 * t), Line(3.5f, 0, 22, 0, 2 * t),
+                          Line(-22, 2.5f, -3.5f, 2.5f, 2 * t), Line(3.5f, 2.5f, 22, 2.5f, 2 * t)};
+    std::vector<RangeMark> marks = o.marks;
+    if (marks.empty())
+    {
+        marks = {{400, 2.6f, 0}, {500, 4.6f, 0}, {600, 7.2f, 0}, {700, 10.2f, 0}, {800, 13.5f, 0}}; // M855
+    }
+    float gap = 2.4f;
+    for (size_t i = 1; i < marks.size(); i++)
+    {
+        gap = std::min(gap, marks[i].drop - marks[i - 1].drop);
+    }
+    const float digit = std::clamp(gap * 0.8f, 0.6f, 1.8f);
+    for (const RangeMark& m : marks)
+    {
+        // (the post's half-width there)
+        const float post = 1.1f + (3.6f - 1.1f) * (m.drop - 3.0f) / 197.0f;
+        k.push_back(Line(-post - 2.2f, -m.drop, -post, -m.drop, t));
+        k.push_back(Line(post, -m.drop, post + 2.2f, -m.drop, t));
+        k.push_back(Text(Hundreds(m.range), post + 2.8f, -m.drop - digit / 2, digit, std::max(0.12f, 0.12f * digit)));
+    }
+    p.Add(Union(k), Ink);
+    ScopeField(p, o);
+}
+
 void Aug(Picture& p, const IronSightOptions& o)
 {
     // Steyr AUG 1.5x: a black ring; a man (1.8 m) at 300 m fills it, from its
@@ -1164,6 +1205,7 @@ std::vector<uint8_t> DrawSightPicture(SightKind kind, const IronSightOptions& op
         case SightKind::PGO: Pgo(p, options); break;
         case SightKind::ACOG: Acog(p, options); break;
         case SightKind::SUSAT: Susat(p, options); break;
+        case SightKind::Elcan: Elcan(p, options); break;
         case SightKind::AUG: Aug(p, options); break;
         case SightKind::G36: G36(p, options); break;
         case SightKind::PVS4: Pvs4(p, options); break;

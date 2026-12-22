@@ -53,14 +53,36 @@ WeaponType::PartState Man::PartStateOf(const WeaponType* weapon) const
     if (weapon && weapon->_model && (weapon->HasLauncher() || weapon->_hasRifleGrenade))
     {
         state.launchSight = _launchSight * _launchSight * (3 - 2 * _launchSight);
+        bool launcherLoaded = false;
         for (int i = 0; i < NMagazineSlots(); i++)
         {
             const MagazineSlot& slot = GetMagazineSlot(i);
             if (slot._weapon == weapon && weapon->_muzzles.Size() > 1 && slot._muzzle == weapon->_muzzles[1] &&
                 slot._magazine)
             {
+                launcherLoaded = true;
                 state.launchRound = slot._magazine->_ammo > 0;
                 state.launchCase = !state.launchRound;
+            }
+        }
+        // (a rifle grenade: on the muzzle only while it is the muzzle chosen, as no
+        // round can be fired through it; there as soon as it is chosen, while he has one)
+        if (weapon->_hasRifleGrenade && weapon->_muzzles.Size() > 1)
+        {
+            const bool chosen = _currentWeapon >= 0 && _currentWeapon < NMagazineSlots() &&
+                                GetMagazineSlot(_currentWeapon)._weapon == weapon &&
+                                GetMagazineSlot(_currentWeapon)._muzzle == weapon->_muzzles[1];
+            if (!chosen)
+            {
+                state.launchRound = false;
+            }
+            else if (!launcherLoaded)
+            {
+                for (int i = 0; i < NMagazines() && !state.launchRound; i++)
+                {
+                    const Magazine* magazine = GetMagazine(i);
+                    state.launchRound = magazine && magazine->_ammo > 0 && weapon->_muzzles[1]->CanUse(magazine->_type);
+                }
             }
         }
         if (LauncherHandled() == weapon)
@@ -108,6 +130,11 @@ WeaponType::PartState Man::PartStateOf(const WeaponType* weapon) const
         state.magazineFlipped = _doubleMagFlipped && !(flipping && _gestureTime < MagFlip::SwapAt(weapon->DoubleMagazineMove().turns));
         // (an MP5's handle stays forward but in an empty reload, below; Yev 12-13)
         state.cockingBack = weapon->_hasCocking ? 0 : -1;
+        // (pulled back to clear a stoppage: in its rear place once past half way)
+        if (weapon->_hasCocking && ClearingStoppage() && ClearKind(weapon) == StoppageClear::Tube)
+        {
+            state.cockingBack = ClearPulled(weapon) > ClearTravel(weapon) * 0.5f;
+        }
         // (how far his reload animation is, with the weapon in his hands)
         if (_gestureContext && _gestureContext->function == MFReload && ownMuzzle)
         {
@@ -2425,10 +2452,12 @@ bool Man::StartGesture(int action, int stance, ActionContextBase* context)
     {
         // (its own drill, the handle first)
         const Magazine* magazine = GetMagazineSlot(_currentWeapon)._magazine;
-        _beltOpen = !magazine || magazine->_ammo < BeltReload::Few;
-        _beltRight = BeltWeapon()->_beltPlace.fromRight
-                         ? BeltRight::KindOf(magazine ? static_cast<int>(magazine->_ammo) : 0)
-                         : BeltRight::None;
+        _beltOpen = magazine && magazine->_uncycled && magazine->_ammo > 0 ? BeltReload::Clearing
+                    : !magazine || magazine->_ammo < BeltReload::Few          ? 1
+                                                                              : 0;
+        _beltRight = !BeltWeapon()->_beltPlace.fromRight ? BeltRight::None
+                     : _beltOpen == BeltReload::Clearing     ? BeltRight::Drill
+                                                             : BeltRight::KindOf(magazine ? static_cast<int>(magazine->_ammo) : 0);
         _beltBox = MIdentity;
         _boltCatchTime = -1;
     }

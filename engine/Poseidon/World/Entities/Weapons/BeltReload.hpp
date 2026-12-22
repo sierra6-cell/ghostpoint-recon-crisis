@@ -7,6 +7,11 @@
 // belt on the tray and shuts the cover. With more left: the cover stays shut, the
 // belt is parted outside the tray, the box changed and the new belt linked on.
 //
+// A stoppage cleared (Drill): cocked, the cover opened, the belt drawn off the tray
+// back into its box (the box stays on), the tray swept with the gun canted to the left,
+// the cover shut; the trigger pulled on the empty gun and the handle drawn again; the
+// cover opened again, the belt laid back on the tray and the cover shut.
+//
 // Everything is in the weapon model's frame; times are seconds.
 
 #include <Poseidon/World/Entities/Weapons/LauncherReload.hpp>
@@ -48,18 +53,31 @@ struct Times
     float top, shut;         // on the cover again, it shut
     float again, linked;     // on the two belts, they one
     float rest;
+    // a stoppage's drill (Drill) only: on the belt and it back in the box, the cover
+    // on and shut the first time, the empty gun fired and cocked again, the cover
+    // on and open the second time
+    float lift, lifted;
+    float close, closed;
+    float dry, cock;
+    float cover2, opened2;
 };
 constexpr float Start = Grip + 0.15f;
 constexpr Times Open = {2.15f, 2.70f, 0, 0, 3.25f, 3.55f, 4.00f, 4.75f, 5.20f, 6.05f,
                         6.55f, 6.80f, 7.20f, 7.75f, 8.20f, 8.55f, 0, 0, 9.10f};
 constexpr Times Quick = {0, 0, 0.50f, 0.65f, 1.00f, 1.30f, 1.75f, 0, 0, 1.95f,
                          2.50f, 2.75f, 0, 0, 0, 0, 3.20f, 3.40f, 3.95f};
+constexpr Times Drill = {2.15f, 2.70f, 0,     0,     0,     0,     0,     4.05f, 4.50f, 0,
+                         0,     0,     8.90f, 9.45f, 9.85f, 10.20f, 0,    0,     10.75f,
+                         3.05f, 3.65f, 4.95f, 5.30f, 5.75f, 5.95f, 8.00f, 8.55f};
 constexpr float Vest = 5.85f; // (the open one's: at the vest after the sweep)
 
-inline const Times& Of(bool open)
+// Which of them (`open`): 0 the cover kept shut, 1 opened, Clearing the stoppage drill.
+constexpr int Clearing = 2;
+inline const Times& Of(int open)
 {
-    return open ? Open : Quick;
+    return open == Clearing ? Drill : open ? Open : Quick;
 }
+
 
 // A place along a belt: where, the way its round or link points and the way on to the
 // next one (across it).
@@ -103,6 +121,14 @@ inline float Smooth(float from, float to, float t)
     return MagazineGripping::BoltCatch::Smooth(from, to, t);
 }
 
+// How far the drill cants the gun, its top to the left, as the tray is swept (radians).
+constexpr float SweepCant = 0.35f;
+inline float Cant(int open, float t)
+{
+    return open == Clearing ? SweepCant * Smooth(Drill.lifted, Drill.sweep, t) * (1 - Smooth(Drill.swept, Drill.close, t))
+                            : 0;
+}
+
 // How far the cover can turn, `sight` a point of what is on it.
 inline float Opens(const Place& at, const Vector3& sight, float most)
 {
@@ -119,19 +145,25 @@ inline float Opens(const Place& at, const Vector3& sight, float most)
     return most;
 }
 
-inline float Cover(const Place& at, bool open, float t)
+inline float Cover(const Place& at, int open, float t)
 {
-    return open ? at.open * Smooth(Open.cover + 0.05f, Open.opened, t) * (1 - Smooth(Open.top + 0.03f, Open.shut, t))
-                : 0;
+    const Times& k = Of(open);
+    if (open == Clearing)
+    {
+        return at.open * (Smooth(k.cover + 0.05f, k.opened, t) * (1 - Smooth(k.close + 0.03f, k.closed, t)) +
+                          Smooth(k.cover2 + 0.05f, k.opened2, t) * (1 - Smooth(k.top + 0.03f, k.shut, t)));
+    }
+    return open ? at.open * Smooth(k.cover + 0.05f, k.opened, t) * (1 - Smooth(k.top + 0.03f, k.shut, t)) : 0;
 }
 
-inline float Pulled(bool open, float t)
+inline float Pulled(int open, float t)
 {
-    return open ? Travel * Smooth(Draw, Drawn, t) * (1 - Smooth(Push, Forward, t)) : 0;
+    const auto once = [](float t) { return Travel * Smooth(Draw, Drawn, t) * (1 - Smooth(Push, Forward, t)); };
+    return open == Clearing ? once(t) + once(t - Drill.cock) : open ? once(t) : 0;
 }
 
 // How far the gun is in the pose it is reloaded in, 0 to 1.
-inline float Held(bool open, float t)
+inline float Held(int open, float t)
 {
     return Smooth(0, 0.45f, t) * (1 - Smooth(Of(open).rest - 0.5f, Of(open).rest, t));
 }
@@ -164,6 +196,20 @@ inline Matrix4 Turned(const Place& at, float angle)
     m.SetDirectionUp(turn(Vector3(0, 1, 0)));
     m.SetDirection(turn(Vector3(0, 0, 1)));
     m.SetPosition(at.hinge - turn(at.hinge));
+    return m;
+}
+
+// A turn by `angle` about `axis` (a unit one) through `point`.
+inline Matrix4 TurnedAbout(const Vector3& point, const Vector3& axis, float angle)
+{
+    const float c = std::cos(angle), s = std::sin(angle);
+    const auto turn = [&](const Vector3& v)
+    { return v * c + axis.CrossProduct(v) * s + axis * (axis.DotProduct(v) * (1 - c)); };
+    Matrix4 m = MIdentity;
+    m.SetDirectionAside(turn(Vector3(1, 0, 0)));
+    m.SetDirectionUp(turn(Vector3(0, 1, 0)));
+    m.SetDirection(turn(Vector3(0, 0, 1)));
+    m.SetPosition(point - turn(point));
     return m;
 }
 
@@ -216,7 +262,7 @@ inline Matrix4 OnBox(const Place& at, const Matrix4& like, const Vector3& wrist)
 
 // The left hand at `t`: `rest` as it holds the gun, `vest` as the reload's
 // animation has it at the vest.
-inline Matrix4 LeftHand(const Place& at, bool open, const Matrix4& rest, const Matrix4& vest, const Vector3& wrist, float t)
+inline Matrix4 LeftHand(const Place& at, int open, const Matrix4& rest, const Matrix4& vest, const Vector3& wrist, float t)
 {
     const Times& k = Of(open);
     const Vector3 up = at.To(0, 1, 0), left = at.To(0, 0, -1), away = at.To(0, -BoxDown, -BoxOut);
@@ -272,6 +318,22 @@ inline Matrix4 LeftHand(const Place& at, bool open, const Matrix4& rest, const M
     {
         return flat(at.round[at.Laid() + 1] * (1 - u) + at.round[1] * u + at.To(0, 0.010f + 0.08f * u * (1 - u), -0.01f));
     };
+    if (open == Clearing && t < k.belt)
+    {
+        // the belt back into its box, the tray swept, the cover shut; the hand on the
+        // gun as it is fired and cocked; the cover opened again
+        return t < k.lift         ? way(k.opened, k.lift, cover(at.open), belt(1), left * 0.05f)
+               : t < k.lifted     ? belt(1 - Smooth(k.lift + 0.05f, k.lifted, t))
+               : t < k.sweep      ? way(k.lifted, k.sweep, belt(0), flat(tray), up * 0.04f)
+               : t < k.swept      ? flat(tray + clear * Smooth(k.sweep, k.swept, t))
+               : t < k.close      ? way(k.swept, k.close, flat(tray + clear), cover(at.open), left * 0.06f)
+               : t < k.closed     ? cover(Cover(at, open, t))
+               : t < k.dry        ? way(k.closed, k.dry, cover(0), rest, left * 0.04f)
+               : t < k.cover2 - 0.45f ? rest
+               : t < k.cover2     ? way(k.cover2 - 0.45f, k.cover2, rest, cover(0), left * 0.04f + up * 0.02f)
+               : t < k.opened2    ? cover(Cover(at, open, t))
+                                  : way(k.opened2, k.belt, cover(at.open), belt(0), left * 0.07f);
+    }
     if (t < k.belt)
     {
         return boxes(cover(at.open), k.opened, belt(0), k.belt, left * 0.07f);
@@ -287,9 +349,11 @@ inline Matrix4 LeftHand(const Place& at, bool open, const Matrix4& rest, const M
 inline Matrix4 AtHandle(const Place& at, const Matrix4& rest, float there, float back);
 
 // Drawing the handle and pushing it forward again.
-inline Matrix4 RightHand(const Place& at, bool open, const Matrix4& rest, float t)
+inline Matrix4 RightHand(const Place& at, int open, const Matrix4& rest, float t)
 {
-    return AtHandle(at, rest, open ? Smooth(0, Handle, t) * (1 - Smooth(Forward, Grip, t)) : 0, Pulled(open, t));
+    // (the drill's second time from Drill.cock on)
+    const float u = open == Clearing && t >= Drill.cock ? t - Drill.cock : t;
+    return AtHandle(at, rest, open ? Smooth(0, Handle, u) * (1 - Smooth(Forward, Grip, u)) : 0, Pulled(open, t));
 }
 
 inline Matrix4 AtHandle(const Place& at, const Matrix4& rest, float there, float back)
@@ -351,13 +415,13 @@ inline float Jump(int n, int still, int last, const Shots& shots)
 }
 
 // Whether a box is there to see, and whether it goes with the hand.
-inline bool BoxShown(bool open, float t)
+inline bool BoxShown(int open, float t)
 {
-    return t < Of(open).gone || t >= Of(open).out;
+    return open == Clearing || t < Of(open).gone || t >= Of(open).out;
 }
-inline bool BoxInHand(bool open, float t)
+inline bool BoxInHand(int open, float t)
 {
-    return BoxShown(open, t) && t >= Of(open).box && t < Of(open).in;
+    return open != Clearing && BoxShown(open, t) && t >= Of(open).box && t < Of(open).in;
 }
 
 // The belt's Nth round: there, and how it has moved. `left` the rounds still in the
@@ -367,10 +431,17 @@ struct Round
     bool shown = false;
     Matrix4 moved = MIdentity;
 };
-inline Round RoundAt(const Place& at, bool open, int n, int left, int fresh, const Matrix4& box, float t)
+inline Round RoundAt(const Place& at, int open, int n, int left, int fresh, const Matrix4& box, float t)
 {
     const Times& k = Of(open);
     Round round;
+    if (open == Clearing && t < k.belt)
+    {
+        // drawn back into the box, the one nearest it first; the rest stay in it
+        const float back = Smooth(k.lift + 0.05f, k.lifted, t) * at.Laid();
+        round.shown = n <= left && (n > at.Laid() || back < at.Laid() + 0.65f - n);
+        return round;
+    }
     if (t >= k.out)
     {
         if (!open && n <= Tray)

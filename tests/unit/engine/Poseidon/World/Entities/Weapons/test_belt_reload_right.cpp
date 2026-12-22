@@ -237,3 +237,39 @@ TEST_CASE("a shot throws the belt up, the further from the feed the more", "[bel
     shots.since[1] = top(18), shots.strength[1] = 1;
     CHECK(Jump(18, StillLinks, 18, shots) == Approx(0.015f));
 }
+
+TEST_CASE("the PKM's stoppage drill moves the right hand without a jump", "[beltreload][weapon][stoppage]")
+{
+    const DrillTimes& d = Clearing;
+    const float steps[] = {0, Home, d.cover, d.opened, d.take, d.cleared, d.stowed, d.grab, d.grabbed, d.tossed,
+                           d.sweep, d.swept, d.top, d.shut, d.dry, d.cock, d.cock + Home, d.cover2, d.opened2,
+                           d.belt, d.laid, d.top2, d.shut2, d.rest, d.done};
+    for (size_t i = 1; i < std::size(steps); i++)
+    {
+        INFO("step " << i);
+        CHECK(steps[i] > steps[i - 1]);
+    }
+    for (const float turned : {1.0f, -1.0f})
+    {
+        const Setup s = Gun(turned);
+        const float step = 0.005f;
+        Matrix4 was = RightHand(s.at, Drill, 18, s.rest, s.vest, s.wrist, 0);
+        CHECK(was.FastTransform(s.wrist).Distance(s.rest.FastTransform(s.wrist)) < 1e-4f);
+        for (float t = step; t <= d.rest; t += step)
+        {
+            const Matrix4 now = RightHand(s.at, Drill, 18, s.rest, s.vest, s.wrist, t);
+            INFO("at " << t);
+            REQUIRE(now.FastTransform(s.wrist).Distance(was.FastTransform(s.wrist)) < 4.5f * step);
+            REQUIRE(now.DirectionAside().DotProduct(was.DirectionAside()) > 0.94f);
+            REQUIRE(now.DirectionUp().DotProduct(was.DirectionUp()) > 0.94f);
+            was = now;
+        }
+        CHECK(was.FastTransform(s.wrist).Distance(s.rest.FastTransform(s.wrist)) < 0.01f);
+    }
+    CHECK(Cover(Gun(1).at, Drill, d.swept) == Approx(Gun(1).at.open));
+    CHECK(Cover(Gun(1).at, Drill, d.dry) == Approx(0).margin(1e-5));
+    CHECK(Cant(Drill, (d.sweep + d.swept) / 2) == Approx(-BeltReload::SweepCant));
+    CHECK(Pulled(Drill, d.cock + Drawn) == Approx(BeltReload::Travel));
+    CHECK(BoxShown(Drill, d.swept));
+    CHECK_FALSE(BoxInHand(Drill, d.swept));
+}

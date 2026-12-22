@@ -34,6 +34,10 @@ void Draw();
 void Retry();
 // The mission ended or was left: forget the running campaign mission.
 void Reset();
+// How much likelier weapons are to stop in the running campaign mission, ours
+// (`west`) or the enemy's, by the area's supply and morale (AreaStoppageFactor);
+// 1 outside the campaign.
+float StoppageFactor(bool west);
 // Makes and frees GL textures for ImGui (the island map); set by the debug
 // overlay, which owns the GL context.
 void SetTextureFunctions(unsigned int (*make)(const unsigned char* rgba, int width, int height),
