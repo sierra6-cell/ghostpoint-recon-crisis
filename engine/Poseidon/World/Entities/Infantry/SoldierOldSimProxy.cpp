@@ -120,6 +120,11 @@ WeaponType::PartState Man::PartStateOf(const WeaponType* weapon) const
         state.magazineFlipped = _doubleMagFlipped && !(flipping && _gestureTime < MagFlip::SwapAt(weapon->DoubleMagazineMove().turns));
         // (an MP5's handle stays forward but in an empty reload, below; Yev 12-13)
         state.cockingBack = weapon->_hasCocking ? 0 : -1;
+        // (pulled back to clear a stoppage: in its rear place once past half way)
+        if (weapon->_hasCocking && ClearingStoppage() && ClearKind(weapon) == StoppageClear::Tube)
+        {
+            state.cockingBack = ClearPulled(weapon) > ClearTravel(weapon) * 0.5f;
+        }
         // (how far his reload animation is, with the weapon in his hands)
         if (_gestureContext && _gestureContext->function == MFReload && ownMuzzle)
         {
@@ -2391,10 +2396,12 @@ bool Man::StartGesture(int action, int stance, ActionContextBase* context)
     {
         // (its own drill, the handle first)
         const Magazine* magazine = GetMagazineSlot(_currentWeapon)._magazine;
-        _beltOpen = !magazine || magazine->_ammo < BeltReload::Few;
-        _beltRight = BeltWeapon()->_beltPlace.fromRight
-                         ? BeltRight::KindOf(magazine ? static_cast<int>(magazine->_ammo) : 0)
-                         : BeltRight::None;
+        _beltOpen = magazine && magazine->_uncycled && magazine->_ammo > 0 ? BeltReload::Clearing
+                    : !magazine || magazine->_ammo < BeltReload::Few          ? 1
+                                                                              : 0;
+        _beltRight = !BeltWeapon()->_beltPlace.fromRight ? BeltRight::None
+                     : _beltOpen == BeltReload::Clearing     ? BeltRight::Drill
+                                                             : BeltRight::KindOf(magazine ? static_cast<int>(magazine->_ammo) : 0);
         _beltBox = MIdentity;
         _boltCatchTime = -1;
     }

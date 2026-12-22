@@ -873,7 +873,7 @@ class Man : public Person
     float _launchSight = 0;
     // a belt gun's reload by hand (BeltReload): its cover opened this time, and how
     // his hand has its box, in the weapon model's frame (LeftArmBelt)
-    bool _beltOpen = false;
+    int _beltOpen = 0; // 0: the cover kept shut, 1: opened, BeltReload::Clearing: a stoppage's drill
     BeltRight::Kind _beltRight = BeltRight::None; // (or a belt from the right, and how)
     mutable Matrix4 _beltBox = MIdentity;
     // the move to go to as the gesture ends (binoculars: he walks until they are up)
@@ -1281,6 +1281,8 @@ class Man : public Person
     StoppageClear::Kind ClearKind(const WeaponType* weapon) const;
     bool CanClearStoppage() const;
     bool ClearStoppage();
+    Vector3 ClearTip(const WeaponType* weapon) const;
+    float ClearTravel(const WeaponType* weapon) const;
     bool ClearingStoppage() const { return _gestureAction == GestureClearStoppage; }
     float ClearPulled(const WeaponType* weapon) const;
     void SimulateClearing(float deltaT);

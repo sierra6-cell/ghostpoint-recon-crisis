@@ -2945,3 +2945,24 @@ TEST_CASE("Radar BRM-1Ks: signals on a bearing, quiet while moving, reported, de
         }
     }
 }
+
+TEST_CASE("weapons stop more often where morale is low", "[campaign][stoppage]")
+{
+    CampaignState s;
+    Site site;
+    site.id = 1;
+    site.pos = {0, 0};
+    site.owner = Side::East;
+    s.sites.push_back(site);
+    Unit u;
+    u.id = 2;
+    u.side = Side::East;
+    u.strength = 8;
+    u.pos = {100, 0};
+    u.morale = 0.5f;
+    s.units.push_back(u);
+    // (no roads known: supplied)
+    CHECK(AreaStoppageFactor(s, {0, 0}, Side::East) == 1.5f);
+    CHECK(AreaStoppageFactor(s, {0, 0}, Side::West) == 1.0f);
+    CHECK(AreaStoppageFactor(s, {StoppageReach * 2, 0}, Side::East) == 1.0f);
+}

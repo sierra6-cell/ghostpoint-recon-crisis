@@ -447,6 +447,7 @@ list(APPEND POSEIDON_TEST_SOURCES
     Game/Campaign/test_position_plan.cpp
     Game/Campaign/test_contact_report.cpp
     AI/test_crew_served_model.cpp
+    AI/test_stoppage_chance.cpp
     AI/test_under_fire_model.cpp
 
     # Vehicles tests

@@ -22,6 +22,7 @@ enum Kind
     Over,      // on top of the weapon: the left hand
     OverOptic, // ... round an optic above it (OverTop::Round)
     Rear,      // at the receiver's rear, under the sights (the M4's): the left hand
+    Tube,      // a cocking handle on a tube over the barrel (the MP5's): the left hand
 };
 
 constexpr float Lead = 0.18f;                 // s the cant has before the hand sets off

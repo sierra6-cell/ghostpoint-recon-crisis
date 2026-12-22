@@ -2016,7 +2016,13 @@ void Man::PoseBelt(Matrix4Array& matrix, const GestureInfo& gesture) const
         const Matrix4 on = matrix[left.gun] * WeaponOnGun(weapon);
         Vector3 front = on.Position() - eye;
         front = Vector3(front.X(), 0, front.Z()).Normalized();
-        const Matrix4 moved = BeltReload::Lowered(on.FastTransform(weapon->_boltHandleBack * 0.15f), front, by);
+        Matrix4 moved = BeltReload::Lowered(on.FastTransform(weapon->_boltHandleBack * 0.15f), front, by);
+        // (the drill's sweep: its top to the left, about the bore)
+        if (const float cant = _beltRight ? BeltRight::Cant(_beltRight, t) : BeltReload::Cant(_beltOpen, t); cant != 0)
+        {
+            const Vector3 bore = on.Rotate(weapon->_boltHandleBack).Normalized(), about = moved.FastTransform(on.Position());
+            moved = BeltReload::TurnedAbout(about, moved.Rotate(bore), cant) * moved;
+        }
         matrix[left.gun] = moved * matrix[left.gun];
         if (barrel >= 0 && barrel < matrix.Size())
         {
@@ -2129,6 +2135,28 @@ void Man::SimulateBelt(float deltaT)
     };
     if (_beltRight)
     {
+        if (_beltRight == BeltRight::Drill)
+        {
+            const BeltRight::DrillTimes& d = BeltRight::Clearing;
+            at(BeltRight::Draw + 0.04f, weapon->_beltCockSound);
+            at(d.cover + 0.05f, weapon->_coverOpenSound);
+            at(d.cleared - 0.05f, weapon->_beltLinkSound);
+            at(d.shut - 0.03f, weapon->_coverShutSound);
+            at(d.dry, weapon->_selectorSound.name.GetLength() > 0 ? weapon->_selectorSound : weapon->_boltCatchSound);
+            at(d.cock + BeltRight::Draw + 0.04f, weapon->_beltCockSound);
+            at(d.cover2 + 0.05f, weapon->_coverOpenSound);
+            at(d.laid - 0.05f, weapon->_beltLinkSound);
+            at(d.shut2 - 0.03f, weapon->_coverShutSound);
+            // the loose round taken out of the cradle: one less on the belt
+            if (was < d.grabbed && now >= d.grabbed)
+            {
+                if (Magazine* magazine = GetMagazineSlot(_currentWeapon)._magazine; magazine && magazine->_ammo > 0)
+                {
+                    magazine->_ammo = magazine->_ammo - 1;
+                }
+            }
+            return;
+        }
         const BeltRight::Times& r = BeltRight::Of(_beltRight);
         at(r.cover + 0.05f, weapon->_coverOpenSound);
         at(r.take > 0 ? r.take + 0.05f : 0, weapon->_beltLinkSound);
@@ -2139,12 +2167,24 @@ void Man::SimulateBelt(float deltaT)
         at(r.draw + 0.04f, weapon->_beltCockSound);
         return;
     }
+    if (_beltOpen == BeltReload::Clearing)
+    {
+        at(k.lifted - 0.1f, weapon->_beltLinkSound);
+        at(k.closed - 0.03f, weapon->_coverShutSound);
+        at(k.dry, weapon->_selectorSound.name.GetLength() > 0 ? weapon->_selectorSound : weapon->_boltCatchSound);
+        at(k.cock + BeltReload::Draw + 0.04f, weapon->_beltCockSound);
+        at(k.cover2 + 0.05f, weapon->_coverOpenSound);
+    }
     if (_beltOpen)
     {
         at(BeltReload::Draw + 0.04f, weapon->_beltCockSound);
         at(k.cover + 0.05f, weapon->_coverOpenSound);
         at(k.laid - 0.05f, weapon->_beltLinkSound);
         at(k.shut - 0.03f, weapon->_coverShutSound);
+        if (_beltOpen == BeltReload::Clearing)
+        {
+            return;
+        }
     }
     else
     {
@@ -2345,7 +2385,7 @@ StoppageClear::Kind Man::ClearKind(const WeaponType* weapon) const
     {
         return !weapon->_boltHandleOver ? Right : weapon->_opticFitted ? OverOptic : Over;
     }
-    return weapon->_hasChargingHandle ? Rear : None;
+    return weapon->_hasChargingHandle ? Rear : weapon->_hasCocking ? Tube : None;
 }
 
 bool Man::CanClearStoppage() const
@@ -2375,14 +2415,28 @@ bool Man::ClearStoppage()
     return true;
 }
 
+// Where the handle a stoppage is cleared by is, and how far it goes back.
+Vector3 Man::ClearTip(const WeaponType* weapon) const
+{
+    return weapon->_hasBoltHandle ? weapon->_boltHandleTip
+           : weapon->_hasChargingHandle ? weapon->_chargingTip
+                                        : weapon->_cockingFront;
+}
+float Man::ClearTravel(const WeaponType* weapon) const
+{
+    return weapon->_hasBoltHandle       ? weapon->_boltHandleTravel
+           : weapon->_hasChargingHandle ? weapon->_chargingTravel
+                                        : std::clamp((weapon->_cockingRear - weapon->_cockingFront) * weapon->_boltHandleBack,
+                                                     0.02f, 0.2f);
+}
+
 float Man::ClearPulled(const WeaponType* weapon) const
 {
     if (!ClearingStoppage() || weapon != _clearedWeapon)
     {
         return 0;
     }
-    return StoppageClear::Pulled(ClearKind(weapon), _gestureElapsed - StoppageClear::Lead,
-                                 weapon->_hasBoltHandle ? weapon->_boltHandleTravel : weapon->_chargingTravel);
+    return StoppageClear::Pulled(ClearKind(weapon), _gestureElapsed - StoppageClear::Lead, ClearTravel(weapon));
 }
 
 void Man::SimulateClearing(float deltaT)
@@ -2485,8 +2539,8 @@ void Man::PoseClearing(Matrix4Array& matrix) const
     else if (since > 0)
     {
         const bool round = kind == StoppageClear::OverOptic;
-        const Vector3 tip = weapon->_hasBoltHandle ? weapon->_boltHandleTip : weapon->_chargingTip;
-        const float travel = weapon->_hasBoltHandle ? weapon->_boltHandleTravel : weapon->_chargingTravel;
+        const Vector3 tip = ClearTip(weapon);
+        const float travel = ClearTravel(weapon);
         const Matrix4 hand =
             on * (round ? OverTop::HandRound(restLeft, left.wrist, VUp, restLeft, tip, back,
                                              std::min(since, OverTop::Round::Time), travel)

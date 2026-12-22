@@ -1,5 +1,7 @@
 #include <Poseidon/Core/Application.hpp>
 #include <Poseidon/AI/CrewServed.hpp>
+#include <Poseidon/AI/StoppageChance.hpp>
+#include <Poseidon/Game/Campaign/Campaign.hpp>
 #include <Poseidon/AI/VehicleAI.hpp>
 #include <Poseidon/World/Entities/Infantry/SoldierOld.hpp>
 #include <Poseidon/AI/SquadControl.hpp>
@@ -2959,6 +2961,32 @@ bool EntityAI::FireWeapon(int weapon, TargetType* target)
     {
         magazine->_uncycled = true;
         magazine->_burstLeft = 0;
+    }
+    // a stoppage: the next round not chambered (as above) until the action is worked by
+    // hand, by clearing (holding the reload key) or a reload on the same magazine
+    else if (slot._weapon && slot._weapon->_stoppageRounds > 0 && magazine->_ammo > 0 && !magazine->_uncycled)
+    {
+        const float now = Glob.time.toFloat();
+        const float gap = _stoppageShotAt >= 0 ? now - _stoppageShotAt : 10.0f;
+        _stoppageShotAt = now;
+        _roundsThrough += burst;
+        const float chance =
+            StoppageChance::PerShot(slot._weapon->_stoppageRounds, burst, _roundsThrough, BarrelHeat(), gap,
+                                    Campaign::StoppageFactor(GetTargetSide() == TWest));
+        if (GRandGen.RandomValue() < chance)
+        {
+            magazine->_uncycled = true;
+            magazine->_burstLeft = 0;
+            // (his men clear it themselves at once; the player does it by hand)
+            if (GWorld->PlayerOn() != this)
+            {
+                Man* man = dynamic_cast<Man*>(this);
+                if (!(man && weapon == _currentWeapon && man->CanClearStoppage() && man->ClearStoppage()))
+                {
+                    AutoReload(weapon);
+                }
+            }
+        }
     }
     // Infinite ammo cheat — refund the burst we just consumed.  Hook
     // lives here so it covers MGun / shell / missile firing through

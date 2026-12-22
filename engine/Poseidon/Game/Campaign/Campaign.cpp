@@ -5540,8 +5540,14 @@ void SpawnAreaPopulation(int& budget, bool night)
              int(s_mission.boundary * 2));
 }
 
+float s_stoppageWest = 1, s_stoppageEast = 1;
+
 void BuildMission()
 {
+    s_stoppageWest = AreaStoppageFactor(s_state, s_mission.objective, Side::West);
+    s_stoppageEast = AreaStoppageFactor(s_state, s_mission.objective, Side::East);
+    LOG_INFO(Mission, "Campaign: weapons stop {:.2f}x as often for us, {:.2f}x for the enemy (supply, morale)",
+             s_stoppageWest, s_stoppageEast);
     s_spawned.clear();
     s_ourGroupGone.clear();
     s_defendStart = 0;
@@ -15026,6 +15032,7 @@ void Reset()
         CloseScreen();
     }
     s_phase = Phase::Idle;
+    s_stoppageWest = s_stoppageEast = 1;
     s_spawned.clear();
     s_camps.clear();
     s_entrances.clear();
@@ -15037,6 +15044,11 @@ void Reset()
     s_squads.clear();
     s_playerGroup = OLink<AIGroup>();
     s_reportOpen = false;
+}
+
+float StoppageFactor(bool west)
+{
+    return west ? s_stoppageWest : s_stoppageEast;
 }
 
 void Retry()

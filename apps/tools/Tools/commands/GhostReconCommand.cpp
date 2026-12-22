@@ -5862,7 +5862,18 @@ const BoltHandlePlace BoltHandles[] = {{"ak47", {-0.004f, 0.308f, 0.086f}, {0.02
 // engine's StoppageClear); not the machine guns, the RPK, or the submachine guns.
 const std::set<std::string> ClearedByHand = {"m4",   "m16", "sr25", "ak47", "ak74", "aks74u", "9a91", "vss",
                                              "svd",  "m14", "m82",  "sa80", "c7",   "c7a1",   "c8",   "c8a1",
-                                             "rpk74", "bizon", "uzi", "uzisd"};
+                                             "rpk74", "bizon", "uzi", "uzisd", "mp5"};
+// Rounds each weapon fires on average between stoppages, clean and cool (the engine's
+// StoppageChance wears it down): from trials' figures where known (the M4's 3,600 mean
+// rounds between stoppages, the M249's and M60's poor field records, the M240's and
+// PKM's good ones), else by reputation (the AK's and HK's reliable, the L85A1's not).
+const std::map<std::string, int> StoppageRounds = {
+    {"m4", 3000},     {"m16", 3000},   {"c7", 3500},    {"c7a1", 3500},  {"c8", 3500},    {"c8a1", 3500},
+    {"sr25", 2500},   {"m14", 3000},   {"m82", 1500},   {"m24", 20000},  {"sa80", 500},   {"ak47", 8000},
+    {"ak74", 7000},   {"aks74u", 4000}, {"rpk74", 6000}, {"9a91", 2500},  {"vss", 2500},   {"svd", 4000},
+    {"bizon", 2500},  {"mp5", 5000},   {"uzi", 4000},   {"uzisd", 3000}, {"m249", 1500},  {"m240", 8000},
+    {"m60", 1200},    {"pkm", 8000},   {"m92fs", 5000}, {"m92fssd", 4000}, {"glock17", 10000},
+    {"glock17sd", 8000}, {"cz75", 5000}, {"makarov", 4000}, {"tt33", 2000}};
 // those of them pulled by the left hand over the top of the weapon (Yev 12-13)
 const std::set<std::string> OverTopHandles = {"9a91", "uzi", "uzisd"};
 // how far back the left hand holds a weapon short in front, from where the
@@ -29089,6 +29100,10 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
         {
             cfg << "\t\tclearStoppage=1;\n";
         }
+        if (const auto rounds = StoppageRounds.find(boltOf); rounds != StoppageRounds.end())
+        {
+            cfg << "\t\tstoppageRounds=" << rounds->second << ";\n";
+        }
         for (const ActionPlace& a : Actions)
         {
             if (boltOf != a.source)
@@ -35046,7 +35061,9 @@ void SetupMod(CLI::App& gr)
                                 WriteSight(staging, kind, spec.zoom, std::string("sight_") + spec.name);
                             final << "\tclass " << cls << ": Riffle\n\t{\n\t\tmodelOptics=\"" << optics
                                   << "\";\n\t\topticsZoomMin=" << spec.zoom << ";\n\t\topticsZoomMax=" << spec.zoom
-                                  << ";\n\t};\n";
+                                  << ";\n"
+                                  // (the AUG's and G36's records: both reliable)
+                                  << "\t\tstoppageRounds=5000;\n\t};\n";
                         }
                         // the BMP-2's missiles: the Spigot (9M111 Fagot, SACLOS), not the stock Malyutka
                         final << "\tclass LAWLauncher: Default\n\t{\n\t};\n\tclass CarlGustavLauncher: LAWLauncher\n\t{\n\t};\n"

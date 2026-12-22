@@ -7,6 +7,12 @@
 // out to the left (fewer). Then the box is changed, the new belt laid in, the cover
 // shut, and only then the gun is cocked.
 //
+// A stoppage cleared (Drill): cocked, the cover opened, the belt drawn back into its
+// box (the box stays on), the loose round pulled out into the feed cradle taken out and
+// thrown away (one less), the tray swept with the gun canted to the right, the cover
+// shut; the trigger pulled on the empty gun and the handle drawn again; the cover
+// opened again, the belt laid back in and the cover shut.
+//
 // The belt is a chain of places, from the last round that shows, at the box, to the
 // last link, at the end of the empty part: it moves by sliding along them, each round
 // and link turned as the place it comes to.
@@ -27,6 +33,7 @@ enum Kind
     Empty, // no round left
     Few,   // the rest thrown out to the left
     Many,  // the rest drawn back into the box
+    Drill, // a stoppage cleared
 };
 
 inline Kind KindOf(int left)
@@ -55,8 +62,34 @@ constexpr Times From(float take, float cleared, float stowed, float box)
             box + 3.55f, box + 4.00f, box + 4.08f, box + 4.36f, box + 4.44f, box + 4.68f, box + 5.20f,
             box + 5.68f};
 }
+// The drill's: the hand from the grip to the handle and back (CockFrom on from
+// `cock`), as the reload's handle times; and its own steps.
+struct DrillTimes
+{
+    float cover, opened;
+    float take, cleared, stowed;
+    float grab, grabbed, tossed;
+    float sweep, swept;
+    float top, shut;
+    float dry, cock;
+    float cover2, opened2;
+    float belt, laid;
+    float top2, shut2;
+    float rest, done;
+};
+constexpr DrillTimes Clearing = {2.05f, 2.60f, 3.00f, 3.80f, 4.45f, 4.80f, 5.00f, 5.40f, 5.60f, 6.05f, 6.50f,
+                                 6.85f, 7.30f, 7.50f, 9.60f, 10.15f, 10.55f, 11.10f, 11.50f, 11.85f, 12.35f, 12.85f};
+// the hand on the handle, drawing it, back, pushing, forward, home: from the start of each
+constexpr float AtHandle = 0.45f, Draw = 0.53f, Drawn = 0.81f, Push = 0.89f, Forward = 1.13f, Home = 1.65f;
+constexpr Times DrillSteps()
+{
+    Times t{};
+    t.rest = Clearing.rest;
+    t.done = Clearing.done;
+    return t;
+}
 constexpr Times Steps[] = {From(0, 0, 0, 1.55f), From(0, 0, 0, 1.55f), From(1.45f, 1.90f, 1.90f, 2.40f),
-                           From(1.45f, 2.25f, 2.90f, 3.20f)};
+                           From(1.45f, 2.25f, 2.90f, 3.20f), DrillSteps()};
 
 inline const Times& Of(Kind kind)
 {
@@ -131,12 +164,24 @@ inline bool PortOpen(int links, float fallen, float cover)
 
 inline float Cover(const Place& at, Kind kind, float t)
 {
+    if (kind == Drill)
+    {
+        const DrillTimes& d = Clearing;
+        return at.open * (Smooth(d.cover + 0.05f, d.opened, t) * (1 - Smooth(d.top + 0.03f, d.shut, t)) +
+                          Smooth(d.cover2 + 0.05f, d.opened2, t) * (1 - Smooth(d.top2 + 0.03f, d.shut2, t)));
+    }
     const Times& k = Of(kind);
     return at.open * Smooth(k.cover + 0.05f, k.opened, t) * (1 - Smooth(k.top + 0.03f, k.shut, t));
 }
 
 inline float Pulled(Kind kind, float t)
 {
+    if (kind == Drill)
+    {
+        const auto once = [](float u)
+        { return BeltReload::Travel * Smooth(Draw, Drawn, u) * (1 - Smooth(Push, Forward, u)); };
+        return once(t) + once(t - Clearing.cock);
+    }
     const Times& k = Of(kind);
     return BeltReload::Travel * Smooth(k.draw, k.drawn, t) * (1 - Smooth(k.push, k.forward, t));
 }
@@ -146,10 +191,25 @@ inline float Held(Kind kind, float t)
     return Smooth(0, 0.45f, t) * (1 - Smooth(Of(kind).rest, Of(kind).done, t));
 }
 
+// How far the drill cants the gun, its top to the right, as the tray is swept (radians,
+// less than 0: to the right).
+inline float Cant(Kind kind, float t)
+{
+    const DrillTimes& d = Clearing;
+    return kind == Drill ? -BeltReload::SweepCant * Smooth(d.tossed, d.sweep, t) * (1 - Smooth(d.swept, d.top, t)) : 0;
+}
+
 // Places the old belt has slid on (the new one, once it is there, short of its own).
 inline float Slide(const Place& at, Kind kind, int links, float t)
 {
     const Times& k = Of(kind);
+    if (kind == Drill)
+    {
+        const DrillTimes& d = Clearing;
+        return t >= d.belt ? -(at.rounds - Out) * (1 - Smooth(d.belt + 0.05f, d.laid, t))
+                           : -(at.rounds - 1) * Smooth(d.take + 0.08f, d.cleared, t) -
+                                 (links + 1) * Smooth(d.cleared - 0.05f, d.stowed, t);
+    }
     if (t >= k.out)
     {
         return -(at.rounds - Out) * (1 - Smooth(k.belt + 0.05f, k.laid, t));
@@ -202,6 +262,39 @@ inline Matrix4 RightHand(const Place& at, Kind kind, int links, const Matrix4& r
     const float first = static_cast<float>(at.rounds - 1);
     const Matrix4 box = OnOldBox(at, rest, wrist);
     const auto handle = [&](float there) { return BeltReload::AtHandle(at, rest, there, Pulled(kind, t) + Hook); };
+    if (kind == Drill)
+    {
+        const DrillTimes& d = Clearing;
+        // the handle drawn and pushed home, the hand back on the grip (`u` from its start)
+        const auto cocking = [&](float u) { return handle(Smooth(0, AtHandle, u) * (1 - Smooth(Forward, Home, u))); };
+        const auto pushed = [&](float u) { return belt(0, at.To(0, -Stuffed * u, 0)); };
+        const Matrix4 cradle = belt(first, at.To(0, 0.012f, 0));
+        const Matrix4 thrown = BeltReload::Moved(cradle, at.To(0, -0.05f, 0.18f));
+        const auto swept = [&](float u) { return belt(first, right * (BeltReload::Swept * u)); };
+        return t < Home         ? cocking(t)
+               : t < d.cover    ? way(Home, d.cover, rest, cover(0), right * 0.05f + up * 0.02f)
+               : t < d.opened   ? cover(Cover(at, kind, t))
+               : t < d.take     ? way(d.opened, d.take, cover(at.open), belt(first, none), right * 0.05f)
+               : t < d.cleared  ? belt(first * (1 - Smooth(d.take + 0.08f, d.cleared, t)), none)
+               : t < d.stowed   ? pushed(Smooth(d.cleared, d.stowed, t))
+               : t < d.grab     ? way(d.stowed, d.grab, pushed(1), cradle, up * 0.03f)
+               : t < d.grabbed  ? cradle
+               : t < d.tossed   ? way(d.grabbed, d.tossed, cradle, thrown, up * 0.05f)
+               : t < d.sweep    ? way(d.tossed, d.sweep, thrown, swept(0), up * 0.04f)
+               : t < d.swept    ? swept(Smooth(d.sweep, d.swept, t))
+               : t < d.top      ? way(d.swept, d.top, swept(1), cover(at.open), right * 0.06f)
+               : t < d.shut + 0.05f ? cover(Cover(at, kind, t))
+               : t < d.dry      ? way(d.shut + 0.05f, d.dry, cover(0), rest, right * 0.04f)
+               : t < d.cock     ? rest
+               : t < d.cock + Home ? cocking(t - d.cock)
+               : t < d.cover2   ? way(d.cock + Home, d.cover2, rest, cover(0), right * 0.05f + up * 0.02f)
+               : t < d.opened2  ? cover(Cover(at, kind, t))
+               : t < d.belt     ? way(d.opened2, d.belt, cover(at.open), belt(Out - 1, none), right * 0.07f)
+               : t < d.laid     ? belt(first + Slide(at, kind, links, t), none)
+               : t < d.top2     ? way(d.laid, d.top2, belt(first, none), cover(at.open), right * 0.06f)
+               : t < d.shut2 + 0.05f ? cover(Cover(at, kind, t))
+                                     : way(d.shut2 + 0.05f, d.rest, cover(0), rest, right * 0.04f);
+    }
     if (t < k.cover)
     {
         return way(0, k.cover, rest, cover(0), right * 0.05f + up * 0.02f);
@@ -278,17 +371,21 @@ inline Vector3 LeftMoved(const Place& at, const Vector3& wrist, float held)
 
 inline bool BoxShown(Kind kind, float t)
 {
-    return t < Of(kind).gone || t >= Of(kind).out;
+    return kind == Drill || t < Of(kind).gone || t >= Of(kind).out;
 }
 inline bool BoxInHand(Kind kind, float t)
 {
-    return BoxShown(kind, t) && t >= Of(kind).box && t < Of(kind).in;
+    return kind != Drill && BoxShown(kind, t) && t >= Of(kind).box && t < Of(kind).in;
 }
 
 // The belt's Nth round and Nth link, `left` rounds and `links` in the old one, `fresh`
 // rounds in the new one, `box` how its box has moved.
 inline Round RoundAt(const Place& at, Kind kind, int n, int left, int links, int fresh, const Matrix4& box, float t)
 {
+    if (kind == Drill)
+    {
+        return n <= left ? Slid(at, RoundPlace(at, n), Slide(at, kind, links, t)) : Round();
+    }
     if (t >= Of(kind).out)
     {
         Round r = Slid(at, RoundPlace(at, n), Slide(at, kind, links, t));
@@ -300,8 +397,8 @@ inline Round RoundAt(const Place& at, Kind kind, int n, int left, int links, int
 }
 inline Round LinkAt(const Place& at, Kind kind, int n, int links, float fallen, float t)
 {
-    return n <= links && t < Of(kind).out
-               ? Slid(at, LinkPlace(at, n), kind == Empty ? fallen : Slide(at, kind, links, t))
-               : Round();
+    const float out = kind == Drill ? Clearing.belt : Of(kind).out;
+    return n <= links && t < out ? Slid(at, LinkPlace(at, n), kind == Empty ? fallen : Slide(at, kind, links, t))
+                                 : Round();
 }
 } // namespace Poseidon::BeltRight
