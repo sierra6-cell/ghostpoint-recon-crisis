@@ -32414,10 +32414,149 @@ GR::CamoPattern ParseCamo(const std::string& name)
 
 // A character's body texture (the one its torso uses) re-camouflaged; empty
 // when it has none or it cannot be read.
+// The SAS cap badge (the winged dagger) where the UN badge was on the British regular's
+// beret: the old badge (its bright, grey pixels) painted out row by row from the beret
+// either side, then the winged dagger drawn over it, 4x4 samples a pixel, in the old
+// badge's units (its radius 1, up +Y; the picture squeezes it across as the beret's
+// UVs do): light and dark blue wings, a silver dagger pointing down over a dark blue
+// scroll with a light line of lettering, a dark edge round it all.
+bool SasBadge(GR::RsbImage& body, int bx0, int bx1, int by0, int by1)
+{
+    int x0 = bx1, x1 = bx0, y0 = by1, y1 = by0;
+    for (int y = by0; y < by1; y++)
+    {
+        for (int x = bx0; x < bx1; x++)
+        {
+            const uint8_t* px = &body.rgba[(static_cast<size_t>(y) * body.width + x) * 4];
+            const float r = px[0] / 255.0f, g = px[1] / 255.0f, b = px[2] / 255.0f;
+            const float hi = std::max({r, g, b}), lo = std::min({r, g, b});
+            if (0.3f * r + 0.59f * g + 0.11f * b > 0.62f && (hi - lo) / std::max(hi, 1e-4f) < 0.2f)
+            {
+                x0 = std::min(x0, x), x1 = std::max(x1, x + 1), y0 = std::min(y0, y), y1 = std::max(y1, y + 1);
+            }
+        }
+    }
+    if (x1 - x0 < 4 || y1 - y0 < 4)
+    {
+        return false;
+    }
+    const float cx = 0.5f * (x0 + x1 - 1), cy = 0.5f * (y0 + y1 - 1);
+    const float rx = 0.5f * (x1 - x0) + 0.5f, ry = 0.5f * (y1 - y0) + 0.5f;
+    auto at = [&](int x, int y) { return &body.rgba[(static_cast<size_t>(y) * body.width + x) * 4]; };
+    // (the old badge out: each row from the pixels just outside it)
+    const int ex0 = std::max(bx0 + 1, x0 - 2), ex1 = std::min(bx1 - 1, x1 + 2);
+    for (int y = std::max(by0, y0 - 2); y < std::min(by1, y1 + 2); y++)
+    {
+        const uint8_t* l = at(ex0 - 1, y);
+        const uint8_t* r = at(ex1, y);
+        for (int x = ex0; x < ex1; x++)
+        {
+            const float t = (x - ex0 + 0.5f) / (ex1 - ex0);
+            uint8_t* px = at(x, y);
+            for (int k = 0; k < 3; k++)
+            {
+                px[k] = static_cast<uint8_t>(std::lround(l[k] * (1 - t) + r[k] * t));
+            }
+        }
+    }
+    struct Rgb
+    {
+        float r, g, b;
+    };
+    constexpr Rgb Light{0.52f, 0.70f, 0.90f}, Dark{0.10f, 0.14f, 0.36f}, Silver{0.86f, 0.86f, 0.84f},
+        Edge{0.07f, 0.07f, 0.09f}, Letters{0.75f, 0.75f, 0.72f};
+    auto inside = [](float px, float py, std::initializer_list<std::pair<float, float>> poly)
+    {
+        bool in = false;
+        const auto* p = poly.begin();
+        const size_t n = poly.size();
+        for (size_t i = 0, j = n - 1; i < n; j = i++)
+        {
+            if ((p[i].second > py) != (p[j].second > py) &&
+                px < (p[j].first - p[i].first) * (py - p[i].second) / (p[j].second - p[i].second) + p[i].first)
+            {
+                in = !in;
+            }
+        }
+        return in;
+    };
+    auto colour = [&](float X, float Y, Rgb& c)
+    {
+        const float scrollY = -0.48f + 0.16f * X * X;
+        if (std::fabs(X) <= 0.95f && std::fabs(Y - scrollY) <= 0.13f)
+        {
+            const bool letter = std::fabs(Y - scrollY) < 0.035f && std::fabs(X) < 0.8f &&
+                                static_cast<int>((X + 1) * 14) % 3 != 0;
+            c = letter ? Letters : Dark;
+            return true;
+        }
+        const bool pommel = X * X + (Y - 0.74f) * (Y - 0.74f) <= 0.09f * 0.09f;
+        const bool grip = std::fabs(X) <= 0.05f && Y >= 0.44f && Y <= 0.68f;
+        const bool guard = std::fabs(X) <= 0.28f && Y >= 0.37f && Y <= 0.44f;
+        const bool blade = Y <= 0.38f && Y >= -1.0f && std::fabs(X) <= 0.10f * (Y + 1.0f) / 1.38f;
+        if (pommel || grip || guard || blade)
+        {
+            c = Silver;
+            return true;
+        }
+        if (inside(std::fabs(X), Y,
+                   {{0.10f, 0.30f}, {0.55f, 0.50f}, {1.05f, 0.66f}, {1.40f, 0.66f}, {1.30f, 0.48f}, {1.05f, 0.30f},
+                    {0.70f, 0.12f}, {0.10f, 0.06f}}))
+        {
+            c = Y > 0.26f + 0.12f * std::fabs(X) ? Light : Dark;
+            return true;
+        }
+        return false;
+    };
+    constexpr int Samples = 4;
+    for (int y = std::max(by0, y0 - 2); y < std::min(by1, y1 + 2); y++)
+    {
+        for (int x = std::max(bx0, static_cast<int>(cx - rx * 1.6f)); x <= std::min(bx1 - 1, static_cast<int>(cx + rx * 1.6f)); x++)
+        {
+            float sum[3] = {};
+            int hits = 0;
+            for (int j = 0; j < Samples; j++)
+            {
+                for (int i = 0; i < Samples; i++)
+                {
+                    const float X = (x + (i + 0.5f) / Samples - cx) / rx, Y = -(y + (j + 0.5f) / Samples - cy) / ry;
+                    Rgb c;
+                    Rgb dummy;
+                    if (!colour(X, Y, c))
+                    {
+                        if (!colour(X + 0.07f, Y, dummy) && !colour(X - 0.07f, Y, dummy) && !colour(X, Y + 0.05f, dummy) &&
+                            !colour(X, Y - 0.05f, dummy))
+                        {
+                            continue;
+                        }
+                        c = Edge;
+                    }
+                    sum[0] += c.r, sum[1] += c.g, sum[2] += c.b;
+                    hits++;
+                }
+            }
+            if (hits == 0)
+            {
+                continue;
+            }
+            const float w = static_cast<float>(hits) / (Samples * Samples);
+            uint8_t* px = at(x, y);
+            for (int k = 0; k < 3; k++)
+            {
+                px[k] = static_cast<uint8_t>(std::lround(px[k] * (1 - w) + 255 * (sum[k] / hits) * w));
+            }
+        }
+    }
+    std::cout << "  uk_un: the SAS badge where the UN badge was (" << x0 << "-" << x1 << " x " << y0 << "-" << y1 << ")"
+              << std::endl;
+    return true;
+}
+
 // The British regular (Ghost Recon's UN peacekeeper): his blue beret dyed tan, the
 // beret's part of his body picture (his HEAD GEAR's UVs), its bluish pixels given a
 // sand colour of their own brightness; the badge (bright) and the straps (not blue)
-// kept. Written first, as a re-camouflaged body is: ConvertTextures keeps it.
+// kept, then the badge made the SAS's (SasBadge). Written first, as a re-camouflaged
+// body is: ConvertTextures keeps it.
 bool TanBeret(const GR::Model& character, const fs::path& chr, const fs::path& staging, const std::string& prefix)
 {
     int index = -1;
@@ -32501,6 +32640,10 @@ bool TanBeret(const GR::Model& character, const fs::path& chr, const fs::path& s
                 px[k] = static_cast<uint8_t>(std::lround(255 * (c[k] * (1 - w) + dyed * w)));
             }
         }
+    }
+    if (!SasBadge(body, x0, x1, y0, y1))
+    {
+        std::cout << "  uk_un: no badge found on the beret" << std::endl;
     }
     const fs::path dst = staging / (prefix + ShortStem(bodyName) + ".paa");
     if (body.bitsAlpha)
