@@ -32294,7 +32294,7 @@ GR::Model BuildSoldier(const fs::path& chr, const std::string& name, const std::
     }
     if (name == "uk_un" && !TanBeret(models.front(), chr, staging, prefix))
     {
-        std::cout << "  uk_un: beret not found, left blue" << std::endl;
+        std::cout << "  uk_un: his body picture as it is (no blue beret to dye)" << std::endl;
     }
     for (size_t i = 0; i < models.size(); i++)
     {
@@ -32610,7 +32610,8 @@ bool TanBeret(const GR::Model& character, const fs::path& chr, const fs::path& s
         return false;
     }
     GR::RsbImage body = GR::ReadRsb(ReadFile(src));
-    // (the user's picture of it, upscaled, where there is one: dyed and badged the same)
+    // (the user's picture of it, upscaled, where there is one: dyed and badged the same if
+    // its beret is still blue; one he painted tan himself is left as it is)
     if (const fs::path mine = TextureOverride(Lower(fs::path(bodyName).stem().string()), prefix); !mine.empty())
     {
         const Poseidon::Image img = Poseidon::Image::FromFile(mine.string()).ToRGBA();
@@ -32655,7 +32656,8 @@ bool TanBeret(const GR::Model& character, const fs::path& chr, const fs::path& s
             }
         }
     }
-    if (count < 100)
+    // (not blue, most of it: already dyed, by the user; ConvertTextures takes his picture)
+    if (count < 100 || count < (x1 - x0) * (y1 - y0) / 4)
     {
         return false;
     }
