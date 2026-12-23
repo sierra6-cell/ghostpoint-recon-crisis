@@ -935,15 +935,16 @@ void Pvs4(Picture& p, const IronSightOptions& o)
     ScopeField(p, o);
 }
 
-// The British Common Weapon Sight (Pilkington's Kite family, 1990s) 4x: an
-// upright chevron whose tip is the point of aim, with a short bar out to each
-// side level with the tip (as its owners describe it; no picture through one
-// to go by). Seen through a 9 degree field, the reticle in the tube's colour.
+// The British Common Weapon Sight (Pilkington's Kite family, 1990s) 4x: a
+// narrow upright chevron about 7 mrad wide and tall, its tip the point of aim,
+// and a short bar out to each side just over the tip, the pair about 13 mrad
+// across (as measured on a photo through a Kite's eyepiece, about 1 mrad a
+// pixel). Seen through a 9 degree field, the reticle in the tube's colour.
 void Cws(Picture& p, const IronSightOptions& o)
 {
     const float t = 0.3f;
-    std::vector<Sdf> r = {Line(-4.5f, -4.5f, 0, 0, t), Line(0, 0, 4.5f, -4.5f, t), Line(-22, 0, -7, 0, t),
-                          Line(7, 0, 22, 0, t)};
+    std::vector<Sdf> r = {Line(-3.5f, -7, 0, 0, t), Line(0, 0, 3.5f, -7, t), Line(-6.5f, 0.8f, -1.0f, 0.8f, t),
+                          Line(1.0f, 0.8f, 6.5f, 0.8f, t)};
     p.Add(Union(r), NightGreen);
     ScopeField(p, o);
 }
