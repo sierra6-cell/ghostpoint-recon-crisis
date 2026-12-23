@@ -33,6 +33,7 @@ enum class SightKind
     PGO,    // RPG-29 optical sight: PGO-7-style chevrons, lead line, range finder
     ACOG,   // ACOG TA01 4x: lit chevron, bullet-drop post
     SUSAT,  // SUSAT L9A1 4x: tapered pointer with a lit tip
+    SUIT,   // SUIT L2A1 4x (the L1A1's): tapered pointer down from the top, its tip lit
     Elcan,  // ELCAN M145 3.4x: tapered post, lit triangular tip, ranging lines, bullet-drop marks
     C79,    // ELCAN C79 3.4x (the C7A1's, C8A1's): post with a lit pointed tip on a broken line, a ranging step
     AUG,    // Steyr AUG 1.5x: ring

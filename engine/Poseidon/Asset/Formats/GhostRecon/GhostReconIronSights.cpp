@@ -821,6 +821,15 @@ void Susat(Picture& p, const IronSightOptions& o)
     ScopeField(p, o);
 }
 
+void Suit(Picture& p, const IronSightOptions& o)
+{
+    // SUIT L2A1 4x: a tapered black pointer coming down from the top of the field,
+    // its tip (lit by tritium) the point of aim.
+    p.Add(Polygon({{0, 0}, {2.0f, 8}, {4.2f, 200}, {-4.2f, 200}, {-2.0f, 8}}), Ink);
+    p.Add(Polygon({{0, 0}, {1.2f, 3.6f}, {-1.2f, 3.6f}}), Tritium);
+    ScopeField(p, o);
+}
+
 void Elcan(Picture& p, const IronSightOptions& o)
 {
     // ELCAN C79 (and the M145, its machine-gun model) 3.4x: a black post
@@ -1221,6 +1230,7 @@ std::vector<uint8_t> DrawSightPicture(SightKind kind, const IronSightOptions& op
         case SightKind::PGO: Pgo(p, options); break;
         case SightKind::ACOG: Acog(p, options); break;
         case SightKind::SUSAT: Susat(p, options); break;
+        case SightKind::SUIT: Suit(p, options); break;
         case SightKind::Elcan: Elcan(p, options); break;
         case SightKind::C79: C79(p, options); break;
         case SightKind::AUG: Aug(p, options); break;

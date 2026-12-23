@@ -366,6 +366,7 @@ public:
 	float _recoilAutoCoef;
 	// sway and recoil when not resting on its bipod (an attachment's weight or grip)
 	float _handheldSwayCoef = 1, _handheldRecoilCoef = 1;
+	float _proneSwayCoef = 1; // (prone, not on a bipod: a long magazine on the ground)
 	bool _doubleMagazine;
 	bool _laser;
 	// where its laser comes out (the model's LaserOrigin point; else the muzzle)

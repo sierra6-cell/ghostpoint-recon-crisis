@@ -2363,6 +2363,8 @@ void WeaponType::Init(const char* name)
     _recoilAutoCoef = entry ? static_cast<float>(*entry) : 1.0f;
     entry = cls.FindEntry("handheldSwayCoef");
     _handheldSwayCoef = entry ? static_cast<float>(*entry) : 1.0f;
+    entry = cls.FindEntry("proneSwayCoef");
+    _proneSwayCoef = entry ? static_cast<float>(*entry) : 1.0f;
     entry = cls.FindEntry("handheldRecoilCoef");
     _handheldRecoilCoef = entry ? static_cast<float>(*entry) : 1.0f;
     entry = cls.FindEntry("slideTravel");

@@ -2879,6 +2879,10 @@ float Man::RifleInaccuracy() const
         {
             ret *= weapon->_handheldSwayCoef; // (not resting on its bipod)
         }
+        if (!weapon->_bipod && GetHandlingStance() == WeaponHandling::Stance::Prone)
+        {
+            ret *= weapon->_proneSwayCoef; // (its long magazine on the ground)
+        }
     }
     return ret * woundFactor * CrewServed::Steady(this);
 }
