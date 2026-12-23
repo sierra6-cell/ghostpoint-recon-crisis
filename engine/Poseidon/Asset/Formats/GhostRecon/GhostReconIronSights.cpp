@@ -935,6 +935,19 @@ void Pvs4(Picture& p, const IronSightOptions& o)
     ScopeField(p, o);
 }
 
+// The British Common Weapon Sight (Pilkington's Kite family, 1990s) 4x: an
+// upright chevron whose tip is the point of aim, with a short bar out to each
+// side level with the tip (as its owners describe it; no picture through one
+// to go by). Seen through a 9 degree field, the reticle in the tube's colour.
+void Cws(Picture& p, const IronSightOptions& o)
+{
+    const float t = 0.3f;
+    std::vector<Sdf> r = {Line(-4.5f, -4.5f, 0, 0, t), Line(0, 0, 4.5f, -4.5f, t), Line(-22, 0, -7, 0, t),
+                          Line(7, 0, 22, 0, t)};
+    p.Add(Union(r), NightGreen);
+    ScopeField(p, o);
+}
+
 // OKP-7 (AK-74, on the side rail): a red dot in a wide window with square-cut
 // corners, the housing round it 12 cm from the eye and out of focus; through
 // the window the rifle's own front sight below the dot.
@@ -1236,6 +1249,7 @@ std::vector<uint8_t> DrawSightPicture(SightKind kind, const IronSightOptions& op
         case SightKind::AUG: Aug(p, options); break;
         case SightKind::G36: G36(p, options); break;
         case SightKind::PVS4: Pvs4(p, options); break;
+        case SightKind::CWS: Cws(p, options); break;
         case SightKind::OKP7: Okp7(p); break;
         case SightKind::Kashtan: Kashtan(p, options); break;
         case SightKind::PN58: Pn58(p, options); break;

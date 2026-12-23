@@ -1026,6 +1026,7 @@ const SightSpec SightSpecs[] = {
     {"reflex", GR::SightKind::Reflex, 0},                                 // Trijicon reflex, 1x
     {"aimpoint", GR::SightKind::Aimpoint, 0},                             // Aimpoint (M68 CCO), 1x
     {"pvs4", GR::SightKind::PVS4, UnmagnifiedSightZoom / 3.6f},           // AN/PVS-4, 3.6x
+    {"cws", GR::SightKind::CWS, UnmagnifiedSightZoom / 4},                // Common Weapon Sight, 4x
     {"pso1", GR::SightKind::PSO1, UnmagnifiedSightZoom / 4},              // PSO-1, 4x
     {"mildot", GR::SightKind::MilDot, UnmagnifiedSightZoom / 10},         // Leupold Mark 4 M3A, 10x
     {"art2", GR::SightKind::ART2, UnmagnifiedSightZoom / 9},              // the M21's ART II, at 9x
@@ -1472,7 +1473,7 @@ std::string WriteSight(const fs::path& staging, GR::SightKind kind, float zoom, 
     }
     // a night sight's reticle is drawn in the tube's colour by the engine: the
     // picture holds only how bright it is, with a soft glow round it
-    if (kind == GR::SightKind::PN58 || kind == GR::SightKind::PVS4)
+    if (kind == GR::SightKind::PN58 || kind == GR::SightKind::PVS4 || kind == GR::SightKind::CWS)
     {
         img = GlowingReticle(img.ToRGBA());
     }
@@ -1611,6 +1612,18 @@ std::string WriteSight(const fs::path& staging, GR::SightKind kind, float zoom, 
     std::ofstream(staging / "w" / (file + ".p3d"), std::ios::binary)
         .write(reinterpret_cast<const char*>(overlay.data()), static_cast<std::streamsize>(overlay.size()));
     return "\\gr\\w\\" + file;
+}
+
+// The M16's and M4's carry handle iron sights (the user's sight_m16.png, the C7's and
+// C8's too): written once, for their iron sights option and their base classes
+std::string M16IronPicture(const fs::path& staging, float zoom)
+{
+    static std::string written;
+    if (written.empty())
+    {
+        written = WriteSight(staging, GR::SightKind::M16, zoom, "m16iron_sight", false, "sight_m16");
+    }
+    return written;
 }
 
 // Wavefront OBJ of a QOB (with its .mtl and PNG textures next to it), for
@@ -21153,7 +21166,7 @@ const AttachmentSlot Covers = {"Covers", {{"", "None", {}}, {"v", "Covers", {"ri
 // The L96A1's (the M24's scope on it, or the AN/PVS-4)
 const AttachmentSlot L96Optics = {"Optic",
                                   {{"o", "Scope", {"scope"}, SightRange1000},
-                                   {"n", "AN/PVS-4", {"att_optic_anpvs4"}, NoSightRange}}};
+                                   {"z", "CWS", {"att_optic_cws"}, NoSightRange}}};
 // The C7s and C8s (the user's C7, C7A1, C8 and C8A1 .blends): the C7's and C8's optics on
 // their carry handles, the A1s' on their flat tops (the ELCAN C79 first, theirs as issued,
 // code t, its elevation drum set 100 to 800 m); a suppressor; a foregrip or the M203 (the C8's lower handguard under neither);
@@ -21194,6 +21207,11 @@ std::vector<AttachmentSlot> C7Slots(bool flatTop, bool lowerGuard)
 // kept), its picture drawn (AttachmentFamily::ownOptics)
 const std::vector<std::pair<const char*, std::pair<GR::SightKind, const char*>>> ElcanOptic = {
     {"a", {GR::SightKind::Elcan, "elcan"}}};
+// (the British weapons' Common Weapon Sight drawn, code z; with the ELCAN on the belt-fed ones)
+const std::vector<std::pair<const char*, std::pair<GR::SightKind, const char*>>> CwsOptic = {
+    {"z", {GR::SightKind::CWS, "cws"}}};
+const std::vector<std::pair<const char*, std::pair<GR::SightKind, const char*>>> ElcanCwsOptic = {
+    {"a", {GR::SightKind::Elcan, "elcan"}}, {"z", {GR::SightKind::CWS, "cws"}}};
 // The bipods of the user's M24 and M82A1 (12-11): on, or off and the rifle a
 // little lighter offhand
 const AttachmentSlot SniperBipod = {
@@ -21227,7 +21245,7 @@ std::vector<AttachmentSlot> FalSlots(bool l2a1)
         {"Optic",
          {{"i", "Iron sights", {}, "\t\tsightRangeMax=600;\n\t\tsightRanges[]={200,300,400,500,600};\n"},
           {"u", "SUIT", {"att_optic_suit"}, "\t\tsightRangeMax=600;\n\t\tsightRanges[]={200,300,400,500,600};\n"},
-          {"n", "AN/PVS-4", {"att_optic_anpvs4"}, NoSightRange}}}};
+          {"z", "CWS", {"att_optic_cws"}, NoSightRange}}}};
     if (!l2a1)
     {
         slots.push_back({"Underbarrel", {{"", "None", {}}, {"f", "Foregrip", {"att_ub_foregrip"}}}});
@@ -21247,12 +21265,12 @@ std::vector<AttachmentSlot> FalSlots(bool l2a1)
 }
 // (the SUIT's picture drawn)
 const std::vector<std::pair<const char*, std::pair<GR::SightKind, const char*>>> SuitOptic = {
-    {"u", {GR::SightKind::SUIT, "suit"}}};
+    {"u", {GR::SightKind::SUIT, "suit"}}, {"z", {GR::SightKind::CWS, "cws"}}};
 AttachmentFamily AttachmentFamilies[] = { // (OfferDoubleMagazine adds to them)
     {"GR_L1A1", "i", "rifle", FalSlots(false), {}, {}, true, "M16GrenadeLauncher", "M203Muzzle", SuitOptic},
     {"GR_L2A1", "i", "rifle", FalSlots(true), {}, {}, true, "M16GrenadeLauncher", "M203Muzzle", SuitOptic},
-    {"GR_M4", "r", "m4_rifle_body", RifleSlots, {{"GR_M4CCO", "c"}}},     // (Island Thunder's Aimpoint M4)
-    {"GR_M16", "r", "m16_rifle_body", RifleSlots, {{"GR_M16GL", "ig"}}}, // (Ghost Recon's M16A2 / M203)
+    {"GR_M4", "i", "m4_rifle_body", RifleSlots, {{"GR_M4CCO", "c"}}},     // (Island Thunder's Aimpoint M4)
+    {"GR_M16", "i", "m16_rifle_body", RifleSlots, {{"GR_M16GL", "ig"}}}, // (Ghost Recon's M16A2 / M203)
     {"GR_C7", "i", "m16_rifle_body", C7Slots(false, false)},
     {"GR_C7A1", "t", "m16_rifle_body", C7Slots(true, false)},
     {"GR_C8", "i", "m16_rifle_body", C7Slots(false, true)},
@@ -21260,7 +21278,8 @@ AttachmentFamily AttachmentFamilies[] = { // (OfferDoubleMagazine adds to them)
     // (the user's new M24, 12-11: its receiver and stock, a bipod)
     {"GR_M24", "o", "receiver", {ScopeOptics, SniperBipod, Covers}, {}, {{"scopecover", "scope"}}, false},
     // (the user's L96A1, 12-23: the same scope, bipod and covers)
-    {"GR_L96", "o", "receiver", {L96Optics, SniperBipod, Covers}, {}, {{"scopecover", "scope"}}, false},
+    {"GR_L96", "o", "receiver", {L96Optics, SniperBipod, Covers}, {}, {{"scopecover", "scope"}}, false, "M16GrenadeLauncher",
+     "M203Muzzle", CwsOptic},
     // The M14 (the user's M21, 12-11): its iron sights, or the M21's ART II
     // scope, an ACOG, an Aimpoint or an AN/PVS-4 on the scope mount; a bipod
     // (steadier resting, heavier offhand); covers (cosmetic), the scope's only on
@@ -21324,13 +21343,13 @@ AttachmentFamily AttachmentFamilies[] = { // (OfferDoubleMagazine adds to them)
      {{"Optic",
        {{"o", "Iron sights", {}, SightRange1000},
         {"a", "ELCAN", {"att_optic_elcan"}, NoSightRange},
-        {"n", "AN/PVS-4", {"att_optic_anpvs4"}, NoSightRange}}}},
+        {"z", "CWS", {"att_optic_cws"}, NoSightRange}}}},
      {},
      {},
      false,
      "M16GrenadeLauncher",
      "M203Muzzle",
-     ElcanOptic},
+     ElcanCwsOptic},
     // (the Minimi: the M249's optics, its light stock and bare barrel always)
     {"GR_Minimi",
      "o",
@@ -21339,13 +21358,13 @@ AttachmentFamily AttachmentFamilies[] = { // (OfferDoubleMagazine adds to them)
        {{"o", "Iron sights", {}, SightRange1000},
         {"c", "CCO", {"att_optic_cco"}, NoSightRange},
         {"a", "ELCAN", {"att_optic_elcan"}, NoSightRange},
-        {"n", "AN/PVS-4", {"att_optic_anpvs4"}, NoSightRange}}}},
+        {"z", "CWS", {"att_optic_cws"}, NoSightRange}}}},
      {},
      {},
      false,
      "M16GrenadeLauncher",
      "M203Muzzle",
-     ElcanOptic},
+     ElcanCwsOptic},
     // the M249: the same on its feed cover, and an Aimpoint; its solid stock or a
     // light one, and the barrel's heat shield on or off, each a little lighter
     // (the light stock's underside is 2 cm higher where the left hand holds it)
@@ -21669,7 +21688,8 @@ AttachmentFamily AttachmentFamilies[] = { // (OfferDoubleMagazine adds to them)
      // (the SUSAT L9A1's range drum: 100 to 600 m, by 100)
      {{"Optic",
        {{"u", "SUSAT", {"att_optic_susat"}, "\t\tsightRangeMax=600;\n\t\tsightRanges[]={100,200,300,400,500,600};\n"},
-        {"n", "L5A1", {"att_optic_l5a1"}, NoSightRange}}},
+        {"n", "L5A1", {"att_optic_l5a1"}, NoSightRange},
+        {"z", "CWS", {"att_optic_cws"}, NoSightRange}}},
       {"Barrel",
        {{"", "Standard", {"barrel_standard"}},
         {"c", "Compact", {"barrel_compact"}, "\t\tforegripPoint=\"compact_foregrip\";\n\t\tforegrip=1;\n", nullptr,
@@ -21685,7 +21705,11 @@ AttachmentFamily AttachmentFamilies[] = { // (OfferDoubleMagazine adds to them)
        {{"", "Single", {"magazine_stanag"}},
         {"d", "Double", {"magazine_doublemag", "magazine_doublemag_position1", "magazine_doublemag_position2"}}}}},
      {},
-     {{"att_muzzle_sd", "barrel_standard"}, {"att_muzzle_sd_compact", "barrel_compact"}}},
+     {{"att_muzzle_sd", "barrel_standard"}, {"att_muzzle_sd_compact", "barrel_compact"}},
+     true,
+     "M16GrenadeLauncher",
+     "M203Muzzle",
+     CwsOptic},
 };
 
 // Weapons Ghost Recon made in versions with and without an attachment, each its
@@ -21879,7 +21903,9 @@ float OptionWeight(const std::string& weapon, const AttachmentOption& option)
         // with its bipod; a rifle grenade)
         {"SUSAT", 0.4f}, {"L5A1", 1.0f}, {"ELCAN", 0.6f}, {"ELCAN C79", 0.6f}, {"Compact", -0.5f}, {"LSW", 1.6f}, {"Rifle grenade", 0.5f},
         // (the FALs': the SUIT on its mount, the night sight; the other magazine's difference)
-        {"SUIT", 0.8f}, {"30-round", 0.25f}};
+        {"SUIT", 0.8f}, {"30-round", 0.25f},
+        // (the Common Weapon Sight, the Maxi-Kite: about 1.3 kg with its mount)
+        {"CWS", 1.3f}};
     if (std::find_if(option.parts.begin(), option.parts.end(),
                      [](const char* p) { return std::string(p) == "att_carryhandle"; }) != option.parts.end())
     {
@@ -23756,15 +23782,18 @@ std::string BuildAttachmentFamilies(const fs::path& staging, const std::vector<s
             };
             const auto own = std::find_if(family.ownOptics.begin(), family.ownOptics.end(),
                                           [&](const auto& o) { return code == o.first; });
-            // (the C7s and C8s: the M16's iron sights, the M16's or M4's reflex, 12-22)
-            const bool canadian = weapon.rfind("GR_C7", 0) == 0 || weapon.rfind("GR_C8", 0) == 0;
+            // (the C7s and C8s: the M16's iron sights, the M16's or M4's reflex, 12-22; the M16
+            // and M4 themselves since their iron sights are their own, 12-23)
+            const bool m4 = weapon == "GR_M4" || weapon.rfind("GR_M4_", 0) == 0;
+            const bool m16 = weapon == "GR_M16" || weapon.rfind("GR_M16_", 0) == 0;
+            const bool canadian = weapon.rfind("GR_C7", 0) == 0 || weapon.rfind("GR_C8", 0) == 0 || m4 || m16;
             if (canadian && code == "r")
             {
-                unmagnified(weapon.rfind("GR_C8", 0) == 0 ? "\\gr\\w\\m4_sight" : "\\gr\\w\\m16_sight");
+                unmagnified(weapon.rfind("GR_C8", 0) == 0 || m4 ? "\\gr\\w\\m4_sight" : "\\gr\\w\\m16_sight");
             }
             else if (canadian && code == "i")
             {
-                unmagnified("\\gr\\w\\sight_m16");
+                unmagnified(M16IronPicture(staging, std::stof(zoom)));
             }
             else if (code == family.baseOptic)
             {
@@ -23796,7 +23825,7 @@ std::string BuildAttachmentFamilies(const fs::path& staging, const std::vector<s
                       << ";\n";
                     // (the 1P78's chevron at 300 m, for the slow 9x39 at 100 m; the 1PN58's
                     // main one at 100 m)
-                    if (kind == GR::SightKind::PN58)
+                    if (kind == GR::SightKind::PN58 || kind == GR::SightKind::CWS)
                     {
                         o << "\t\tzeroRange=100;\n\t\topticsNightVision=1;\n\t\topticsLens[]={0.16,0.008};\n";
                     }
@@ -23822,7 +23851,7 @@ std::string BuildAttachmentFamilies(const fs::path& staging, const std::vector<s
             }
             else if (code == "i")
             {
-                unmagnified("\\gr\\w\\sight_m16");
+                unmagnified(M16IronPicture(staging, std::stof(zoom)));
             }
             else if (code == "c")
             {
@@ -28936,6 +28965,12 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
                                 : cls == "GR_Minimi"            ? "m249_sight"
                                 : cls == "GR_GPMG"              ? "m240_sight"
                                                                 : "");
+            // (the M16 and M4 as issued: their carry handle's iron sights, 12-23; the
+            // reflex picture written above is their "r" option's)
+            if (cls == "GR_M16" || cls == "GR_M4")
+            {
+                optics = M16IronPicture(staging, z);
+            }
         }
         else if (const char* stockOptics = StockPistolOptics(plan.className))
         {

@@ -49,6 +49,7 @@ enum class SightKind
     MilDot,    // US 10x sniper scopes (Leupold Mark 4 M3A): crosshair with a dot every mil
     ART2,      // the M21's ART II at 9x: crosshair with stadia 30 inches apart up and down, 60 across, at 900 m
     Blank,    // a telescope's field with no reticle (for drawing one over)
+    CWS,      // Common Weapon Sight (Kite family) 4x night sight: chevron, its tip the aim, a bar out each side
 };
 
 // Where an unguided round is at a range: how far below the line of sight
