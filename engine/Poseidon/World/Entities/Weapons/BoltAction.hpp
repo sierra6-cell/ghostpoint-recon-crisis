@@ -84,6 +84,7 @@ inline Motion Reload(float t)
 struct Place
 {
     Vector3 axis, knob, back;
+    float lift = Quarter; // (how far it turns up: the L96A1's 60 degrees)
 };
 
 // `v` turned by `angle` about the bore, what is to the right going up.
@@ -98,12 +99,20 @@ inline Vector3 Turn(const Vector3& back, const Vector3& v, float angle)
 // The bolt out of its closed place.
 inline Matrix4 Bolt(const Place& at, const Motion& m)
 {
-    const float angle = Quarter * m.open;
+    const float angle = at.lift * m.open;
     Matrix4 moved = MIdentity;
     moved.SetDirectionAside(Turn(at.back, Vector3(1, 0, 0), angle));
     moved.SetDirectionUp(Turn(at.back, Vector3(0, 1, 0), angle));
     moved.SetDirection(Turn(at.back, Vector3(0, 0, 1), angle));
     moved.SetPosition(at.axis - Turn(at.back, at.axis, angle) + at.back * (Travel * m.back));
+    return moved;
+}
+
+// Its end cap's (the L96A1's): back with it, not turned.
+inline Matrix4 Slide(const Place& at, const Motion& m)
+{
+    Matrix4 moved = MIdentity;
+    moved.SetPosition(at.back * (Travel * m.back));
     return moved;
 }
 

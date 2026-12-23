@@ -29,6 +29,7 @@ constexpr float FromEnd = 0.09f, Around = 0.05f, Narrow = 0.04f;
 struct Stock
 {
     bool found = false;
+    bool grip = false; // (`under` a grip's: where the fist is round it, as a foregrip's)
     Vector3 under = Vector3(0, 0, 0);
 };
 inline Stock FindStock(const Vector3* points, int n, const Vector3& back)

@@ -869,6 +869,7 @@ class Man : public Person
     float _boltTime = -1;
     int _boltWeapon = -1;
     bool _boltCase = false;
+    bool _boltAfterReload = false; // (a magazine-fed bolt action's, reloaded empty)
     // a pump (PumpAction): seconds of working it (below 0: not), the muzzle it is
     // still to be worked for, whether the spent case is still in there, and how far
     // his hand is on it

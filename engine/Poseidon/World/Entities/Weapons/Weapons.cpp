@@ -282,6 +282,8 @@ void WeaponModeType::Init(const ParamEntry& cls)
     _aiRateOfFire = cls >> "aiRateOfFire";
     _aiRateOfFireDistance = cls >> "aiRateOfFireDistance";
     _soundContinuous = cls >> "soundContinuous";
+    const ParamEntry* gas = cls.FindEntry("gasEnergy");
+    _gasEnergy = gas ? static_cast<float>(*gas) : 0.0f;
 
     _useAction = cls >> "useAction";
     _useActionTitle = cls >> "useActionTitle";
@@ -1022,6 +1024,10 @@ void WeaponType::InitShape() const
                     {
                         _partKind[i] = PartBolt;
                     }
+                    else if (strcmp(s, "bolt_slide") == 0)
+                    {
+                        _partKind[i] = PartBoltSlide;
+                    }
                     else if (strcmp(s, "bolt_handle") == 0)
                     {
                         _partKind[i] = PartBoltHandle;
@@ -1589,6 +1595,13 @@ const WeaponHold::Stock& WeaponType::HeldStock() const
     if (!_stockFound && _model && _boltHandleBack.SquareSize() > 0.5f)
     {
         _stockFound = true;
+        // (a grip of its own there: the hand round it, as round a foregrip)
+        if (_stockGripPoint.GetLength() > 0 && _model->MemoryPointExists(_stockGripPoint))
+        {
+            _stock.found = _stock.grip = true;
+            _stock.under = _model->MemoryPoint(_stockGripPoint);
+            return _stock;
+        }
         if (_model->MemoryPointExists("understock"))
         {
             _stock.found = true;
@@ -2065,7 +2078,7 @@ void WeaponType::DrawCocking(LODShape* shape, int level, float drawn) const
     }
 }
 
-void WeaponType::TurnBolt(LODShape* shape, int level, const Matrix4& moved) const
+void WeaponType::TurnBolt(LODShape* shape, int level, const Matrix4& moved, const Matrix4& slid) const
 {
     const bool turned = moved.Position().SquareSize() > 0 || moved.DirectionUp().Distance2(VUp) > 1e-8f;
     if (!turned && !_boltTurned)
@@ -2078,6 +2091,10 @@ void WeaponType::TurnBolt(LODShape* shape, int level, const Matrix4& moved) cons
         if (_partKind[i] == PartBolt && _parts[i].GetSelection(level) >= 0)
         {
             _parts[i].Transform(shape, moved, level);
+        }
+        else if (_partKind[i] == PartBoltSlide && _parts[i].GetSelection(level) >= 0)
+        {
+            _parts[i].Transform(shape, slid, level);
         }
     }
 }
@@ -2402,6 +2419,14 @@ void WeaponType::Init(const char* name)
     _handheldSwayCoef = entry ? static_cast<float>(*entry) : 1.0f;
     entry = cls.FindEntry("proneSwayCoef");
     _proneSwayCoef = entry ? static_cast<float>(*entry) : 1.0f;
+    entry = cls.FindEntry("boltMagazine");
+    _boltMagazine = entry && static_cast<int>(*entry) != 0;
+    entry = cls.FindEntry("boltLift");
+    _boltLift = entry ? static_cast<float>(*entry) * (3.14159265f / 180) : 1.5707963f;
+    entry = cls.FindEntry("stockHold");
+    _stockHold = entry && static_cast<int>(*entry) != 0;
+    entry = cls.FindEntry("stockGripPoint");
+    _stockGripPoint = entry ? RString(static_cast<RStringB>(*entry)) : RString();
     entry = cls.FindEntry("handheldRecoilCoef");
     _handheldRecoilCoef = entry ? static_cast<float>(*entry) : 1.0f;
     entry = cls.FindEntry("slideTravel");
