@@ -116,6 +116,13 @@ struct Eyepiece
 constexpr float CupShown = 0.08f;
 constexpr float ThickCupShown = 0.11f;
 constexpr float ElcanCupShown = 0.16f; // (the ELCANs' wide eyecup, 12-22)
+// (the ELCAN's eyepiece lens sits below its eyecup's middle, by design: 3.3 mm on the
+// user's model, its inner ring)
+constexpr float ElcanLensDrop = 0.0033f;
+inline float LensDropOf(const char* name)
+{
+    return strncmp(name, "att_optic_elcan", 15) == 0 ? ElcanLensDrop : 0.0f;
+}
 inline float CupOf(const char* name)
 {
     if (strncmp(name, "att_optic_elcan", 15) == 0)
