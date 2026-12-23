@@ -1686,6 +1686,13 @@ void Man::Draw(int level, ClipFlags clipFlags, const FrameBase& pos)
                     if (glowing)
                     {
                         opticsColor = PackedColor(GEngine->GetNightVisionScreen());
+                        // (or a colour of its own, opticsReticleColor[]: the CWS's yellow
+                        // chevron over the green image)
+                        const ParamEntry* own = nightSight->_parClass->FindEntry("opticsReticleColor");
+                        if (own && own->IsArray() && own->GetSize() >= 3)
+                        {
+                            opticsColor = PackedColor(Color((*own)[0], (*own)[1], (*own)[2], 1));
+                        }
                     }
                     // A red dot aimed through the goggles (opticsGoggles: the OKP-7, the
                     // Aimpoint, the reflex): its dot is a light, bright in the tube, not
