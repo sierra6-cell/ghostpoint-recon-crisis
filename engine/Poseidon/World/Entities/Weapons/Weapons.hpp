@@ -154,6 +154,7 @@ public:
 	int _ffCount;
 	RStringB _recoilName;
 	bool _autoFire = false;
+	float _gasEnergy = 0; // (a gas-regulated gun's setting, against its normal one: StoppageChance)
 	float _aiRateOfFire;
 	float _aiRateOfFireDistance;
 
@@ -367,6 +368,14 @@ public:
 	// sway and recoil when not resting on its bipod (an attachment's weight or grip)
 	float _handheldSwayCoef = 1, _handheldRecoilCoef = 1;
 	float _proneSwayCoef = 1; // (prone, not on a bipod: a long magazine on the ground)
+	// a bolt action fed from a box magazine (the L96A1's): reloaded as a rifle is, its bolt
+	// worked after if the chamber was empty; its handle lifted this much (rad)
+	bool _boltMagazine = false;
+	float _boltLift = 1.5707963f;
+	// a bipod gun whose left hand goes back under the stock while it is on the bipod, as a
+	// machine gun's (the L2A1's, the LSW's), round a grip there if it has one (its point)
+	bool _stockHold = false;
+	RString _stockGripPoint;
 	bool _doubleMagazine;
 	bool _laser;
 	// where its laser comes out (the model's LaserOrigin point; else the muzzle)
@@ -451,7 +460,8 @@ public:
 	mutable bool _hasBolt = false, _boltTurned = false;
 	mutable Vector3 _boltAxis = VZero, _boltKnob = VZero;
 	SoundPars _boltOpenSound, _boltCloseSound, _boltRoundSound;
-	void TurnBolt(LODShape* shape, int level, const Matrix4& moved) const;
+	// (`slid`: the bolt's end cap's, along with it but not turned: "bolt_slide")
+	void TurnBolt(LODShape* shape, int level, const Matrix4& moved, const Matrix4& slid) const;
 	// or a grenade launcher under it, loaded by hand (LauncherReload.hpp; Yev
 	// 12-13, the M203): its barrel slides forward ("...m203_barrel"), its leaf
 	// sight stands up while it is the one to fire ("...leafsight", else folded
@@ -517,7 +527,7 @@ public:
 	// are fired; PartLinkPort the cover over their way out, "linkportcover", open)
 	// (PartFeedCover a belt gun's feed cover, "feedcover", and PartCoverSight the
 	// sights on it, "att_optic...": MoveBelt)
-	enum {PartPlain, PartFeedCover, PartCoverSight, PartBipodFolded, PartBipodOpen, PartPouch, PartAmmoBox, PartSpareMagazine, PartModeSwitch, PartMagazine, PartVenturiClosed, PartVenturiOpen, PartCasing, PartChargingForward, PartChargingRear, PartMagazineFirst, PartMagazineSecond, PartBoltHandle, PartBolt, PartLaunchBarrel, PartLaunchSight, PartLaunchRound, PartLaunchCase, PartRifleGrenade, PartPump, PartSlide, PartHammer, PartSelector, PartDustCover, PartChargingHandle, PartLinkPort, PartRound};
+	enum {PartPlain, PartFeedCover, PartCoverSight, PartBipodFolded, PartBipodOpen, PartPouch, PartAmmoBox, PartSpareMagazine, PartModeSwitch, PartMagazine, PartVenturiClosed, PartVenturiOpen, PartCasing, PartChargingForward, PartChargingRear, PartMagazineFirst, PartMagazineSecond, PartBoltHandle, PartBolt, PartBoltSlide, PartLaunchBarrel, PartLaunchSight, PartLaunchRound, PartLaunchCase, PartRifleGrenade, PartPump, PartSlide, PartHammer, PartSelector, PartDustCover, PartChargingHandle, PartLinkPort, PartRound};
 	mutable AutoArray<int> _partKind;
 	// where a magazine is held (model space) and half its thickness there
 	struct MagazineHold {Vector3 spot = VZero; float half = 0.01f;};
@@ -594,6 +604,7 @@ public:
 	WeaponHandling::Kick RecoilKick() const {return WeaponHandling::KickOf(_weight, _steadied);}
 	// a machine gun: its stock held while its bipod stands on something (WeaponHold)
 	bool IsMachineGun() const {return _handling == WeaponHandling::HandlingClass::MachineGun || (_bipod && _autoFirst);}
+	bool HoldsStock() const {return IsMachineGun() || (_bipod && _stockHold);}
 	const WeaponHold::Stock& HeldStock() const;
 	RStringB GetPictureName() const;
 	Texture *GetPicture() const {return _picture;}

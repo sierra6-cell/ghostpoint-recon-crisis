@@ -826,7 +826,7 @@ bool Man::BoltHeard(int weapon) const
 bool Man::BoltReloading() const
 {
     return _gestureAction == ManActReloadMagazine && _gestureContext && _gestureContext->function == MFReload &&
-           BoltWeapon();
+           BoltWeapon() && !BoltWeapon()->_boltMagazine;
 }
 
 BoltAction::Motion Man::BoltNow(const WeaponType* weapon) const
@@ -997,7 +997,8 @@ void Man::RightArmBolt(Matrix4Array& matrix) const
     const Matrix4 rest = on.InverseGeneral() * matrix[arm.hand];
     const bool prone = BoltReloading() && _gestureStance == 2;
     ReachLeftArm(arm, matrix,
-                 on * BoltAction::Hand(rest, {weapon->_boltAxis, weapon->_boltKnob, weapon->_boltHandleBack}, now, prone),
+                 on * BoltAction::Hand(rest, {weapon->_boltAxis, weapon->_boltKnob, weapon->_boltHandleBack, weapon->_boltLift},
+                                       now, prone),
                  1, prone ? 0 : now.pouch * (2 - now.pouch) * 0.85f + now.load * 0.5f);
 }
 
@@ -1459,8 +1460,20 @@ float Man::LeftArmShortFront(Matrix4Array& matrix) const
     const Vector3 left = VUp.CrossProduct(back);
     if (stock > 0)
     {
-        hand = BeltReload::Between(hand, WeaponHold::UnderStock(weapon->HeldStock().under, back, held, arm.wrist),
-                                   arm.wrist, stock, left * 0.06f - VUp * 0.03f);
+        const WeaponHold::Stock& held_ = weapon->HeldStock();
+        Matrix4 under = WeaponHold::UnderStock(held_.under, back, held, arm.wrist);
+        // (round a grip there, the LSW's: as round a foregrip)
+        if (held_.grip)
+        {
+            using namespace MagazineGripping;
+            const Vector3 above = on.Rotate(VUp).Normalized(), ahead = -on.Rotate(back).Normalized();
+            const Vector3 right = on.Rotate(back.CrossProduct(VUp)).Normalized();
+            const Wrist::Arm now{matrix[arm.bicep].FastTransform(arm.shoulder), matrix[arm.bicep].FastTransform(arm.elbow),
+                                 arm.shoulder.Distance(arm.elbow), arm.elbow.Distance(arm.wrist)};
+            under = toGun * Foregrip::Hand(matrix[arm.hand], arm.wrist, now, on.FastTransform(held_.under),
+                                           Foregrip::Axis(above, ahead, 0), Foregrip::Axis(ahead, -above, 0), right);
+        }
+        hand = BeltReload::Between(hand, under, arm.wrist, stock, left * 0.06f - VUp * 0.03f);
     }
     // (and ahead of its box while the other hand changes that)
     const float changing = fromRight && _beltRight && BeltWeapon() == weapon ? BeltRight::Held(_beltRight, BeltTime()) : 0;
@@ -1760,7 +1773,7 @@ void Man::SimulateHold(float deltaT)
     const bool rifle = !_isDead && weapon && IsPrimaryWeaponInMove();
     _proneRaise = WeaponHold::Step(_proneRaise, rifle && QIsManual() && IsDown(), deltaT);
     _stockHold = WeaponHold::Step(_stockHold,
-                                  rifle && weapon->_model && weapon->IsMachineGun() && BipodOpen(weapon) &&
+                                  rifle && weapon->_model && weapon->HoldsStock() && BipodOpen(weapon) &&
                                       (!ActiveGesture() || BeltWeapon() == weapon),
                                   deltaT);
 }

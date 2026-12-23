@@ -1140,6 +1140,12 @@ void EntityAI::StartRecoilFF()
 
 void EntityAI::OnRecoilAbort() {}
 
+float EntityAI::CyclingWear() const
+{
+    return StoppageChance::Wear(_roundsThrough, BarrelHeat(), StoppageChance::RapidGap) *
+           std::max(Campaign::StoppageFactor(GetTargetSide() == TWest), 0.0f);
+}
+
 float EntityAI::GetRecoilFactor() const
 {
     return 0.5f;
@@ -2782,6 +2788,11 @@ void EntityAI::FireWeaponEffects(int weapon, const Magazine* magazine, EntityAI*
         float rndFreq = 1;
         float volume = sound->vol;
         float freq = sound->freq * rndFreq;
+        // (a gas-regulated gun's looped burst as slow as its wear makes it)
+        if (mode && continuous && mode->_gasEnergy > 0)
+        {
+            freq *= StoppageChance::Slowed(CyclingWear());
+        }
         _weaponFired.Access(weapon);     // playing sound of the weapon
         _weaponFiredTime.Access(weapon); // playing sound of the weapon
         IWave* wave = _weaponFired[weapon];
@@ -2942,6 +2953,11 @@ bool EntityAI::FireWeapon(int weapon, TargetType* target)
     {
         magazine->_reload = mode->_reloadTime * ReloadFactor(magazine);
     }
+    // (a gas-regulated gun slowed by its wear: StoppageChance)
+    if (mode->_gasEnergy > 0)
+    {
+        magazine->_reload /= StoppageChance::Slowed(CyclingWear());
+    }
 
     magazine->_burstLeft--; // count shots in burst
 
@@ -2971,8 +2987,10 @@ bool EntityAI::FireWeapon(int weapon, TargetType* target)
         _stoppageShotAt = now;
         _roundsThrough += burst;
         const float chance =
-            StoppageChance::PerShot(slot._weapon->_stoppageRounds, burst, _roundsThrough, BarrelHeat(), gap,
-                                    Campaign::StoppageFactor(GetTargetSide() == TWest));
+            mode->_gasEnergy > 0
+                ? StoppageChance::PerShotGas(slot._weapon->_stoppageRounds, burst, CyclingWear(), gap, mode->_gasEnergy)
+                : StoppageChance::PerShot(slot._weapon->_stoppageRounds, burst, _roundsThrough, BarrelHeat(), gap,
+                                          Campaign::StoppageFactor(GetTargetSide() == TWest));
         if (GRandGen.RandomValue() < chance)
         {
             magazine->_uncycled = true;

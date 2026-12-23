@@ -754,9 +754,10 @@ void Man::PoseWeapon(const WeaponType* weapon, LODShapeWithShadow* pshape, int p
         // (or its bolt worked)
         if (weapon->_hasBolt)
         {
-            weapon->TurnBolt(pshape, pLevel,
-                             BoltAction::Bolt({weapon->_boltAxis, weapon->_boltKnob, weapon->_boltHandleBack},
-                                              BoltNow(weapon)));
+            const BoltAction::Place place{weapon->_boltAxis, weapon->_boltKnob, weapon->_boltHandleBack,
+                                          weapon->_boltLift};
+            const BoltAction::Motion now = BoltNow(weapon);
+            weapon->TurnBolt(pshape, pLevel, BoltAction::Bolt(place, now), BoltAction::Slide(place, now));
         }
         // (and a belt pulled into it)
         if (BeltWeapon() != weapon)
@@ -2417,6 +2418,13 @@ bool Man::StartGesture(int action, int stance, ActionContextBase* context)
         _boltCatchTime = -1;
     }
     _cockTime = _boltCatchTime >= 0 && GetMagazineSlot(_currentWeapon)._weapon->_hasCocking ? 0.0f : -1.0f;
+    // (a bolt action fed from a magazine, reloaded empty: its bolt worked after)
+    {
+        const WeaponType* bolt = BoltWeapon();
+        const Magazine* magazine = bolt ? GetMagazineSlot(_currentWeapon)._magazine.GetRef() : nullptr;
+        _boltAfterReload = bolt && bolt->_boltMagazine && action == ManActReloadMagazine && context &&
+                           context->function == MFReload && (!magazine || magazine->_ammo <= 0);
+    }
     // (a bolt action's, right after a shot: on from the bolt as it is)
     if (BoltReloading() && _boltTime >= 0 && _boltTime < BoltAction::Join)
     {
@@ -2520,9 +2528,22 @@ void Man::SimulateGesture(float deltaT)
     Ref<ActionContextBase> context = _gestureContext;
     _gestureAction = -1;
     _gestureContext = nullptr;
+    const bool boltAfter = _boltAfterReload && context && context->function == MFReload;
+    _boltAfterReload = false;
     if (context)
     {
         ProcessMoveFunction(context);
+    }
+    // (the magazine in: a round chambered by the bolt, worked as after a shot, no case out)
+    if (boltAfter && BoltWeapon())
+    {
+        _boltWeapon = _currentWeapon;
+        _boltTime = 0;
+        _boltCase = false;
+        if (Magazine* magazine = GetMagazineSlot(_currentWeapon)._magazine; magazine && magazine->_ammo > 0)
+        {
+            saturateMax(magazine->_reload, BoltAction::Cycle);
+        }
     }
 }
 

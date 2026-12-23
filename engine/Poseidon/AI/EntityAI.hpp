@@ -722,6 +722,9 @@ class EntityAI: public Entity
 	float _stoppageShotAt = -1;
 	mutable float _engineHeat = 0.4f, _engineHeatAt = -1;
 	float BarrelHeat() const;
+	// his gun's fouling and heat, and the campaign's supply, as StoppageChance has them
+	// (not his rate of fire): a gas-regulated gun slowed by them
+	float CyclingWear() const;
 	float EngineHeat() const;
 
 	Vector3 ExternalCameraPosition( CameraType camType ) const override;
