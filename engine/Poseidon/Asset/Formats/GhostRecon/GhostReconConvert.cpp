@@ -1914,9 +1914,13 @@ namespace
 // A soldier's visual LOD without his head, for his own eyes: the faces mostly
 // his head's left out (not every one that touches his neck: that took his collar
 // and the tops of his shoulders too, and he looked down through himself at the
-// ground; Yev 12-12), and what they leave open closed with a lid.
-MLOD::WriterLod WithoutHead(const MLOD::WriterLod& whole)
+// ground; Yev 12-12), and what they leave open closed with a lid. A collar
+// standing higher than `collarTop` (the British regular's, 12-22) is cut down to
+// it, or the eye turned aside looks into it; and his shoulders and chest are seen
+// from inside as well, where a turned eye can be.
+MLOD::WriterLod WithoutHead(const MLOD::WriterLod& lod, float collarTop)
 {
+    MLOD::WriterLod whole = lod;
     const MLOD::WriterSelection* head = nullptr;
     for (const auto& sel : whole.selections)
     {
@@ -1925,6 +1929,13 @@ MLOD::WriterLod WithoutHead(const MLOD::WriterLod& whole)
     if (!head)
     {
         return whole;
+    }
+    for (size_t p = 0; p < whole.points.size(); p++)
+    {
+        if (head->pointWeights[p] < 0.5f && whole.points[p].y > collarTop)
+        {
+            whole.points[p].y = collarTop;
+        }
     }
     std::vector<size_t> kept, gone;
     for (size_t f = 0; f < whole.faces.size(); f++)
@@ -2055,6 +2066,37 @@ MLOD::WriterLod WithoutHead(const MLOD::WriterLod& whole)
             out.faces.push_back(std::move(lid));
             like.push_back(e.face);
         }
+    }
+    // (the inside of what is about his neck, a hand below it and up: each face again,
+    // turned about, with its normals turned too)
+    const float insideFrom = collarTop - 0.15f;
+    std::map<int, int> turned; // normal -> its opposite
+    for (size_t f : kept)
+    {
+        const MLOD::WriterFace& face = whole.faces[f];
+        bool high = true;
+        for (const auto& v : face.vertices)
+        {
+            high = high && whole.points[v.point].y > insideFrom;
+        }
+        if (!high)
+        {
+            continue;
+        }
+        MLOD::WriterFace inside = face;
+        std::reverse(inside.vertices.begin(), inside.vertices.end());
+        for (auto& v : inside.vertices)
+        {
+            auto [it, added] = turned.try_emplace(v.normal, static_cast<int>(out.normals.size()));
+            if (added)
+            {
+                const auto& n = whole.normals[v.normal];
+                out.normals.push_back({-n.x, -n.y, -n.z});
+            }
+            v.normal = it->second;
+        }
+        out.faces.push_back(std::move(inside));
+        like.push_back(f);
     }
     for (size_t s = 0; s < out.selections.size(); s++)
     {
@@ -2198,7 +2240,8 @@ std::vector<MLOD::WriterLod> ToSoldierLods(const std::vector<const Model*>& visu
     // camera clear of the rifle Ghost Recon's weapon-ready poses hold shouldered
     // under the eye.
     {
-        MLOD::WriterLod pilot = WithoutHead(lods.front());
+        // (a collar no higher than 5 cm over the neck's joint)
+        MLOD::WriterLod pilot = WithoutHead(lods.front(), at(pos("Neck")).y + 0.05f);
         pilot.resolution = MLOD::LodViewPilot;
         lods.push_back(std::move(pilot));
     }

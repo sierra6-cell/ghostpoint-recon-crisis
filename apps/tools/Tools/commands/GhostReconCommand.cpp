@@ -6081,10 +6081,10 @@ const ActionPlace Actions[] = {{"m92fs", 0.048f, 40, 0, 0, 0},  {"m92fssd", 0.04
                                {"rpk74", 0, 0, 17, 5, -3},      {"vss", 0, 0, 17, 5, -3},
                                {"svd", 0, 0, 17, -3, -3},       {"bizon", 0, 0, 17, 5, -3},
                                // (made on single: the M4's and M16's lever a quarter turn either
-                               // way, the MP5's an eighth)
-                               {"m4", 0, 0, 90, -90, 0},        {"m16", 0, 0, 90, -90, 0},
-                               {"c7", 0, 0, 90, -90, 0},        {"c7a1", 0, 0, 90, -90, 0},
-                               {"c8", 0, 0, 90, -90, 0},        {"c8a1", 0, 0, 90, -90, 0},
+                               // way, safe down, automatic up and back; the MP5's an eighth)
+                               {"m4", 0, 0, -90, 90, 0},        {"m16", 0, 0, -90, 90, 0},
+                               {"c7", 0, 0, -90, 90, 0},        {"c7a1", 0, 0, -90, 90, 0},
+                               {"c8", 0, 0, -90, 90, 0},        {"c8a1", 0, 0, -90, 90, 0},
                                {"mp5", 0, 0, -45, 45, 0}};
 
 // A pistol's magazine's way out of its grip: the middles of its top and of its foot.
@@ -28841,8 +28841,12 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
             float z = sightZoom > 0 ? sightZoom : zoom.empty() ? UnmagnifiedSightZoom : std::strtof(zoom.c_str(), nullptr);
             // (the C7's and C8's carry handle: the M16's picture, 12-22)
             const std::string cls = plan.className;
+            // (the Minimi's and the GPMG's: the M249's and the M240's, as good as the same)
             optics = WriteSight(staging, *plan.sight, z, file + "_sight", false,
-                                cls == "GR_C7" || cls == "GR_C8" ? "sight_m16" : "");
+                                cls == "GR_C7" || cls == "GR_C8" ? "sight_m16"
+                                : cls == "GR_Minimi"            ? "m249_sight"
+                                : cls == "GR_GPMG"              ? "m240_sight"
+                                                                : "");
         }
         else if (const char* stockOptics = StockPistolOptics(plan.className))
         {

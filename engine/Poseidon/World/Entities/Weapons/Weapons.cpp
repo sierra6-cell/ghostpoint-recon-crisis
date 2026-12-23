@@ -1219,7 +1219,7 @@ void WeaponType::FindScopeEyepiece() const
         _scopeShadowBy = ScopeEyepiece::ShadowBy(look);
         _scopeMoveBy = ScopeEyepiece::MoveBy(look);
         _scopeRadius = found.radius;
-        _scopeEyepiece = found.centre;
+        _scopeEyepiece = found.centre - Vector3(0, ScopeEyepiece::LensDropOf(name), 0);
         _scopeGlass = glass;
         _scopeRing = ScopeEyepiece::Ring(glass, found);
     };
