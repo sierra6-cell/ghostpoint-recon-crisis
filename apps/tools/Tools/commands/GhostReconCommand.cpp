@@ -23828,6 +23828,11 @@ std::string BuildAttachmentFamilies(const fs::path& staging, const std::vector<s
                     if (kind == GR::SightKind::PN58 || kind == GR::SightKind::CWS)
                     {
                         o << "\t\tzeroRange=100;\n\t\topticsNightVision=1;\n\t\topticsLens[]={0.16,0.008};\n";
+                        // (the CWS's chevron yellow, as seen through a Kite's eyepiece)
+                        if (kind == GR::SightKind::CWS)
+                        {
+                            o << "\t\topticsReticleColor[]={1,0.85,0.25};\n";
+                        }
                     }
                     else
                     {
