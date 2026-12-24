@@ -3716,7 +3716,76 @@ struct StatePlan
     // the part of the animation it plays (fractions; a throw is two states)
     float from = 0, to = 1;
     bool holdPeak = false; // keep only the pose furthest from its first (a peek's lean, held)
+    // a diagonal walk or run (12-24): the forward or backward one, its hips and legs turned
+    // to the way it goes, -1 to the left, +1 to the right (TurnLegsDiagonal)
+    int diagonal = 0;
 };
+
+// Whether a move goes diagonally (its name's way LF, RF, LB or RB), standing or kneeling,
+// walking or running: Ghost Recon has no animation for it, its forward or backward one is
+// turned (TurnLegsDiagonal); not sprinting, nor crawling.
+void PlanDiagonal(const std::string& state, StatePlan& plan)
+{
+    if (!plan.travel || Contains(state, "Sprint") || Contains(state, "Lying") || Contains(state, "Crawl") ||
+        state.size() < 3 || plan.rtm.size() < 4)
+    {
+        return;
+    }
+    const std::string way = state.substr(state.size() - 2);
+    const bool lower = std::islower(static_cast<unsigned char>(state[state.size() - 3])) != 0;
+    if (!lower || (way != "LF" && way != "RF" && way != "LB" && way != "RB"))
+    {
+        return;
+    }
+    plan.diagonal = way[0] == 'L' ? -1 : 1;
+    plan.rtm = plan.rtm.substr(0, plan.rtm.size() - 4) + (plan.diagonal < 0 ? "_dl" : "_dr") + ".rtm";
+}
+
+// A diagonal move made from a straight one: its step turned 45 degrees to the side
+// (`leftX`: the sign of a step to the left, from the sidestep's), and the hips and legs
+// turned with it about the upright through the body's middle (the lower back half as
+// much), the upper body left facing ahead.
+void TurnLegsDiagonal(GR::RtmAnimation& rtm, int diagonal, float leftX)
+{
+    const float length = std::sqrt(rtm.stepX * rtm.stepX + rtm.stepZ * rtm.stepZ);
+    if (diagonal == 0 || length < 1e-4f)
+    {
+        return;
+    }
+    const float side = (diagonal < 0 ? 1.0f : -1.0f) * (leftX < 0 ? -1.0f : 1.0f);
+    const float toX = side * std::abs(rtm.stepZ) * 0.70710678f, toZ = rtm.stepZ * 0.70710678f;
+    // (the turn taking the step there: x' = x c + z s, z' = z c - x s)
+    const float angle = std::atan2(toX, toZ) - std::atan2(rtm.stepX, rtm.stepZ);
+    static const std::map<std::string, float> share = {
+        {"SpineRoot01", 1.0f}, {"RThigh", 1.0f}, {"RCalf", 1.0f}, {"RFoot", 1.0f}, {"RToe", 1.0f},
+        {"LThigh", 1.0f},      {"LCalf", 1.0f},  {"LFoot", 1.0f}, {"LToe", 1.0f},  {"SpineLow", 0.5f}};
+    for (size_t b = 0; b < rtm.bones.size(); b++)
+    {
+        const auto found = share.find(rtm.bones[b]);
+        if (found == share.end())
+        {
+            continue;
+        }
+        const float a = angle * found->second, c = std::cos(a), s = std::sin(a);
+        for (GR::RtmPhase& phase : rtm.phases)
+        {
+            if (b >= phase.matrices.size())
+            {
+                continue;
+            }
+            float* m = phase.matrices[b].m;
+            for (int col = 0; col < 4; col++)
+            {
+                const float x = m[col * 3], z = m[col * 3 + 2];
+                m[col * 3] = x * c + z * s;
+                m[col * 3 + 2] = z * c - x * s;
+            }
+        }
+    }
+    const float c = std::cos(angle), s = std::sin(angle), x = rtm.stepX, z = rtm.stepZ;
+    rtm.stepX = x * c + z * s;
+    rtm.stepZ = z * c - x * s;
+}
 
 // States with an animation of their own in Ghost Recon: stance changes, raising
 // and lowering launchers and binoculars, idle variants, the relaxed and safe
@@ -33505,6 +33574,7 @@ void SetupMod(CLI::App& gr)
                             std::string rest = t.substr(6);
                             std::string state = Trim(rest.substr(0, rest.find_first_of(":")));
                             plans[state] = PlanState(state);
+                            PlanDiagonal(state, plans[state]);
                             current = state;
                             if (rest.find(':') != std::string::npos)
                             {
@@ -34115,6 +34185,20 @@ void SetupMod(CLI::App& gr)
                     }
                     return it->second;
                 };
+                // (which way a step to the left is, from the sidestep's: TurnLegsDiagonal)
+                float leftStep = 0;
+                const auto leftX = [&]()
+                {
+                    if (leftStep == 0)
+                    {
+                        leftStep = GR::ToRtm(skeleton, load(LegsAnimation(Stance::Upright, Motion::Left)),
+                                             GR::CharacterScale, true)
+                                       .stepX;
+                        std::cout << "  diagonal moves: a step to the left is " << leftStep << " m along x" << std::endl;
+                        leftStep = leftStep == 0 ? -1.0f : leftStep;
+                    }
+                    return leftStep;
+                };
                 for (const auto& [state, plan] : plans)
                 {
                     if (durations.count(plan.rtm) || !plan.stockRtm.empty())
@@ -34125,6 +34209,7 @@ void SetupMod(CLI::App& gr)
                     const GR::Animation* hands = plan.hands.empty() ? nullptr : &load(plan.hands);
                     auto rtm = GR::ToRtm(skeleton, legs, GR::CharacterScale, plan.travel, hands, plan.weapons,
                                          plan.hands2.empty() ? nullptr : &load(plan.hands2), plan.handsMix);
+                    TurnLegsDiagonal(rtm, plan.diagonal, leftX());
                     if (plan.holdEnd && rtm.phases.size() > 1)
                     {
                         GR::RtmPhase last = rtm.phases.back();
@@ -34259,6 +34344,7 @@ void SetupMod(CLI::App& gr)
                         const GR::Animation* hands = plan.hands.empty() ? nullptr : &load(plan.hands);
                         auto rtm = GR::ToRtm(skeleton, legs, GR::CharacterScale, plan.travel, hands, plan.weapons,
                                              plan.hands2.empty() ? nullptr : &load(plan.hands2), plan.handsMix);
+                        TurnLegsDiagonal(rtm, plan.diagonal, leftX());
                         auto data = GR::WriteRtm(rtm);
                         std::ofstream(staging / "a" / plan.rtm, std::ios::binary)
                             .write(reinterpret_cast<const char*>(data.data()),
