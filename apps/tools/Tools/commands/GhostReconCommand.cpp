@@ -17873,7 +17873,7 @@ const EditedExtras M577Extras{{{"antenna_deployed", {"m577_deployed"}},
 // over the origin, open at both ends.
 bool GCommandTentBuilt = false;
 // Ghost Recon's own vehicles and ships (GhostReconVehicles)
-bool GRubberBoatBuilt = false, GT62Built = false, GMh60kBuilt = false, GMissileShipBuilt = false,
+bool GRubberBoatBuilt = false, GBoatSoundCopied = false, GT62Built = false, GMh60kBuilt = false, GMissileShipBuilt = false,
      GSubmarineBuilt = false;
 
 void BuildGhostReconVehicles(const fs::path& grDir, const fs::path& data3d, const fs::path& staging)
@@ -17905,6 +17905,15 @@ void BuildGhostReconVehicles(const fs::path& grDir, const fs::path& data3d, cons
                                         }};
     std::cout << "Ghost Recon's vehicles and ships" << std::endl;
     GRubberBoatBuilt = GhostReconVehicles::BuildRubberBoat(context);
+    // (its outboard: Island Thunder's own)
+    const fs::path engine = grDir / "Mods" / "Mp2" / "Sound" / "v_boat_engine.wav";
+    std::error_code ec;
+    if (GRubberBoatBuilt && fs::exists(engine, ec))
+    {
+        fs::create_directories(staging / "s", ec);
+        GBoatSoundCopied = fs::copy_file(engine, staging / "s" / "boat_engine.wav",
+                                         fs::copy_options::overwrite_existing, ec);
+    }
     GT62Built = GhostReconVehicles::BuildT62(context);
     GMh60kBuilt = GhostReconVehicles::BuildMh60k(context, GUh60Lods);
     GMissileShipBuilt = GhostReconVehicles::BuildMissileShip(context);
@@ -23508,8 +23517,14 @@ const char* ArmourPenetrationAmmo =
     "\tclass GR_3BM8: Shell105\n\t{\n\t\thit=160;\n\t\tindirectHit=10;\n\t\tindirectHitRange=1;\n"
     "\t\tarmourPenetration=290;\n\t\tarmourPenetrationRange=2000;\n\t\tarmourPenetrationLoss=0.05;\n\t};\n"
     "\tclass GR_3BK5M: Heat105\n\t{\n\t\tshapedCharge=1;\n\t\tarmourPenetration=380;\n\t};\n"
+    // (the T-62's 115 mm U-5TS: the 3BM6 fin-stabilised rod, 240 mm at 2 km, the
+    // 3BK4M HEAT, 440; GR_U5TS)
+    "\tclass GR_3BM6: Shell105\n\t{\n\t\thit=175;\n\t\tindirectHit=10;\n\t\tindirectHitRange=1;\n"
+    "\t\tarmourPenetration=240;\n\t\tarmourPenetrationRange=2000;\n\t\tarmourPenetrationLoss=0.04;\n\t};\n"
+    "\tclass GR_3BK4M: Heat105\n\t{\n\t\tshapedCharge=1;\n\t\tarmourPenetration=440;\n\t};\n"
     "\tclass GR_OF412: Shell73\n\t{\n\t\thit=90;\n\t\tindirectHit=140;\n\t\tindirectHitRange=12;\n"
     "\t\tarmourPenetration=12;\n\t\tblastPenetration=8;\n\t};\n"
+    "\tclass GR_OF18: GR_OF412\n\t{\n\t\thit=95;\n\t\tindirectHit=155;\n\t\tindirectHitRange=13;\n\t};\n"
     // the rockets and missiles: the M72 LAW (300), the RPG-7's PG-7V (300), the
     // Carl Gustav's FFV551 (400), the AT4 (420), the Stinger's and Strela's
     // fragmentation heads; the TOW-2 (900), the Svir's 9M119 (750), the
@@ -34934,6 +34949,7 @@ void SetupMod(CLI::App& gr)
                         {"M2A2", 60, 30, 25, 15},  {"Bradley", 60, 30, 25, 15},
                         {"ZSU", 12, 10, 10, 8},
                         {"T55G", 200, 90, 50, 20},
+                        {"GR_T62", 230, 80, 45, 25},
                         {"M60", 250, 75, 40, 30, 290},
                         {"T72", 500, 90, 40, 30, 900},
                         {"T80", 500, 90, 45, 35, 650},
@@ -35158,7 +35174,7 @@ void SetupMod(CLI::App& gr)
                         }
                         // the sandbag wall and the camouflaged MG position: objects (a low
                         // mount MG placed in the position, a gun of its own)
-                        if (GSandbagsBuilt || GCamoMgBuilt || GCommandTentBuilt)
+                        if (GSandbagsBuilt || GCamoMgBuilt || GCommandTentBuilt || GMissileShipBuilt || GSubmarineBuilt)
                         {
                             final << "\tclass Static: All\n\t{\n\t};\n\tclass Building: Static\n\t{\n\t};\n"
                                      "\tclass Strategic: Building\n\t{\n\t};\n\tclass Shed: Strategic\n\t{\n\t};\n";
@@ -35174,6 +35190,40 @@ void SetupMod(CLI::App& gr)
                             final << "\tclass GR_CommandTent: Shed\n\t{\n\t\tscope=2;\n\t\tvehicleClass=\"Objects\";\n"
                                      "\t\tmodel=\"gr_cmd_tent\";\n\t\tdisplayName=\"Command tent\";\n\t\tmapSize=7;\n"
                                      "\t\tarmor=150;\n\t};\n";
+                        }
+                        // Ghost Recon's missile ship and submarine, moored: objects, neither
+                        // sails (Yev 12-24). Destroyed as vehicles are (destrType 2: a blast
+                        // and a column of smoke; the campaign sinks the wreck). Three
+                        // satchels' worth sinks the ship.
+                        if (GMissileShipBuilt)
+                        {
+                            final << "\tclass GR_MissileShip: Strategic\n\t{\n\t\tscope=2;\n\t\tvehicleClass=\"Objects\";\n"
+                                     "\t\tmodel=\"gr_missile_ship\";\n\t\tdisplayName=\"Missile ship\";\n\t\tnameSound=\"ship\";\n"
+                                     "\t\ticon=\"ship\";\n\t\tmapSize=78;\n\t\tarmor=650;\n\t\tdestrType=2;\n\t\tcost=5000000;\n\t};\n"
+                                     "\tclass GR_Jetty: Strategic\n\t{\n\t\tscope=2;\n\t\tvehicleClass=\"Objects\";\n"
+                                     "\t\tmodel=\"gr_jetty\";\n\t\tdisplayName=\"Jetty\";\n\t\tmapSize=10;\n"
+                                     "\t\tarmor=2000;\n\t\tdestrType=0;\n\t};\n";
+                        }
+                        if (GSubmarineBuilt)
+                        {
+                            final << "\tclass GR_Submarine: Strategic\n\t{\n\t\tscope=2;\n\t\tvehicleClass=\"Objects\";\n"
+                                     "\t\tmodel=\"gr_submarine\";\n\t\tdisplayName=\"Submarine\";\n\t\tnameSound=\"ship\";\n"
+                                     "\t\ticon=\"ship\";\n\t\tmapSize=104;\n\t\tarmor=1500;\n\t\tdestrType=2;\n\t\tcost=8000000;\n\t};\n";
+                        }
+                        // the rubber boat (CRRC): a driver and six men, no gun
+                        if (GRubberBoatBuilt)
+                        {
+                            final << "\tclass Ship: AllVehicles\n\t{\n\t};\n\tclass SmallShip: Ship\n\t{\n\t};\n"
+                                     "\tclass GR_CRRC: SmallShip\n\t{\n\t\tscope=2;\n\t\tvehicleClass=\"Armored\";\n\t\tside=1;\n"
+                                     "\t\tcrew=\"SoldierWB\";\n\t\tdisplayName=\"Rubber boat\";\n\t\tmodel=\"gr_crrc\";\n"
+                                     "\t\tpicture=\"ipbr\";\n\t\taccuracy=0.5;\n\t\tcost=20000;\n\t\tarmor=25;\n\t\tmaxSpeed=45;\n"
+                                     "\t\thasGunner=0;\n\t\thasCommander=0;\n\t\tdriverIsCommander=1;\n"
+                                     "\t\tdriverAction=\"ManActPBRDriver\";\n\t\tcargoAction[]={\"ManActCargo\"};\n"
+                                     "\t\ttransportSoldier=6;\n\t\ttransportMaxMagazines=40;\n\t\ttransportMaxWeapons=8;\n"
+                                     "\t\tweapons[]={};\n\t\tmagazines[]={};\n\t\ttype=0;\n\t\tthreat[]={0,0,0};\n"
+                                     "\t\tfuelCapacity=70;\n\t\tclass Reflectors\n\t\t{\n\t\t};\n"
+                                  << (GBoatSoundCopied ? "\t\tsoundEngine[]={\"\\gr\\s\\boat_engine.wav\",0.05,1};\n" : "")
+                                  << "\t};\n";
                         }
                         if (GCamoMgBuilt)
                         {
@@ -35387,6 +35437,17 @@ void SetupMod(CLI::App& gr)
                                 final << "\tclass UH60MG: UH60\n\t{\n\t\tmodel=\"gr_uh60mg\";\n\t};\n";
                             }
                         }
+                        // Ghost Recon's MH-60K, the team's ride in: the UH-60 without
+                        // its rocket pods (Yev 12-24)
+                        if (GMh60kBuilt)
+                        {
+                            if (!GUh60Built && !GUh60MgBuilt)
+                            {
+                                final << "\tclass UH60: Helicopter\n\t{\n\t};\n";
+                            }
+                            final << "\tclass GR_MH60K: UH60\n\t{\n\t\tdisplayName=\"MH-60K Black Hawk\";\n"
+                                     "\t\tmodel=\"gr_mh60k\";\n\t\tweapons[]={};\n\t\tmagazines[]={};\n\t\tthreat[]={0,0,0};\n\t};\n";
+                        }
                         if (GMi17Built)
                         {
                             final << "\tclass Mi17: Helicopter\n\t{\n\t\tmodel=\"gr_mi17\";\n\t};\n";
@@ -35543,6 +35604,14 @@ void SetupMod(CLI::App& gr)
                                      "\t\tlaserRangeMax=4000;\n\t\tgunnerOpticsModel=\"optika_empty\";\n"
                                      "\t\tclass ViewOptics: ViewOpticsBase\n\t\t{\n\t\t\tinitFov=0.2;\n\t\t\tminFov=0.1;\n"
                                      "\t\t\tmaxFov=0.2;\n\t\t\tdiscreteZoom=1;\n\t\t};\n\t};\n"
+                                  << (GT62Built
+                                          // (the T-62: the T-55's crew and TSh sight, its own 115 mm)
+                                          ? "\tclass GR_T62: T55G\n\t{\n\t\tdisplayName=\"T-62\";\n\t\tmodel=\"gr_t62\";\n\t\tside=0;\n"
+                                            "\t\tcrew=\"SoldierECrew\";\n\t\tarmor=330;\n"
+                                            "\t\tweapons[]={\"GR_U5TS\",\"MachineGun7_6\"};\n"
+                                            "\t\tmagazines[]={\"GR_3BM6\",\"GR_3BK4M\",\"GR_OF18\",\"MachineGun7_6\"};\n\t};\n"
+                                          : "")
+                                  <<
                                      // (the T-72 as the T-72B: its 1A40-1, the TPD-K1 by day and the
                                      // 1K13-49's night channel, drawn by the engine: fireControl=7,
                                      // TransportFireControl.cpp; 8x by day, 5.5x at night)
@@ -35771,6 +35840,16 @@ void SetupMod(CLI::App& gr)
                                  "\tclass GR_OF412: GR_3BM8\n\t{\n\t\tammo=\"GR_OF412\";\n\t\tcount=23;\n\t\tinitSpeed=900;\n"
                                  "\t\tbulletAirFriction=-0.00015;\n\t\tdisplayName=\"100mm OF-412 HE\";\n"
                                  "\t\tdisplayNameMagazine=\"OF-412 HE\";\n\t\tshortNameMagazine=\"HE\";\n\t};\n"
+                                 // (the T-62's 115 mm: 40 rounds in all)
+                                 "\tclass GR_U5TS: Gun105\n\t{\n\t\tdisplayName=\"115mm U-5TS\";\n"
+                                 "\t\tmagazines[]={\"GR_3BM6\",\"GR_3BK4M\",\"GR_OF18\"};\n\t};\n"
+                                 "\tclass GR_3BM6: GR_3BM8\n\t{\n\t\tammo=\"GR_3BM6\";\n\t\tcount=12;\n\t\tinitSpeed=1615;\n"
+                                 "\t\tdisplayName=\"115mm 3BM6 APFSDS\";\n\t\tdisplayNameMagazine=\"3BM6 APFSDS\";\n"
+                                 "\t\tshortNameMagazine=\"APFSDS\";\n\t};\n"
+                                 "\tclass GR_3BK4M: GR_3BK5M\n\t{\n\t\tammo=\"GR_3BK4M\";\n\t\tcount=8;\n\t\tinitSpeed=950;\n"
+                                 "\t\tdisplayName=\"115mm 3BK4M HEAT\";\n\t\tdisplayNameMagazine=\"3BK4M HEAT\";\n\t};\n"
+                                 "\tclass GR_OF18: GR_OF412\n\t{\n\t\tammo=\"GR_OF18\";\n\t\tcount=20;\n\t\tinitSpeed=905;\n"
+                                 "\t\tdisplayName=\"115mm OF-18 HE\";\n\t\tdisplayNameMagazine=\"OF-18 HE\";\n\t};\n"
                                  // (the M2A2's M242, fed both its belts: 70 M791 APDS-T ready
                                  // and 230 M792 HEI-T, chosen as the BMP-2's are)
                                  "\tclass Cannon25HE: Default\n\t{\n\t\tcount=230;\n\t\tdisplayName=\"25mm M792 HEI-T\";\n"
@@ -35923,7 +36002,7 @@ void SetupMod(CLI::App& gr)
                                  "\t\tcloudletFadeOut=0.55;\n\t};\n};\n";
                         final << "class CfgModels\n{\n\tclass Default\n\t{\n\t};\n";
                         for (const char* heli : {"gr_mi8", "gr_mi24v", "gr_mi24p", "gr_ah64a", "gr_ah64d", "gr_ah64d_lb", "gr_ah1",
-                                                 "gr_oh58", "gr_uh60", "gr_uh60mg", "gr_mi17"})
+                                                 "gr_oh58", "gr_uh60", "gr_uh60mg", "gr_mi17", "gr_mh60k"})
                         {
                             // (and its parts to break away: hidden as they go, Yev 11-22)
                             std::string pieces;
@@ -36010,6 +36089,10 @@ void SetupMod(CLI::App& gr)
                         if (GM6Built)
                         {
                             final << "\tclass gr_m6: Default\n\t{\n\t\tsections[]={\"cislo\",\"grupa\",\"side\",\"sektor\",\"clan\",\"podsvit pristroju\",\"poskozeni\",\"l svetlo\",\"p svetlo\",\"zasleh\",\"zadni svetlo\",\"brzdove svetlo\",\"pruh\"};\n\t};\n";
+                        }
+                        if (GT62Built)
+                        {
+                            final << "\tclass gr_t62: Default\n\t{\n\t\tsections[]={\"cislo\",\"grupa\",\"side\",\"sektor\",\"clan\",\"podsvit pristroju\",\"poskozeni\",\"l svetlo\",\"p svetlo\",\"zasleh\",\"zadni svetlo\",\"brzdove svetlo\",\"pruh\"};\n\t};\n";
                         }
                         if (GM60Built)
                         {

@@ -818,10 +818,16 @@ void Ship::Simulate(float deltaT, SimulationImportance prec)
             {
                 float offset = speed[2];
                 saturate(offset, -2, +2);
-                Vector3 lPos = PositionModelToWorld(Vector3(+1.4, 0, offset) - _shape->BoundingCenter());
-                Vector3 rPos = PositionModelToWorld(Vector3(-1.4, 0, offset) - _shape->BoundingCenter());
-                Vector3 lEngPos = PositionModelToWorld(Vector3(+0.7, 0, -4.7) - _shape->BoundingCenter());
-                Vector3 rEngPos = PositionModelToWorld(Vector3(-0.7, 0, -4.7) - _shape->BoundingCenter());
+                // (the wake at the hull's sides and stern: the patrol boats' figures,
+                // drawn in for a smaller hull, the rubber boat's)
+                const Vector3 hullMin = _shape->Min() + _shape->BoundingCenter();
+                const Vector3 hullMax = _shape->Max() + _shape->BoundingCenter();
+                const float beam = floatMin(1.4f, hullMax.X() * 0.9f);
+                const float stern = floatMax(-4.7f, hullMin.Z() * 0.95f);
+                Vector3 lPos = PositionModelToWorld(Vector3(+beam, 0, offset) - _shape->BoundingCenter());
+                Vector3 rPos = PositionModelToWorld(Vector3(-beam, 0, offset) - _shape->BoundingCenter());
+                Vector3 lEngPos = PositionModelToWorld(Vector3(+beam * 0.5f, 0, stern) - _shape->BoundingCenter());
+                Vector3 rEngPos = PositionModelToWorld(Vector3(-beam * 0.5f, 0, stern) - _shape->BoundingCenter());
                 float sea = GLOB_LAND->GetSeaLevel() - 0.1; // sea level
                 lPos[1] = rPos[1] = sea;
                 lEngPos[1] = rEngPos[1] = sea;

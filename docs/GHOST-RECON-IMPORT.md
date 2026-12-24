@@ -470,6 +470,23 @@ lighter band below the roof's edge, the roof's green on top (`T72::Shade`,
 from the stock textures' rows). The inside (view) LODs and the collision and
 fire geometries stay stock.
 
+### Its own vehicles and ships
+
+`GhostReconVehicles.cpp` converts these from Ghost Recon and its Island Thunder
+files; `gr mod` runs it, and `gr vehicles <ghostrecon> <cwa> <output>` makes
+only them, in under a minute, to look at.
+
+| Class | From | Notes |
+| --- | --- | --- |
+| `GR_CRRC` | the rubber boat | a driver and six men, no gun; the campaign's landings |
+| `GR_T62` | the T-62 | the stock T-55's tracks, crew places and interior; 115 mm gun |
+| `GR_MH60K` | the MH-60K | the UH-60's rotors and cockpit; flies the team in |
+| `GR_MissileShip`, `GR_Jetty` | the missile ship of a map | an object: deck to walk on, does not sail |
+| `GR_Submarine` | the submarine of a map | an object, outside only |
+
+A map's models are read with `ReadMapRooms` (a map's geometry with its rooms)
+and `ReadPobPlacements` (where each part of a `.pob` stands).
+
 ## Radio voices
 
 `gr mod` copies the squad voices' radio lines (`Mods/Origmiss/Sound/M_Voice_1`,

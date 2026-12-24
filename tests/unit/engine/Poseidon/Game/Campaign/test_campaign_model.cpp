@@ -2386,7 +2386,7 @@ TEST_CASE("Saboteurs: our assets he knows of, his Spetsnaz put down after one, s
     s.eastAir = 2;
     s.mostTaken = 2; // (on guard)
     const std::vector<Asset> assets = OurAssets(s);
-    CHECK(assets.size() == AssetKindCount - 3); // (all at the base: no military base or fuel station of ours; no roads, no convoys; the Scud and General Guba his alone)
+    CHECK(assets.size() == AssetKindCount - 5); // (not his ship and submarine; all at the base: no military base or fuel station of ours; no roads, no convoys; the Scud and General Guba his alone)
     for (const Asset& a : assets)
     {
         CHECK_FALSE(AssetKnown(s, a));
@@ -2965,4 +2965,194 @@ TEST_CASE("weapons stop more often where morale is low", "[campaign][stoppage]")
     CHECK(AreaStoppageFactor(s, {0, 0}, Side::East) == 1.5f);
     CHECK(AreaStoppageFactor(s, {0, 0}, Side::West) == 1.0f);
     CHECK(AreaStoppageFactor(s, {StoppageReach * 2, 0}, Side::East) == 1.0f);
+}
+
+namespace
+{
+// Ashore, with his missile ship and submarine in at North Town.
+CampaignState WithMoorings()
+{
+    CampaignState s = Generate("Eden", Island(), 7);
+    s.landed = true;
+    s.turn = SubArriveTurn;
+    s.rank = ArtilleryRank;
+    s.westAir = 3;
+    s.manpower = s.requisition = 2000;
+    for (Site& site : s.sites)
+    {
+        if (site.name == "Westend" || site.name == "Hill 150")
+        {
+            site.owner = Side::West;
+            s.baseSiteId = site.name == "Westend" ? site.id : s.baseSiteId;
+        }
+        if (site.name == "North Town")
+        {
+            site.owner = Side::East;
+            s.shipBerth = {site.id, {6000, 9900}, 1.5707963f, {6033, 9850}, false};
+            s.subBerth = {site.id, {6400, 10100}, 1.5707963f, {6400, 9900}, false};
+        }
+    }
+    return s;
+}
+
+const Asset* AssetOf(const std::vector<Asset>& assets, AssetKind kind)
+{
+    for (const Asset& a : assets)
+    {
+        if (a.kind == kind)
+        {
+            return &a;
+        }
+    }
+    return nullptr;
+}
+} // namespace
+
+TEST_CASE("Campaign: his missile ship keeps our helicopters out until it is sunk", "[campaign][moorings]")
+{
+    CampaignState s = WithMoorings();
+    REQUIRE(MissileShipIn(s));
+    CHECK(ShipKeepsHelicoptersOut(s, Pos{6000, 9500}));
+    CHECK_FALSE(ShipKeepsHelicoptersOut(s, Pos{6200, 2500}));
+
+    MissionOffer o;
+    o.type = MissionType::Assault;
+    o.objective = {6000, 9500};
+    o.insertion = {5400, 9000};
+    for (Site& site : s.sites)
+    {
+        if (site.name == "Eastend")
+        {
+            site.owner = Side::West; // (the A-10 and the AH-64 need an airfield)
+            site.features |= FeatureAirfield;
+        }
+    }
+    using A = CasAircraft;
+    CHECK(CasAvailableFor(s, o) == (1u << int(A::A10)));
+
+    // no Black Hawk in, though the ground is good for one
+    InsertionGround ground;
+    ground.open = ground.outOfSight = ground.flat = true;
+    ground.airDefence = false;
+    o.type = MissionType::Rescue;
+    CHECK(PlanInsertion(s, o, 4, ground).ride != Ride::Blackhawk);
+
+    const std::vector<Asset> his = EnemyAssets(s);
+    const Asset* ship = AssetOf(his, AssetKind::MissileShip);
+    REQUIRE(ship);
+    CHECK(EnemyAssetKnown(s, *ship)); // (it gives itself away)
+    CHECK_FALSE(HqFireAvailable(s, *ship, nullptr));
+
+    const int before = s.requisition;
+    EnemyAssetDestroyed(s, AssetKind::MissileShip, "sunk");
+    CHECK(s.requisition == before + EnemyShipReward);
+    CHECK_FALSE(MissileShipIn(s));
+    CHECK(PlanInsertion(s, o, 4, ground).ride == Ride::Blackhawk);
+    o.type = MissionType::Assault;
+    CHECK((CasAvailableFor(s, o) & (1u << int(A::AH1))));
+    CHECK_FALSE(AssetOf(EnemyAssets(s), AssetKind::MissileShip));
+}
+
+TEST_CASE("Campaign: the missile ship is in only once we are ashore, a while on, by a site he holds",
+          "[campaign][moorings]")
+{
+    CampaignState s = WithMoorings();
+    s.turn = ShipArriveTurn - 1;
+    CHECK_FALSE(MissileShipIn(s));
+    s.turn = ShipArriveTurn;
+    CHECK(MissileShipIn(s));
+    CHECK_FALSE(SubmarineIn(s));
+    s.landed = false;
+    CHECK_FALSE(MissileShipIn(s));
+    s.landed = true;
+    s.FindSite(s.shipBerth.siteId)->owner = Side::West;
+    CHECK_FALSE(MissileShipIn(s));
+    s.shipBerth.siteId = -1;
+    CHECK_FALSE(MissileShipIn(s));
+}
+
+TEST_CASE("Campaign: the submarine is struck by fire the team calls, once a recon has found it", "[campaign][moorings]")
+{
+    CampaignState s = WithMoorings();
+    Site* site = s.FindSite(s.subBerth.siteId);
+    site->scoutedTurn = -1;
+    auto strikes = [&]
+    {
+        std::vector<MissionOffer> found;
+        for (const MissionOffer& o : Offers(s))
+        {
+            if (o.strikeGranted)
+            {
+                found.push_back(o);
+            }
+        }
+        return found;
+    };
+    CHECK(strikes().empty());
+    site->scoutedTurn = s.turn;
+    const std::vector<MissionOffer> found = strikes();
+    REQUIRE(found.size() == 1);
+    CHECK(found[0].type == MissionType::Raid);
+    CHECK(found[0].artillery);
+    CHECK_FALSE(found[0].artilleryAvailable); // (given, not sold)
+    CHECK(Distance(found[0].objective, s.subBerth.shore) < 1);
+
+    MissionResult r;
+    r.offerId = found[0].id;
+    r.objectiveDone = r.enemySubHit = true;
+    r.friendlyStart = 4;
+    Apply(s, found[0], r);
+    CHECK(s.subBerth.sunk);
+    CHECK_FALSE(s.shipBerth.sunk);
+}
+
+TEST_CASE("Campaign: the berths are kept in the save", "[campaign][moorings]")
+{
+    CampaignState s = WithMoorings();
+    s.shipBerth.sunk = true;
+    s.shipReported = true;
+    CampaignState back;
+    REQUIRE(Load(Save(s), back));
+    CHECK(back.shipBerth.siteId == s.shipBerth.siteId);
+    CHECK(back.shipBerth.sunk);
+    CHECK_FALSE(back.subBerth.sunk);
+    CHECK(back.shipReported);
+    CHECK(Distance(back.subBerth.pos, s.subBerth.pos) < 1);
+    CHECK(Save(back) == Save(s));
+}
+
+TEST_CASE("Campaign: a berth has deep water under the whole hull and a jetty that reaches the shore",
+          "[campaign][moorings]")
+{
+    Site site;
+    site.id = 3;
+    site.pos = {5000, 5000};
+    // the sea to the north of z 5200, 1 in 10 either side of it
+    const auto height = [](Pos p) { return (5200 - p.z) * 0.1f; };
+    const auto clear = [](Pos) { return true; };
+    const auto ship = FindShipBerth(site, height, clear);
+    REQUIRE(ship);
+    CHECK(ship->siteId == 3);
+    const Pos fore{std::sin(ship->facing), std::cos(ship->facing)};
+    for (float l : {-ShipHalfLength, 0.f, ShipHalfLength})
+    {
+        CHECK(height({ship->pos.x + fore.x * l, ship->pos.z + fore.z * l}) < -1.5f);
+    }
+    // its left side, with the gangway, to the land
+    const Pos way = ShoreWay(*ship), foot = BrowFoot(*ship);
+    CHECK(height({ship->pos.x + way.x * 100, ship->pos.z + way.z * 100}) > height(ship->pos));
+    CHECK(way.z < -0.9f);                                // (south, where the land is)
+    CHECK(Distance(foot, ship->shore) < Distance(ship->pos, site.pos)); // (and this shore, not another)
+    CHECK(Distance(foot, ship->pos) > ShipBrowOut);
+    CHECK(height(ship->shore) >= JettyTop);
+    CHECK(Distance(foot, ship->shore) <= JettyLongest);
+
+    const auto sub = FindSubBerth(site, height, clear, *ship);
+    REQUIRE(sub);
+    CHECK(height(sub->pos) < -2.5f);
+    CHECK(Distance(sub->pos, ship->pos) >= 250);
+
+    // nothing by a site inland, nor in the shallows
+    CHECK_FALSE(FindShipBerth(site, [](Pos) { return 20.f; }, clear));
+    CHECK_FALSE(FindShipBerth(site, [](Pos p) { return p.z > 5200 ? -0.5f : 3.f; }, clear));
 }
