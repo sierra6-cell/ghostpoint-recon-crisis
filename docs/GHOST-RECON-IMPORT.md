@@ -480,7 +480,7 @@ only them, in under a minute, to look at.
 | --- | --- | --- |
 | `GR_CRRC` | the rubber boat | a driver and six men, no gun; the campaign's landings |
 | `GR_T62` | the T-62 | the stock T-55's tracks, crew places and interior; 115 mm gun |
-| `GR_MH60K` | the MH-60K | the UH-60's rotors and cockpit; flies the team in |
+| `GR_MH60K` | the MH-60K | the UH-60's rotors, instruments and seats, its gunner at the left minigun; flies the team in |
 | `GR_MissileShip`, `GR_Jetty` | the missile ship of a map | an object: deck to walk on, does not sail |
 | `GR_Submarine` | the submarine of a map | an object, outside only |
 

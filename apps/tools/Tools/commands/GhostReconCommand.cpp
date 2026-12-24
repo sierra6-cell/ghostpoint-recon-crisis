@@ -18116,6 +18116,39 @@ void BuildGhostReconVehicles(const fs::path& grDir, const fs::path& data3d, cons
                                                 path = "gr\\v\\" + stem + ".paa";
                                             }
                                             return made[key] = path;
+                                        },
+                                        [&](const fs::path& model, const std::string& name)
+                                        {
+                                            const std::string stem = ShortStem(name) + "_in";
+                                            if (const auto it = made.find(stem); it != made.end())
+                                            {
+                                                return it->second;
+                                            }
+                                            const fs::path file = FindTexture(model, FindInstallRoot(model), name);
+                                            GR::RsbImage image;
+                                            if (!file.empty())
+                                            {
+                                                image = GR::ReadRsb(ReadFile(file));
+                                            }
+                                            if (image.rgba.empty())
+                                            {
+                                                std::cerr << "  warning: texture " << name << " not found" << std::endl;
+                                                return made[stem] = std::string();
+                                            }
+                                            // (the frames, solid and not blue, stay; the glass, part of
+                                            // it painted solid blue, a third as thick, never over 0.17)
+                                            for (size_t i = 0; i + 3 < image.rgba.size(); i += 4)
+                                            {
+                                                uint8_t* p = &image.rgba[i];
+                                                if (p[3] < 200 || p[2] > p[0] + 12)
+                                                {
+                                                    p[3] = static_cast<uint8_t>(std::min(p[3] / 3, 44));
+                                                }
+                                            }
+                                            fs::create_directories(staging / "v");
+                                            ConvertTextureFile(file, staging / "v" / (stem + ".paa"), "", false,
+                                                               "vehicles", stem, &image);
+                                            return made[stem] = "gr\\v\\" + stem + ".paa";
                                         }};
     std::cout << "Ghost Recon's vehicles and ships" << std::endl;
     GRubberBoatBuilt = GhostReconVehicles::BuildRubberBoat(context);
@@ -22699,6 +22732,8 @@ bool WriteHmgBursts(const fs::path& folder)
     WriteHmgBurst(folder, "m85_burst", 1050, 1.1f, 0.1f);
     WriteHmgBurst(folder, "m85_low_burst", 450, 1.1f, 0.1f); // (its low rate)
     WriteHmgBurst(folder, "kpvt_burst", 600, 0.78f, 0.5f);
+    // (the MH-60K's minigun: the M134, 7.62 mm, at its 3,000 a minute, higher and lighter)
+    WriteHmgBurst(folder, "m134_burst", 3000, 1.35f, 0.0f);
     std::cout << "Heavy machine guns: their bursts at their own rates (\\gr\\s\\m2_burst, nsv_burst, m85_burst, "
                  "m85_low_burst, kpvt_burst)" << std::endl;
     return true;
@@ -35563,7 +35598,7 @@ void SetupMod(CLI::App& gr)
                                      "\t\tmodel=\"gr_submarine\";\n\t\tdisplayName=\"Submarine\";\n\t\tnameSound=\"ship\";\n"
                                      "\t\ticon=\"ship\";\n\t\tmapSize=104;\n\t\tarmor=1500;\n\t\tdestrType=2;\n\t\tcost=8000000;\n\t};\n";
                         }
-                        // the rubber boat (CRRC): a driver and six men, no gun
+                        // the rubber boat (CRRC): a driver, seated as the co-driver of a truck is, and six men, no gun
                         if (GRubberBoatBuilt)
                         {
                             final << "\tclass Ship: AllVehicles\n\t{\n\t};\n\tclass SmallShip: Ship\n\t{\n\t};\n"
@@ -35571,7 +35606,7 @@ void SetupMod(CLI::App& gr)
                                      "\t\tcrew=\"SoldierWB\";\n\t\tdisplayName=\"Rubber boat\";\n\t\tmodel=\"gr_crrc\";\n"
                                      "\t\tpicture=\"ipbr\";\n\t\taccuracy=0.5;\n\t\tcost=20000;\n\t\tarmor=25;\n\t\tmaxSpeed=45;\n"
                                      "\t\thasGunner=0;\n\t\thasCommander=0;\n\t\tdriverIsCommander=1;\n"
-                                     "\t\tdriverAction=\"ManActPBRDriver\";\n\t\tcargoAction[]={\"ManActCargo\"};\n"
+                                     "\t\tdriverAction=\"ManActUralCoDriver\";\n\t\tcargoAction[]={\"ManActCargo\"};\n"
                                      "\t\ttransportSoldier=6;\n\t\ttransportMaxMagazines=40;\n\t\ttransportMaxWeapons=8;\n"
                                      "\t\tweapons[]={};\n\t\tmagazines[]={};\n\t\ttype=0;\n\t\tthreat[]={0,0,0};\n"
                                      "\t\tfuelCapacity=70;\n\t\tclass Reflectors\n\t\t{\n\t\t};\n"
@@ -35796,8 +35831,30 @@ void SetupMod(CLI::App& gr)
                             {
                                 final << "\tclass UH60: Helicopter\n\t{\n\t};\n";
                             }
+                            // (its gunner stands at the left minigun, as the UH-60MG's at his; the
+                            // passenger in the thirteenth place sits beside the pilot)
                             final << "\tclass GR_MH60K: UH60\n\t{\n\t\tdisplayName=\"MH-60K Black Hawk\";\n"
-                                     "\t\tmodel=\"gr_mh60k\";\n\t\tweapons[]={};\n\t\tmagazines[]={};\n\t\tthreat[]={0,0,0};\n\t};\n";
+                                     "\t\tmodel=\"gr_mh60k\";\n\t\taccuracy=1000;\n"
+                                     "\t\tweapons[]={\"GR_M134\"};\n\t\tmagazines[]={\"GR_M134\"};\n"
+                                     "\t\tthreat[]={0.6,0.1,0.1};\n\t\tenableSweep=0;\n"
+                                     "\t\tgunnerUsesPilotView=0;\n\t\tgunnerAction=\"ManActM113Gunner\";\n"
+                                     "\t\tgunnerInAction=\"ManActM113Gunner\";\n"
+                                     "\t\tgunnerOpticsModel=\"optika_empty\";\n\t\ttransportSoldier=13;\n\t\tcargoAction[]={";
+                            for (int i = 0; i < 12; i++)
+                            {
+                                final << "\"ManActCargo\",";
+                            }
+                            // (level at the most: the tank is over the gun; clear of the wheel aft)
+                            final << "\"ManActUH60Pilot\"};\n"
+                                     "\t\tclass TurretBase\n\t\t{\n\t\t\tgunAxis=\"OsaHlavne\";\n\t\t\tturretAxis=\"OsaVeze\";\n"
+                                     "\t\t\tgunBeg=\"usti hlavne\";\n\t\t\tgunEnd=\"konec hlavne\";\n\t\t\tsoundServo[]={};\n"
+                                     "\t\t\tbody=\"OtocVez\";\n\t\t\tgun=\"OtocHlaven\";\n"
+                                     "\t\t\tminElev=-50;\n\t\t\tmaxElev=0;\n\t\t\tminTurn=30;\n\t\t\tmaxTurn=135;\n\t\t};\n"
+                                     "\t\tclass Turret: TurretBase\n\t\t{\n\t\t};\n"
+                                     "\t\tclass ViewGunner\n\t\t{\n\t\t\tinitAngleY=90;\n\t\t\tminAngleY=30;\n"
+                                     "\t\t\tmaxAngleY=135;\n\t\t\tinitAngleX=-10;\n\t\t\tminAngleX=-50;\n\t\t\tmaxAngleX=0;\n"
+                                     "\t\t\tinitFov=0.7;\n\t\t\tminFov=0.42;\n\t\t\tmaxFov=0.85;\n\t\t};\n"
+                                     "\t};\n";
                         }
                         if (GMi17Built)
                         {
@@ -36123,6 +36180,14 @@ void SetupMod(CLI::App& gr)
                                   << "\tclass GR_M85: GR_NSVMG\n\t{\n\t\treloadTime=0.057;\n"
                                   << hmgBurst("m85_burst", 17) << "\t};\n";
                         }
+                        // the MH-60K's: the M134 (7.62 mm, 3,000 rounds a minute, a box of 4,000)
+                        final << "\tclass GR_M134: MachineGun7_6\n\t{\n\t\tdisplayName=\"7.62mm M134\";\n"
+                                 "\t\tdisplayNameMagazine=\"7.62mm M134\";\n\t\tshortNameMagazine=\"7.62mm\";\n"
+                                 "\t\tcount=4000;\n\t\treloadTime=0.02;\n\t\tinitSpeed=850;\n\t\tdispersion=0.004;\n"
+                              << (GHmgBursts ? "\t\tsound[]={\"\\gr\\s\\m134_burst.wav\",3.1622777,1};\n"
+                                               "\t\tsoundContinuous=1;\n"
+                                             : "")
+                              << "\t};\n";
                         final << "\tclass GP_YakB12_7: MachineGun12_7\n\t{\n\t\tdisplayName=\"12.7mm YakB\";\n"
                                  "\t\tdisplayNameMagazine=\"12.7mm YakB\";\n\t\tshortNameMagazine=\"12.7mm\";\n"
                                  "\t\tcount=1470;\n\t\treloadTime=0.014;\n\t\tinitSpeed=810;\n"
@@ -36509,7 +36574,13 @@ void SetupVehicles(CLI::App& gr)
                 {
                     PboCommand::Extract((fs::path(cwaDir) / "DTA" / "Data3D.pbo").string(), output, stock);
                 }
-                BuildGhostReconVehicles(grDir, output, fs::path(output) / "gr");
+                const fs::path gr = fs::path(output) / "gr";
+                BuildGhostReconVehicles(grDir, output, gr);
+                // (and the MH-60K's gun's sound, with the other guns' bursts)
+                if (WriteYakbBurst(cwaDir, fs::path(output) / "stocksounds", gr / "s"))
+                {
+                    WriteHmgBursts(gr / "s");
+                }
             }
             catch (const std::exception& e)
             {

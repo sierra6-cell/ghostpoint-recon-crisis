@@ -22,6 +22,8 @@ struct Context
     // A texture of the model or level at `model`, converted: its path in the
     // game. `cutout`: see-through parts cut out (rails), else kept (glass).
     std::function<std::string(const std::filesystem::path& model, const std::string& name, bool cutout)> texture;
+    // One with windows in it, their glass clearer: for looking out through them
+    std::function<std::string(const std::filesystem::path& model, const std::string& name)> clearGlass;
 };
 
 // Each true if made: gr_crrc, gr_t62, gr_mh60k, gr_missile_ship with gr_jetty

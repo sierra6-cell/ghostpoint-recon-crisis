@@ -11,6 +11,7 @@
 #include <fstream>
 #include <iostream>
 #include <map>
+#include <numeric>
 #include <stdexcept>
 #include <tuple>
 
@@ -26,6 +27,7 @@ using GR::Vec3;
 using Lod = MLOD::WriterLod;
 using Lods = std::vector<Lod>;
 
+constexpr float LodViewGunner = 1000;
 constexpr float LodViewCargo = 1200;
 constexpr float LodRoadway = 3e15f;
 constexpr float LodLandContact = 2e15f;
@@ -165,6 +167,36 @@ class LodMaker
                 weights.push_back(std::move(w));
             }
             Face(from.faces[f].texture, corners, in, weights, from.faces[f].flags);
+        }
+    }
+
+    // The points of `from` in no face (the instruments' axes), in selections
+    // `keep` keeps, moved by `move`
+    void CopyLoosePoints(const Lod& from, const std::function<bool(const std::string&)>& keep,
+                         const std::function<Vec3(const Vec3&)>& move)
+    {
+        std::vector<bool> used(from.points.size(), false);
+        for (const auto& face : from.faces)
+        {
+            for (const auto& v : face.vertices)
+            {
+                used[v.point] = true;
+            }
+        }
+        for (size_t p = 0; p < from.points.size(); p++)
+        {
+            Weights in;
+            for (const auto& s : from.selections)
+            {
+                if (!used[p] && p < s.pointWeights.size() && s.pointWeights[p] > 0 && keep(s.name))
+                {
+                    in[s.name] = s.pointWeights[p];
+                }
+            }
+            if (!in.empty())
+            {
+                Point(move({from.points[p].x, from.points[p].y, from.points[p].z}), in);
+            }
         }
     }
 
@@ -337,9 +369,11 @@ struct Vehicle
     }
 
     // The faces of every object `part` gives selections for (false: left out),
-    // moved by `shift`; those of see-through textures last
+    // moved by `shift`; those of see-through textures last (`fromInside`: these
+    // clearer, for one who looks out through them)
     void Faces(LodMaker& maker, const Context& context, const Vec3& shift,
-               const std::function<bool(const std::string& object, const GR::Mesh&, std::vector<std::string>&)>& part) const
+               const std::function<bool(const std::string& object, const GR::Mesh&, std::vector<std::string>&)>& part,
+               bool fromInside = false) const
     {
         for (const bool clear : {false, true})
         {
@@ -366,7 +400,8 @@ struct Vehicle
                         {
                             continue;
                         }
-                        const std::string texture = context.texture(file, name, false);
+                        const std::string texture = clear && fromInside ? context.clearGlass(file, name)
+                                                                        : context.texture(file, name, false);
                         for (const auto& f : mesh.faces)
                         {
                             std::vector<Corner> corners;
@@ -410,6 +445,65 @@ Lod::Point* NamedPoint(Lod& lod, const char* name)
         }
     }
     return nullptr;
+}
+
+// One more named point of a memory LOD, in every selection of `names`
+void AddPoint(Lod& lod, const Vec3& at, const std::vector<std::string>& names)
+{
+    lod.points.push_back({at.x, at.y, at.z, 0});
+    for (const std::string& name : names)
+    {
+        if (std::none_of(lod.selections.begin(), lod.selections.end(),
+                         [&](const MLOD::WriterSelection& s) { return s.name == name; }))
+        {
+            MLOD::WriterSelection added;
+            added.name = name;
+            added.faces.assign(lod.faces.size(), false);
+            lod.selections.push_back(std::move(added));
+        }
+    }
+    for (MLOD::WriterSelection& s : lod.selections)
+    {
+        s.pointWeights.resize(lod.points.size(), 0.0f);
+        if (std::find(names.begin(), names.end(), s.name) != names.end())
+        {
+            s.pointWeights.back() = 1;
+        }
+    }
+}
+
+// Which piece each face belongs to, faces that share points one piece: the
+// pieces' faces
+std::vector<std::vector<size_t>> Pieces(const Lod& lod)
+{
+    std::vector<int> parent(lod.points.size());
+    std::iota(parent.begin(), parent.end(), 0);
+    auto root = [&](int p)
+    {
+        while (parent[p] != p)
+        {
+            p = parent[p] = parent[parent[p]];
+        }
+        return p;
+    };
+    for (const auto& face : lod.faces)
+    {
+        for (const auto& v : face.vertices)
+        {
+            parent[root(v.point)] = root(face.vertices[0].point);
+        }
+    }
+    std::map<int, std::vector<size_t>> pieces;
+    for (size_t f = 0; f < lod.faces.size(); f++)
+    {
+        pieces[root(lod.faces[f].vertices[0].point)].push_back(f);
+    }
+    std::vector<std::vector<size_t>> out;
+    for (auto& [first, faces] : pieces)
+    {
+        out.push_back(std::move(faces));
+    }
+    return out;
 }
 
 // Moves every point of a LOD (its selections by point)
@@ -594,10 +688,11 @@ bool BuildRubberBoat(const Context& context)
     }
     const Vehicle boat(file);
     // six men on the tubes, three a side, looking in and forward, and the
-    // coxswain by the motor (its tiller to his right)
+    // coxswain on the left tube by the motor (its tiller to his right), sitting
+    // as the Ural's co-driver does: his hips 1.14 m over his place
     auto crew = [](LodMaker& maker)
     {
-        maker.Proxy("pbrdriver.01", {0.62f, 0.12f, 1.35f}, 0);
+        maker.Proxy("pbrdriver.01", {0.80f, -0.52f, 1.30f}, 0);
         const float along[] = {-1.25f, -0.45f, 0.35f};
         for (int i = 0; i < 3; i++)
         {
@@ -629,13 +724,15 @@ bool BuildRubberBoat(const Context& context)
     fire.Box({-0.2f, 0.1f, 1.25f}, {0.2f, 0.88f, 1.98f});
     const Lod fireLod = fire.Finish();
     AddGeometries(lods, solid.Finish(), 700, &fireLod);
-    // (what floats and what grounds: its bottom, 18 points)
+    // (what floats and what grounds: its bottom, 18 points, a little under the
+    // tubes' own: the boat floats with these 20 cm deep, the water then 10 cm
+    // below the floor and not over it)
     LodMaker contact(LodLandContact);
     for (int i = 0; i < 6; i++)
     {
         for (const float side : {-0.6f, 0.0f, 0.6f})
         {
-            contact.Point({side, side == 0 ? -0.2f : -0.12f, -1.7f + 0.7f * i}, {{"contact", 1.0f}});
+            contact.Point({side, side == 0 ? -0.33f : -0.27f, -1.7f + 0.7f * i}, {{"contact", 1.0f}});
         }
     }
     lods.push_back(contact.Finish());
@@ -784,8 +881,10 @@ bool BuildT62(const Context& context)
                 {
                     const bool commander = std::any_of(names.begin(), names.end(), [](const std::string& name)
                                                        { return name.find("commanderout") != std::string::npos; });
-                    // (its cupola higher than the T-55's)
-                    return Vec3{p.x, p.y + (commander ? 0.14f : 0.0f), p.z};
+                    const bool driver = std::any_of(names.begin(), names.end(), [](const std::string& name)
+                                                    { return name.find("driverout") != std::string::npos; });
+                    // (its cupola higher than the T-55's, and its deck at the driver's hatch)
+                    return Vec3{p.x, p.y + (commander ? 0.14f : driver ? 0.32f : 0.0f), p.z};
                 });
             Lod made = maker.Finish();
             made.properties = lod.properties;
@@ -834,9 +933,10 @@ bool BuildT62(const Context& context)
     return true;
 }
 
-// The MH-60K: Ghost Recon's fuselage, tanks and refuelling probe, with the
-// UH-60's rotors, cockpit, crew and named points; its own two crewmen, part of
-// the model, left out for real ones.
+// The MH-60K: Ghost Recon's fuselage, tanks and refuelling probe, from outside
+// and from inside, with the UH-60's rotors, instruments, seats in the back,
+// crew and named points; its own two crewmen, part of the model, left out for
+// real ones, and its left minigun, levelled, on a turret of its own.
 bool BuildMh60k(const Context& context, const Lods& uh60)
 {
     const fs::path file = context.grDir / "Mods" / "Mp2" / "Model" / "v_blackhawk.pob",
@@ -850,30 +950,185 @@ bool BuildMh60k(const Context& context, const Lods& uh60)
     // the main rotor's axis over the stock one's, the wheels on the stock ground
     const Vec3 shift{0, -2.58f, 0.02f};
     const Vec3 mainRotor{0, 0.95f, 0}, tailRotor{-0.02f, 1.23f, 1.53f};
-    // (the pilots sit further forward in the longer nose, the cabin's floor is higher)
-    const Vec3 pilots{0, 0.20f, -1.10f}, cabin{0, 0.16f, -0.9f};
+    // (the pilots sit further forward in the longer nose, the cabin's floor is
+    // higher; its rear wall where the UH-60's is)
+    const Vec3 pilots{0, 0.20f, -1.10f}, cabin{0, 0.13f, 0};
     // the stock shapes drawn out to the real one's height and length of tail
     auto fit = [](const Vec3& p)
     { return Vec3{p.x, p.y < -2.4f ? p.y : -2.6f + (p.y + 2.6f) * 1.28f, p.z > 0 ? p.z * 1.13f : p.z * 1.05f}; };
     auto isMain = [](const std::string& name) { return StartsWith(Lower(name), "velka vrtule"); };
     auto isTail = [](const std::string& name) { return StartsWith(Lower(name), "mala vrtule"); };
 
+    // the fuselage, and its windows
+    auto textureOf = [&](const GR::Mesh& mesh) { return Lower(helicopter.model.textures[mesh.textureIndex].name); };
+    auto fuselage = [&](const std::string& object, const GR::Mesh& mesh)
+    {
+        const std::string texture = textureOf(mesh);
+        return object.find("<blade") == std::string::npos && texture.find("crew") == std::string::npos &&
+               texture.find("blade") == std::string::npos;
+    };
+    LodMaker bodyMaker(1);
+    helicopter.Faces(bodyMaker, context, shift,
+                     [&](const std::string& object, const GR::Mesh& mesh, std::vector<std::string>&)
+                     { return fuselage(object, mesh) && textureOf(mesh).find("trans") == std::string::npos; });
+    const Lod body = bodyMaker.Finish();
+    auto windows = [&](LodMaker& maker, bool fromInside)
+    {
+        helicopter.Faces(
+            maker, context, shift,
+            [&](const std::string& object, const GR::Mesh& mesh, std::vector<std::string>&)
+            { return fuselage(object, mesh) && textureOf(mesh).find("trans") != std::string::npos; }, fromInside);
+    };
+
+    // The left minigun: its pieces out in the left door, less its arm, the
+    // post under it and the arm's brace. As made it points down, out and
+    // forward; here straight ahead and level about its mount (the turret turns
+    // it out again), all of it 25 cm further in, its grips within the gunner's
+    // reach, and 9 cm up.
+    const Vec3 mountShift{-0.25f, 0.09f, 0}, mount{1.97f, -0.69f, -4.78f}, pivot = mount + mountShift;
+    const Vec3 gunner{pivot.x - 0.66f, -1.14f, pivot.z}; // (his feet on the cabin's floor)
+    enum : char { Hull, Mount, Gun };
+    std::vector<char> kind(body.faces.size(), Hull);
+    size_t gunFaces = 0;
+    for (const auto& piece : Pieces(body))
+    {
+        Vec3 lo{1e9f, 1e9f, 1e9f}, hi{-1e9f, -1e9f, -1e9f};
+        for (size_t f : piece)
+        {
+            for (const auto& v : body.faces[f].vertices)
+            {
+                const auto& p = body.points[v.point];
+                lo = {std::min(lo.x, p.x), std::min(lo.y, p.y), std::min(lo.z, p.z)};
+                hi = {std::max(hi.x, p.x), std::max(hi.y, p.y), std::max(hi.z, p.z)};
+            }
+        }
+        if (lo.x < 1.18f || hi.x > 2.7f || lo.y < -1.6f || hi.y > -0.3f || lo.z < -5.2f || hi.z > -4.5f ||
+            body.faces[piece[0]].texture.find("interior") == std::string::npos)
+        {
+            continue;
+        }
+        const bool fixed = lo.x < 1.5f || lo.y < -1.25f || (lo.y < -1.0f && hi.x < 2.0f);
+        for (size_t f : piece)
+        {
+            kind[f] = fixed ? Mount : Gun;
+            gunFaces += !fixed;
+        }
+    }
+    if (gunFaces == 0)
+    {
+        std::cerr << "  warning: the MH-60K's left minigun not found" << std::endl;
+    }
+    auto unit = [](const Vec3& v)
+    {
+        const float l = Length(v);
+        return Vec3{v.x / l, v.y / l, v.z / l};
+    };
+    const Vec3 aim = unit({0.75f, -0.56f, -0.34f}), side = unit(Cross(aim, {0, 1, 0})), over = Cross(side, aim);
+    // (straight ahead, -Z: its side +X, over it +Y)
+    auto level = [&](const Vec3& v) { return Vec3{Dot(v, side), Dot(v, over), -Dot(v, aim)}; };
+    const float muzzle = 1.13f; // (from the mount, along the barrel)
+    auto addGun = [&](LodMaker& maker)
+    {
+        for (size_t f = 0; f < body.faces.size(); f++)
+        {
+            if (kind[f] != Gun)
+            {
+                continue;
+            }
+            std::vector<Corner> corners;
+            for (const auto& v : body.faces[f].vertices)
+            {
+                const auto& p = body.points[v.point];
+                const auto& n = body.normals[v.normal];
+                corners.push_back({pivot + level(Vec3{p.x, p.y, p.z} - mount), level({n.x, n.y, n.z}), v.u, v.v});
+            }
+            maker.Face(body.faces[f].texture, corners, {"otocvez", "otochlaven"});
+        }
+        // its flash: a star at the muzzle, and two sheets out from it
+        const Vec3 at = pivot + Vec3{0, 0, -muzzle};
+        auto sheet = [&](const char* texture, const std::array<Vec3, 4>& p)
+        {
+            std::vector<Corner> front, back;
+            const Vec3 n = unit(Cross(p[1] - p[0], p[2] - p[0]));
+            const float u[] = {1, 0, 0, 1}, v[] = {1, 1, 0, 0};
+            for (int c = 0; c < 4; c++)
+            {
+                front.push_back({at + p[c], n, u[c], v[c]});
+                back.insert(back.begin(), {at + p[c], {-n.x, -n.y, -n.z}, u[c], v[c]});
+            }
+            maker.Face(texture, front, {"otocvez", "otochlaven", "zasleh"});
+            maker.Face(texture, back, {"otocvez", "otochlaven", "zasleh"});
+        };
+        sheet("data\\zasleh_front.01.paa",
+              {Vec3{0.3f, -0.3f, -0.06f}, Vec3{-0.3f, -0.3f, -0.06f}, Vec3{-0.3f, 0.3f, -0.06f}, Vec3{0.3f, 0.3f, -0.06f}});
+        sheet("data\\zasleh_side.01.paa",
+              {Vec3{0, -0.2f, 0.02f}, Vec3{0, -0.2f, -0.75f}, Vec3{0, 0.2f, -0.75f}, Vec3{0, 0.2f, 0.02f}});
+        sheet("data\\zasleh_side.01.paa",
+              {Vec3{-0.2f, 0, 0.02f}, Vec3{-0.2f, 0, -0.75f}, Vec3{0.2f, 0, -0.75f}, Vec3{0.2f, 0, 0.02f}});
+    };
+
+    // the UH-60's seats in the back, out of its inside view: their cloth and frames
+    const Lod* cabinView = FindLod(lods, LodViewCargo);
+    std::vector<char> seat; // (1: cloth, 2: its tubes)
+    if (cabinView)
+    {
+        for (const auto& face : cabinView->faces)
+        {
+            const std::string texture = Lower(face.texture);
+            const bool cloth = texture.find("uh60_cargo_sedak.") != std::string::npos ||
+                               texture.find("uh60_cargo_oper") != std::string::npos ||
+                               texture.find("uh60_cargo_forward") != std::string::npos;
+            const bool tube = texture.find("uh60_kargo_trub") != std::string::npos;
+            const bool back = std::all_of(face.vertices.begin(), face.vertices.end(), [&](const MLOD::WriterVertex& v)
+                                          { return cabinView->points[v.point].z > -4.1f; });
+            seat.push_back(!back ? 0 : cloth ? 1 : tube ? 2 : 0);
+        }
+    }
+    // the UH-60's instrument panel, out of its pilots' view: over the painted
+    // one, under its hood
+    const Vec3 panel{0, 0.36f, -0.92f};
+    auto instruments = [](const std::string& texture, const Vec3& p)
+    {
+        for (const char* name : {"cobra_kokpit_pristr", "cobra_palubka_rucky", "uh60_pilot_palub"})
+        {
+            if (texture.find(name) != std::string::npos)
+            {
+                return true;
+            }
+        }
+        return texture.find("blck_sum") != std::string::npos && p.z < -5.55f && p.z > -5.8f && p.y > -1.4f && p.y < -0.85f;
+    };
+
+    if (const Lod* cargo = FindLod(lods, LodViewCargo); cargo && !FindLod(lods, LodViewGunner))
+    {
+        Lod view = *cargo;
+        view.resolution = LodViewGunner;
+        const auto at = std::find_if(lods.begin(), lods.end(), [](const Lod& l) { return l.resolution > 900; });
+        lods.insert(at, std::move(view));
+        cabinView = FindLod(lods, LodViewCargo); // (moved by the insertion)
+    }
+
     Lods out;
     for (Lod& lod : lods)
     {
-        if (lod.resolution < 900)
+        if (lod.resolution < 2000)
         {
             LodMaker maker(lod.resolution);
-            const bool near = lod.resolution < 4;
-            helicopter.Faces(maker, context, shift,
-                             [&](const std::string& object, const GR::Mesh& mesh, std::vector<std::string>&)
-                             {
-                                 const std::string texture = Lower(helicopter.model.textures[mesh.textureIndex].name);
-                                 return object.find("<blade") == std::string::npos &&
-                                        texture.find("crew") == std::string::npos &&
-                                        texture.find("blade") == std::string::npos &&
-                                        (near || texture.find("interior") == std::string::npos);
-                             });
+            const bool inside = lod.resolution > 900, near = inside || lod.resolution < 4;
+            maker.Copy(
+                body,
+                [&](size_t f)
+                {
+                    return kind[f] == Hull && (near || body.faces[f].texture.find("interior") == std::string::npos);
+                },
+                [](const Vec3& p, const std::vector<std::string>&) { return p; });
+            if (near || lod.resolution < 8)
+            {
+                maker.Copy(
+                    body, [&](size_t f) { return kind[f] == Mount; },
+                    [&](const Vec3& p, const std::vector<std::string>&) { return p + mountShift; });
+                addGun(maker);
+            }
             auto any = [&](size_t f, const std::function<bool(const std::string&)>& name)
             {
                 return std::any_of(lod.selections.begin(), lod.selections.end(), [&](const MLOD::WriterSelection& s)
@@ -881,8 +1136,9 @@ bool BuildMh60k(const Context& context, const Lods& uh60)
             };
             auto wanted = [&](const std::string& name)
             { return isMain(name) || isTail(name) || StartsWith(name, "proxy:") || name == "l svetlo" || name == "p svetlo"; };
+            auto isCopilot = [](const std::string& name) { return name.find("copilot") != std::string::npos; };
             maker.Copy(
-                lod, [&](size_t f) { return any(f, wanted); },
+                lod, [&](size_t f) { return any(f, wanted) && !any(f, isCopilot); },
                 [&](const Vec3& p, const std::vector<std::string>& names)
                 {
                     for (const std::string& name : names)
@@ -907,14 +1163,70 @@ bool BuildMh60k(const Context& context, const Lods& uh60)
                     return fit(p);
                 },
                 wanted);
+            if (lod.resolution < 12 || inside)
+            {
+                // the gunner stands at his gun, looking out; beside the pilot, in the
+                // co-pilot's seat, one more passenger
+                maker.Proxy("uh60gunner.01", gunner, 90);
+                maker.Proxy("cargo.13", {0.54f, 0.22f, -6.02f}, 0);
+            }
+            if (cabinView && lod.resolution != MLOD::LodViewPilot)
+            {
+                maker.Copy(
+                    *cabinView, [&](size_t f) { return seat[f] == 1 || (seat[f] == 2 && near); },
+                    [&](const Vec3& p, const std::vector<std::string>&) { return p + cabin; });
+            }
+            if (std::fabs(lod.resolution - MLOD::LodViewPilot) < 1)
+            {
+                auto gauges = [&](const std::string& name) { return !wanted(name); };
+                maker.Copy(
+                    lod,
+                    [&](size_t f)
+                    {
+                        const auto& p = lod.points[lod.faces[f].vertices[0].point];
+                        return !any(f, wanted) && instruments(Lower(lod.faces[f].texture), {p.x, p.y, p.z});
+                    },
+                    [&](const Vec3& p, const std::vector<std::string>&) { return p + panel; }, gauges);
+                maker.CopyLoosePoints(lod, gauges, [&](const Vec3& p) { return p + panel; });
+            }
+            windows(maker, inside);
             Lod made = maker.Finish();
             made.properties = lod.properties;
             out.push_back(std::move(made));
             continue;
         }
-        if (lod.resolution < 2000)
+        // (the men in the shapes to hit where they are in the others)
+        if (std::fabs(lod.resolution - MLOD::LodFireGeometry) < 1e13f)
         {
-            out.push_back(lod); // (from inside: the UH-60's)
+            for (auto& s : lod.selections)
+            {
+                if (s.name.find("proxy:uh60copilot") != std::string::npos)
+                {
+                    s.name = "proxy:cargo.13";
+                }
+            }
+            LodMaker maker(lod.resolution);
+            maker.Copy(
+                lod, [](size_t) { return true; },
+                [&](const Vec3& p, const std::vector<std::string>& names)
+                {
+                    for (const std::string& name : names)
+                    {
+                        if (name == "proxy:cargo.13" || name.find("proxy:uh60pilot") != std::string::npos)
+                        {
+                            return p + pilots;
+                        }
+                        if (name.find("proxy:cargo") != std::string::npos)
+                        {
+                            return p + cabin;
+                        }
+                    }
+                    return fit(p);
+                });
+            maker.Proxy("uh60gunner.01", gunner, 90);
+            Lod made = maker.Finish();
+            made.properties = lod.properties;
+            out.push_back(std::move(made));
             continue;
         }
         MovePoints(lod,
@@ -924,6 +1236,18 @@ bool BuildMh60k(const Context& context, const Lods& uh60)
                               : in("mala osa") ? p + tailRotor
                                                : fit(p);
                    });
+        if (std::fabs(lod.resolution - MLOD::LodMemory) < 1e13f)
+        {
+            // the gun's: what turns it, its mount's axes, its muzzle
+            AddPoint(lod, pivot, {"osaveze"});
+            AddPoint(lod, pivot + Vec3{0, -0.02f, 0}, {"osaveze"});
+            AddPoint(lod, pivot + Vec3{-0.05f, 0, 0}, {"otocvez", "osahlavne"});
+            AddPoint(lod, pivot + Vec3{0.05f, 0, 0}, {"otocvez", "osahlavne"});
+            AddPoint(lod, pivot + Vec3{0, 0, -muzzle}, {"otocvez", "otochlaven", "usti hlavne"});
+            AddPoint(lod, pivot + Vec3{0, 0, -0.2f}, {"otocvez", "otochlaven", "konec hlavne"});
+            AddPoint(lod, pivot + Vec3{0, 0.2f, 0.5f}, {"otocvez", "otochlaven", "gunnerview"});
+            AddPoint(lod, {2.0f, -2.55f, -4.6f}, {"pos gunner"});
+        }
         out.push_back(lod);
     }
     Write(context, "gr_mh60k", out);
