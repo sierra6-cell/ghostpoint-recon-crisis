@@ -1065,6 +1065,10 @@ void WeaponType::InitShape() const
                     {
                         _partKind[i] = PartChargingOpen;
                     }
+                    else if (strcmp(s, "belt_tab") == 0)
+                    {
+                        _partKind[i] = PartBeltTab;
+                    }
                     else if (_loadSequence && strcmp(s, "venturiclosed") == 0)
                     {
                         _partKind[i] = PartVenturiClosed;
@@ -1487,6 +1491,7 @@ void WeaponType::ShowParts(const PartState& state) const
                              (kind == PartMagazineSecond && !state.magazineFlipped) ||
                              (kind == PartChargingForward && (state.cockingBack >= 0 ? state.cockingBack > 0 || state.cockingOpen : state.reloading)) ||
                              (kind == PartChargingOpen && (state.cockingBack != 0 || !state.cockingOpen)) ||
+                             (kind == PartBeltTab && !state.tabShown) ||
                              (kind == PartChargingRear && (state.cockingBack >= 0 ? state.cockingBack == 0 : !state.reloading)) ||
                              (kind == PartModeSwitch && state.mode.GetLength() > 0 && stricmp(state.mode, _partMode[i]) != 0) ||
                              ((kind == PartLaunchRound || kind == PartRifleGrenade) && !state.launchRound) ||
@@ -1633,7 +1638,15 @@ void WeaponType::FindFeedCover() const
     }
     _beltFound = true;
     _hasFeedCover = false;
-    if (_boltHandleBack.SquareSize() < 0.5f || !_hasBoltHandle || !_model->MemoryPointExists("feedcover_hinge"))
+    // (the HK21's: no bolt handle, its charging handle in front, the belt's tab)
+    bool tab = false;
+    for (int i = 0; i < _parts.Size(); i++)
+    {
+        tab = tab || (_partKind[i] == PartBeltTab && _parts[i].GetSelection(0) >= 0);
+    }
+    _beltHk = tab && _hasCocking && !_hasBoltHandle;
+    if (_boltHandleBack.SquareSize() < 0.5f || (!_hasBoltHandle && !_beltHk) ||
+        !_model->MemoryPointExists("feedcover_hinge"))
     {
         return;
     }
@@ -1688,6 +1701,19 @@ void WeaponType::FindFeedCover() const
     }
     // (taken by its left rear corner)
     place.cover = place.To(high[0] - 0.028f, (low[1] + high[1]) / 2 - 0.006f, low[2] + 0.011f);
+    // (the HK21's from below, at its rear end; its tab's middle, its handle's ends)
+    _beltHkPlace.coverRear = place.To(high[0] - 0.012f, low[1], (low[2] + high[2]) / 2);
+    _beltHkPlace.handleFront = _cockingFront;
+    _beltHkPlace.handleRear = _cockingRear;
+    if (_beltHk)
+    {
+        Vector3 tabLow, tabHigh;
+        if (!reachOf(PartBeltTab, tabLow, tabHigh))
+        {
+            return;
+        }
+        _beltHkPlace.tab = place.To((tabLow[0] + tabHigh[0]) / 2, (tabLow[1] + tabHigh[1]) / 2, (tabLow[2] + tabHigh[2]) / 2);
+    }
     const float coverRight = high[2];
     place.rounds = 0;
     for (int n = 1; n <= BeltReload::Most && reachOf(PartRound + n, low, high); n++)
@@ -1760,7 +1786,7 @@ void WeaponType::FindFeedCover() const
     {
         const bool there = _parts[i].GetSelection(0) >= 0;
         _takesMagazines = _takesMagazines || (there && _partKind[i] == PartSpareMagazine);
-        if (!there || _partKind[i] != PartCoverSight || _partHidden[i])
+        if (!there || _partKind[i] != PartCoverSight || _partHidden[i] || _beltHk) // (the HK21's on the receiver)
         {
             continue;
         }
@@ -1790,11 +1816,12 @@ void WeaponType::MoveBelt(const PartState& state) const
         const int kind = _partKind[i], round = kind - PartRound;
         const bool belt = round > 0 && round <= BeltReload::Most;
         const bool link = kind < 0 && -kind <= BeltReload::Links;
-        if (!belt && !link && kind != PartFeedCover && kind != PartCoverSight && kind != _beltBoxKind)
+        if (!belt && !link && kind != PartFeedCover && (kind != PartCoverSight || _beltHk) && kind != _beltBoxKind &&
+            kind != PartBeltTab)
         {
             continue;
         }
-        const Matrix4& moved = belt ? state.rounds[round].moved : link ? state.link[-kind].moved : kind == _beltBoxKind ? state.boxMoved : cover;
+        const Matrix4& moved = belt ? state.rounds[round].moved : link ? state.link[-kind].moved : kind == _beltBoxKind ? state.boxMoved : kind == PartBeltTab ? state.tabMoved : cover;
         for (int level = 0; level < _model->NLevels(); level++)
         {
             if (_parts[i].GetSelection(level) >= 0)

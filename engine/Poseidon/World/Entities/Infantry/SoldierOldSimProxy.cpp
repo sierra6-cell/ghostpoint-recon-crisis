@@ -779,11 +779,16 @@ void Man::PoseWeapon(const WeaponType* weapon, LODShapeWithShadow* pshape, int p
         {
             using namespace MagazineGripping;
             const bool drawn = CockingWeapon() == weapon && _cockTime < CockingHandle::Swap;
+            // (or the HK21's, slapped after its belt)
+            const bool hk = _beltHk && BeltWeapon() == weapon;
+            const float hkBack = hk ? BeltHk::HandleAt(_beltHk, BeltTime()).back *
+                                          (weapon->_cockingRear - weapon->_cockingFront).DotProduct(weapon->_boltHandleBack)
+                                    : 0.0f;
             weapon->DrawCocking(pshape, pLevel,
                                 drawn ? CockingHandle::Drawn({weapon->_cockingFront, weapon->_cockingRear,
                                                               weapon->_boltHandleBack},
                                                              _cockTime)
-                                      : 0);
+                                      : hkBack);
         }
         // (or its bolt worked)
         if (weapon->_hasBolt)
@@ -2476,6 +2481,11 @@ bool Man::StartGesture(int action, int stance, ActionContextBase* context)
         _beltRight = !BeltWeapon()->_beltPlace.fromRight ? BeltRight::None
                      : _beltOpen == BeltReload::Clearing     ? BeltRight::Drill
                                                              : BeltRight::KindOf(magazine ? static_cast<int>(magazine->_ammo) : 0);
+        _beltHk = BeltWeapon()->_beltHk ? BeltHk::KindOf(magazine ? static_cast<int>(magazine->_ammo) : 0) : BeltHk::None;
+        if (_beltHk)
+        {
+            _beltRight = BeltRight::None;
+        }
         _beltBox = MIdentity;
         _boltCatchTime = -1;
     }

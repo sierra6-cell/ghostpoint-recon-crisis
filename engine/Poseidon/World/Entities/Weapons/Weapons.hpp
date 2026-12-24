@@ -1,6 +1,7 @@
 #pragma once
 
 #include <Poseidon/World/Entities/Weapons/BeltReloadRight.hpp>
+#include <Poseidon/World/Entities/Weapons/BeltReloadHk.hpp>
 #include <Poseidon/World/Entities/Weapons/WeaponHold.hpp>
 #include <Poseidon/World/Entities/Weapons/PumpAction.hpp>
 #include <Poseidon/World/Entities/Weapons/PistolAction.hpp>
@@ -485,6 +486,10 @@ public:
 	mutable bool _beltFound = false, _hasFeedCover = false, _beltMoved = false;
 	mutable BeltReload::Place _beltPlace;
 	mutable int _beltBoxKind = 0; // (its box's part: PartPouch, or PartAmmoBox the M249's)
+	// (or the HK21's: its cover hinged at the front with the box on it, the belt's tab
+	// "belt_tab", the HK slap after: BeltReloadHk.hpp)
+	mutable bool _beltHk = false;
+	mutable BeltHk::Extra _beltHkPlace;
 	mutable bool _takesMagazines = false; // (another weapon's too: PartSpareMagazine)
 	SoundPars _beltCockSound, _coverOpenSound, _coverShutSound, _beltBoxSound, _beltLinkSound;
 	void FindFeedCover() const;
@@ -535,7 +540,7 @@ public:
 	// are fired; PartLinkPort the cover over their way out, "linkportcover", open)
 	// (PartFeedCover a belt gun's feed cover, "feedcover", and PartCoverSight the
 	// sights on it, "att_optic...": MoveBelt)
-	enum {PartPlain, PartFeedCover, PartCoverSight, PartBipodFolded, PartBipodOpen, PartPouch, PartAmmoBox, PartSpareMagazine, PartModeSwitch, PartMagazine, PartVenturiClosed, PartVenturiOpen, PartCasing, PartChargingForward, PartChargingRear, PartMagazineFirst, PartMagazineSecond, PartBoltHandle, PartBolt, PartBoltSlide, PartLaunchBarrel, PartLaunchSight, PartLaunchRound, PartLaunchCase, PartRifleGrenade, PartPump, PartSlide, PartHammer, PartSelector, PartDustCover, PartChargingHandle, PartLinkPort, PartChargingOpen, PartRound};
+	enum {PartPlain, PartFeedCover, PartCoverSight, PartBipodFolded, PartBipodOpen, PartPouch, PartAmmoBox, PartSpareMagazine, PartModeSwitch, PartMagazine, PartVenturiClosed, PartVenturiOpen, PartCasing, PartChargingForward, PartChargingRear, PartMagazineFirst, PartMagazineSecond, PartBoltHandle, PartBolt, PartBoltSlide, PartLaunchBarrel, PartLaunchSight, PartLaunchRound, PartLaunchCase, PartRifleGrenade, PartPump, PartSlide, PartHammer, PartSelector, PartDustCover, PartChargingHandle, PartLinkPort, PartChargingOpen, PartBeltTab, PartRound};
 	mutable AutoArray<int> _partKind;
 	// where a magazine is held (model space) and half its thickness there
 	struct MagazineHold {Vector3 spot = VZero; float half = 0.01f;};
@@ -647,6 +652,9 @@ public:
 		// and folded out of its rest, in his hand (a G3's: "charginghandleopen", shown
 		// in the forward one's place while it is)
 		bool cockingOpen = false;
+		// the HK21's belt's tab, threaded (BeltHk::TabShown) and how it has moved
+		bool tabShown = false;
+		Matrix4 tabMoved = MIdentity;
 		// a launcher under it (HasLauncher): its barrel forward (metres), its sight
 		// up (0 to 1), its round there and where his hand has it
 		// (loaded or in his hand: else not there; its spent case from the shot until
