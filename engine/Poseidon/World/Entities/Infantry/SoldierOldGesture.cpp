@@ -10,6 +10,7 @@
 #include <Poseidon/World/Entities/Weapons/MagazineGrip.hpp>
 #include <Poseidon/World/Entities/Weapons/ReloadHeight.hpp>
 #include <Poseidon/World/World.hpp>
+#include <Poseidon/World/Entities/Vehicles/Air/Helicopter.hpp>
 #include <Poseidon/World/Scene/Thing.hpp>
 #include <Poseidon/Foundation/Containers/StaticArray.hpp>
 #include <Poseidon/Foundation/Framework/Log.hpp>
@@ -432,7 +433,10 @@ const std::vector<ManType::ClothPoint>& ManType::ClothPoints(int level) const
 
 void Man::FlutterClothes(int level, const Matrix4Array& matrix) const
 {
-    if (!GScene || !GScene->GetCamera() || !GLandscape || (Brain() && Brain()->GetVehicleIn()))
+    // (in a vehicle only in an open helicopter's cabin, not at its controls)
+    const Transport* in = Brain() ? Brain()->GetVehicleIn() : nullptr;
+    const Helicopter* cabin = in ? dyn_cast<const Helicopter>(in) : nullptr;
+    if (!GScene || !GScene->GetCamera() || !GLandscape || (in && (!cabin || !cabin->OpenCabin() || in->Driver() == this)))
     {
         return;
     }
@@ -446,7 +450,13 @@ void Man::FlutterClothes(int level, const Matrix4Array& matrix) const
     const float now = Glob.time.toFloat();
     if (now != _clothTime)
     {
-        const Vector3 air = AirMoves::At(Position() + VUp * 1.2f, GLandscape->GetWind(), now) - Speed();
+        Vector3 air = AirMoves::At(Position() + VUp * 1.2f, GLandscape->GetWind(), now) - Speed();
+        if (cabin)
+        {
+            const Vector3 outside = AirMoves::At(cabin->Position(), GLandscape->GetWind(), now) - cabin->Speed();
+            air = ClothFlutter::InCabin(outside, cabin->Transform().DirectionUp(), cabin->Transform().DirectionAside(),
+                                        cabin->RotorTurning(), now);
+        }
         const float passed = now - _clothTime;
         // (taken at once by a blast, slower to settle)
         const float follows = air.SquareSize() > Square(_clothAir.Size() + 5) ? 14.0f : 4.0f;
@@ -1877,8 +1887,14 @@ const WeaponType* Man::LauncherHandled() const
 LauncherReload::Place Man::LauncherPlace(const WeaponType* weapon) const
 {
     const Matrix4 on = WeaponOnGun(weapon);
-    return {on.FastTransform(weapon->_launchHold), on.FastTransform(weapon->_launchRound),
-            on.Rotate(weapon->_boltHandleBack).Normalized(), on.Rotate(VUp).Normalized()};
+    LauncherReload::Place at{on.FastTransform(weapon->_launchHold), on.FastTransform(weapon->_launchRound),
+                             on.Rotate(weapon->_boltHandleBack).Normalized(), on.Rotate(VUp).Normalized()};
+    if (weapon->_launchSwings)
+    {
+        at.pivot = on.FastTransform(weapon->_launchPivot);
+        at.swing = LauncherReload::SwingAngle;
+    }
+    return at;
 }
 
 // Over the reload's own animation: the weapon drawn back under his right arm,
@@ -1947,10 +1963,13 @@ void Man::SimulateLaunch(float was)
     {
         held = held * Matrix4(MScale, -1, +1, -1);
     }
-    const Vector3 back = weapon->_boltHandleBack;
+    // (where the breech is now: a barrel that swings has it out to the side)
+    const Matrix4 opened = weapon->LauncherOpened(LauncherReload::Travel);
+    const Vector3 back = opened.Rotate(weapon->_boltHandleBack);
     Matrix4 at;
     at.SetDirectionAndUp(-back, VUp);
-    at.SetPosition(weapon->_launchRear - back * 0.017f);
+    at.SetPosition((weapon->_launchSwings ? opened.FastTransform(weapon->_launchRear) : weapon->_launchRear) -
+                   back * 0.017f);
     const Vector3 push = back * 0.15f - VUp * 0.7f + VUp.CrossProduct(back) * (0.2f * GRandGen.RandomValue());
     CreateThing(weapon->_launchCasing, Transform() * held * at, Speed() + Transform().Rotate(held.Rotate(push)));
 }

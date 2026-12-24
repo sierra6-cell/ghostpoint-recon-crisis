@@ -470,6 +470,9 @@ public:
 	// middle, the sight's hinge; the spent case's thing (CfgVehicles)
 	mutable bool _launcherFound = false, _hasLauncher = false;
 	mutable Vector3 _launchRear = VZero, _launchHold = VZero, _launchRound = VZero, _launchHinge = VZero;
+	// (one that swings out to the side instead, the AG36's: about "launcher_pivot")
+	mutable bool _launchSwings = false;
+	mutable Vector3 _launchPivot = VZero;
 	mutable Ref<VehicleType> _launchCasing;
 	// the spent case it throws out, not its ammunition's (CfgWeapons cartridge: a
 	// pistol's; the ammunition is shared with rifles)
@@ -527,7 +530,7 @@ public:
 	// are fired; PartLinkPort the cover over their way out, "linkportcover", open)
 	// (PartFeedCover a belt gun's feed cover, "feedcover", and PartCoverSight the
 	// sights on it, "att_optic...": MoveBelt)
-	enum {PartPlain, PartFeedCover, PartCoverSight, PartBipodFolded, PartBipodOpen, PartPouch, PartAmmoBox, PartSpareMagazine, PartModeSwitch, PartMagazine, PartVenturiClosed, PartVenturiOpen, PartCasing, PartChargingForward, PartChargingRear, PartMagazineFirst, PartMagazineSecond, PartBoltHandle, PartBolt, PartBoltSlide, PartLaunchBarrel, PartLaunchSight, PartLaunchRound, PartLaunchCase, PartRifleGrenade, PartPump, PartSlide, PartHammer, PartSelector, PartDustCover, PartChargingHandle, PartLinkPort, PartRound};
+	enum {PartPlain, PartFeedCover, PartCoverSight, PartBipodFolded, PartBipodOpen, PartPouch, PartAmmoBox, PartSpareMagazine, PartModeSwitch, PartMagazine, PartVenturiClosed, PartVenturiOpen, PartCasing, PartChargingForward, PartChargingRear, PartMagazineFirst, PartMagazineSecond, PartBoltHandle, PartBolt, PartBoltSlide, PartLaunchBarrel, PartLaunchSight, PartLaunchRound, PartLaunchCase, PartRifleGrenade, PartPump, PartSlide, PartHammer, PartSelector, PartDustCover, PartChargingHandle, PartLinkPort, PartChargingOpen, PartRound};
 	mutable AutoArray<int> _partKind;
 	// where a magazine is held (model space) and half its thickness there
 	struct MagazineHold {Vector3 spot = VZero; float half = 0.01f;};
@@ -636,6 +639,9 @@ public:
 		// a cocking handle worked by hand, in an empty reload: 1 in its notch, 0
 		// not (-1: one without its points, back all through any reload)
 		int cockingBack = -1;
+		// and folded out of its rest, in his hand (a G3's: "charginghandleopen", shown
+		// in the forward one's place while it is)
+		bool cockingOpen = false;
 		// a launcher under it (HasLauncher): its barrel forward (metres), its sight
 		// up (0 to 1), its round there and where his hand has it
 		// (loaded or in his hand: else not there; its spent case from the shot until
@@ -664,6 +670,8 @@ public:
 	void MovePump(const PartState &state) const;
 	void MoveBelt(const PartState &state) const; // (its cover, box and rounds, of it)
 	void MoveLauncher(const PartState &state) const; // (its launcher's parts, of it)
+	// how its launcher's barrel is moved, `slid` metres open (LauncherReload::Travel: all the way)
+	Matrix4 LauncherOpened(float slid) const;
 	// The barrel moved as it is `sinceShot` seconds after a shot (in `level`).
 	void KickBarrel(LODShape *shape, int level, float sinceShot) const;
 	// its magazine moved out of its place (model space), in `level`

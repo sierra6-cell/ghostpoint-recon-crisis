@@ -50,6 +50,10 @@ enum class SightKind
     ART2,      // the M21's ART II at 9x: crosshair with stadia 30 inches apart up and down, 60 across, at 900 m
     Blank,    // a telescope's field with no reticle (for drawing one over)
     CWS,      // Common Weapon Sight (Kite family) 4x night sight: chevron, its tip the aim, a bar out each side
+    ZF4,      // Hensoldt ZF 4x24 (the G3's, HK21's): pointed post from below, heavy bars from the sides
+    ZF6,      // Hensoldt ZF 6x42 (the PSG-1's): fine crosshair, heavy posts outside, a lit ring round the aim
+    Z51,      // Fero Z51 night sight: lit dot, range dashes below it, rows of T marks for the launchers
+    NSA80,    // NSA 80 clip-on night sight in front of the G36's 3x: the G36's own etched reticle, dark
 };
 
 // Where an unguided round is at a range: how far below the line of sight

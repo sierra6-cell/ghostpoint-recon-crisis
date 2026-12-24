@@ -96,8 +96,8 @@ WeaponType::PartState Man::PartStateOf(const WeaponType* weapon) const
             if (_gestureTime >= when.out)
             {
                 state.launchRound = true;
-                const Matrix4 in(MTranslation, -weapon->_boltHandleBack *
-                                                   (_gestureTime < when.in ? LauncherReload::Travel : state.launchSlid));
+                const Matrix4 in =
+                    weapon->LauncherOpened(_gestureTime < when.in ? LauncherReload::Travel : state.launchSlid);
                 const Matrix4 on = WeaponOnGun(weapon);
                 state.launchRoundMoved = _gestureTime < when.in ? on.InverseGeneral() * _launchHeld * on * in : in;
             }
@@ -134,6 +134,7 @@ WeaponType::PartState Man::PartStateOf(const WeaponType* weapon) const
         if (weapon->_hasCocking && ClearingStoppage() && ClearKind(weapon) == StoppageClear::Tube)
         {
             state.cockingBack = ClearPulled(weapon) > ClearTravel(weapon) * 0.5f;
+            state.cockingOpen = true;
         }
         // (how far his reload animation is, with the weapon in his hands)
         if (_gestureContext && _gestureContext->function == MFReload && ownMuzzle)
@@ -159,6 +160,7 @@ WeaponType::PartState Man::PartStateOf(const WeaponType* weapon) const
             {
                 using namespace MagazineGripping;
                 state.cockingBack = _cockTime >= CockingHandle::Swap && _boltCatchTime < BoltCatch::Slap;
+                state.cockingOpen = _cockTime >= CockingHandle::Grab && _cockTime < CockingHandle::Swap;
             }
         }
         // (the links of a belt that stays in one piece, until the empty one has slid out)
@@ -1653,6 +1655,13 @@ void Man::Draw(int level, ClipFlags clipFlags, const FrameBase& pos)
                         if (own && own->IsArray() && own->GetSize() >= 3)
                         {
                             opticsColor = PackedColor(Color((*own)[0], (*own)[1], (*own)[2], 1));
+                        }
+                        // (or none: opticsReticleDark, the NSA 80's image seen through the
+                        // G36's own etched reticle, black over the green)
+                        const ParamEntry* dark = nightSight->_parClass->FindEntry("opticsReticleDark");
+                        if (dark && static_cast<int>(*dark))
+                        {
+                            opticsColor = PackedColor(Color(0.01f, 0.02f, 0.01f, 1));
                         }
                     }
                     // A red dot aimed through the goggles (opticsGoggles: the OKP-7, the
