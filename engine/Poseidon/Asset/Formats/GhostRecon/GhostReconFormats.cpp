@@ -280,9 +280,10 @@ void ReadGeometryList(Reader& r, Model& model)
     {
         SectionHeader h = ReadSection(r);
         // POB models wrap each geometry object in a node (section id 35, the
-        // same name) that ends some bytes after it
+        // same name) that ends some bytes after it, levels their rooms in one
+        // of id 4 (its portals and lights after the geometry)
         size_t nodeEnd = 0;
-        if (h.id == 35)
+        if (h.id == 35 || h.id == 4)
         {
             nodeEnd = r.Pos() + h.size;
             h = ReadSection(r);
@@ -550,6 +551,93 @@ Model ReadPob(const std::vector<uint8_t>& data, size_t* objectListAt)
     {
         *objectListAt = end + sizeof(endModel);
     }
+    return model;
+}
+
+namespace
+{
+// One node of a POB's object list, `parent` its parent's placement
+void ReadPlacement(Reader& r, const Placement& parent, bool root, int depth, std::vector<Placement>& out)
+{
+    if (depth > 64)
+    {
+        throw std::runtime_error("object list too deep");
+    }
+    if (root)
+    {
+        ReadSection(r);
+    }
+    const SectionHeader h = ReadSection(r);
+    if (h.size == 1) // a geometry object, by its name
+    {
+        r.U8("placed object");
+        out.push_back(parent);
+        out.back().name = h.name;
+        return;
+    }
+    const size_t end = r.Pos() + h.size;
+    if (h.id >= 51 && h.id <= 54) // lights, sounds, effects
+    {
+        r.Seek(end);
+        return;
+    }
+    r.String("node text");
+    Placement p;
+    p.axisX = parent.Turn(r.V3());
+    p.axisY = parent.Turn(r.V3());
+    p.axisZ = parent.Turn(r.V3());
+    p.position = parent.Apply(r.V3());
+    if (h.id == 50) // an animated one: its keys are left out
+    {
+        r.Skip(31, "animation");
+        for (const uint32_t rotation : {0u, 1u})
+        {
+            const uint32_t keys = r.Count(24, "animation key");
+            for (uint32_t k = 0; k < keys; k++)
+            {
+                const uint32_t kind = r.U32("animation key kind");
+                const size_t size = rotation ? (kind == 4 ? 40 : 0) : (kind == 3 ? 24 : kind == 5 ? 36 : 0);
+                if (size == 0)
+                {
+                    throw std::runtime_error("unknown animation key " + std::to_string(kind));
+                }
+                r.Skip(size - 4, "animation key");
+            }
+        }
+    }
+    const uint32_t children = r.Count(20, "node child");
+    for (uint32_t c = 0; c < children; c++)
+    {
+        ReadPlacement(r, p, false, depth + 1, out);
+    }
+}
+} // namespace
+
+std::vector<Placement> ReadPobPlacements(const std::vector<uint8_t>& data, size_t objectListAt)
+{
+    Reader r(data);
+    r.Seek(objectListAt);
+    ReadSection(r);
+    std::vector<Placement> out;
+    const uint32_t roots = r.Count(20, "node");
+    for (uint32_t i = 0; i < roots; i++)
+    {
+        ReadPlacement(r, Placement(), true, 0, out);
+    }
+    return out;
+}
+
+Model ReadMapRooms(const std::vector<uint8_t>& data)
+{
+    Reader r(data);
+    Model model;
+    if (r.String("map tag").rfind("BeginMap", 0) != 0)
+    {
+        throw std::runtime_error("not a Ghost Recon map");
+    }
+    r.U32();
+    ReadMaterialList(r, model);
+    ReadGeometryList(r, model);
     return model;
 }
 

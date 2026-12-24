@@ -139,10 +139,34 @@ Model ReadQob(const std::vector<uint8_t>& data);
 // BeginPOB ... EndPOB with an object list after it; `objectListAt` gets where
 // that list starts.
 Model ReadPob(const std::vector<uint8_t>& data, size_t* objectListAt = nullptr);
+// Where a POB's object list (at `objectListAt`, from ReadPob) puts its geometry
+// objects: each by its name, turned and moved into the model's frame, a parent's
+// placement applied to its children's.
+struct Placement
+{
+    std::string name;       // the geometry object's
+    Vec3 axisX{1, 0, 0}, axisY{0, 1, 0}, axisZ{0, 0, 1}, position;
+
+    Vec3 Turn(const Vec3& v) const
+    {
+        return {v.x * axisX.x + v.y * axisY.x + v.z * axisZ.x, v.x * axisX.y + v.y * axisY.y + v.z * axisZ.y,
+                v.x * axisX.z + v.y * axisY.z + v.z * axisZ.z};
+    }
+    Vec3 Apply(const Vec3& v) const
+    {
+        const Vec3 t = Turn(v);
+        return {t.x + position.x, t.y + position.y, t.z + position.z};
+    }
+};
+std::vector<Placement> ReadPobPlacements(const std::vector<uint8_t>& data, size_t objectListAt);
 Model ReadChr(const std::vector<uint8_t>& data);
 // A level (.map): its material and texture lists and every geometry object in
 // it (level geometry, foliage types and their distant versions).
 Model ReadMap(const std::vector<uint8_t>& data);
+// A level's rooms, in its geometry list's order (the numbers they are known by):
+// the ground, the buildings and the ships, already in the level's frame. ReadMap
+// leaves them out.
+Model ReadMapRooms(const std::vector<uint8_t>& data);
 
 // ---------------------------------------------------------------------------
 // BMF animation

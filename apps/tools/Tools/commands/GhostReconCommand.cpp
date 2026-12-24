@@ -1,5 +1,6 @@
 #include "PistolCase.hpp"
 #include "GhostReconCommand.hpp"
+#include "GhostReconVehicles.hpp"
 #include "ConfigCommand.hpp"
 #include "PboCommand.hpp"
 
@@ -15171,6 +15172,8 @@ void ApplyRecut(std::vector<Poseidon::Asset::Formats::MLOD::WriterLod>& lods, co
 
 // (the LODs the last edited vehicle wrote: the Longbow's outside ones, for BuildAh64d)
 std::vector<Poseidon::Asset::Formats::MLOD::WriterLod> GLastEditedLods;
+// the UH-60 of them (the MH-60K's inside, GhostReconVehicles)
+std::vector<Poseidon::Asset::Formats::MLOD::WriterLod> GUh60Lods;
 
 // Blends imported from a stock model keep the importer's facing, the reverse of
 // a blend made in Blender (the Mi-17's body came out inside out, Yev 11-24):
@@ -17317,6 +17320,10 @@ void BuildUserHelicopters(const fs::path& cwaDir, const fs::path& data3d, const 
     GAh1Built = BuildEditedVehicle(cwaDir, data3d, staging, "ah1_cobra.blend", "", "ah1_cobra", "gr_ah1", "AH-1F", {}, false);
     GOh58Built = BuildEditedVehicle(cwaDir, data3d, staging, "kiowa.blend", "oh58.pbo", "kiowa", "gr_oh58", "OH-58", {}, false);
     GUh60Built = BuildEditedVehicle(cwaDir, data3d, staging, "uh-60.blend", "", "uh-60", "gr_uh60", "UH-60", {}, false);
+    if (GUh60Built)
+    {
+        GUh60Lods = GLastEditedLods;
+    }
     GUh60MgBuilt = BuildEditedVehicle(cwaDir, data3d, staging, "uh-60mg.blend", "", "uh-60mg", "gr_uh60mg", "UH-60 MG", {}, false);
     GMi17Built = BuildEditedVehicle(cwaDir, data3d, staging, "mi17_hip.blend", "", "mi17_hip", "gr_mi17", "Mi-17", {}, false);
     GMatchStockWinding = false;
@@ -17865,6 +17872,44 @@ const EditedExtras M577Extras{{{"antenna_deployed", {"m577_deployed"}},
 // chairs), its collision boxes those the M577 has for them; the middle of it
 // over the origin, open at both ends.
 bool GCommandTentBuilt = false;
+// Ghost Recon's own vehicles and ships (GhostReconVehicles)
+bool GRubberBoatBuilt = false, GT62Built = false, GMh60kBuilt = false, GMissileShipBuilt = false,
+     GSubmarineBuilt = false;
+
+void BuildGhostReconVehicles(const fs::path& grDir, const fs::path& data3d, const fs::path& staging)
+{
+    std::map<std::string, std::string> made;
+    GhostReconVehicles::Context context{grDir, data3d,
+                                        [&](const fs::path& model, const std::string& name, bool cutout)
+                                        {
+                                            const std::string key = Lower(name);
+                                            if (const auto it = made.find(key); it != made.end())
+                                            {
+                                                return it->second;
+                                            }
+                                            std::string path;
+                                            const fs::path file = FindTexture(model, FindInstallRoot(model), name);
+                                            if (file.empty())
+                                            {
+                                                std::cerr << "  warning: texture " << name << " not found" << std::endl;
+                                            }
+                                            else
+                                            {
+                                                const std::string stem = ShortStem(name);
+                                                fs::create_directories(staging / "v");
+                                                ConvertTextureFile(file, staging / "v" / (stem + ".paa"), "", cutout,
+                                                                   "vehicles");
+                                                path = "gr\\v\\" + stem + ".paa";
+                                            }
+                                            return made[key] = path;
+                                        }};
+    std::cout << "Ghost Recon's vehicles and ships" << std::endl;
+    GRubberBoatBuilt = GhostReconVehicles::BuildRubberBoat(context);
+    GT62Built = GhostReconVehicles::BuildT62(context);
+    GMh60kBuilt = GhostReconVehicles::BuildMh60k(context, GUh60Lods);
+    GMissileShipBuilt = GhostReconVehicles::BuildMissileShip(context);
+    GSubmarineBuilt = GhostReconVehicles::BuildSubmarine(context);
+}
 
 bool BuildCommandTent(const fs::path& data3d)
 {
@@ -18532,6 +18577,7 @@ void BuildFoliage(const fs::path& grDir, const fs::path& cwaDir, const fs::path&
     GHmmwvTowBuilt = BuildEditedVehicle(cwaDir, data3d, staging, "hmmwv_TOW.blend", "Humr.pbo", "hmmwv",
                                         "gr_hmmwv_tow", "HMMWV TOW", {}, false, &HmmwvTowExtras);
     BuildUserHelicopters(cwaDir, data3d, staging);
+    BuildGhostReconVehicles(grDir, data3d, staging);
     // the stock tanks' and fighting vehicles' wreck parts
     BuildStockWreckParts(cwaDir, data3d, staging.parent_path() / "wreckparts");
     // the sandbag wall and the camouflaged MG position (the stock small shed's,
@@ -36008,6 +36054,37 @@ void SetupMod(CLI::App& gr)
         });
 }
 
+// Ghost Recon's own vehicles and ships alone, into a folder: to look at them, or
+// to try a change without the whole mod
+void SetupVehicles(CLI::App& gr)
+{
+    auto* cmd = gr.add_subcommand("vehicles", "Convert Ghost Recon's rubber boat, T-62, MH-60K, missile ship and submarine");
+    static std::string grDir, cwaDir, output;
+    cmd->add_option("ghostrecon", grDir, "Ghost Recon folder")->required()->check(CLI::ExistingDirectory);
+    cmd->add_option("cwa", cwaDir, "Cold War Assault data folder (with DTA/Data3D.pbo)")
+        ->required()
+        ->check(CLI::ExistingDirectory);
+    cmd->add_option("output", output, "Folder for the models (and gr\\v, their textures)")->required();
+    cmd->callback(
+        []()
+        {
+            try
+            {
+                fs::create_directories(output);
+                for (const char* stock : {"t55.p3d", "uh-60.p3d"})
+                {
+                    PboCommand::Extract((fs::path(cwaDir) / "DTA" / "Data3D.pbo").string(), output, stock);
+                }
+                BuildGhostReconVehicles(grDir, output, fs::path(output) / "gr");
+            }
+            catch (const std::exception& e)
+            {
+                std::cerr << "Error: " << e.what() << std::endl;
+                throw CLI::RuntimeError(1);
+            }
+        });
+}
+
 void SetupAnim(CLI::App& gr)
 {
     auto* cmd = gr.add_subcommand("anim", "Convert a BMF animation to RTM for a converted CHR character");
@@ -36191,6 +36268,7 @@ void GhostReconCommand::Setup(CLI::App& app)
     SetupModel(*gr);
     SetupSoldier(*gr);
     SetupAnim(*gr);
+    SetupVehicles(*gr);
     SetupMod(*gr);
     SetupPose(*gr);
     SetupSight(*gr);
