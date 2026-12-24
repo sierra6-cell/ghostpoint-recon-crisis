@@ -548,6 +548,38 @@ bool EntityAI::IsMagazineUsed(const Magazine* magazine) const
 // gesture, GestureMagFlip, takes as long).
 static constexpr float DoubleMagFlipTime = EntityAI::DoubleMagazineFlipTime;
 
+bool EntityAI::NextThrownKind(int s)
+{
+    if (s < 0 || s >= NMagazineSlots())
+    {
+        return false;
+    }
+    const MagazineSlot& slot = GetMagazineSlot(s);
+    if (!slot._weapon || !slot._muzzle || stricmp(slot._weapon->GetName(), "Throw") != 0)
+    {
+        return false;
+    }
+    const MagazineType* now = slot._magazine ? slot._magazine->_type.GetRef() : nullptr;
+    const auto& kinds = slot._muzzle->_magazines;
+    int at = -1;
+    for (int k = 0; k < kinds.Size(); k++)
+    {
+        at = kinds[k].GetRef() == now ? k : at;
+    }
+    for (int k = at + 1; k < kinds.Size(); k++)
+    {
+        for (int i = 0; i < NMagazines(); i++)
+        {
+            const Magazine* carried = GetMagazine(i);
+            if (carried && carried->_type == kinds[k] && carried->_ammo > 0)
+            {
+                return ReloadMagazineTimed(s, i, false);
+            }
+        }
+    }
+    return false;
+}
+
 bool EntityAI::DoubleMagFlipNext(int s) const
 {
     if (s < 0 || s >= NMagazineSlots())

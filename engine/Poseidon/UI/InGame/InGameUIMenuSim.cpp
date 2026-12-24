@@ -547,8 +547,12 @@ void InGameUI::SimulateHUD(const Camera& camera, EntityAI* vehicle, CameraType c
         bool weaponChanged = false;
         if (input.GetActionToDo(UAToggleWeapons))
         {
-            weapon = vehicle->NextWeapon(weapon);
-            weaponChanged = true;
+            // (grenades in hand: their next kind first, then the next weapon; 12-24)
+            if (!vehicle->NextThrownKind(weapon))
+            {
+                weapon = vehicle->NextWeapon(weapon);
+                weaponChanged = true;
+            }
         }
         else if (weapon >= 0 && weapon < vehicle->NMagazineSlots())
         {

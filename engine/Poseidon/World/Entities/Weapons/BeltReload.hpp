@@ -437,9 +437,10 @@ inline Round RoundAt(const Place& at, int open, int n, int left, int fresh, cons
     Round round;
     if (open == Clearing && t < k.belt)
     {
-        // drawn back into the box, the one nearest it first; the rest stay in it
+        // drawn back into the box by the hand going from the tray to it: the one at the tray
+        // first, the one nearest the box last (12-24: they went the other way); the rest stay in it
         const float back = Smooth(k.lift + 0.05f, k.lifted, t) * at.Laid();
-        round.shown = n <= left && (n > at.Laid() || back < at.Laid() + 0.65f - n);
+        round.shown = n <= left && (n > at.Laid() || back < n - 0.35f);
         return round;
     }
     if (t >= k.out)

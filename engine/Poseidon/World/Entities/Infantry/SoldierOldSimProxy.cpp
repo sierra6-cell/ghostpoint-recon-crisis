@@ -2481,7 +2481,9 @@ bool Man::StartGesture(int action, int stance, ActionContextBase* context)
         _beltRight = !BeltWeapon()->_beltPlace.fromRight ? BeltRight::None
                      : _beltOpen == BeltReload::Clearing     ? BeltRight::Drill
                                                              : BeltRight::KindOf(magazine ? static_cast<int>(magazine->_ammo) : 0);
-        _beltHk = BeltWeapon()->_beltHk ? BeltHk::KindOf(magazine ? static_cast<int>(magazine->_ammo) : 0) : BeltHk::None;
+        _beltHk = BeltWeapon()->_beltHk ? BeltHk::KindOf(magazine ? static_cast<int>(magazine->_ammo) : 0,
+                                                         _beltOpen == BeltReload::Clearing)
+                                        : BeltHk::None;
         if (_beltHk)
         {
             _beltRight = BeltRight::None;

@@ -2154,10 +2154,10 @@ void Man::BeltParts(WeaponType::PartState& state, const WeaponType* weapon) cons
         state.boxMoved = _beltBox;
         for (int n = 1; n <= at.rounds; n++)
         {
-            state.rounds[n] = BeltHk::RoundAt(at, _beltHk, n, state.ammo, fresh, _beltBox, t);
+            state.rounds[n] = BeltHk::RoundAt(at, _beltHk, n, state.ammo, fresh, t);
         }
-        state.tabShown = BeltHk::TabShown(_beltHk, t);
-        state.tabMoved = Matrix4(MTranslation, at.To(0, 0, -1) * BeltHk::BeltOff(_beltHk, t));
+        state.tabShown = BeltHk::TabShown(at, _beltHk, t);
+        state.tabMoved = BeltHk::TabMoved(at, weapon->_beltHkPlace, _beltHk, t);
         // (its charging handle in the slap: folded out as it is pulled, locked back)
         const BeltHk::Handle handle = BeltHk::HandleAt(_beltHk, t);
         state.cockingBack = handle.locked ? 1 : 0;
@@ -2212,20 +2212,26 @@ void Man::SimulateBelt(float deltaT)
     if (_beltHk)
     {
         const BeltHk::Times& h = BeltHk::Of(_beltHk);
-        if (_beltHk == BeltHk::Swap)
+        if (_beltHk == BeltHk::Swap || _beltHk == BeltHk::Clear)
         {
             at(h.cover + 0.05f, weapon->_coverOpenSound);
-            at(h.drawn - 0.1f, weapon->_beltLinkSound);
-            at(h.laid - 0.05f, weapon->_beltLinkSound);
             at(h.shut - 0.03f, weapon->_coverShutSound);
         }
-        else
+        if (_beltHk == BeltHk::Swap)
+        {
+            at(h.drawn - 0.1f, weapon->_beltLinkSound);
+            at(h.laid - 0.05f, weapon->_beltLinkSound);
+        }
+        if (_beltHk == BeltHk::Thread)
         {
             at(h.pushed - 0.05f, weapon->_beltLinkSound);
             at(h.pull - 0.03f, weapon->_beltLinkSound);
         }
-        at(h.box + 0.05f, weapon->_beltBoxSound);
-        at(h.in - 0.02f, weapon->_beltBoxSound);
+        if (_beltHk != BeltHk::Clear)
+        {
+            at(h.box + 0.05f, weapon->_beltBoxSound);
+            at(h.in - 0.02f, weapon->_beltBoxSound);
+        }
         at(h.back - 0.02f, weapon->_boltOpenSound.name.GetLength() > 0 ? weapon->_boltOpenSound : weapon->_beltCockSound);
         at(h.slap - 0.01f, weapon->_boltCatchSound);
         return;
