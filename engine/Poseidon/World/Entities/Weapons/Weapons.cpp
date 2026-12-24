@@ -1260,8 +1260,23 @@ void WeaponType::FindScopeEyepiece() const
         }
         ScopeEyepiece::Eyepiece found =
             ScopeEyepiece::Find(points.data(), static_cast<int>(points.size()), _scopeBack);
+        if (found.radius <= 0)
+        {
+            // (an eyepiece turned aside, the CWS's)
+            found = ScopeEyepiece::FindTurned(points.data(), static_cast<int>(points.size()), _scopeBack);
+        }
         found.shown = ScopeEyepiece::CupOf(name);
         take(found, name);
+    }
+    // (a sight built into the weapon, the G36's in its carry handle: its eyepiece's middle and
+    // a point on its rim marked in the model, "fixed_eyepiece" and "fixed_eyepiece_edge")
+    if (_scopeRadius <= 0 && mem->PointIndex("fixed_eyepiece") >= 0 && mem->PointIndex("fixed_eyepiece_edge") >= 0)
+    {
+        ScopeEyepiece::Eyepiece found;
+        found.centre = mem->NamedPosition("fixed_eyepiece");
+        found.radius = (mem->NamedPosition("fixed_eyepiece_edge") - found.centre).Size();
+        take(found, "fixed");
+        return;
     }
     // (the hunting rifle's scope: no part of its own)
     if (_scopeRadius <= 0 && !named)

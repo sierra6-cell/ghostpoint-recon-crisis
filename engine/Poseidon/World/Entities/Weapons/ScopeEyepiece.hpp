@@ -47,7 +47,11 @@ inline Look LookOf(const char* name)
     } Known[] = {{"pso", {6, 68}},         {"sight_pso", {6, 68}},       {"sight_1p78", {8.9f, 68}},
                  {"sight_1pn58", {10, 68}}, {"att_optic_acog", {8, 38}}, {"att_optic_anpvs4", {10, 68}},
                  {"att_optic_susat", {5.5f, 30}}, {"att_optic_l5a1", {10, 68}}, {"att_optic_elcan", {8.2f, 60}},
-                 {"sight_aug", {16, 70}},         {"att_optic_suit", {6, 30}},  {"att_optic_z51", {10, 68}}};
+                 {"sight_aug", {16, 70}},         {"att_optic_suit", {6, 30}},  {"att_optic_z51", {10, 68}},
+                 // (the Hensoldts on the G3s: 4x24 and 6x42; the G36's NSA 80 and the British CWS,
+                 // night sights; 12-24)
+                 {"att_optic_zf4", {6, 80}},      {"att_optic_zf6", {7, 80}},   {"att_optic_nsa80", {10, 50}},
+                 {"att_optic_cws", {10, 40}}};
     for (const auto& known : Known)
     {
         if (strncmp(name, known.name, strlen(known.name)) == 0)
@@ -89,7 +93,7 @@ inline bool IsScope(const char* name)
 {
     for (const char* prefix : {"pso", "sight_pso", "sight_1p78", "sight_1pn58", "att_optic_acog", "att_optic_anpvs4",
                                "att_optic_susat", "att_optic_l5a1", "att_optic_elcan", "sight_aug", "att_optic_suit",
-                               "att_optic_z51"})
+                               "att_optic_z51", "att_optic_zf4", "att_optic_zf6", "att_optic_cws"})
     {
         if (strncmp(name, prefix, strlen(prefix)) == 0)
         {
@@ -130,7 +134,8 @@ inline float CupOf(const char* name)
     {
         return ElcanCupShown;
     }
-    for (const char* prefix : {"pso", "sight_pso", "att_optic_anpvs4", "att_optic_l5a1", "att_optic_z51"})
+    for (const char* prefix :
+         {"pso", "sight_pso", "att_optic_anpvs4", "att_optic_l5a1", "att_optic_z51", "att_optic_nsa80", "att_optic_cws"})
     {
         if (strncmp(name, prefix, strlen(prefix)) == 0)
         {
@@ -307,6 +312,28 @@ inline Eyepiece Find(const Vector3* points, int n, const Vector3& back)
         }
     }
     return eyepiece;
+}
+
+// The same of a scope whose eyepiece is turned aside from the bore (the British CWS's, its
+// eyecup facing back and out to the left): its rear end looked for along ways turned from
+// `back` about the upright, up to 60 degrees either way, the nearest to the bore first.
+inline Eyepiece FindTurned(const Vector3* points, int n, const Vector3& back)
+{
+    const Vector3 up(0, 1, 0);
+    const Vector3 side = up.CrossProduct(back);
+    for (int step = 1; step <= 12; step++)
+    {
+        for (const float sign : {1.0f, -1.0f})
+        {
+            const float angle = sign * step * 5 * 3.14159265f / 180;
+            const Vector3 way = back * std::cos(angle) + side * std::sin(angle);
+            if (const Eyepiece found = Find(points, n, way); found.radius > 0)
+            {
+                return found;
+            }
+        }
+    }
+    return {};
 }
 
 // The same of a weapon whose scope is no part of its own: the points above the

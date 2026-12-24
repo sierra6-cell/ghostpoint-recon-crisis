@@ -909,7 +909,7 @@ void G36(Picture& p, const IronSightOptions& o)
         above = m.drop;
     }
     p.Add(Union(r), Ink);
-    ScopeField(p, o, Eyepiece::Square);
+    ScopeField(p, o);
 }
 void Pvs4(Picture& p, const IronSightOptions& o)
 {

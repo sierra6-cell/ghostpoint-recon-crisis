@@ -5925,6 +5925,9 @@ struct BoltStroke
     float back;
 };
 const BoltStroke BoltStrokes[] = {{"m14", 0.041f}};
+// ... or those whose carrier goes back by its magazine's length at the top, enough to take
+// the next round (the G36's: its handle is the whole carrier's length, 12-24)
+const std::set<std::string> StrokeOfMagazine = {"g36"};
 // held back by the empty magazine, until let go (the engine: WeaponType::_boltStaysBack)
 const std::set<std::string> BoltsStayBack = {"m14", "svd", "sa80", "l1a1", "l2a1", "g36"};
 const BoltHandlePlace BoltHandles[] = {{"ak47", {-0.004f, 0.308f, 0.086f}, {0.020f, 0.318f, 0.098f}},
@@ -5971,7 +5974,9 @@ const std::map<std::string, int> StoppageRounds = {
     // (the roller-delayed HKs' good name; the G36's trials, before its barrels' heat troubles)
     {"g3", 6000},     {"psg1", 6000},  {"hk21", 4000},  {"g36", 5000}};
 // those of them pulled by the left hand over the top of the weapon (Yev 12-13)
-const std::set<std::string> OverTopHandles = {"9a91", "uzi", "uzisd"};
+const std::set<std::string> OverTopHandles = {"9a91", "uzi", "uzisd", "g36"};
+// ... of which taken at their front end (the G36's, under its carry handle: 12-24)
+const std::set<std::string> HandleAtFront = {"g36"};
 // how far back the left hand holds a weapon short in front, from where the
 // rifles' animations have it (metres; the Uzi's muzzle was behind it, Yev 12-13)
 constexpr float UziLeftHandBack = 0.14f;
@@ -6137,8 +6142,9 @@ bool CockingPoints(const GR::Model& model, GR::Vec3& front, GR::Vec3& rear)
     return both;
 }
 
-// Where a weapon's magazine ends behind, at its top (of several, the first named).
-std::optional<float> MagazineRear(const GR::Model& model)
+// Where a weapon's magazine ends behind, at its top (of several, the first named); `front`
+// how far ahead it reaches (its horizontal length the two together).
+std::optional<float> MagazineRear(const GR::Model& model, float* front = nullptr)
 {
     const GR::GeometryObject* magazine = nullptr;
     for (const auto& o : model.objects)
@@ -6159,9 +6165,15 @@ std::optional<float> MagazineRear(const GR::Model& model)
     {
         top = std::max(top, p.z);
     }
+    float ahead = -1e9f;
     for (const auto& p : magazine->positions)
     {
         rear = p.z > top - 0.03f ? std::min(rear, p.y) : rear;
+        ahead = std::max(ahead, p.y); // (its whole length, the top and the curve below)
+    }
+    if (front)
+    {
+        *front = ahead;
     }
     return rear;
 }
@@ -6426,7 +6438,26 @@ void AddBoltPoints(GR::Model& model, const std::string& source)
             const GR::GeometryObject* handle = modelled ? &*own : faces > 0 ? &model.objects.back() : nullptr;
             GR::Vec3 tip{h.hi.x, (h.lo.y + h.hi.y) / 2, (h.lo.z + h.hi.z) / 2};
             const bool over = OverTopHandles.count(source) > 0;
-            if (over && handle && !handle->positions.empty())
+            if (over && handle && !handle->positions.empty() && HandleAtFront.count(source))
+            {
+                // (the middle of its front end)
+                float front = -1e9f;
+                for (const auto& p : handle->positions)
+                {
+                    front = std::max(front, p.y);
+                }
+                GR::Vec3 lo{1e9f, 1e9f, 1e9f}, hi{-1e9f, -1e9f, -1e9f};
+                for (const auto& p : handle->positions)
+                {
+                    if (p.y > front - 0.006f)
+                    {
+                        lo = {std::min(lo.x, p.x), std::min(lo.y, p.y), std::min(lo.z, p.z)};
+                        hi = {std::max(hi.x, p.x), std::max(hi.y, p.y), std::max(hi.z, p.z)};
+                    }
+                }
+                tip = {(lo.x + hi.x) / 2, front, (lo.z + hi.z) / 2};
+            }
+            else if (over && handle && !handle->positions.empty())
             {
                 // (its middle)
                 GR::Vec3 lo{1e9f, 1e9f, 1e9f}, hi{-1e9f, -1e9f, -1e9f};
@@ -6467,10 +6498,12 @@ void AddBoltPoints(GR::Model& model, const std::string& source)
                 {
                     front = std::max(front, p.y), rear = std::min(rear, p.y);
                 }
-                const std::optional<float> magazine = MagazineRear(model);
+                float magazineFront = 0;
+                const std::optional<float> magazine = MagazineRear(model, &magazineFront);
                 if (front - rear > 0.05f && magazine && front > *magazine)
                 {
-                    float stroke = front - *magazine + BehindMagazine;
+                    float stroke = StrokeOfMagazine.count(source) ? magazineFront - *magazine
+                                                                  : front - *magazine + BehindMagazine;
                     for (const BoltStroke& own : BoltStrokes)
                     {
                         stroke = source == own.source ? own.back : stroke;
@@ -21513,6 +21546,11 @@ std::vector<AttachmentSlot> HkSlots(const std::string& weapon)
                          {{"", "None", {}, "\t\tbipod=0;\n"},
                           {"b", "Bipod", legs, "\t\tbipod=1;\n\t\thandheldSwayCoef=1.1;\n\t\thandheldRecoilCoef=1.05;\n"}}});
     }
+    // (the PSG-1's suppressor, the user's part of 12-24)
+    if (weapon == "GR_PSG1")
+    {
+        slots.push_back({"Muzzle", {{"", "None", {}}, {"s", "Suppressor", {"att_muzzle_sd"}}}});
+    }
     // (the PSG-1 takes the G3's 20-round magazines as well as its own 5-round ones: the one
     // in it shown, partMagazines)
     return slots;
@@ -28615,6 +28653,10 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
                     toHand = {0, 0.085f, 0};
                     MoveModel(mine, toHand, true);
                 }
+                // (12-24 evening: these sat that much too low in his hands)
+                static const std::map<std::string, float> raised = {
+                    {"GR_G36", 0.02f}, {"GR_G3", 0.02f}, {"GR_PSG1", 0.02f}, {"GR_HK21", 0.02f}, {"GR_AUG", 0.01f}};
+                const auto lift = raised.find(plan.className);
                 if (gripAligned.count(plan.className))
                 {
                     for (const auto& e : mine.points)
@@ -28624,6 +28666,10 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
                             toHand = {RifleHandSpot.x - e.position.x, RifleHandSpot.y - e.position.y,
                                       RifleHandSpot.z - e.position.z};
                         }
+                    }
+                    if (lift != raised.end())
+                    {
+                        toHand.z += lift->second;
                     }
                     if (toHand.x != 0 || toHand.y != 0 || toHand.z != 0)
                     {

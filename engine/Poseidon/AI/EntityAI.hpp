@@ -1059,6 +1059,10 @@ public:
 	// Whether reloading slot `s` now is a double magazine's quick flip (no reload
 	// animation: ReloadMagazineTimed times it)
 	bool DoubleMagFlipNext(int s) const;
+	// Thrown things in hand (slot `s` the "Throw" weapon's): the next kind carried after the
+	// one in hand (frag, smoke, red smoke, IR strobe) taken instead, no further round than
+	// the last; false if there is none (12-24: the weapons key goes through them, then on)
+	bool NextThrownKind(int s);
 	static constexpr float DoubleMagazineFlipTime = 1.35f; // seconds
 
 	//! find magazine - candidate for automatic reload
