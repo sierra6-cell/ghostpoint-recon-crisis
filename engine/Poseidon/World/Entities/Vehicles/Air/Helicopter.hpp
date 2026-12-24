@@ -28,6 +28,8 @@ class HelicopterType: public TransportType
 	// (fixedGun: the gun fixed along the aircraft, fired from its own place: the
 	// Mi-24P's; the turret is the gunner's sight only)
 	bool _fixedGun = false;
+	// (openCabin: flown with its doors open, the UH-60's: the cloth of the men in it flutters)
+	bool _openCabin = false;
 	// (no head-up display drawn in its cockpit: the Apaches', their screens there)
 	bool _noHud = false;
 
@@ -158,6 +160,9 @@ class Helicopter: public Transport
 	float _backRotor,_backRotorWanted;
 	float _mainRotor,_mainRotorWanted; // main rotor thrust
 	public:
+	// (its cabin open to the air, and how fast its rotor turns, 0 to 1: ClothFlutter::InCabin)
+	bool OpenCabin() const { return Type()->_openCabin; }
+	float RotorTurning() const { return _rotorSpeed; }
 	// (the torque on the cockpit display: the main rotor's thrust, percent)
 	float DisplayTorque() const override { return _mainRotor * 110; }
 	protected:

@@ -102,3 +102,26 @@ TEST_CASE("the weapon is drawn back until the arm reaches the open barrel", "[la
         CHECK(Drawn(s.arm, s.at, when, s.shoulder, s.reach, 1).SquareSize() == Approx(0).margin(1e-8));
     }
 }
+
+TEST_CASE("A launcher barrel that swings out takes its breech to the left about its pivot", "[weapons][launcher]")
+{
+    for (const float turned : {1.0f, -1.0f})
+    {
+        Setup s = Standing(turned);
+        // (the AG36's: its pivot near the muzzle, 25 cm ahead of the breech)
+        s.at.pivot = s.at.barrel - s.at.back * 0.25f;
+        s.at.swing = SwingAngle;
+        const Vector3 breech = s.at.round;
+        CHECK(Opened(s.at, breech, 0).Distance(breech) == Approx(0).margin(1e-6));
+        CHECK(Opened(s.at, s.at.pivot, Travel).Distance(s.at.pivot) == Approx(0).margin(1e-6));
+        const Vector3 open = Opened(s.at, breech, Travel);
+        CHECK((open - breech).DotProduct(s.left) > 0.1f);
+        CHECK(open.Distance(s.at.pivot) == Approx(breech.Distance(s.at.pivot)).margin(1e-5));
+        // (the round goes in along the swung bore, from behind it)
+        const Vector3 back = OpenedBack(s.at, Travel);
+        CHECK(back.DotProduct(s.at.back) == Approx(std::cos(SwingAngle)).margin(1e-4));
+        // (a sliding one is as it was)
+        Setup slide = Standing(turned);
+        CHECK(Opened(slide.at, breech, Travel).Distance(breech - slide.at.back * Travel) == Approx(0).margin(1e-6));
+    }
+}

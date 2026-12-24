@@ -114,6 +114,10 @@ void HelicopterType::Load(const ParamEntry& par)
     {
         _fixedGun = static_cast<int>(*entry) != 0;
     }
+    if (const ParamEntry* entry = par.FindEntry("openCabin"))
+    {
+        _openCabin = static_cast<int>(*entry) != 0;
+    }
 
     _enableSweep = par >> "enableSweep";
 

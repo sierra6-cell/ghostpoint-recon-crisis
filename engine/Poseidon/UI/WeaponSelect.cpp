@@ -79,8 +79,8 @@ struct Entry
     std::string kit;    // "Rifleman" (the one picked for him)
     std::string ownKit; // his soldier class's
     Slot slots[KindCount];
-    int markers[2] = {0, 0};    // target markers he carries: red smoke, IR strobes (Markers)
-    int markersHad[2] = {0, 0}; // (what he had as the screen opened)
+    int markers[4] = {0, 0, 0, 0};    // hand grenades and target markers he carries (Markers)
+    int markersHad[4] = {0, 0, 0, 0}; // (what he had as the screen opened)
 };
 
 // Target markers a soldier may carry for aircraft (Yev 12-02): red smoke
@@ -91,9 +91,16 @@ struct MarkerKind
     const char* label;
     bool westOnly;
 };
-const MarkerKind Markers[] = {{"SmokeShellRed", "Red smoke grenades", false}, {"GR_IRStrobe", "IR strobes (NVG/FLIR)", true}};
-constexpr int MarkerCount = 2;
+// The hand grenades come first (12-24: picked as the markers are, white smoke and frags; two
+// of each issued to every soldier).
+const MarkerKind Markers[] = {{"HandGrenade", "Frag grenades", false},
+                              {"SmokeShell", "Smoke grenades (white)", false},
+                              {"SmokeShellRed", "Red smoke grenades", false},
+                              {"GR_IRStrobe", "IR strobes (NVG/FLIR)", true}};
+constexpr int MarkerCount = 4;
+constexpr int GrenadeKinds = 2; // (Markers' first, the hand grenades)
 constexpr int MaxMarkers = 4;
+constexpr int MaxGrenades = 6;
 
 bool s_open = false;
 bool s_crate = false; // (open on an ammo crate: OpenCrate)
@@ -2251,13 +2258,20 @@ void Draw()
         // with its rounds above.
         {
             ImGui::Spacing();
-            ImGui::TextColored(ImColor(Dim), "Target markers for aircraft (they see every unit within 50 m, 100 m with FLIR)");
             for (int m = 0; m < MarkerCount; m++)
             {
                 if (!MarkerOffered(m))
                 {
                     entry.markers[m] = 0;
                     continue;
+                }
+                if (m == 0)
+                {
+                    ImGui::TextColored(ImColor(Dim), "Hand grenades");
+                }
+                if (m == GrenadeKinds)
+                {
+                    ImGui::TextColored(ImColor(Dim), "Target markers for aircraft (they see every unit within 50 m, 100 m with FLIR)");
                 }
                 ImGui::PushID(9000 + m);
                 ImGui::AlignTextToFramePadding();
@@ -2270,7 +2284,7 @@ void Draw()
                 ImGui::SameLine();
                 ImGui::Text("%2d", entry.markers[m]);
                 ImGui::SameLine();
-                if (ImGui::Button("+", ImVec2(32, 0)) && entry.markers[m] < MaxMarkers)
+                if (ImGui::Button("+", ImVec2(32, 0)) && entry.markers[m] < (m < GrenadeKinds ? MaxGrenades : MaxMarkers))
                 {
                     entry.markers[m]++;
                 }

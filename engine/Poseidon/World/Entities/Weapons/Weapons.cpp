@@ -1061,6 +1061,10 @@ void WeaponType::InitShape() const
                     {
                         _partKind[i] = PartChargingRear;
                     }
+                    else if (strcmp(s, "charginghandleopen") == 0)
+                    {
+                        _partKind[i] = PartChargingOpen;
+                    }
                     else if (_loadSequence && strcmp(s, "venturiclosed") == 0)
                     {
                         _partKind[i] = PartVenturiClosed;
@@ -1481,7 +1485,8 @@ void WeaponType::ShowParts(const PartState& state) const
                               magazineOut) ||
                              (kind == PartMagazineFirst && state.magazineFlipped) ||
                              (kind == PartMagazineSecond && !state.magazineFlipped) ||
-                             (kind == PartChargingForward && (state.cockingBack >= 0 ? state.cockingBack > 0 : state.reloading)) ||
+                             (kind == PartChargingForward && (state.cockingBack >= 0 ? state.cockingBack > 0 || state.cockingOpen : state.reloading)) ||
+                             (kind == PartChargingOpen && (state.cockingBack != 0 || !state.cockingOpen)) ||
                              (kind == PartChargingRear && (state.cockingBack >= 0 ? state.cockingBack == 0 : !state.reloading)) ||
                              (kind == PartModeSwitch && state.mode.GetLength() > 0 && stricmp(state.mode, _partMode[i]) != 0) ||
                              ((kind == PartLaunchRound || kind == PartRifleGrenade) && !state.launchRound) ||
@@ -1919,6 +1924,22 @@ void WeaponType::FindLauncher() const
     {
         _launchHinge = point((low[0] + high[0]) / 2, low[1], (low[2] + high[2]) / 2);
     }
+    _launchSwings = _model->MemoryPointExists("launcher_pivot");
+    _launchPivot = _launchSwings ? Vector3(_model->MemoryPoint("launcher_pivot")) : VZero;
+}
+
+Matrix4 WeaponType::LauncherOpened(float slid) const
+{
+    if (!_launchSwings)
+    {
+        return Matrix4(MTranslation, -_boltHandleBack * slid);
+    }
+    DoubleMagazine::Move swing; // (to the left: VUp x back, as LauncherReload::Opened)
+    swing.turns = true;
+    swing.from = swing.to = _launchPivot;
+    swing.axis = VUp;
+    swing.angle = LauncherReload::SwingAngle;
+    return swing.At(std::clamp(slid / LauncherReload::Travel, 0.0f, 1.0f));
 }
 
 // (every time: the model is shared, and as modelled its sight stands up)
@@ -1928,7 +1949,7 @@ void WeaponType::MoveLauncher(const PartState& state) const
     {
         return;
     }
-    const Matrix4 slid(MTranslation, -_boltHandleBack * state.launchSlid);
+    const Matrix4 slid = LauncherOpened(state.launchSlid);
     DoubleMagazine::Move fold; // (its top forward, down onto its base)
     fold.turns = true;
     fold.from = _launchHinge;
@@ -2071,7 +2092,8 @@ void WeaponType::DrawCocking(LODShape* shape, int level, float drawn) const
     const Matrix4 moved(MTranslation, _boltHandleBack * drawn);
     for (int i = 0; i < _parts.Size(); i++)
     {
-        if (_partKind[i] == PartChargingForward && _parts[i].GetSelection(level) >= 0)
+        if ((_partKind[i] == PartChargingForward || _partKind[i] == PartChargingOpen) &&
+            _parts[i].GetSelection(level) >= 0)
         {
             _parts[i].Transform(shape, moved, level);
         }

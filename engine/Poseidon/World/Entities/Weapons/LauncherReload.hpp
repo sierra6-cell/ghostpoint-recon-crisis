@@ -20,6 +20,9 @@ using Foundation::Vector3;
 // (23 cm was far too much: Yev 12-13)
 constexpr float Travel = 0.15f;
 constexpr float Clear = 0.05f;  // metres it has slid as it is clear of the spent case, which falls
+// (or a barrel that swings out to the side to load, the AG36's, 12-24: its breech that far to
+// the left at its widest, about a pivot near its muzzle; `slid` its share of Travel)
+constexpr float SwingAngle = 0.55f; // radians (about 30 degrees)
 
 // The hand on the barrel, the barrel open, the hand on the animation's way to
 // the vest, from it again, behind the breech with the round, the round in, the
@@ -47,7 +50,29 @@ constexpr float Reached = 0.98f; // of the arm's length, at its farthest
 struct Place
 {
     Vector3 barrel, round, back, up;
+    // a barrel that swings (`swing` radians at its widest, 0: one that slides) about an
+    // upright through `pivot`
+    Vector3 pivot = Vector3(0, 0, 0);
+    float swing = 0;
 };
+
+// A point of the barrel (as it is shut) with the barrel `slid` open: moved forward, or turned
+// to the left about the pivot (the breech is behind it: towards up x back).
+inline Vector3 Opened(const Place& at, const Vector3& p, float slid)
+{
+    if (at.swing == 0)
+    {
+        return p - at.back * slid;
+    }
+    const float a = at.swing * std::clamp(slid / Travel, 0.0f, 1.0f), c = std::cos(a), s = std::sin(a);
+    const Vector3 v = p - at.pivot;
+    return at.pivot + v * c + at.up.CrossProduct(v) * s + at.up * (at.up.DotProduct(v) * (1 - c));
+}
+// The way back along its bore, open so.
+inline Vector3 OpenedBack(const Place& at, float slid)
+{
+    return (Opened(at, at.pivot + at.back, slid) - Opened(at, at.pivot, slid)).Normalized();
+}
 
 // How far forward the barrel is (metres).
 inline float Slid(const Times& at, float t)
@@ -77,14 +102,15 @@ inline Matrix4 OnBarrel(const Arm& arm, const Place& at, float slid)
 {
     Matrix4 hand = arm.rest;
     const Vector3 fingers = hand.DirectionAside() * (arm.wrist.X() < 0 ? -1.0f : 1.0f), palm = -hand.DirectionUp();
-    hand.SetPosition(at.barrel - at.back * slid - fingers * HoldAlong - palm * HoldThick - hand.Rotate(arm.wrist));
+    hand.SetPosition(Opened(at, at.barrel, slid) - fingers * HoldAlong - palm * HoldThick - hand.Rotate(arm.wrist));
     return hand;
 }
 
 // The hand with the round, `behind` metres behind its place in the open barrel.
 inline Matrix4 OnRound(const Arm& arm, const Place& at, float behind)
 {
-    return MagazineGripping::Grip(arm.hold, arm.wrist, at.up, at.round + at.back * (behind - Travel), RoundHalf,
+    return MagazineGripping::Grip(arm.hold, arm.wrist, at.up,
+                                  Opened(at, at.round, Travel) + OpenedBack(at, Travel) * behind, RoundHalf,
                                   RoundAlong, RoundThick);
 }
 
