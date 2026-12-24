@@ -36,6 +36,17 @@ inline float Quick(float speed)
     return std::clamp((speed - 7.0f) / 9.0f, 0.0f, 1.0f);
 }
 
+// The air in an open helicopter's cabin (12-24, the UH-60's doors open): some of the air it
+// flies through (`outside`, the wind less its speed), and its rotor's wash beating down
+// through the door and swirling round (`rotor` 0 to 1, as fast as it turns), `up` and
+// `aside` the helicopter's.
+constexpr float CabinShare = 0.25f, CabinWash = 9.0f, CabinSwirl = 4.0f;
+inline Vector3 InCabin(const Vector3& outside, const Vector3& up, const Vector3& aside, float rotor, float time)
+{
+    rotor = std::clamp(rotor, 0.0f, 1.0f);
+    return outside * CabinShare + (-up * CabinWash + aside * (CabinSwirl * std::sin(time * 0.6f))) * rotor;
+}
+
 // How much of it shows `away` metres off (through a scope, as near as it looks).
 inline float Seen(float away)
 {

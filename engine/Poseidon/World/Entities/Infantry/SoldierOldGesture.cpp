@@ -10,6 +10,7 @@
 #include <Poseidon/World/Entities/Weapons/MagazineGrip.hpp>
 #include <Poseidon/World/Entities/Weapons/ReloadHeight.hpp>
 #include <Poseidon/World/World.hpp>
+#include <Poseidon/World/Entities/Vehicles/Air/Helicopter.hpp>
 #include <Poseidon/World/Scene/Thing.hpp>
 #include <Poseidon/Foundation/Containers/StaticArray.hpp>
 #include <Poseidon/Foundation/Framework/Log.hpp>
@@ -432,7 +433,10 @@ const std::vector<ManType::ClothPoint>& ManType::ClothPoints(int level) const
 
 void Man::FlutterClothes(int level, const Matrix4Array& matrix) const
 {
-    if (!GScene || !GScene->GetCamera() || !GLandscape || (Brain() && Brain()->GetVehicleIn()))
+    // (in a vehicle only in an open helicopter's cabin, not at its controls)
+    const Transport* in = Brain() ? Brain()->GetVehicleIn() : nullptr;
+    const Helicopter* cabin = in ? dyn_cast<const Helicopter>(in) : nullptr;
+    if (!GScene || !GScene->GetCamera() || !GLandscape || (in && (!cabin || !cabin->OpenCabin() || in->Driver() == this)))
     {
         return;
     }
@@ -446,7 +450,13 @@ void Man::FlutterClothes(int level, const Matrix4Array& matrix) const
     const float now = Glob.time.toFloat();
     if (now != _clothTime)
     {
-        const Vector3 air = AirMoves::At(Position() + VUp * 1.2f, GLandscape->GetWind(), now) - Speed();
+        Vector3 air = AirMoves::At(Position() + VUp * 1.2f, GLandscape->GetWind(), now) - Speed();
+        if (cabin)
+        {
+            const Vector3 outside = AirMoves::At(cabin->Position(), GLandscape->GetWind(), now) - cabin->Speed();
+            air = ClothFlutter::InCabin(outside, cabin->Transform().DirectionUp(), cabin->Transform().DirectionAside(),
+                                        cabin->RotorTurning(), now);
+        }
         const float passed = now - _clothTime;
         // (taken at once by a blast, slower to settle)
         const float follows = air.SquareSize() > Square(_clothAir.Size() + 5) ? 14.0f : 4.0f;
@@ -1006,7 +1016,9 @@ float Man::BoltHandlePulled(const WeaponType* weapon) const
 {
     if (BeltWeapon() == weapon)
     {
-        return _beltRight ? BeltRight::Pulled(_beltRight, BeltTime()) : BeltReload::Pulled(_beltOpen, BeltTime());
+        return _beltHk      ? 0.0f
+               : _beltRight ? BeltRight::Pulled(_beltRight, BeltTime())
+                            : BeltReload::Pulled(_beltOpen, BeltTime());
     }
     if (weapon->_hasBoltHandle && ClearingStoppage())
     {
@@ -1877,8 +1889,14 @@ const WeaponType* Man::LauncherHandled() const
 LauncherReload::Place Man::LauncherPlace(const WeaponType* weapon) const
 {
     const Matrix4 on = WeaponOnGun(weapon);
-    return {on.FastTransform(weapon->_launchHold), on.FastTransform(weapon->_launchRound),
-            on.Rotate(weapon->_boltHandleBack).Normalized(), on.Rotate(VUp).Normalized()};
+    LauncherReload::Place at{on.FastTransform(weapon->_launchHold), on.FastTransform(weapon->_launchRound),
+                             on.Rotate(weapon->_boltHandleBack).Normalized(), on.Rotate(VUp).Normalized()};
+    if (weapon->_launchSwings)
+    {
+        at.pivot = on.FastTransform(weapon->_launchPivot);
+        at.swing = LauncherReload::SwingAngle;
+    }
+    return at;
 }
 
 // Over the reload's own animation: the weapon drawn back under his right arm,
@@ -1947,10 +1965,13 @@ void Man::SimulateLaunch(float was)
     {
         held = held * Matrix4(MScale, -1, +1, -1);
     }
-    const Vector3 back = weapon->_boltHandleBack;
+    // (where the breech is now: a barrel that swings has it out to the side)
+    const Matrix4 opened = weapon->LauncherOpened(LauncherReload::Travel);
+    const Vector3 back = opened.Rotate(weapon->_boltHandleBack);
     Matrix4 at;
     at.SetDirectionAndUp(-back, VUp);
-    at.SetPosition(weapon->_launchRear - back * 0.017f);
+    at.SetPosition((weapon->_launchSwings ? opened.FastTransform(weapon->_launchRear) : weapon->_launchRear) -
+                   back * 0.017f);
     const Vector3 push = back * 0.15f - VUp * 0.7f + VUp.CrossProduct(back) * (0.2f * GRandGen.RandomValue());
     CreateThing(weapon->_launchCasing, Transform() * held * at, Speed() + Transform().Rotate(held.Rotate(push)));
 }
@@ -2018,6 +2039,7 @@ void Man::PoseBelt(Matrix4Array& matrix, const GestureInfo& gesture) const
     const Matrix4 atVest = matrix[gesture.attach] * layer[gesture.attach].InverseGeneral() * layer[left.hand];
     Matrix4 hands[2] = {matrix[left.hand], matrix[right.hand]};
     const float by = stance == 2 || BipodOpen(weapon) ? 0
+                     : _beltHk                         ? BeltHk::Held(_beltHk, t)
                      : _beltRight                      ? BeltRight::Held(_beltRight, t)
                                                        : BeltReload::Held(_beltOpen, t);
     if (by > 0 && head >= 0)
@@ -2031,7 +2053,8 @@ void Man::PoseBelt(Matrix4Array& matrix, const GestureInfo& gesture) const
         front = Vector3(front.X(), 0, front.Z()).Normalized();
         Matrix4 moved = BeltReload::Lowered(on.FastTransform(weapon->_boltHandleBack * 0.15f), front, by);
         // (the drill's sweep: its top to the left, about the bore)
-        if (const float cant = _beltRight ? BeltRight::Cant(_beltRight, t) : BeltReload::Cant(_beltOpen, t); cant != 0)
+        if (const float cant = _beltHk ? 0.0f : _beltRight ? BeltRight::Cant(_beltRight, t) : BeltReload::Cant(_beltOpen, t);
+            cant != 0)
         {
             const Vector3 bore = on.Rotate(weapon->_boltHandleBack).Normalized(), about = moved.FastTransform(on.Position());
             moved = BeltReload::TurnedAbout(about, moved.Rotate(bore), cant) * moved;
@@ -2079,6 +2102,26 @@ void Man::PoseBelt(Matrix4Array& matrix, const GestureInfo& gesture) const
                                                        : Matrix4(MIdentity);
         return;
     }
+    if (_beltHk)
+    {
+        // the left hand at all but the tab's pull, the right one on the grip but for it
+        const BeltHk::Extra& x = weapon->_beltHkPlace;
+        const Matrix4 rest = toGun * hands[0];
+        const Matrix4 hand = on * BeltHk::LeftHand(at, x, _beltHk, rest, toGun * atVest, left.wrist, t);
+        const float home = BeltHk::Length(_beltHk);
+        const float share = SmoothStep(0, 0.25f, t) * (1 - SmoothStep(home - 0.25f, home, t));
+        const float hang = stance == 2 ? std::max(share, SmoothStep(0, 1, _stockHold)) : share;
+        const float out = stance == 2 ? WeaponHold::ProneOut : 1;
+        const Matrix4 eased = EasedHand(left, matrix, weapon, hand, hang, out);
+        const Matrix4 grip =
+            toGun * EasedHand(left, matrix, weapon, on * BeltReload::OnBox(at, rest, left.wrist), hang, out);
+        ReachLeftArm(left, matrix, BeltReload::Between(hand, eased, left.wrist, share, VZero), 1, 0, hang, out);
+        ReachLeftArm(right, matrix, on * BeltHk::RightHand(at, x, _beltHk, toGun * hands[1], right.wrist, t), 1);
+        // (the box as the hand is about it; on the open cover, BoxMoved, else)
+        const Matrix4 inHand = toGun * matrix[left.hand] * grip.InverseGeneral();
+        _beltBox = BeltHk::BoxMoved(at, _beltHk, inHand, t);
+        return;
+    }
     const Matrix4 rest = toGun * hands[0];
     const Matrix4 hand = on * BeltReload::LeftHand(at, _beltOpen, rest, toGun * atVest, left.wrist, t);
     // (at the ends as he holds the gun, whatever his wrist does there)
@@ -2101,6 +2144,26 @@ void Man::BeltParts(WeaponType::PartState& state, const WeaponType* weapon) cons
 {
     const float t = BeltTime();
     state.beltByHand = true;
+    if (_beltHk)
+    {
+        const BeltReload::Place& at = weapon->_beltPlace;
+        const Magazine* next = FreshMagazine();
+        const int fresh = next ? static_cast<int>(next->_ammo) : at.rounds;
+        state.coverAngle = BeltHk::Cover(_beltHk, t);
+        state.boxShown = BeltHk::BoxShown(_beltHk, t);
+        state.boxMoved = _beltBox;
+        for (int n = 1; n <= at.rounds; n++)
+        {
+            state.rounds[n] = BeltHk::RoundAt(at, _beltHk, n, state.ammo, fresh, _beltBox, t);
+        }
+        state.tabShown = BeltHk::TabShown(_beltHk, t);
+        state.tabMoved = Matrix4(MTranslation, at.To(0, 0, -1) * BeltHk::BeltOff(_beltHk, t));
+        // (its charging handle in the slap: folded out as it is pulled, locked back)
+        const BeltHk::Handle handle = BeltHk::HandleAt(_beltHk, t);
+        state.cockingBack = handle.locked ? 1 : 0;
+        state.cockingOpen = handle.open;
+        return;
+    }
     if (_beltRight)
     {
         const BeltReload::Place& at = weapon->_beltPlace;
@@ -2146,6 +2209,27 @@ void Man::SimulateBelt(float deltaT)
             PlayBoltSound(sound);
         }
     };
+    if (_beltHk)
+    {
+        const BeltHk::Times& h = BeltHk::Of(_beltHk);
+        if (_beltHk == BeltHk::Swap)
+        {
+            at(h.cover + 0.05f, weapon->_coverOpenSound);
+            at(h.drawn - 0.1f, weapon->_beltLinkSound);
+            at(h.laid - 0.05f, weapon->_beltLinkSound);
+            at(h.shut - 0.03f, weapon->_coverShutSound);
+        }
+        else
+        {
+            at(h.pushed - 0.05f, weapon->_beltLinkSound);
+            at(h.pull - 0.03f, weapon->_beltLinkSound);
+        }
+        at(h.box + 0.05f, weapon->_beltBoxSound);
+        at(h.in - 0.02f, weapon->_beltBoxSound);
+        at(h.back - 0.02f, weapon->_boltOpenSound.name.GetLength() > 0 ? weapon->_boltOpenSound : weapon->_beltCockSound);
+        at(h.slap - 0.01f, weapon->_boltCatchSound);
+        return;
+    }
     if (_beltRight)
     {
         if (_beltRight == BeltRight::Drill)

@@ -1061,6 +1061,14 @@ void WeaponType::InitShape() const
                     {
                         _partKind[i] = PartChargingRear;
                     }
+                    else if (strcmp(s, "charginghandleopen") == 0)
+                    {
+                        _partKind[i] = PartChargingOpen;
+                    }
+                    else if (strcmp(s, "belt_tab") == 0)
+                    {
+                        _partKind[i] = PartBeltTab;
+                    }
                     else if (_loadSequence && strcmp(s, "venturiclosed") == 0)
                     {
                         _partKind[i] = PartVenturiClosed;
@@ -1480,7 +1488,9 @@ void WeaponType::ShowParts(const PartState& state) const
                               magazineOut) ||
                              (kind == PartMagazineFirst && state.magazineFlipped) ||
                              (kind == PartMagazineSecond && !state.magazineFlipped) ||
-                             (kind == PartChargingForward && (state.cockingBack >= 0 ? state.cockingBack > 0 : state.reloading)) ||
+                             (kind == PartChargingForward && (state.cockingBack >= 0 ? state.cockingBack > 0 || state.cockingOpen : state.reloading)) ||
+                             (kind == PartChargingOpen && (state.cockingBack != 0 || !state.cockingOpen)) ||
+                             (kind == PartBeltTab && !state.tabShown) ||
                              (kind == PartChargingRear && (state.cockingBack >= 0 ? state.cockingBack == 0 : !state.reloading)) ||
                              (kind == PartModeSwitch && state.mode.GetLength() > 0 && stricmp(state.mode, _partMode[i]) != 0) ||
                              ((kind == PartLaunchRound || kind == PartRifleGrenade) && !state.launchRound) ||
@@ -1591,7 +1601,15 @@ void WeaponType::FindFeedCover() const
     }
     _beltFound = true;
     _hasFeedCover = false;
-    if (_boltHandleBack.SquareSize() < 0.5f || !_hasBoltHandle || !_model->MemoryPointExists("feedcover_hinge"))
+    // (the HK21's: no bolt handle, its charging handle in front, the belt's tab)
+    bool tab = false;
+    for (int i = 0; i < _parts.Size(); i++)
+    {
+        tab = tab || (_partKind[i] == PartBeltTab && _parts[i].GetSelection(0) >= 0);
+    }
+    _beltHk = tab && _hasCocking && !_hasBoltHandle;
+    if (_boltHandleBack.SquareSize() < 0.5f || (!_hasBoltHandle && !_beltHk) ||
+        !_model->MemoryPointExists("feedcover_hinge"))
     {
         return;
     }
@@ -1646,6 +1664,19 @@ void WeaponType::FindFeedCover() const
     }
     // (taken by its left rear corner)
     place.cover = place.To(high[0] - 0.028f, (low[1] + high[1]) / 2 - 0.006f, low[2] + 0.011f);
+    // (the HK21's from below, at its rear end; its tab's middle, its handle's ends)
+    _beltHkPlace.coverRear = place.To(high[0] - 0.012f, low[1], (low[2] + high[2]) / 2);
+    _beltHkPlace.handleFront = _cockingFront;
+    _beltHkPlace.handleRear = _cockingRear;
+    if (_beltHk)
+    {
+        Vector3 tabLow, tabHigh;
+        if (!reachOf(PartBeltTab, tabLow, tabHigh))
+        {
+            return;
+        }
+        _beltHkPlace.tab = place.To((tabLow[0] + tabHigh[0]) / 2, (tabLow[1] + tabHigh[1]) / 2, (tabLow[2] + tabHigh[2]) / 2);
+    }
     const float coverRight = high[2];
     place.rounds = 0;
     for (int n = 1; n <= BeltReload::Most && reachOf(PartRound + n, low, high); n++)
@@ -1718,7 +1749,7 @@ void WeaponType::FindFeedCover() const
     {
         const bool there = _parts[i].GetSelection(0) >= 0;
         _takesMagazines = _takesMagazines || (there && _partKind[i] == PartSpareMagazine);
-        if (!there || _partKind[i] != PartCoverSight || _partHidden[i])
+        if (!there || _partKind[i] != PartCoverSight || _partHidden[i] || _beltHk) // (the HK21's on the receiver)
         {
             continue;
         }
@@ -1748,11 +1779,12 @@ void WeaponType::MoveBelt(const PartState& state) const
         const int kind = _partKind[i], round = kind - PartRound;
         const bool belt = round > 0 && round <= BeltReload::Most;
         const bool link = kind < 0 && -kind <= BeltReload::Links;
-        if (!belt && !link && kind != PartFeedCover && kind != PartCoverSight && kind != _beltBoxKind)
+        if (!belt && !link && kind != PartFeedCover && (kind != PartCoverSight || _beltHk) && kind != _beltBoxKind &&
+            kind != PartBeltTab)
         {
             continue;
         }
-        const Matrix4& moved = belt ? state.rounds[round].moved : link ? state.link[-kind].moved : kind == _beltBoxKind ? state.boxMoved : cover;
+        const Matrix4& moved = belt ? state.rounds[round].moved : link ? state.link[-kind].moved : kind == _beltBoxKind ? state.boxMoved : kind == PartBeltTab ? state.tabMoved : cover;
         for (int level = 0; level < _model->NLevels(); level++)
         {
             if (_parts[i].GetSelection(level) >= 0)
@@ -1882,6 +1914,22 @@ void WeaponType::FindLauncher() const
     {
         _launchHinge = point((low[0] + high[0]) / 2, low[1], (low[2] + high[2]) / 2);
     }
+    _launchSwings = _model->MemoryPointExists("launcher_pivot");
+    _launchPivot = _launchSwings ? Vector3(_model->MemoryPoint("launcher_pivot")) : VZero;
+}
+
+Matrix4 WeaponType::LauncherOpened(float slid) const
+{
+    if (!_launchSwings)
+    {
+        return Matrix4(MTranslation, -_boltHandleBack * slid);
+    }
+    DoubleMagazine::Move swing; // (to the left: VUp x back, as LauncherReload::Opened)
+    swing.turns = true;
+    swing.from = swing.to = _launchPivot;
+    swing.axis = VUp;
+    swing.angle = LauncherReload::SwingAngle;
+    return swing.At(std::clamp(slid / LauncherReload::Travel, 0.0f, 1.0f));
 }
 
 // (every time: the model is shared, and as modelled its sight stands up)
@@ -1891,7 +1939,7 @@ void WeaponType::MoveLauncher(const PartState& state) const
     {
         return;
     }
-    const Matrix4 slid(MTranslation, -_boltHandleBack * state.launchSlid);
+    const Matrix4 slid = LauncherOpened(state.launchSlid);
     DoubleMagazine::Move fold; // (its top forward, down onto its base)
     fold.turns = true;
     fold.from = _launchHinge;
@@ -2034,7 +2082,8 @@ void WeaponType::DrawCocking(LODShape* shape, int level, float drawn) const
     const Matrix4 moved(MTranslation, _boltHandleBack * drawn);
     for (int i = 0; i < _parts.Size(); i++)
     {
-        if (_partKind[i] == PartChargingForward && _parts[i].GetSelection(level) >= 0)
+        if ((_partKind[i] == PartChargingForward || _partKind[i] == PartChargingOpen) &&
+            _parts[i].GetSelection(level) >= 0)
         {
             _parts[i].Transform(shape, moved, level);
         }

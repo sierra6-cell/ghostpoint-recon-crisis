@@ -96,8 +96,8 @@ WeaponType::PartState Man::PartStateOf(const WeaponType* weapon) const
             if (_gestureTime >= when.out)
             {
                 state.launchRound = true;
-                const Matrix4 in(MTranslation, -weapon->_boltHandleBack *
-                                                   (_gestureTime < when.in ? LauncherReload::Travel : state.launchSlid));
+                const Matrix4 in =
+                    weapon->LauncherOpened(_gestureTime < when.in ? LauncherReload::Travel : state.launchSlid);
                 const Matrix4 on = WeaponOnGun(weapon);
                 state.launchRoundMoved = _gestureTime < when.in ? on.InverseGeneral() * _launchHeld * on * in : in;
             }
@@ -134,6 +134,7 @@ WeaponType::PartState Man::PartStateOf(const WeaponType* weapon) const
         if (weapon->_hasCocking && ClearingStoppage() && ClearKind(weapon) == StoppageClear::Tube)
         {
             state.cockingBack = ClearPulled(weapon) > ClearTravel(weapon) * 0.5f;
+            state.cockingOpen = true;
         }
         // (how far his reload animation is, with the weapon in his hands)
         if (_gestureContext && _gestureContext->function == MFReload && ownMuzzle)
@@ -159,6 +160,7 @@ WeaponType::PartState Man::PartStateOf(const WeaponType* weapon) const
             {
                 using namespace MagazineGripping;
                 state.cockingBack = _cockTime >= CockingHandle::Swap && _boltCatchTime < BoltCatch::Slap;
+                state.cockingOpen = _cockTime >= CockingHandle::Grab && _cockTime < CockingHandle::Swap;
             }
         }
         // (the links of a belt that stays in one piece, until the empty one has slid out)
@@ -745,11 +747,16 @@ void Man::PoseWeapon(const WeaponType* weapon, LODShapeWithShadow* pshape, int p
         {
             using namespace MagazineGripping;
             const bool drawn = CockingWeapon() == weapon && _cockTime < CockingHandle::Swap;
+            // (or the HK21's, slapped after its belt)
+            const bool hk = _beltHk && BeltWeapon() == weapon;
+            const float hkBack = hk ? BeltHk::HandleAt(_beltHk, BeltTime()).back *
+                                          (weapon->_cockingRear - weapon->_cockingFront).DotProduct(weapon->_boltHandleBack)
+                                    : 0.0f;
             weapon->DrawCocking(pshape, pLevel,
                                 drawn ? CockingHandle::Drawn({weapon->_cockingFront, weapon->_cockingRear,
                                                               weapon->_boltHandleBack},
                                                              _cockTime)
-                                      : 0);
+                                      : hkBack);
         }
         // (or its bolt worked)
         if (weapon->_hasBolt)
@@ -1654,6 +1661,13 @@ void Man::Draw(int level, ClipFlags clipFlags, const FrameBase& pos)
                         {
                             opticsColor = PackedColor(Color((*own)[0], (*own)[1], (*own)[2], 1));
                         }
+                        // (or none: opticsReticleDark, the NSA 80's image seen through the
+                        // G36's own etched reticle, black over the green)
+                        const ParamEntry* dark = nightSight->_parClass->FindEntry("opticsReticleDark");
+                        if (dark && static_cast<int>(*dark))
+                        {
+                            opticsColor = PackedColor(Color(0.01f, 0.02f, 0.01f, 1));
+                        }
                     }
                     // A red dot aimed through the goggles (opticsGoggles: the OKP-7, the
                     // Aimpoint, the reflex): its dot is a light, bright in the tube, not
@@ -2421,6 +2435,11 @@ bool Man::StartGesture(int action, int stance, ActionContextBase* context)
         _beltRight = !BeltWeapon()->_beltPlace.fromRight ? BeltRight::None
                      : _beltOpen == BeltReload::Clearing     ? BeltRight::Drill
                                                              : BeltRight::KindOf(magazine ? static_cast<int>(magazine->_ammo) : 0);
+        _beltHk = BeltWeapon()->_beltHk ? BeltHk::KindOf(magazine ? static_cast<int>(magazine->_ammo) : 0) : BeltHk::None;
+        if (_beltHk)
+        {
+            _beltRight = BeltRight::None;
+        }
         _beltBox = MIdentity;
         _boltCatchTime = -1;
     }

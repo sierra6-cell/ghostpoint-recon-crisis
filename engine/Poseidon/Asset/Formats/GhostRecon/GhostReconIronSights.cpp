@@ -949,6 +949,56 @@ void Cws(Picture& p, const IronSightOptions& o)
     ScopeField(p, o);
 }
 
+// Hensoldt ZF 4x24 (Fero Z24, the G3's and HK21's claw-mounted scope): a heavy post rising
+// from the bottom of the field to a point, the aim, and heavy bars in from either side
+// stopping short of it (the "German" post and bars), the range set on the drum, 100 to 600 m.
+void Zf4(Picture& p, const IronSightOptions& o)
+{
+    p.Add(Polygon({{0, 0}, {0.9f, -2.4f}, {0.9f, -200}, {-0.9f, -200}, {-0.9f, -2.4f}}), Ink);
+    p.Add(Union({Rect(-200, -0.45f, -6.5f, 0.45f), Rect(6.5f, -0.45f, 200, 0.45f)}), Ink);
+    ScopeField(p, o);
+}
+
+// Hensoldt ZF 6x42 (the PSG-1's): a fine crosshair, heavy posts out from it beyond 12 mrad to
+// the left, right and below, and a small ring round the aim lit for the dusk.
+void Zf6(Picture& p, const IronSightOptions& o)
+{
+    const float t = 0.12f;
+    p.Add(Union({Line(-12, 0, -1.6f, 0, t), Line(1.6f, 0, 12, 0, t), Line(0, -12, 0, -1.6f, t), Line(0, 1.6f, 0, 40, t),
+                 Rect(-200, -0.5f, -12, 0.5f), Rect(12, -0.5f, 200, 0.5f), Rect(-0.5f, -200, 0.5f, -12)}),
+          Ink);
+    p.Add(Ring(0, 0, 1.45f, 0.22f), Tritium);
+    ScopeField(p, o);
+}
+
+// The Fero Z51 (Zeiss/Eltro, the Bundeswehr's G3, MG3 and Panzerfaust night sight, two
+// cascaded first-generation tubes): no lines, only lit marks (as its manual's reticle
+// figure and a photo through its eyepiece show them): a dot, the G3 zeroed on it at 100 m;
+// below it a pair of short dashes either side of the line for 200 m and another for 400 m;
+// then two rows of three T marks (a bar on a short stem) for the anti-tank launcher, their
+// middle one the aim, the outer two the leads for a target crossing at 18 km/h, the rows
+// about 15 mrad apart and the outer marks 20 mrad out (estimated from the photo's proportions).
+void Z51(Picture& p, const IronSightOptions& o)
+{
+    const float t = 0.35f;
+    std::vector<Sdf> r = {Circle(0, 0, 0.45f)};
+    for (const float y : {-1.5f, -4.5f})
+    {
+        r.push_back(Line(-1.9f, y, -0.7f, y, t));
+        r.push_back(Line(0.7f, y, 1.9f, y, t));
+    }
+    for (const float y : {-15.4f, -30.4f})
+    {
+        for (const float x : {-20.0f, 0.0f, 20.0f})
+        {
+            r.push_back(Line(x - 1.2f, y, x + 1.2f, y, t));
+            r.push_back(Line(x, y, x, y - 1.4f, t));
+        }
+    }
+    p.Add(Union(r), NightGreen);
+    ScopeField(p, o);
+}
+
 // OKP-7 (AK-74, on the side rail): a red dot in a wide window with square-cut
 // corners, the housing round it 12 cm from the eye and out of focus; through
 // the window the rifle's own front sight below the dot.
@@ -1251,6 +1301,10 @@ std::vector<uint8_t> DrawSightPicture(SightKind kind, const IronSightOptions& op
         case SightKind::G36: G36(p, options); break;
         case SightKind::PVS4: Pvs4(p, options); break;
         case SightKind::CWS: Cws(p, options); break;
+        case SightKind::ZF4: Zf4(p, options); break;
+        case SightKind::ZF6: Zf6(p, options); break;
+        case SightKind::Z51: Z51(p, options); break;
+        case SightKind::NSA80: G36(p, options); break;
         case SightKind::OKP7: Okp7(p); break;
         case SightKind::Kashtan: Kashtan(p, options); break;
         case SightKind::PN58: Pn58(p, options); break;
