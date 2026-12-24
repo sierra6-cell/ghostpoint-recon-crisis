@@ -6237,18 +6237,26 @@ vec3 ViewPos(vec2 uv) {
     return vec3((ndc.x * w - proj[2][0] * z) / proj[0][0], (ndc.y * w - proj[2][1] * z) / proj[1][1], z);
 }
 void main() {
-    float d = textureLod(depthTex, vUV, 0.0).r;
+    // (on the centre of one full-size depth texel: a half-size pixel's own
+    // centre falls on the line between two, and which of them a look-up took
+    // flipped from row to row with rounding, so in some rows the neighbours
+    // below or beside were the pixel itself, the surface's slope came out
+    // wrong and flat ground was darkened in thin lines across the screen)
+    vec2 uv = (floor(gl_FragCoord.xy) * 2.0 + 0.5) * texel.xy;
+    float d = textureLod(depthTex, uv, 0.0).r;
     if (d >= 0.99999) { fragColor = vec4(1.0); return; } // sky
-    vec3 p = ViewPos(vUV);
+    vec3 p = ViewPos(uv);
     float z = abs(p.z);
     float fade = (1.0 - smoothstep(ao.z, ao.w, z)) * smoothstep(0.3, 1.2, z); // none on the weapon in hand
     if (fade <= 0.0) { fragColor = vec4(1.0); return; }
     // the surface's normal from the neighbours on the nearer side (no halo at edges)
-    vec3 px1 = ViewPos(vUV + vec2(texel.x, 0.0)), px0 = ViewPos(vUV - vec2(texel.x, 0.0));
-    vec3 py1 = ViewPos(vUV + vec2(0.0, texel.y)), py0 = ViewPos(vUV - vec2(0.0, texel.y));
+    vec3 px1 = ViewPos(uv + vec2(texel.x, 0.0)), px0 = ViewPos(uv - vec2(texel.x, 0.0));
+    vec3 py1 = ViewPos(uv + vec2(0.0, texel.y)), py0 = ViewPos(uv - vec2(0.0, texel.y));
     vec3 dx = abs(px1.z - p.z) < abs(p.z - px0.z) ? px1 - p : p - px0;
     vec3 dy = abs(py1.z - p.z) < abs(p.z - py0.z) ? py1 - p : p - py0;
-    vec3 n = normalize(cross(dx, dy));
+    vec3 nc = cross(dx, dy);
+    if (dot(nc, nc) < 1e-12) { fragColor = vec4(1.0, z, 0.0, 1.0); return; } // (no slope to go by)
+    vec3 n = normalize(nc);
     if (dot(n, p) > 0.0) n = -n;
     // a spiral of taps in a disc of the radius as seen at this depth, turned per pixel
     float R = ao.x;
@@ -6261,7 +6269,7 @@ void main() {
         float t = (float(i) + 0.5) / float(N);
         float a = (float(i) * 2.39996 + ign * 6.28318);
         vec2 off = vec2(cos(a), sin(a)) * screenR * sqrt(t);
-        vec3 v = ViewPos(vUV + off) - p;
+        vec3 v = ViewPos(uv + off) - p;
         float vv = dot(v, v);
         float c = clamp(dot(v, n) * inversesqrt(vv + 1e-4) - 0.12, 0.0, 1.0);
         occ += c * clamp(1.0 - vv / (R * R * 2.0), 0.0, 1.0);
