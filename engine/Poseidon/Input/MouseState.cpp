@@ -1,4 +1,5 @@
 #include <Poseidon/Input/MouseState.hpp>
+#include <algorithm>
 #include <cmath>
 #include <Poseidon/Foundation/Common/FltOpts.hpp>
 #include <Poseidon/Foundation/Time/Time.hpp>
@@ -88,23 +89,10 @@ bool MouseState::Update(CursorAccum& cursor, int gameFocusLost, bool lookAroundE
     rawDeltaX = bufDeltaX_;
     rawDeltaY = bufDeltaY_;
 
-    // Tuning pipeline, each stage a no-op at default tuning: smoothing → DPI → accel → sens·baseScale.
+    // Tuning pipeline, each stage a no-op at default tuning: DPI → accel → sens·baseScale, then
+    // (the aim only) smoothing.
     float inX = bufDeltaX_;
     float inY = bufDeltaY_;
-
-    if (tuning.smoothing > 0.0f)
-    {
-        const float alpha = 1.0f - tuning.smoothing;
-        smoothX_ += (inX - smoothX_) * alpha;
-        smoothY_ += (inY - smoothY_) * alpha;
-        inX = smoothX_;
-        inY = smoothY_;
-    }
-    else
-    {
-        smoothX_ = inX; // keep state coherent if smoothing is enabled later
-        smoothY_ = inY;
-    }
 
     const float dpi = tuning.DpiFactor();
 
@@ -137,18 +125,47 @@ bool MouseState::Update(CursorAccum& cursor, int gameFocusLost, bool lookAroundE
     float aimMoveX = deltaX * (kCursorScaleY / aimAspectRatio);
     float cursorMoveX = deltaX * (kCursorScaleY / cursorAspectRatio);
     float moveY = deltaY * kCursorScaleY;
+    float aimMoveY = moveY;
+
+    // Aim smoothing: the look spread over the next few frames, all of it still given (a low-pass on
+    // the movement, not on where it points, so nothing is lost). `smoothing` is what is held back of
+    // a frame at 60 frames a second, the same in time at any frame rate; the menu cursor is not
+    // smoothed.
+    const float since = smoothTime_.toFloat() > 0 ? std::clamp(currentTime.Diff(smoothTime_), 0.0f, 0.25f) : 1.0f / 60;
+    smoothTime_ = currentTime;
+    if (tuning.smoothing > 0.0f)
+    {
+        // (what is owed, this frame's added: a share of it given, as much as the time says, the
+        // rest kept for the frames after, so all of it is given in the end at any frame rate)
+        const float held = std::pow(std::clamp(tuning.smoothing, 0.0f, 0.95f), since * 60);
+        smoothX_ += aimMoveX;
+        smoothY_ += aimMoveY;
+        aimMoveX = smoothX_ * (1 - held);
+        aimMoveY = smoothY_ * (1 - held);
+        smoothX_ -= aimMoveX;
+        smoothY_ -= aimMoveY;
+        if (std::fabs(smoothX_) + std::fabs(smoothY_) < 1e-6f)
+        {
+            smoothX_ = smoothY_ = 0;
+        }
+    }
+    else
+    {
+        smoothX_ = smoothY_ = 0;
+    }
 
     saturate(aimMoveX, -kCursorLimitX, +kCursorLimitX);
     saturate(cursorMoveX, -kCursorLimitX, +kCursorLimitX);
     saturate(moveY, -kCursorLimitY, +kCursorLimitY);
+    saturate(aimMoveY, -kCursorLimitY, +kCursorLimitY);
 
     if (gameFocusLost <= 0)
     {
         cursor.aimDeltaX += aimMoveX;
         if (reverseY)
-            cursor.aimDeltaY -= moveY;
+            cursor.aimDeltaY -= aimMoveY;
         else
-            cursor.aimDeltaY += moveY;
+            cursor.aimDeltaY += aimMoveY;
     }
     // The menu cursor can be scaled independently of look (menuCursorScale 1.0
     // == classic: cursor and aim move together).

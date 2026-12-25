@@ -263,12 +263,14 @@ inline float Cycled(float sinceShot, float interval, float travel = Travel)
 // grip) to the handle, whose tip is at `tip`: rolled over, palm down, the fingers
 // in front of it, back with it, and down to the grip again. `back`: the model's
 // way back along the bore. (Right is told from it, not from the model's +z: the
-// engine turns some models half round.)
-inline Matrix4 Hand(const Matrix4& rest, const Vector3& tip, const Vector3& back, float since, float travel = Travel)
+// engine turns some models half round.) `rolled`: how much of the quarter turn over it
+// takes (an upright handle's, the MG3's: none, the fist round it as round the grip).
+inline Matrix4 Hand(const Matrix4& rest, const Vector3& tip, const Vector3& back, float since, float travel = Travel,
+                    float rolled = 1)
 {
     const Vector3 up(0, 1, 0), right = back.CrossProduct(up);
     const float there = BoltCatch::Smooth(0, Grab, since) * (1 - BoltCatch::Smooth(Release, Time, since));
-    const float roll = there * 3.14159265f / 2, c = std::cos(roll), s = std::sin(roll);
+    const float roll = there * rolled * 3.14159265f / 2, c = std::cos(roll), s = std::sin(roll);
     auto turn = [&](const Vector3& v)
     {
         const float x = v.DotProduct(back), y = v.DotProduct(up), z = v.DotProduct(right);

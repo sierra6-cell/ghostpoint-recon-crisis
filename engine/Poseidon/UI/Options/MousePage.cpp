@@ -5,6 +5,7 @@
 #include <Poseidon/UI/Locale/Stringtable/Stringtable.hpp>
 
 #include <algorithm>
+#include <cmath>
 #include <Poseidon/Foundation/Strings/RString.hpp>
 
 namespace Poseidon
@@ -23,6 +24,43 @@ const char* MousePage::CloseLabel()
 const char* MousePage::CloseDescription()
 {
     return LocalizeString("STR_DISP_MAIN_OPT_CLOSE_DESC");
+}
+
+const char* const* MousePage::SmoothingLabels()
+{
+    static std::array<std::string, kSmoothingPresetCount + 1> text;
+    static std::array<const char*, kSmoothingPresetCount + 1> labels;
+    text[0] = LocalizeString("STR_DISABLED");
+    text[1] = LocalizeStringWithFallback("STR_DISP_OPT_MOUSE_SMOOTHING_LOW", "Low");
+    text[2] = LocalizeStringWithFallback("STR_DISP_OPT_MOUSE_SMOOTHING_HIGH", "High");
+    text[3] = LocalizeStringWithFallback("STR_DISP_OPT_MOUSE_SMOOTHING_CUSTOM", "Custom");
+    for (size_t i = 0; i < labels.size(); i++)
+    {
+        labels[i] = text[i].c_str();
+    }
+    return labels.data();
+}
+
+int MousePage::SmoothingToIndex(float smoothing)
+{
+    for (int i = 0; i < kSmoothingPresetCount; i++)
+    {
+        if (std::fabs(smoothing - kSmoothingPresets[i]) < 0.005f)
+        {
+            return i;
+        }
+    }
+    return kSmoothingPresetCount; // Custom
+}
+
+int MousePage::SmoothingToPercent(float smoothing)
+{
+    return std::clamp((int)std::lround(smoothing / kSmoothingMost * 100.0f), 0, 100);
+}
+
+float MousePage::PercentToSmoothing(int percent)
+{
+    return std::round(std::clamp(percent, 0, 100) / 100.0f * kSmoothingMost * 100.0f) / 100.0f;
 }
 
 int MousePage::SensitivityToPercent(float value)
@@ -108,6 +146,10 @@ const char* MousePage::MouseProvider::RowLabel(int row) const
             return LocalizeString("STR_DISP_OPT_MOUSE_SENSITIVITY_Y");
         case kRowMouseDpi:
             return LocalizeStringWithFallback("STR_DISP_OPT_MOUSE_DPI", "Mouse DPI");
+        case kRowSmoothing:
+            return LocalizeStringWithFallback("STR_DISP_OPT_MOUSE_SMOOTHING", "Aim smoothing");
+        case kRowSmoothingAmount:
+            return LocalizeStringWithFallback("STR_DISP_OPT_MOUSE_SMOOTHING_AMOUNT", "Smoothing amount");
         default:
             return "";
     }
@@ -129,6 +171,14 @@ const char* MousePage::MouseProvider::RowDescription(int row) const
             return LocalizeStringWithFallback(
                 "STR_DISP_OPT_MOUSE_DPI_DESC",
                 "Set this to your mouse's DPI (or close). Fine-tune with sensitivity for a smoother feel.");
+        case kRowSmoothing:
+            return LocalizeStringWithFallback(
+                "STR_DISP_OPT_MOUSE_SMOOTHING_DESC",
+                "Spreads each mouse movement over the next few frames, so the aim glides instead of stepping. "
+                "Low adds about 10 ms, High about 30 ms. Menus are not affected.");
+        case kRowSmoothingAmount:
+            return LocalizeStringWithFallback("STR_DISP_OPT_MOUSE_SMOOTHING_AMOUNT_DESC",
+                                              "Fine-tunes the smoothing: 0 is off, more glides further behind the mouse.");
         default:
             return "";
     }
@@ -149,6 +199,10 @@ OptionsScrollList::RowDef MousePage::MouseProvider::RowFor(int row) const
             return {532, nullptr, -1};
         case kRowMouseDpi:
             return {542, kMouseDpiLabels, kMouseDpiPresetCount};
+        case kRowSmoothing:
+            return {552, MousePage::SmoothingLabels(), MousePage::kSmoothingPresetCount + 1};
+        case kRowSmoothingAmount:
+            return {562, nullptr, -1};
         default:
             return {-1, nullptr, 0};
     }
@@ -180,6 +234,10 @@ int MousePage::MouseProvider::RowValue(int row) const
             const auto& t = sub.GetMouseTuning();
             return MousePage::DpiToIndex(t.dpiNormalize, t.mouseDpi);
         }
+        case kRowSmoothing:
+            return MousePage::SmoothingToIndex(sub.GetMouseTuning().smoothing);
+        case kRowSmoothingAmount:
+            return MousePage::SmoothingToPercent(sub.GetMouseTuning().smoothing);
         default:
             return 0;
     }
@@ -220,6 +278,16 @@ void MousePage::MouseProvider::SetRowValue(int row, int value)
             }
             return;
         }
+        case kRowSmoothing:
+            // ("Custom" is only shown: the slider sets it)
+            if (value >= 0 && value < MousePage::kSmoothingPresetCount)
+            {
+                sub.GetMouseTuning().smoothing = MousePage::kSmoothingPresets[value];
+            }
+            return;
+        case kRowSmoothingAmount:
+            sub.GetMouseTuning().smoothing = MousePage::PercentToSmoothing(value);
+            return;
     }
 }
 
