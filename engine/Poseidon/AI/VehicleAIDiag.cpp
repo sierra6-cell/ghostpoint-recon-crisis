@@ -841,7 +841,8 @@ float EntityAI::BarrelShimmerOf(const WeaponType* weapon) const
 
 float EntityAI::BarrelHeat() const
 {
-    return _barrelHeat * std::exp(-(Glob.time.toFloat() - _barrelHeatAt) / 240.0f);
+    // (cooling off in about a minute: 12-25, it was four)
+    return _barrelHeat * std::exp(-(Glob.time.toFloat() - _barrelHeatAt) / 60.0f);
 }
 
 // (up to 1 in a couple of minutes running, back down over several off)

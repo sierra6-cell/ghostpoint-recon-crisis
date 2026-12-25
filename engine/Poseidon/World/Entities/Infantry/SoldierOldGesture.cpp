@@ -1522,14 +1522,18 @@ void Man::LeftArmPalmRest(Matrix4Array& matrix) const
     }
     const Matrix4 on = matrix[arm.gun] * WeaponOnGun(weapon);
     const Matrix4 toGun = on.InverseGeneral();
-    const float weight = ShortFront::Weight(toGun.FastTransform(matrix[arm.hand].FastTransform(arm.wrist)),
-                                            weapon->_boltHandleBack);
+    // (wherever the animation has his hand on the fore-end, held: only near the short rifles'
+    // rest while a reload or the like moves it; 12-25 evening, it was that alone, and the
+    // longer rifles' hands, further forward, never moved for a launcher)
+    const float weight = ActiveGesture() ? ShortFront::Weight(toGun.FastTransform(matrix[arm.hand].FastTransform(arm.wrist)),
+                                                              weapon->_boltHandleBack)
+                                         : 1.0f;
     if (weight <= 0.001f)
     {
         return;
     }
-    // (12-25: a bare one higher, over a launcher lower)
-    constexpr float BareUp = 0.010f, OverLauncher = 0.015f;
+    // (12-25: a bare one higher, under a launcher lower, round its tube)
+    constexpr float BareUp = 0.010f, OverLauncher = 0.025f;
     const bool launcher = weapon->HasUnderLauncher();
     Matrix4 held = toGun * matrix[arm.hand];
     held.SetPosition(held.Position() + VUp * (launcher ? -OverLauncher : BareUp));
@@ -1676,7 +1680,8 @@ void Man::RightArmRack(Matrix4Array& matrix) const
     ReachLeftArm(arm, matrix,
                  on * MagazineGripping::BoltHandle::Hand(rest, tip, weapon->_boltHandleBack, _boltCatchTime,
                                                          back ? MagazineGripping::BoltHandle::Tug : weapon->_boltHandleTravel,
-                                                         weapon->_boltHandleUpright ? 0.0f : 1.0f),
+                                                         weapon->_boltHandleUpright ? 0.0f : 1.0f,
+                                                         weapon->_boltHandleUpright ? 1.0f : 0.0f),
                  1);
 }
 
@@ -2287,7 +2292,7 @@ void Man::SimulateBelt(float deltaT)
             at(h.cover + 0.05f, weapon->_coverOpenSound);
             at(h.shut - 0.03f, weapon->_coverShutSound);
         }
-        if (_beltHk == BeltHk::Swap)
+        if (_beltHk == BeltHk::Swap || _beltHk == BeltHk::Clear)
         {
             at(h.drawn - 0.1f, weapon->_beltLinkSound);
             at(h.laid - 0.05f, weapon->_beltLinkSound);
@@ -2302,7 +2307,8 @@ void Man::SimulateBelt(float deltaT)
             at(h.box + 0.05f, weapon->_beltBoxSound);
             at(h.in - 0.02f, weapon->_beltBoxSound);
         }
-        at(h.back - 0.02f, weapon->_boltOpenSound.name.GetLength() > 0 ? weapon->_boltOpenSound : weapon->_beltCockSound);
+        // (the handle pulled back and locked at the start, the bolt held open: slapped at the end)
+        at(h.locked - 0.02f, weapon->_boltOpenSound.name.GetLength() > 0 ? weapon->_boltOpenSound : weapon->_beltCockSound);
         at(h.slap - 0.01f, weapon->_boltCatchSound);
         return;
     }
@@ -2708,7 +2714,8 @@ void Man::PoseClearing(Matrix4Array& matrix) const
         const float held = BoltHandleHeld(weapon);
         hands[1] = on * BoltHandle::Hand(restRight, weapon->_boltHandleTip + back * held, back, since,
                                          held > 0 ? BoltHandle::Tug : weapon->_boltHandleTravel,
-                                         weapon->_boltHandleUpright ? 0.0f : 1.0f);
+                                         weapon->_boltHandleUpright ? 0.0f : 1.0f,
+                                         weapon->_boltHandleUpright ? 1.0f : 0.0f);
     }
     else if (since > 0)
     {

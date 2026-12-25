@@ -256,7 +256,7 @@ void CreateUnit(AIGroup* group, RString type, Vector3Par position, RString init,
 
     AIUnit* unit = soldier->Brain();
 
-    unit->Load(center->NextSoldierIdentity(soldier->IsWoman()));
+    unit->Load(center->NextSoldierIdentity(soldier, soldier->IsWoman()));
 
     AIUnitInfo& aiInfo = soldier->GetInfo();
     aiInfo._rank = rank;

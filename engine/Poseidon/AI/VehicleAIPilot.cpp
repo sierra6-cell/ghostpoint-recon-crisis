@@ -1241,9 +1241,9 @@ static void GetReloadActions(EntityAI* veh, UIActions& actions, int iSlot, const
     const Magazine* magazine = slot._magazine;
     const MagazineType* mType = magazine ? magazine->_type : nullptr;
     bool empty = false;
-    if (mType && slot._mode >= 0 && slot._mode < mType->_modes.Size())
+    if (mType && slot._mode >= 0 && mType->_modes.Size() > 0)
     {
-        const WeaponModeType* mode = mType->_modes[slot._mode];
+        const WeaponModeType* mode = mType->ModeFor(slot._mode, slot._muzzle);
         if (mode->_ammo && mType->_maxAmmo > 0)
         {
             empty = magazine->_ammo == 0;

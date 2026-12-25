@@ -1469,9 +1469,9 @@ void InGameUI::DrawUnitInfo(EntityAI* vehicle)
         if (magazine)
         {
             const MagazineType* type = magazine->_type;
-            if (type && slot._mode >= 0 && slot._mode < type->_modes.Size())
+            if (type && slot._mode >= 0 && type->_modes.Size() > 0)
             {
-                mode = type->_modes[slot._mode];
+                mode = type->ModeFor(slot._mode, slot._muzzle);
             }
         }
         if (mode)

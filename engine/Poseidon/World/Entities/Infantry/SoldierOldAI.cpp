@@ -1143,8 +1143,8 @@ float Soldier::GetRecoilFactor() const
         {
             const MagazineSlot& slot = GetMagazineSlot(_currentWeapon);
             const Magazine* magazine = slot._magazine;
-            if (magazine && slot._mode >= 0 && slot._mode < magazine->_type->_modes.Size() &&
-                magazine->_type->_modes[slot._mode]->_autoFire)
+            if (magazine && slot._mode >= 0 && magazine->_type->_modes.Size() > 0 &&
+                magazine->_type->ModeFor(slot._mode, slot._muzzle)->_autoFire)
             {
                 factor *= weapon->_recoilAutoCoef;
             }

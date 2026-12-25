@@ -192,6 +192,10 @@ public:
 	RStringB _zeroAs;
 	float _value; // used in MP to decide which body to hide
 	RefArray<WeaponModeType> _modes;
+	// Its mode for a weapon's `mode` (fired from `muzzle`, null: none known): its own of that
+	// number; one it has fewer of (a 20-round L1A1 magazine in the L2A1, set to automatic) the
+	// weapon's own magazine's, else its last. Null if it has none.
+	const WeaponModeType* ModeFor(int mode, const class MuzzleType* muzzle = nullptr) const;
 
 	ManAction _reloadAction;
 	mutable Ref<LODShapeWithShadow> _model;
@@ -455,6 +459,8 @@ public:
 	// rounds it fires on average between stoppages, clean and cool ("stoppageRounds";
 	// 0: none). StoppageChance raises it in use.
 	float _stoppageRounds = 0;
+	// how quickly it heats and fouls against the others' 1 ("heatRate", "foulRate": 12-25)
+	float _heatRate = 1, _foulRate = 1;
 	// or a cocking handle that locks back (CockingHandle: the MP5's), slapped to
 	// let the bolt go (its point "bolt_catch" too): "cocking_front", "cocking_rear"
 	mutable bool _hasCocking = false, _cockingDrawn = false;

@@ -3743,9 +3743,12 @@ void PlanDiagonal(const std::string& state, StatePlan& plan)
 
 // A diagonal move made from a straight one: its step turned 45 degrees to the side
 // (`leftX`: the sign of a step to the left, from the sidestep's), and the hips and legs
-// turned with it about the upright through the body's middle (the lower back half as
-// much), the upper body left facing ahead.
-void TurnLegsDiagonal(GR::RtmAnimation& rtm, int diagonal, float leftX)
+// turned towards it about the upright through the body's middle, the back less and less
+// up to the chest, which is left facing ahead. The hips end DiagonalHips from the chest,
+// whatever twist the straight move had (12-25: added to the walk's own, the waist was wrung
+// nearly sideways), the legs no more than 45 degrees.
+constexpr float DiagonalHips = 35 * 3.14159265f / 180;
+void TurnLegsDiagonal(GR::RtmAnimation& rtm, int diagonal, float leftX, const std::string& name = "")
 {
     const float length = std::sqrt(rtm.stepX * rtm.stepX + rtm.stepZ * rtm.stepZ);
     if (diagonal == 0 || length < 1e-4f)
@@ -3754,11 +3757,43 @@ void TurnLegsDiagonal(GR::RtmAnimation& rtm, int diagonal, float leftX)
     }
     const float side = (diagonal < 0 ? 1.0f : -1.0f) * (leftX < 0 ? -1.0f : 1.0f);
     const float toX = side * std::abs(rtm.stepZ) * 0.70710678f, toZ = rtm.stepZ * 0.70710678f;
-    // (the turn taking the step there: x' = x c + z s, z' = z c - x s)
-    const float angle = std::atan2(toX, toZ) - std::atan2(rtm.stepX, rtm.stepZ);
+    // (the turn taking the step there: x' = x c + z s, z' = z c - x s, the heading up by it)
+    const float pi = 3.14159265f;
+    float step = std::atan2(toX, toZ) - std::atan2(rtm.stepX, rtm.stepZ);
+    step = std::remainder(step, 2 * pi);
+    // (the straight move's own twist, the hips' heading less the chest's, on average)
+    const auto bone = [&](const char* n) -> int
+    {
+        for (size_t b = 0; b < rtm.bones.size(); b++)
+        {
+            if (rtm.bones[b] == n)
+            {
+                return static_cast<int>(b);
+            }
+        }
+        return -1;
+    };
+    const int hips = bone("SpineRoot01"), chest = bone("SpineTop");
+    float twist = 0;
+    if (hips >= 0 && chest >= 0 && !rtm.phases.empty())
+    {
+        float sum = 0;
+        for (const GR::RtmPhase& phase : rtm.phases)
+        {
+            const float* h = phase.matrices[hips].m;
+            const float* c = phase.matrices[chest].m;
+            sum += std::remainder(std::atan2(h[6], h[8]) - std::atan2(c[6], c[8]), 2 * pi);
+        }
+        twist = sum / static_cast<float>(rtm.phases.size());
+    }
+    const float most = std::abs(step);
+    const float angle = std::clamp((step < 0 ? -DiagonalHips : DiagonalHips) - twist, -most, most);
+    std::cout << "  diagonal " << name << ": its own twist " << twist * 180 / pi << " degrees, the legs turned "
+              << angle * 180 / pi << ", the step " << step * 180 / pi << std::endl;
     static const std::map<std::string, float> share = {
-        {"SpineRoot01", 1.0f}, {"RThigh", 1.0f}, {"RCalf", 1.0f}, {"RFoot", 1.0f}, {"RToe", 1.0f},
-        {"LThigh", 1.0f},      {"LCalf", 1.0f},  {"LFoot", 1.0f}, {"LToe", 1.0f},  {"SpineLow", 0.5f}};
+        {"SpineRoot01", 1.0f}, {"RThigh", 1.0f}, {"RCalf", 1.0f}, {"RFoot", 1.0f},   {"RToe", 1.0f},
+        {"LThigh", 1.0f},      {"LCalf", 1.0f},  {"LFoot", 1.0f}, {"LToe", 1.0f},    {"SpineLow", 0.6f},
+        {"SpineMid", 0.25f}};
     for (size_t b = 0; b < rtm.bones.size(); b++)
     {
         const auto found = share.find(rtm.bones[b]);
@@ -3782,7 +3817,8 @@ void TurnLegsDiagonal(GR::RtmAnimation& rtm, int diagonal, float leftX)
             }
         }
     }
-    const float c = std::cos(angle), s = std::sin(angle), x = rtm.stepX, z = rtm.stepZ;
+    // (the step itself the whole 45 degrees)
+    const float c = std::cos(step), s = std::sin(step), x = rtm.stepX, z = rtm.stepZ;
     rtm.stepX = x * c + z * s;
     rtm.stepZ = z * c - x * s;
 }
@@ -5974,7 +6010,19 @@ const std::map<std::string, int> StoppageRounds = {
     {"glock17sd", 8000}, {"cz75", 5000}, {"makarov", 4000}, {"tt33", 2000}, {"aug", 6000},
     {"l1a1", 5000},   {"l2a1", 4000},
     // (the roller-delayed HKs' good name; the G36's trials, before its barrels' heat troubles)
-    {"g3", 6000},     {"psg1", 6000},  {"hk21", 4000},  {"g36", 5000}};
+    {"g3", 6000},     {"psg1", 6000},  {"hk21", 4000},  {"g36", 5000},
+    // (the MG3's long service record: 12-25)
+    {"mg3", 6000}};
+// How quickly each weapon heats and fouls, against the rest's 1 (12-25): the M249's open bolt
+// and quick-change barrel slower; the closed-bolt support weapons' (the HK21, RPK-74, L2A1, and
+// the SA80's LSW barrel: its option's config) faster, the round in the chamber in a hot barrel.
+struct HeatRate
+{
+    float heat, foul;
+};
+const std::map<std::string, HeatRate> HeatRates = {
+    {"m249", {0.75f, 0.8f}}, {"minimi", {0.75f, 0.8f}}, {"hk21", {1.5f, 1.0f}},
+    {"rpk74", {1.5f, 1.0f}}, {"l2a1", {1.5f, 1.0f}}};
 // those of them pulled by the left hand over the top of the weapon (Yev 12-13)
 const std::set<std::string> OverTopHandles = {"9a91", "uzi", "uzisd", "g36"};
 // ... of which taken at their front end (the G36's, under its carry handle: 12-24)
@@ -6346,10 +6394,10 @@ void AddChargingPoints(GR::Model& model, const std::string& source)
     {
         tip = own->position;
     }
-    // (the FALs' hand 1.5 cm further left on it: it sat too far in, 12-25)
+    // (the FALs' hand 4.5 cm that way on it: 1.5 cm on 12-25 morning, 3 more that evening, it still went through the rifle)
     if (source == "l1a1" || source == "l2a1")
     {
-        tip.x -= 0.015f;
+        tip.x -= 0.045f;
     }
     const std::pair<const char*, GR::Vec3> places[] = {{"Charging_Handle_Tip", tip},
                                                        {"Charging_Handle_Rear", {tip.x, tip.y - back, tip.z}}};
@@ -6462,8 +6510,8 @@ void AddBoltPoints(GR::Model& model, const std::string& source)
                         hi = {std::max(hi.x, p.x), std::max(hi.y, p.y), std::max(hi.z, p.z)};
                     }
                 }
-                // (and 1.5 cm left of that: the hand sat too far right on it, 12-25)
-                tip = {(lo.x + hi.x) / 2 - 0.015f, front, (lo.z + hi.z) / 2};
+                // (and 4.5 cm that way: 1.5 cm on 12-25 morning, 3 more that evening, the hand still in the rifle)
+                tip = {(lo.x + hi.x) / 2 - 0.045f, front, (lo.z + hi.z) / 2};
             }
             else if (over && handle && !handle->positions.empty())
             {
@@ -7132,6 +7180,33 @@ const EastSoldier UKSoldiers[] = {
     {"GR_SoldierUKSFMarksman", "SoldierWB", "uk_tunney", R"("GR_C7A1","GR_Glock17","Binocular","NVGoggles","Throw","Put")",
      R"("GR_C7A1","GR_C7A1","GR_C7A1","GR_C7A1","GR_C7A1","GR_C7A1","GR_C7A1","GR_C7A1","GR_Glock17","GR_Glock17","HandGrenade","SmokeShell")"},
 };
+// The German special forces' own names (12-25: they had the stock English and Czech ones),
+// made up, common German first names and surnames, none a real person's; the stock English
+// speakers' voices (no German ones), each with its own pitch.
+const char* const GermanSoldierNames[] = {
+    "Markus Becker",    "Stefan Hoffmann",  "Thomas Krause",   "Andreas Wolff",   "Jens Richter",
+    "Frank Neumann",    "Tobias Schroeder", "Michael Braun",   "Sven Lehmann",    "Christian Kaiser",
+    "Daniel Vogel",     "Matthias Berger",  "Jan Hartmann",    "Florian Seidel",  "Oliver Kuhn",
+    "Patrick Lorenz",   "Dirk Zimmermann",  "Ralf Engel",      "Uwe Schuster",    "Lars Winkler",
+    "Benjamin Roth",    "Kai Brandt",       "Timo Haas",       "Sebastian Pohl",  "Holger Franke",
+    "Maximilian Arnold", "Bernd Albrecht",  "Rainer Busch",    "Carsten Simon",   "Torsten Graf"};
+const char* const GermanSoldierSpeakers[] = {"Rob", "Adam", "Peter", "Jonah", "Dan", "Greg", "Patrick", "Tom", "John",
+                                             "Ted"};
+// as a CfgWorlds class of its own, which the KSK's soldiers take theirs from (identityList)
+std::string GermanSoldierIdentities()
+{
+    std::ostringstream o;
+    o << "class CfgWorlds\n{\n\tclass WestGerman\n\t{\n\t\tclass Soldiers\n\t\t{\n";
+    for (size_t i = 0; i < std::size(GermanSoldierNames); i++)
+    {
+        o << "\t\t\tclass GermanSoldier" << i + 1 << "\n\t\t\t{\n\t\t\t\tname=\"" << GermanSoldierNames[i]
+          << "\";\n\t\t\t\tface=\"Face" << 1 + (i * 7) % 50 << "\";\n\t\t\t\tglasses=\"None\";\n\t\t\t\tspeaker=\""
+          << GermanSoldierSpeakers[i % std::size(GermanSoldierSpeakers)] << "\";\n\t\t\t\tpitch="
+          << 0.92f + 0.016f * static_cast<float>((i * 5) % 10) << ";\n\t\t\t\tdescription=\"\";\n\t\t\t};\n";
+    }
+    o << "\t\t};\n\t};\n};\n";
+    return o.str();
+}
 // The German special forces (the KSK, new classes like the British): a rifleman with the G36,
 // a grenadier with its AG36, a machine gunner with the HK21, a marksman with the G3 and its
 // ZF 4x24, a sniper with the PSG-1; the Glock 17 (no P8 in the mod)
@@ -22028,7 +22103,8 @@ AttachmentFamily AttachmentFamilies[] = { // (OfferDoubleMagazine adds to them)
          nullptr, 1.15f, "hlavne compact", "hlavne sd compact"},
         // (on its bipod the left hand at the rear grip, as on a machine gun's stock: 12-23)
         {"h", "LSW", {"barrel_lsw", "lsw_bipod_collapsed", "lsw_bipod_extended"},
-         "\t\tbipod=1;\n\t\trecoilAutoCoef=0.85;\n\t\tstockHold=1;\n\t\tstockGripPoint=\"lsw_reargrip\";\n", nullptr, nullptr, 0.85f, "hlavne lsw"}}},
+         "\t\tbipod=1;\n\t\trecoilAutoCoef=0.85;\n\t\tstockHold=1;\n\t\tstockGripPoint=\"lsw_reargrip\";\n\t\theatRate=1.5;\n",
+         nullptr, nullptr, 0.85f, "hlavne lsw"}}},
       {"Muzzle",
        {{"", "None", {}},
         {"s", "Suppressor", {"att_muzzle_sd", "att_muzzle_sd_compact"}, nullptr, nullptr, "!h"},
@@ -29822,6 +29898,10 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
         {
             cfg << "\t\tstoppageRounds=" << rounds->second << ";\n";
         }
+        if (const auto rate = HeatRates.find(boltOf); rate != HeatRates.end())
+        {
+            cfg << "\t\theatRate=" << rate->second.heat << ";\n\t\tfoulRate=" << rate->second.foul << ";\n";
+        }
         for (const ActionPlace& a : Actions)
         {
             if (boltOf != a.source)
@@ -34326,7 +34406,7 @@ void SetupMod(CLI::App& gr)
                     const GR::Animation* hands = plan.hands.empty() ? nullptr : &load(plan.hands);
                     auto rtm = GR::ToRtm(skeleton, legs, GR::CharacterScale, plan.travel, hands, plan.weapons,
                                          plan.hands2.empty() ? nullptr : &load(plan.hands2), plan.handsMix);
-                    TurnLegsDiagonal(rtm, plan.diagonal, leftX());
+                    TurnLegsDiagonal(rtm, plan.diagonal, leftX(), plan.rtm);
                     if (plan.holdEnd && rtm.phases.size() > 1)
                     {
                         GR::RtmPhase last = rtm.phases.back();
@@ -34461,7 +34541,7 @@ void SetupMod(CLI::App& gr)
                         const GR::Animation* hands = plan.hands.empty() ? nullptr : &load(plan.hands);
                         auto rtm = GR::ToRtm(skeleton, legs, GR::CharacterScale, plan.travel, hands, plan.weapons,
                                              plan.hands2.empty() ? nullptr : &load(plan.hands2), plan.handsMix);
-                        TurnLegsDiagonal(rtm, plan.diagonal, leftX());
+                        TurnLegsDiagonal(rtm, plan.diagonal, leftX(), plan.rtm);
                         auto data = GR::WriteRtm(rtm);
                         std::ofstream(staging / "a" / plan.rtm, std::ios::binary)
                             .write(reinterpret_cast<const char*>(data.data()),
@@ -34750,6 +34830,11 @@ void SetupMod(CLI::App& gr)
                         if (soldier.magazines)
                         {
                             stock << "\t\tmagazines[]={" << soldier.magazines << "};\n";
+                        }
+                        // (the German special forces' names their own: GermanSoldierIdentities)
+                        if (std::string(soldier.className).rfind("GR_SoldierDE", 0) == 0)
+                        {
+                            stock << "\t\tidentityList=\"German\";\n";
                         }
                         // the goggles this class wears (BuildGoggles; subclasses inherit them)
                         if (const char* nvg = NvgModelOf(soldier.className))
@@ -35364,6 +35449,7 @@ void SetupMod(CLI::App& gr)
                         {"M1Abrams", 600, 80, 40, 30, 1300},
                         {"GR_M1A2", 650, 80, 40, 30, 1300},
                     };
+                    stock << GermanSoldierIdentities();
                     stock << "class CfgGRArmor\n{\n";
                     for (const Armour& a : armours)
                     {
