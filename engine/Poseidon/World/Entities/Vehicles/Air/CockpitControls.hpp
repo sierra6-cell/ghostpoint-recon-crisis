@@ -55,7 +55,7 @@ struct Inputs
 };
 
 constexpr float Degree = 0.01745329f;
-constexpr float StickLean = 11 * Degree, YokeTurn = 45 * Degree, YokeTravel = 0.05f;
+constexpr float StickLean = 11 * Degree, YokeTurn = 20 * Degree, YokeTravel = 0.05f;
 constexpr float CollectiveRaise = 16 * Degree, CollectiveRest = 0.35f; // (the models' levers stand part raised)
 constexpr float PedalTravel = 0.05f, PedalBarTurn = 12 * Degree, ThrottleLean = 24 * Degree;
 
@@ -183,8 +183,8 @@ inline constexpr Control Su25[] = {
     {Kind::Stick,      {-0.05f,  1.32f, -3.45f}, { 0.06f,  1.93f, -3.34f}, { 0.01f,  1.34f, -3.43f}},
     {Kind::Throttle,   { 0.22f,  1.75f, -3.35f}, { 0.36f,  1.84f, -3.25f}, { 0.29f,  1.60f, -3.30f}}};
 inline constexpr Control Cessna[] = {
-    {Kind::Yoke,       { 0.23f,  0.80f, -1.90f}, { 0.38f,  1.00f, -1.54f}, { 0.31f,  0.90f, -1.60f}},
-    {Kind::Yoke,       {-0.36f,  0.80f, -1.90f}, {-0.21f,  1.00f, -1.54f}, {-0.28f,  0.90f, -1.60f}}};
+    {Kind::Yoke,       { 0.08f,  0.80f, -1.625f}, { 0.54f, 1.06f, -1.54f}, { 0.303f, 0.923f, -1.60f}},
+    {Kind::Yoke,       {-0.52f,  0.80f, -1.625f}, {-0.06f, 1.06f, -1.54f}, {-0.283f, 0.923f, -1.60f}}};
 // clang-format on
 
 struct List

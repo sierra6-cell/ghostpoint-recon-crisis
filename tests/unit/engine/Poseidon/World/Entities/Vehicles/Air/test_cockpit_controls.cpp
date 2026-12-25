@@ -69,7 +69,7 @@ TEST_CASE("Pedals go against each other, a throttle and a yoke with the hand", "
     CHECK(Moved(At(Kind::PedalBar), right, Vector3(-0.3f, 0, 0)).Z() < -0.03f);
     CHECK(Moved(At(Kind::Throttle), {0, 0, 0, 1}, at).Z() > Moved(At(Kind::Throttle), {0, 0, 0, 0}, at).Z() + 0.02f);
     CHECK(Moved(At(Kind::Yoke), {1, 0, 0, 0}, at).Z() == Approx(YokeTravel));
-    CHECK(Moved(At(Kind::Yoke), {0, 1, 0, 0}, at).X() > 0.05f);
+    CHECK(Moved(At(Kind::Yoke), {0, 1, 0, 0}, at).X() > 0.03f);
 }
 
 TEST_CASE("The hand follows without jumps, and stays within the travel", "[cockpit]")
