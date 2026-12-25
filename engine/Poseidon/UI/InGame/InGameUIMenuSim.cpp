@@ -1550,9 +1550,9 @@ void InGameUI::SimulateHUD(const Camera& camera, EntityAI* vehicle, CameraType c
             if (magazine)
             {
                 const MagazineType* type = magazine->_type;
-                if (type && slot._mode >= 0 && slot._mode < type->_modes.Size())
+                if (type && slot._mode >= 0 && type->_modes.Size() > 0)
                 {
-                    ammo = type->_modes[slot._mode]->_ammo;
+                    ammo = type->ModeFor(slot._mode, slot._muzzle)->_ammo;
                 }
             }
 

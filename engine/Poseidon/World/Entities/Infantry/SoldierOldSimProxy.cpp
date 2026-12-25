@@ -133,8 +133,10 @@ WeaponType::PartState Man::PartStateOf(const WeaponType* weapon) const
         // (pulled back to clear a stoppage: in its rear place once past half way)
         if (weapon->_hasCocking && ClearingStoppage() && ClearKind(weapon) == StoppageClear::Tube)
         {
+            // (folded out only once the hand has it and starts to pull: 12-25, it opened as the
+            // hand set off)
             state.cockingBack = ClearPulled(weapon) > ClearTravel(weapon) * 0.5f;
-            state.cockingOpen = true;
+            state.cockingOpen = ClearPulled(weapon) > 0.002f;
         }
         // (how far his reload animation is, with the weapon in his hands)
         if (_gestureContext && _gestureContext->function == MFReload && ownMuzzle)
@@ -160,7 +162,8 @@ WeaponType::PartState Man::PartStateOf(const WeaponType* weapon) const
             {
                 using namespace MagazineGripping;
                 state.cockingBack = _cockTime >= CockingHandle::Swap && _boltCatchTime < BoltCatch::Slap;
-                state.cockingOpen = _cockTime >= CockingHandle::Grab && _cockTime < CockingHandle::Swap;
+                // (folded out as the pull starts, the hand on it by then: 12-25)
+                state.cockingOpen = _cockTime >= CockingHandle::Pull && _cockTime < CockingHandle::Swap;
             }
         }
         // (the links of a belt that stays in one piece, until the empty one has slid out)
@@ -191,9 +194,9 @@ WeaponType::PartState Man::PartStateOf(const WeaponType* weapon) const
                                           GetMagazineSlot(_currentWeapon)._weapon == weapon
                                       ? GetMagazineSlot(_currentWeapon)
                                       : slot;
-        if (set._magazine && set._mode >= 0 && set._mode < set._magazine->_type->_modes.Size())
+        if (set._magazine && set._mode >= 0 && set._magazine->_type->_modes.Size() > 0)
         {
-            RString mode = set._magazine->_type->_modes[set._mode]->GetName();
+            RString mode = set._magazine->_type->ModeFor(set._mode, set._muzzle)->GetName();
             mode.Lower();
             state.mode = mode;
         }
