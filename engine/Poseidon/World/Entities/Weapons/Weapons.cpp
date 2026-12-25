@@ -2491,6 +2491,8 @@ void WeaponType::Init(const char* name)
     _stockHold = entry && static_cast<int>(*entry) != 0;
     entry = cls.FindEntry("stockGripPoint");
     _stockGripPoint = entry ? RString(static_cast<RStringB>(*entry)) : RString();
+    entry = cls.FindEntry("proneUp");
+    _proneUp = entry ? std::clamp(static_cast<float>(*entry), 0.0f, 0.1f) : 0.0f;
     entry = cls.FindEntry("handheldRecoilCoef");
     _handheldRecoilCoef = entry ? static_cast<float>(*entry) : 1.0f;
     entry = cls.FindEntry("slideTravel");

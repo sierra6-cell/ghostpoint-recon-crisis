@@ -552,6 +552,7 @@ void InGameUI::SimulateHUD(const Camera& camera, EntityAI* vehicle, CameraType c
             {
                 weapon = vehicle->NextWeapon(weapon);
                 weaponChanged = true;
+                vehicle->FirstThrownKind(ValidateWeapon(vehicle, weapon));
             }
         }
         else if (weapon >= 0 && weapon < vehicle->NMagazineSlots())

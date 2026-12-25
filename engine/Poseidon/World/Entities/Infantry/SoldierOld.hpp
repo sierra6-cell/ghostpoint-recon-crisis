@@ -771,6 +771,7 @@ class Man : public Person
     float _stridePhase = 0; // 0..1 through the gait cycle, for the weapon's bob on the move
     float StrideBob() const; // how far it bobs now (rad)
     float _proneRaise = 0, _stockHold = 0; // (0..1: WeaponHold)
+    float _launcherHold = 0;               // (the left hand at the launcher's trigger: LeftArmPalmRest)
     // Standing still the aim may twist the torso up to a limit; past it the legs
     // step round under it: the body turns to face the aim and the twist is taken
     // back as it does (KeyboardPilot sets it, SimulateAnimations runs it).
@@ -1358,6 +1359,10 @@ class Man : public Person
     // (a short weapon: ShortFront; a belt-fed one's box: BeltFront; a foregrip:
     // Foregrip, and how much of the hand is on it, 0..1)
     float LeftArmShortFront(Matrix4Array& matrix) const;
+    // The left hand at the fore-end without a foregrip: a little higher on a bare one, lower
+    // with a grenade launcher under it; with the launcher picked, on the magazine, the
+    // forefinger on the launcher's trigger ahead of it (the GP-25: round its own grip)
+    void LeftArmPalmRest(Matrix4Array& matrix) const;
     float LeftArmForegrip(Matrix4Array& matrix) const;
     void ShoulderAhead(const LeftArmRig& arm, Matrix4Array& matrix, const Vector3& wrist, float weight,
                        float most = MagazineGripping::Foregrip::ShoulderAhead) const;

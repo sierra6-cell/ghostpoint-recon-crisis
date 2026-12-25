@@ -202,9 +202,13 @@ inline Matrix4 LeftHand(const Place& at, const Extra& x, Kind kind, const Matrix
         Pose(rest, wrist, x.coverRear - up * 0.012f, at.To(-0.3f, 0, 1), at.To(0, 1, 0), 0.10f, 0.025f);
     const Matrix4 box = BeltReload::OnBox(at, rest, wrist);
     const Vector3 away = at.To(0, -BoxDown, -BoxOut), round = at.To(-0.12f, -0.08f, 0);
-    // (the belt's end, its tab, held in the fingertips from the left, `lead` rounds from its place)
+    // (the belt's end, its tab, held in the fingertips from the left, `lead` rounds from its
+    // place, the palm down over it: 12-25, it was under it palm up)
     const auto tab = [&](float lead)
-    { return Pose(rest, wrist, TabAt(at, x, lead) + left * 0.012f, at.To(0, 0, 1), at.To(0, 1, 0), 0.115f, 0.02f); };
+    { return Pose(rest, wrist, TabAt(at, x, lead) + left * 0.012f, at.To(0, 0, 1), at.To(0, -1, 0), 0.115f, 0.02f); };
+    // (under the box, the palm up to it, to swing the cover up shut with it: Swap)
+    const Matrix4 underBox = Pose(rest, wrist, Vector3(at.box.X(), at.boxLow, at.box.Z()), at.To(0.1f, 0, 1),
+                                  at.To(0, 1, 0), 0.10f, 0.02f);
     const Matrix4 handle = Pose(rest, wrist, x.handleFront, at.To(-0.2f, 0, 1), at.To(0, 0, 1), 0.105f, 0.022f);
     const auto onHandle = [&](float back)
     { return Moved(handle, (x.handleRear - x.handleFront) * back); };
@@ -226,7 +230,7 @@ inline Matrix4 LeftHand(const Place& at, const Extra& x, Kind kind, const Matrix
     if (t >= k.handle - 0.3f)
     {
         // the slap: from where it was to the handle, back, locked, slapped, home
-        const Matrix4 from = kind == Thread ? tab(PullBy) : underCover;
+        const Matrix4 from = kind == Thread ? tab(PullBy) : kind == Swap ? underBox : underCover;
         if (t < k.handle)
         {
             return way(k.handle - 0.3f, k.handle, from, handle, left * 0.04f + up * 0.03f);
@@ -287,9 +291,9 @@ inline Matrix4 LeftHand(const Place& at, const Extra& x, Kind kind, const Matrix
     const auto drawing = [&](float lead) { return turned(tab(lead), -CoverDown); };
     return t < k.belt   ? way(k.in, k.belt, onBox, drawing(out), left * 0.05f)
            : t < k.laid ? drawing(Lead(at, kind, t))
-           : t < k.top  ? way(k.laid, k.top, drawing(0), opened, left * 0.04f)
-           : t < k.shut ? turned(underCover, Cover(kind, t))
-                        : underCover;
+           : t < k.top  ? way(k.laid, k.top, drawing(0), turned(underBox, -CoverDown), left * 0.04f - up * 0.03f)
+           : t < k.shut ? turned(underBox, Cover(kind, t))
+                        : underBox;
 }
 
 // The right hand (Thread): off the grip to the tab, pulling it to the right, back.

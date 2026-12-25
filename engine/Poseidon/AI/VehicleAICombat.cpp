@@ -550,6 +550,16 @@ static constexpr float DoubleMagFlipTime = EntityAI::DoubleMagazineFlipTime;
 
 bool EntityAI::NextThrownKind(int s)
 {
+    return ThrownKindFrom(s, false);
+}
+
+void EntityAI::FirstThrownKind(int s)
+{
+    ThrownKindFrom(s, true);
+}
+
+bool EntityAI::ThrownKindFrom(int s, bool first)
+{
     if (s < 0 || s >= NMagazineSlots())
     {
         return false;
@@ -562,7 +572,7 @@ bool EntityAI::NextThrownKind(int s)
     const MagazineType* now = slot._magazine ? slot._magazine->_type.GetRef() : nullptr;
     const auto& kinds = slot._muzzle->_magazines;
     int at = -1;
-    for (int k = 0; k < kinds.Size(); k++)
+    for (int k = 0; !first && k < kinds.Size(); k++)
     {
         at = kinds[k].GetRef() == now ? k : at;
     }
@@ -573,7 +583,10 @@ bool EntityAI::NextThrownKind(int s)
             const Magazine* carried = GetMagazine(i);
             if (carried && carried->_type == kinds[k] && carried->_ammo > 0)
             {
-                return ReloadMagazineTimed(s, i, false);
+                // (already the one in hand: nothing to do)
+                return first && kinds[k].GetRef() == now && slot._magazine && slot._magazine->_ammo > 0
+                           ? true
+                           : ReloadMagazineTimed(s, i, false);
             }
         }
     }

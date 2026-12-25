@@ -1141,7 +1141,7 @@ std::vector<uint8_t> DrawSight(GR::SightKind kind, float zoom, int size = 1024,
         case GR::SightKind::Kashtan: o.marks = BulletImpacts(899, 0.07f, -0.00105f, 300, {400, 500, 600, 700}); break;
         case GR::SightKind::PSO1: o.marks = BulletImpacts(804, 0.07f, -0.00078f, 1000, {1100, 1200, 1300}); break;
         // (the stock G36's, with the engine's own drag)
-        case GR::SightKind::G36: o.marks = BulletImpacts(900, 0.07f, -0.0005f, 300, {400, 600, 800}); break;
+        case GR::SightKind::G36: o.marks = BulletImpacts(920, 0.07f, M855Drag, 200, {400, 600, 800}) /* (zeroed for 200 m, its ring) */; break;
         default: break;
     }
     if (!marks.empty())
@@ -6344,6 +6344,11 @@ void AddChargingPoints(GR::Model& model, const std::string& source)
     {
         tip = own->position;
     }
+    // (the FALs' hand 1.5 cm further left on it: it sat too far in, 12-25)
+    if (source == "l1a1" || source == "l2a1")
+    {
+        tip.x -= 0.015f;
+    }
     const std::pair<const char*, GR::Vec3> places[] = {{"Charging_Handle_Tip", tip},
                                                        {"Charging_Handle_Rear", {tip.x, tip.y - back, tip.z}}};
     for (const auto& [name, at] : places)
@@ -6455,7 +6460,8 @@ void AddBoltPoints(GR::Model& model, const std::string& source)
                         hi = {std::max(hi.x, p.x), std::max(hi.y, p.y), std::max(hi.z, p.z)};
                     }
                 }
-                tip = {(lo.x + hi.x) / 2, front, (lo.z + hi.z) / 2};
+                // (and 1.5 cm left of that: the hand sat too far right on it, 12-25)
+                tip = {(lo.x + hi.x) / 2 - 0.015f, front, (lo.z + hi.z) / 2};
             }
             else if (over && handle && !handle->positions.empty())
             {
@@ -6561,7 +6567,7 @@ const WeaponPlan WeaponPlans[] = {
     // its handguard), single shots or full auto, 30-round magazines
     {"fn-fal.gun", "GR_L1A1", "AK47", "L1A1 SLR", true, GR::SightKind::M16, nullptr, nullptr, nullptr, 20, 838},
     {"fn-fal.gun", "GR_L2A1", "AK47", "L2A1", true, GR::SightKind::M16, nullptr, nullptr,
-     "\t\tbipod=1;\n\t\thandheldSwayCoef=1.15;\n\t\thandheldRecoilCoef=1.05;\n\t\tstockHold=1;\n", 30, 838},
+     "\t\tbipod=1;\n\t\thandheldSwayCoef=1.15;\n\t\thandheldRecoilCoef=1.05;\n\t\tstockHold=1;\n\t\tproneUp=0.03;\n", 30, 838},
     // the German G3A3, PSG-1 and HK21 (the user's hkg3a4.blend of 12-24, the stock ArmA
     // G3A4 with his parts for all three, as g3.blend, psg1.blend and hk21.blend in Ghost
     // Recon's frame at the G3A3's 1.025 m): the G3 and PSG-1 on Ghost Recon's FN FAL (a
@@ -6573,7 +6579,7 @@ const WeaponPlan WeaponPlans[] = {
     {"fn-fal.gun", "GR_PSG1", "AK47", "PSG-1", true, GR::SightKind::ZF6, nullptr, nullptr,
      nullptr, 5, 868},
     {"MG3.gun", "GR_HK21", "M60", "HK21", true, GR::SightKind::MG3, nullptr, nullptr,
-     "\t\tbipod=1;\n\t\thandheldSwayCoef=1.2;\n\t\thandheldRecoilCoef=1.1;\n", 100, 800},
+     "\t\tbipod=1;\n\t\thandheldSwayCoef=1.2;\n\t\thandheldRecoilCoef=1.1;\n\t\tproneUp=0.03;\n", 100, 800},
     // the G36 (the user's g36.blend of 12-24, the stock ArmA G36 with his parts): on the M16's
     // data, 30-round magazines at 920 m/s, single shots or full auto; its own 3x sight
     {"m16.GUN", "GR_G36", "M16", "G36", true, GR::SightKind::G36, nullptr, nullptr, nullptr, 30, 920},
@@ -24177,7 +24183,7 @@ std::string BuildAttachmentFamilies(const fs::path& staging, const std::vector<s
                     }
                     else
                     {
-                        o << "\t\tzeroRange=" << (own.zero > 0 ? own.zero : 300) << ";\n";
+                        o << "\t\tzeroRange=" << (own.zero > 0 ? own.zero : kind == GR::SightKind::G36 ? 200 : 300) << ";\n";
                     }
                 }
             }
@@ -28594,6 +28600,41 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
             }
             options.textureHasAlpha.push_back(alpha);
         }
+        // the GP-25's own pistol grip, under its tube just ahead of the magazine: where the left
+        // hand takes it with the launcher picked (12-25; the engine's "gl_grip": as a foregrip)
+        if (std::string(plan.className) == "GR_AK74GL")
+        {
+            float low = 1e9f;
+            for (const auto& o : model.objects)
+            {
+                for (const auto& p : o.positions)
+                {
+                    low = p.y > 0.37f && p.y < 0.46f && p.z < 0.03f ? std::min(low, p.z) : low;
+                }
+            }
+            GR::Vec3 foot{0, 0, 0};
+            int n = 0;
+            for (const auto& o : model.objects)
+            {
+                for (const auto& p : o.positions)
+                {
+                    if (p.y > 0.37f && p.y < 0.46f && p.z < low + 0.006f)
+                    {
+                        foot = {foot.x + p.x, foot.y + p.y, foot.z + p.z}, n++;
+                    }
+                }
+            }
+            if (n > 0)
+            {
+                GR::AttachPoint p;
+                p.axisX = {1, 0, 0}, p.axisY = {0, 1, 0}, p.axisZ = {0, 0, 1};
+                p.name = "GL_Grip";
+                p.position = {foot.x / n, foot.y / n, foot.z / n + 0.02f};
+                model.points.push_back(p);
+                std::cout << "  " << plan.className << ": the GP-25's grip at (" << p.position.x << ", " << p.position.y
+                          << ", " << p.position.z << ")" << std::endl;
+            }
+        }
         auto lods = GR::ToWeaponLods(model, options);
         auto data = Poseidon::Asset::Formats::MLOD::WriteMlod(lods);
         if (!GModelFolder.empty())
@@ -29486,6 +29527,16 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
             {
                 cfg << "\t\tloadoutCount=" << RpkMagazines << ";\n";
                 cfg << "\t\tautoFirst=1;\n"; // (a machine gun: taken up on full auto)
+            }
+            // the FALs' smaller magazines: more of them, about as many rounds as a 5.56 mm
+            // rifleman's (seven 20s, five 30s; 12-25: four were too few)
+            if (std::string(plan.className) == "GR_L1A1")
+            {
+                cfg << "\t\tloadoutCount=7;\n";
+            }
+            else if (std::string(plan.className) == "GR_L2A1")
+            {
+                cfg << "\t\tloadoutCount=5;\n";
             }
             if (plan.velocity > 0)
             {
