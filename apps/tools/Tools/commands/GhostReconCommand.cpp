@@ -18173,10 +18173,10 @@ void BuildGhostReconVehicles(const fs::path& grDir, const fs::path& data3d, cons
                                             }
                                             return made[stem] = "gr\\v\\" + stem + ".paa";
                                         },
-                                        [&](const std::string& name)
+                                        [&](const std::string& name, uint8_t grey)
                                         {
                                             constexpr int Size = 64;
-                                            std::vector<uint8_t> dark(static_cast<size_t>(Size) * Size * 4, 4);
+                                            std::vector<uint8_t> dark(static_cast<size_t>(Size) * Size * 4, grey);
                                             for (size_t i = 3; i < dark.size(); i += 4)
                                             {
                                                 dark[i] = 255;
@@ -35884,6 +35884,10 @@ void SetupMod(CLI::App& gr)
                                      "\t\tweapons[]={\"GR_M134\"};\n\t\tmagazines[]={\"GR_M134\"};\n"
                                      "\t\tthreat[]={0.6,0.1,0.1};\n\t\tenableSweep=0;\n"
                                      "\t\tgunnerUsesPilotView=0;\n\t\tgunnerAction=\"ManActM113Gunner\";\n"
+                                     // (a little down: the hood is high, the screens under it)
+                                     "\t\tclass ViewPilot\n\t\t{\n\t\t\tinitAngleX=11;\n\t\t\tminAngleX=-30;\n"
+                                     "\t\t\tmaxAngleX=40;\n\t\t\tinitAngleY=0;\n\t\t\tminAngleY=-100;\n"
+                                     "\t\t\tmaxAngleY=100;\n\t\t\tinitFov=0.7;\n\t\t\tminFov=0.42;\n\t\t\tmaxFov=0.85;\n\t\t};\n"
                                      "\t\tgunnerInAction=\"ManActM113Gunner\";\n"
                                      "\t\tgunnerOpticsModel=\"optika_empty\";\n\t\ttransportSoldier=13;\n\t\tcargoAction[]={";
                             for (int i = 0; i < 12; i++)
@@ -35897,8 +35901,9 @@ void SetupMod(CLI::App& gr)
                                      "\t\t\tbody=\"OtocVez\";\n\t\t\tgun=\"OtocHlaven\";\n"
                                      "\t\t\tminElev=-50;\n\t\t\tmaxElev=0;\n\t\t\tminTurn=30;\n\t\t\tmaxTurn=135;\n\t\t};\n"
                                      "\t\tclass Turret: TurretBase\n\t\t{\n\t\t};\n"
-                                     "\t\tclass ViewGunner\n\t\t{\n\t\t\tinitAngleY=90;\n\t\t\tminAngleY=30;\n"
-                                     "\t\t\tmaxAngleY=135;\n\t\t\tinitAngleX=-10;\n\t\t\tminAngleX=-50;\n\t\t\tmaxAngleX=0;\n"
+                                     // (from how he stands, turned to the door: as far as the gun turns; down is positive)
+                                     "\t\tclass ViewGunner\n\t\t{\n\t\t\tinitAngleY=0;\n\t\t\tminAngleY=-60;\n"
+                                     "\t\t\tmaxAngleY=45;\n\t\t\tinitAngleX=10;\n\t\t\tminAngleX=-10;\n\t\t\tmaxAngleX=50;\n"
                                      "\t\t\tinitFov=0.7;\n\t\t\tminFov=0.42;\n\t\t\tmaxFov=0.85;\n\t\t};\n"
                                      "\t};\n";
                         }

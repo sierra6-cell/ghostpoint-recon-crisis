@@ -24,8 +24,9 @@ struct Context
     std::function<std::string(const std::filesystem::path& model, const std::string& name, bool cutout)> texture;
     // One with windows in it, their glass clearer: for looking out through them
     std::function<std::string(const std::filesystem::path& model, const std::string& name)> clearGlass;
-    // A cockpit screen's own texture, dark: the game draws the screen's picture there
-    std::function<std::string(const std::string& name)> screen;
+    // A plain grey one (0 to 255), such as a cockpit screen's: the game draws its
+    // picture there
+    std::function<std::string(const std::string& name, uint8_t grey)> plain;
 };
 
 // Each true if made: gr_crrc, gr_t62, gr_mh60k, gr_missile_ship with gr_jetty

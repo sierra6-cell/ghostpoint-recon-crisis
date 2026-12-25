@@ -921,8 +921,9 @@ bool BuildMh60k(const Context& context, const Lods& uh60)
     const Vec3 shift{0, -2.58f, 0.02f};
     const Vec3 mainRotor{0, 0.95f, 0}, tailRotor{-0.02f, 1.23f, 1.53f};
     // (the pilots sit further forward in the longer nose, the cabin's floor is
-    // higher; its rear wall where the UH-60's is)
-    const Vec3 pilots{0, 0.20f, -1.10f}, cabin{0, 0.13f, 0};
+    // higher; its rear wall where the UH-60's is; the pilots on their cushions, not in them, and so high enough to see the
+    // ground ahead over the hood)
+    const Vec3 pilots{0, 0.34f, -1.10f}, cabin{0, 0.13f, 0};
     // the stock shapes drawn out to the real one's height and length of tail
     auto fit = [](const Vec3& p)
     { return Vec3{p.x, p.y < -2.4f ? p.y : -2.6f + (p.y + 2.6f) * 1.28f, p.z > 0 ? p.z * 1.13f : p.z * 1.05f}; };
@@ -941,7 +942,7 @@ bool BuildMh60k(const Context& context, const Lods& uh60)
     helicopter.Faces(bodyMaker, context, shift,
                      [&](const std::string& object, const GR::Mesh& mesh, std::vector<std::string>&)
                      { return fuselage(object, mesh) && textureOf(mesh).find("trans") == std::string::npos; });
-    const Lod body = bodyMaker.Finish();
+    Lod body = bodyMaker.Finish();
     auto windows = [&](LodMaker& maker, bool fromInside)
     {
         helicopter.Faces(
@@ -987,6 +988,18 @@ bool BuildMh60k(const Context& context, const Lods& uh60)
     if (gunFaces == 0)
     {
         std::cerr << "  warning: the MH-60K's left minigun not found" << std::endl;
+    }
+    // (both guns and their mounts lie on a part of the inside's texture left
+    // unpainted, its filler's coloured squares: gunmetal instead)
+    const std::string gunmetal = context.plain("mh-60k_gun", 46);
+    for (auto& face : body.faces)
+    {
+        if (face.texture.find("interior") != std::string::npos &&
+            std::all_of(face.vertices.begin(), face.vertices.end(), [](const auto& v)
+                        { return v.u > 0.595f && v.u < 0.8f && v.v > 0.47f && v.v < 0.655f; }))
+        {
+            face.texture = gunmetal;
+        }
     }
     auto unit = [](const Vec3& v)
     {
@@ -1084,7 +1097,7 @@ bool BuildMh60k(const Context& context, const Lods& uh60)
         }
         return false;
     };
-    const std::string pages = context.screen("mfd_pages"), map = context.screen("mfd_map");
+    const std::string pages = context.plain("mfd_pages", 4), map = context.plain("mfd_map", 4);
     struct Screen
     {
         float u0, v0, u1, v1; // on the panel's texture
