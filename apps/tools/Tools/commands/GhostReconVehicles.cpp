@@ -12,6 +12,7 @@
 #include <iostream>
 #include <map>
 #include <numeric>
+#include <set>
 #include <stdexcept>
 #include <tuple>
 
@@ -32,19 +33,34 @@ constexpr float LodViewCargo = 1200;
 constexpr float LodRoadway = 3e15f;
 constexpr float LodLandContact = 2e15f;
 
-Vec3 operator+(const Vec3& a, const Vec3& b) { return {a.x + b.x, a.y + b.y, a.z + b.z}; }
-Vec3 operator-(const Vec3& a, const Vec3& b) { return {a.x - b.x, a.y - b.y, a.z - b.z}; }
+Vec3 operator+(const Vec3& a, const Vec3& b)
+{
+    return {a.x + b.x, a.y + b.y, a.z + b.z};
+}
+Vec3 operator-(const Vec3& a, const Vec3& b)
+{
+    return {a.x - b.x, a.y - b.y, a.z - b.z};
+}
 Vec3 Cross(const Vec3& a, const Vec3& b)
 {
     return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x};
 }
-float Dot(const Vec3& a, const Vec3& b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
-float Length(const Vec3& a) { return std::sqrt(Dot(a, a)); }
+float Dot(const Vec3& a, const Vec3& b)
+{
+    return a.x * b.x + a.y * b.y + a.z * b.z;
+}
+float Length(const Vec3& a)
+{
+    return std::sqrt(Dot(a, a));
+}
 
 // Ghost Recon's vehicles (X forward, Y left, Z up) in a model file's frame
 // (front -Z, left +X, up +Y). It changes handedness: faces keep their corners'
 // order, and the cross product of a face's edges points into the solid.
-Vec3 ToFile(const Vec3& v) { return {v.y, v.z, -v.x}; }
+Vec3 ToFile(const Vec3& v)
+{
+    return {v.y, v.z, -v.x};
+}
 
 std::vector<uint8_t> ReadBytes(const fs::path& path)
 {
@@ -62,7 +78,10 @@ std::string Lower(std::string s)
     return s;
 }
 
-bool StartsWith(const std::string& s, const char* start) { return s.rfind(start, 0) == 0; }
+bool StartsWith(const std::string& s, const char* start)
+{
+    return s.rfind(start, 0) == 0;
+}
 
 struct Corner
 {
@@ -308,7 +327,8 @@ void Write(const Context& context, const char* name, const Lods& lods)
     {
         throw std::runtime_error(std::string("cannot write ") + name + ".p3d");
     }
-    std::cout << "  " << name << ".p3d: " << lods.front().faces.size() << " faces, " << lods.size() << " LODs" << std::endl;
+    std::cout << "  " << name << ".p3d: " << lods.front().faces.size() << " faces, " << lods.size() << " LODs"
+              << std::endl;
 }
 
 // One of Ghost Recon's vehicles, its objects placed, in the file's frame
@@ -370,16 +390,16 @@ struct Vehicle
                         {
                             continue;
                         }
-                        const std::string texture = clear && fromInside ? context.clearGlass(file, name)
-                                                                        : context.texture(file, name, false);
+                        const std::string texture =
+                            clear && fromInside ? context.clearGlass(file, name) : context.texture(file, name, false);
                         for (const auto& f : mesh.faces)
                         {
                             std::vector<Corner> corners;
                             for (int c = 0; c < 3; c++)
                             {
                                 corners.push_back({ToFile(place.Apply(object.positions[f.position[c]])) + shift,
-                                                   ToFile(place.Turn(mesh.normals[f.corner[c]])), mesh.uvs[f.corner[c]].x,
-                                                   mesh.uvs[f.corner[c]].y});
+                                                   ToFile(place.Turn(mesh.normals[f.corner[c]])),
+                                                   mesh.uvs[f.corner[c]].x, mesh.uvs[f.corner[c]].y});
                             }
                             maker.Face(texture, corners, in);
                         }
@@ -483,8 +503,7 @@ void MovePoints(Lod& lod, const std::function<Vec3(const Vec3&, const std::funct
     {
         auto in = [&](const char* start)
         {
-            return std::any_of(lod.selections.begin(), lod.selections.end(),
-                               [&](const MLOD::WriterSelection& s)
+            return std::any_of(lod.selections.begin(), lod.selections.end(), [&](const MLOD::WriterSelection& s)
                                { return StartsWith(Lower(s.name), start) && s.pointWeights[i] > 0; });
         };
         auto& p = lod.points[i];
@@ -524,9 +543,7 @@ struct LevelPart
                bool mirrorBelowWater) const
     {
         auto inside = [&](const Vec3& p)
-        {
-            return p.x >= lo.x && p.x <= hi.x && p.y >= lo.y && p.y <= hi.y && p.z >= lo.z && p.z <= hi.z;
-        };
+        { return p.x >= lo.x && p.x <= hi.x && p.y >= lo.y && p.y <= hi.y && p.z >= lo.z && p.z <= hi.z; };
         for (const bool clear : {false, true})
         {
             for (const auto& object : model.objects)
@@ -643,8 +660,10 @@ void Plank(LodMaker& visual, LodMaker& road, const std::string& texture, std::ar
         {
             side = {-side.x, -side.y, -side.z};
         }
-        visual.Face(texture, {corner(b, side, w, 0), corner(a, side, 0, 0), corner(a - down, side, 0, h), corner(b - down, side, w, h)},
-                    {});
+        visual.Face(
+            texture,
+            {corner(b, side, w, 0), corner(a, side, 0, 0), corner(a - down, side, 0, h), corner(b - down, side, w, h)},
+            {});
     }
 }
 } // namespace
@@ -674,7 +693,8 @@ bool BuildRubberBoat(const Context& context)
     for (const float resolution : {1.0f, 4.0f, MLOD::LodViewPilot, LodViewCargo})
     {
         LodMaker maker(resolution);
-        boat.Faces(maker, context, {}, [](const std::string&, const GR::Mesh&, std::vector<std::string>&) { return true; });
+        boat.Faces(maker, context, {},
+                   [](const std::string&, const GR::Mesh&, std::vector<std::string>&) { return true; });
         crew(maker);
         if (resolution == 1.0f)
         {
@@ -892,8 +912,7 @@ bool BuildT62(const Context& context)
                    {
                        if (in("otochlaven") || in("gun"))
                        {
-                           return Vec3{p.x, p.y + pivot.y + 0.529f,
-                                       p.z < -1 ? tip.z + (p.z + 4.27f) * 0.9f : p.z};
+                           return Vec3{p.x, p.y + pivot.y + 0.529f, p.z < -1 ? tip.z + (p.z + 4.27f) * 0.9f : p.z};
                        }
                        return in("otocvez") || in("otocvelitele") || in("turet") ? p : Vec3{p.x, p.y, stretch(p.z)};
                    });
@@ -907,6 +926,308 @@ bool BuildT62(const Context& context)
 // and from inside, with the UH-60's rotors, instruments, seats in the back,
 // crew and named points; its own two crewmen, part of the model, left out for
 // real ones, and its left minigun, levelled, on a turret of its own.
+namespace
+{
+constexpr int GunTexture = 2048;
+
+// Black metal, a little uneven
+std::vector<uint8_t> BlackMetal(int size)
+{
+    std::vector<uint8_t> rgba(static_cast<size_t>(size) * size * 4, 255);
+    uint32_t state = 12345;
+    for (size_t i = 0; i < rgba.size(); i += 4)
+    {
+        state = state * 1664525 + 1013904223;
+        rgba[i] = rgba[i + 1] = rgba[i + 2] = static_cast<uint8_t>(27 + (state >> 24) % 6);
+    }
+    return rgba;
+}
+
+// The faces `guns` of `lod` laid out anew on `texture`: each side of each piece
+// flat on it, none over another, all to one scale. The guns are alike, left and
+// right, however each is turned: the right one's faces (-X) take the places of
+// their left twins, the same in shape and in where they lay on the old texture.
+void LayOutAnew(Lod& lod, const std::vector<size_t>& guns, const std::string& texture)
+{
+    auto at = [&](size_t f, size_t v) -> const Lod::Point& { return lod.points[lod.faces[f].vertices[v].point]; };
+    auto middle = [&](size_t f)
+    {
+        Vec3 sum{0, 0, 0};
+        const size_t n = lod.faces[f].vertices.size();
+        for (size_t v = 0; v < n; v++)
+        {
+            sum = sum + Vec3{at(f, v).x, at(f, v).y, at(f, v).z};
+        }
+        return Vec3{sum.x / n, sum.y / n, sum.z / n};
+    };
+    // (how unlike two faces are, corner `v` of the one on corner (turn ± v) of the other)
+    auto corner = [&](size_t f, int turn, bool back, size_t v)
+    {
+        const int n = static_cast<int>(lod.faces[f].vertices.size()), k = static_cast<int>(v);
+        return static_cast<size_t>((turn + (back ? -k : k) + n) % n);
+    };
+    auto unlike = [&](size_t f, size_t g, int turn, bool back)
+    {
+        const size_t n = lod.faces[f].vertices.size();
+        float sides = 0, off = 0;
+        auto edge = [&](size_t face, size_t a, size_t b)
+        {
+            return std::hypot(at(face, a).x - at(face, b).x, at(face, a).y - at(face, b).y,
+                              at(face, a).z - at(face, b).z);
+        };
+        for (size_t v = 0; v < n; v++)
+        {
+            const size_t next = (v + 1) % n, w = corner(g, turn, back, v);
+            sides = std::max(sides, std::fabs(edge(f, v, next) - edge(g, w, corner(g, turn, back, next))));
+            const auto &a = lod.faces[f].vertices[v], &b = lod.faces[g].vertices[w];
+            off = std::max(off, std::hypot(a.u - b.u, a.v - b.v));
+        }
+        return sides + off;
+    };
+    struct Match
+    {
+        float cost;
+        size_t right, left;
+        int turn;
+        bool back;
+    };
+    std::vector<Match> matches;
+    for (size_t f : guns)
+    {
+        for (size_t g : guns)
+        {
+            const size_t n = lod.faces[f].vertices.size();
+            if (middle(f).x > 0 || middle(g).x < 0 || lod.faces[g].vertices.size() != n)
+            {
+                continue;
+            }
+            Match best{0.1f, f, g, -1, false};
+            for (int turn = 0; turn < static_cast<int>(n); turn++)
+            {
+                for (const bool back : {false, true})
+                {
+                    if (const float cost = unlike(f, g, turn, back); cost < best.cost)
+                    {
+                        best = {cost, f, g, turn, back};
+                    }
+                }
+            }
+            if (best.turn >= 0)
+            {
+                matches.push_back(best);
+            }
+        }
+    }
+    std::sort(matches.begin(), matches.end(), [](const Match& a, const Match& b) { return a.cost < b.cost; });
+    std::map<size_t, Match> twin;
+    std::set<size_t> taken;
+    for (const int round : {0, 1}) // (each left face once; then what is over)
+    {
+        for (const Match& m : matches)
+        {
+            if (!twin.count(m.right) && (round || !taken.count(m.left)))
+            {
+                twin.emplace(m.right, m), taken.insert(m.left);
+            }
+        }
+    }
+    std::vector<size_t> own;
+    for (size_t f : guns)
+    {
+        if (!twin.count(f))
+        {
+            own.push_back(f);
+        }
+    }
+    // the sides: faces that share an edge's points and look about the same way
+    std::map<size_t, Vec3> looks; // (out of the solid: ToFile; as long as twice the face's area)
+    for (size_t f : own)
+    {
+        auto p = [&](size_t v) { return Vec3{at(f, v).x, at(f, v).y, at(f, v).z}; };
+        Vec3 sum{0, 0, 0};
+        for (size_t v = 2; v < lod.faces[f].vertices.size(); v++)
+        {
+            sum = sum + Cross(p(v) - p(0), p(v - 1) - p(0));
+        }
+        looks[f] = sum;
+    }
+    auto alike = [&](size_t f, size_t g)
+    {
+        const float size = Length(looks[f]) * Length(looks[g]);
+        return size < 1e-12f || Dot(looks[f], looks[g]) > 0.87f * size; // (within 30 degrees)
+    };
+    using Key = std::tuple<long, long, long>;
+    auto key = [&](size_t f, size_t v)
+    { return Key{std::lround(at(f, v).x * 2000), std::lround(at(f, v).y * 2000), std::lround(at(f, v).z * 2000)}; };
+    struct Side
+    {
+        std::vector<size_t> faces;
+        float u0 = 1e9f, v0 = 1e9f, u1 = -1e9f, v1 = -1e9f, x = 0, y = 0;
+        Vec3 across, down;
+    };
+    std::vector<Side> sides;
+    std::set<size_t> done;
+    auto flat = [&](const Side& side, size_t f, size_t v)
+    {
+        const Vec3 p{at(f, v).x, at(f, v).y, at(f, v).z};
+        return std::pair{Dot(p, side.across), Dot(p, side.down)};
+    };
+    auto measure = [&](Side& side)
+    {
+        side.u0 = side.v0 = 1e9f, side.u1 = side.v1 = -1e9f;
+        for (size_t f : side.faces)
+        {
+            for (size_t v = 0; v < lod.faces[f].vertices.size(); v++)
+            {
+                const auto [u, w] = flat(side, f, v);
+                side.u0 = std::min(side.u0, u), side.u1 = std::max(side.u1, u);
+                side.v0 = std::min(side.v0, w), side.v1 = std::max(side.v1, w);
+            }
+        }
+    };
+    for (size_t first : own)
+    {
+        if (!done.insert(first).second)
+        {
+            continue;
+        }
+        Side side;
+        side.faces.push_back(first);
+        for (size_t i = 0; i < side.faces.size(); i++)
+        {
+            const size_t f = side.faces[i];
+            for (size_t g : own)
+            {
+                if (done.count(g) || !alike(first, g))
+                {
+                    continue;
+                }
+                int shared = 0;
+                for (size_t v = 0; v < lod.faces[f].vertices.size(); v++)
+                {
+                    for (size_t w = 0; w < lod.faces[g].vertices.size(); w++)
+                    {
+                        shared += key(f, v) == key(g, w);
+                    }
+                }
+                if (shared >= 2)
+                {
+                    done.insert(g);
+                    side.faces.push_back(g);
+                }
+            }
+        }
+        // laid square: along whichever of its edges it takes the least room by
+        // (as seen from outside, lying down)
+        Vec3 out{0, 0, 0};
+        for (size_t f : side.faces)
+        {
+            out = out + looks[f];
+        }
+        const float size = Length(out);
+        out = size > 1e-12f ? Vec3{out.x / size, out.y / size, out.z / size} : Vec3{0, 1, 0};
+        Side best = side;
+        float least = FLT_MAX;
+        for (size_t f : side.faces)
+        {
+            const size_t n = lod.faces[f].vertices.size();
+            for (size_t v = 0; v < n; v++)
+            {
+                const auto &a = at(f, v), &b = at(f, (v + 1) % n);
+                Vec3 edge{b.x - a.x, b.y - a.y, b.z - a.z};
+                const float off = Dot(edge, out);
+                edge = edge - Vec3{out.x * off, out.y * off, out.z * off};
+                const float length = Length(edge);
+                if (length < 1e-4f)
+                {
+                    continue;
+                }
+                side.across = Vec3{edge.x / length, edge.y / length, edge.z / length};
+                side.down = Cross(out, side.across);
+                measure(side);
+                if (side.v1 - side.v0 > side.u1 - side.u0)
+                {
+                    side.across = side.down;
+                    side.down = Cross(out, side.across);
+                    measure(side);
+                }
+                if (const float room = (side.u1 - side.u0) * (side.v1 - side.v0); room < least)
+                {
+                    least = room, best = side;
+                }
+            }
+        }
+        side = std::move(best);
+        sides.push_back(std::move(side));
+    }
+    auto wide = [](const Side& s) { return s.u1 - s.u0; };
+    auto high = [](const Side& s) { return s.v1 - s.v0; };
+    std::sort(sides.begin(), sides.end(), [&](const Side& a, const Side& b) { return high(a) > high(b); });
+    constexpr float Gap = 5.0f / GunTexture;
+    auto pack = [&](float scale)
+    {
+        std::vector<std::pair<float, float>> rows; // (how full, its top)
+        std::vector<float> heights;
+        float bottom = Gap;
+        for (Side& s : sides)
+        {
+            const float w = wide(s) * scale + Gap, h = high(s) * scale + Gap;
+            size_t row = 0;
+            while (row < rows.size() && (rows[row].first + w > 1 || h > heights[row] + 1e-6f))
+            {
+                row++;
+            }
+            if (row == rows.size())
+            {
+                if (bottom + h > 1 || w + Gap > 1)
+                {
+                    return false;
+                }
+                rows.push_back({Gap, bottom}), heights.push_back(h);
+                bottom += h;
+            }
+            s.x = rows[row].first, s.y = rows[row].second;
+            rows[row].first += w;
+        }
+        return true;
+    };
+    float good = 0, bad = 10;
+    for (int i = 0; i < 30; i++)
+    {
+        const float half = (good + bad) / 2;
+        (pack(half) ? good : bad) = half;
+    }
+    pack(good);
+    for (const Side& s : sides)
+    {
+        for (size_t f : s.faces)
+        {
+            for (size_t v = 0; v < lod.faces[f].vertices.size(); v++)
+            {
+                const auto [u, w] = flat(s, f, v);
+                const float across = u - s.u0, down = w - s.v0;
+                lod.faces[f].vertices[v].u = s.x + across * good;
+                lod.faces[f].vertices[v].v = s.y + down * good;
+            }
+            lod.faces[f].texture = texture;
+        }
+    }
+    for (const auto& [f, m] : twin)
+    {
+        for (size_t v = 0; v < lod.faces[f].vertices.size(); v++)
+        {
+            const auto& from = lod.faces[m.left].vertices[corner(m.left, m.turn, m.back, v)];
+            lod.faces[f].vertices[v].u = from.u;
+            lod.faces[f].vertices[v].v = from.v;
+        }
+        lod.faces[f].texture = texture;
+    }
+    std::cout << "  the miniguns: " << sides.size() << " pieces laid out, " << twin.size()
+              << " faces of the right gun as the left's, " << std::lround(good * GunTexture) << " pixels a metre"
+              << std::endl;
+}
+} // namespace
+
 bool BuildMh60k(const Context& context, const Lods& uh60)
 {
     const fs::path file = context.grDir / "Mods" / "Mp2" / "Model" / "v_blackhawk.pob",
@@ -921,8 +1242,8 @@ bool BuildMh60k(const Context& context, const Lods& uh60)
     const Vec3 shift{0, -2.58f, 0.02f};
     const Vec3 mainRotor{0, 0.95f, 0}, tailRotor{-0.02f, 1.23f, 1.53f};
     // (the pilots sit further forward in the longer nose, the cabin's floor is
-    // higher; its rear wall where the UH-60's is; the pilots on their cushions, not in them, and so high enough to see the
-    // ground ahead over the hood)
+    // higher; its rear wall where the UH-60's is; the pilots on their cushions, not in them, and so high enough to see
+    // the ground ahead over the hood)
     const Vec3 pilots{0, 0.34f, -1.10f}, cabin{0, 0.13f, 0};
     // the stock shapes drawn out to the real one's height and length of tail
     auto fit = [](const Vec3& p)
@@ -946,8 +1267,7 @@ bool BuildMh60k(const Context& context, const Lods& uh60)
     auto windows = [&](LodMaker& maker, bool fromInside)
     {
         helicopter.Faces(
-            maker, context, shift,
-            [&](const std::string& object, const GR::Mesh& mesh, std::vector<std::string>&)
+            maker, context, shift, [&](const std::string& object, const GR::Mesh& mesh, std::vector<std::string>&)
             { return fuselage(object, mesh) && textureOf(mesh).find("trans") != std::string::npos; }, fromInside);
     };
 
@@ -958,7 +1278,12 @@ bool BuildMh60k(const Context& context, const Lods& uh60)
     // reach, and 9 cm up.
     const Vec3 mountShift{-0.25f, 0.09f, 0}, mount{1.97f, -0.69f, -4.78f}, pivot = mount + mountShift;
     const Vec3 gunner{pivot.x - 0.66f, -1.14f, pivot.z}; // (his feet on the cabin's floor)
-    enum : char { Hull, Mount, Gun };
+    enum : char
+    {
+        Hull,
+        Mount,
+        Gun
+    };
     std::vector<char> kind(body.faces.size(), Hull);
     size_t gunFaces = 0;
     for (const auto& piece : Pieces(body))
@@ -990,16 +1315,21 @@ bool BuildMh60k(const Context& context, const Lods& uh60)
         std::cerr << "  warning: the MH-60K's left minigun not found" << std::endl;
     }
     // (both guns and their mounts lie on a part of the inside's texture left
-    // unpainted, its filler's coloured squares: gunmetal instead)
-    const std::string gunmetal = context.plain("mh-60k_gun", 46);
-    for (auto& face : body.faces)
+    // unpainted, its filler's coloured squares, their pieces one over the other:
+    // laid out anew on a texture of their own, black until the user paints it)
     {
-        if (face.texture.find("interior") != std::string::npos &&
-            std::all_of(face.vertices.begin(), face.vertices.end(), [](const auto& v)
-                        { return v.u > 0.595f && v.u < 0.8f && v.v > 0.47f && v.v < 0.655f; }))
+        std::vector<size_t> guns;
+        for (size_t f = 0; f < body.faces.size(); f++)
         {
-            face.texture = gunmetal;
+            const auto& face = body.faces[f];
+            if (face.texture.find("interior") != std::string::npos &&
+                std::all_of(face.vertices.begin(), face.vertices.end(),
+                            [](const auto& v) { return v.u > 0.595f && v.u < 0.8f && v.v > 0.47f && v.v < 0.655f; }))
+            {
+                guns.push_back(f);
+            }
         }
+        LayOutAnew(body, guns, context.picture("mh-60k_minigun", GunTexture, GunTexture, BlackMetal(GunTexture)));
     }
     auto unit = [](const Vec3& v)
     {
@@ -1027,27 +1357,7 @@ bool BuildMh60k(const Context& context, const Lods& uh60)
             }
             maker.Face(body.faces[f].texture, corners, {"otocvez", "otochlaven"});
         }
-        // its flash: a star at the muzzle, and two sheets out from it
-        const Vec3 at = pivot + Vec3{0, 0, -muzzle};
-        auto sheet = [&](const char* texture, const std::array<Vec3, 4>& p)
-        {
-            std::vector<Corner> front, back;
-            const Vec3 n = unit(Cross(p[1] - p[0], p[2] - p[0]));
-            const float u[] = {1, 0, 0, 1}, v[] = {1, 1, 0, 0};
-            for (int c = 0; c < 4; c++)
-            {
-                front.push_back({at + p[c], n, u[c], v[c]});
-                back.insert(back.begin(), {at + p[c], {-n.x, -n.y, -n.z}, u[c], v[c]});
-            }
-            maker.Face(texture, front, {"otocvez", "otochlaven", "zasleh"});
-            maker.Face(texture, back, {"otocvez", "otochlaven", "zasleh"});
-        };
-        sheet("data\\zasleh_front.01.paa",
-              {Vec3{0.3f, -0.3f, -0.06f}, Vec3{-0.3f, -0.3f, -0.06f}, Vec3{-0.3f, 0.3f, -0.06f}, Vec3{0.3f, 0.3f, -0.06f}});
-        sheet("data\\zasleh_side.01.paa",
-              {Vec3{0, -0.2f, 0.02f}, Vec3{0, -0.2f, -0.75f}, Vec3{0, 0.2f, -0.75f}, Vec3{0, 0.2f, 0.02f}});
-        sheet("data\\zasleh_side.01.paa",
-              {Vec3{-0.2f, 0, 0.02f}, Vec3{-0.2f, 0, -0.75f}, Vec3{0.2f, 0, -0.75f}, Vec3{0.2f, 0, 0.02f}});
+        // (its flash the engine's flame: CfgVehicles flameFlash)
     };
 
     // the UH-60's seats in the back, out of its inside view: their cloth and frames
@@ -1091,7 +1401,8 @@ bool BuildMh60k(const Context& context, const Lods& uh60)
                         kc = ((b.u - a.u) * (v - a.v) - (u - a.u) * (b.v - a.v)) / whole, ka = 1 - kb - kc;
             if (ka > -1e-4f && kb > -1e-4f && kc > -1e-4f)
             {
-                at = {ka * pa.x + kb * pb.x + kc * pc.x, ka * pa.y + kb * pb.y + kc * pc.y, ka * pa.z + kb * pb.z + kc * pc.z};
+                at = {ka * pa.x + kb * pb.x + kc * pc.x, ka * pa.y + kb * pb.y + kc * pc.y,
+                      ka * pa.z + kb * pb.z + kc * pc.z};
                 return true;
             }
         }
@@ -1114,7 +1425,8 @@ bool BuildMh60k(const Context& context, const Lods& uh60)
         for (const Screen& s : screens)
         {
             Vec3 bl, br, tr, tl;
-            if (!onPanel(s.u0, s.v1, bl) || !onPanel(s.u1, s.v1, br) || !onPanel(s.u1, s.v0, tr) || !onPanel(s.u0, s.v0, tl))
+            if (!onPanel(s.u0, s.v1, bl) || !onPanel(s.u1, s.v1, br) || !onPanel(s.u1, s.v0, tr) ||
+                !onPanel(s.u0, s.v0, tl))
             {
                 std::cerr << "  warning: a screen of the MH-60K's panel not found" << std::endl;
                 continue;
@@ -1122,8 +1434,12 @@ bool BuildMh60k(const Context& context, const Lods& uh60)
             // (towards the pilots)
             const Vec3 n = unit(Cross(tl - bl, br - bl));
             const Vec3 out{n.x * 0.005f, n.y * 0.005f, n.z * 0.005f};
-            maker.Face(s.shows, {{bl + out, n, s.pu0, s.pv1}, {br + out, n, s.pu1, s.pv1}, {tr + out, n, s.pu1, s.pv0},
-                                 {tl + out, n, s.pu0, s.pv0}}, {});
+            maker.Face(s.shows,
+                       {{bl + out, n, s.pu0, s.pv1},
+                        {br + out, n, s.pu1, s.pv1},
+                        {tr + out, n, s.pu1, s.pv0},
+                        {tl + out, n, s.pu0, s.pv0}},
+                       {});
         }
     };
 
@@ -1144,11 +1460,8 @@ bool BuildMh60k(const Context& context, const Lods& uh60)
             LodMaker maker(lod.resolution);
             const bool inside = lod.resolution > 900, near = inside || lod.resolution < 4;
             maker.Copy(
-                body,
-                [&](size_t f)
-                {
-                    return kind[f] == Hull && (near || body.faces[f].texture.find("interior") == std::string::npos);
-                },
+                body, [&](size_t f)
+                { return kind[f] == Hull && (near || body.faces[f].texture.find("interior") == std::string::npos); },
                 [](const Vec3& p, const std::vector<std::string>&) { return p; });
             if (near || lod.resolution < 8)
             {
@@ -1163,7 +1476,10 @@ bool BuildMh60k(const Context& context, const Lods& uh60)
                                    { return f < s.faces.size() && s.faces[f] && name(s.name); });
             };
             auto wanted = [&](const std::string& name)
-            { return isMain(name) || isTail(name) || StartsWith(name, "proxy:") || name == "l svetlo" || name == "p svetlo"; };
+            {
+                return isMain(name) || isTail(name) || StartsWith(name, "proxy:") || name == "l svetlo" ||
+                       name == "p svetlo";
+            };
             auto isCopilot = [](const std::string& name) { return name.find("copilot") != std::string::npos; };
             maker.Copy(
                 lod, [&](size_t f) { return any(f, wanted) && !any(f, isCopilot); },
@@ -1248,13 +1564,10 @@ bool BuildMh60k(const Context& context, const Lods& uh60)
             out.push_back(std::move(made));
             continue;
         }
-        MovePoints(lod,
-                   [&](const Vec3& p, const std::function<bool(const char*)>& in)
-                   {
-                       return in("velka osa")   ? p + mainRotor
-                              : in("mala osa") ? p + tailRotor
-                                               : fit(p);
-                   });
+        MovePoints(lod, [&](const Vec3& p, const std::function<bool(const char*)>& in)
+                   { return in("velka osa")  ? p + mainRotor
+                            : in("mala osa") ? p + tailRotor
+                                             : fit(p); });
         if (std::fabs(lod.resolution - MLOD::LodMemory) < 1e13f)
         {
             // the gun's: what turns it, its mount's axes, its muzzle
@@ -1293,16 +1606,17 @@ bool BuildMissileShip(const Context& context)
     ship.Faces(near, context, take, true);
     ship.Faces(far, context, take, true);
     // to be walked on: its decks (the flat, painted ones up to the bridge's roof)
-    ship.Faces(road, context,
-               [&](const std::string& texture, const std::array<Vec3, 3>& p)
-               {
-                   const Vec3 n = Cross(p[1] - p[0], p[2] - p[0]);
-                   const float area = Length(n) / 2;
-                   const bool deck = texture.find("redgrip") != std::string::npos ||
-                                     (texture.find("ship_side.") != std::string::npos && p[0].y < 10.5f);
-                   return take(texture, p) && deck && area > 0.4f && p[0].y > 4.5f && -n.y / (2 * area) > 0.75f;
-               },
-               false);
+    ship.Faces(
+        road, context,
+        [&](const std::string& texture, const std::array<Vec3, 3>& p)
+        {
+            const Vec3 n = Cross(p[1] - p[0], p[2] - p[0]);
+            const float area = Length(n) / 2;
+            const bool deck = texture.find("redgrip") != std::string::npos ||
+                              (texture.find("ship_side.") != std::string::npos && p[0].y < 10.5f);
+            return take(texture, p) && deck && area > 0.4f && p[0].y > 4.5f && -n.y / (2 * area) > 0.75f;
+        },
+        false);
     // the brow, from the gap in its rail aft down to a pier alongside (left of it)
     constexpr float Deck = 4.85f, Pier = 1.6f, BrowFrom = 6.2f, BrowTo = 15.5f, BrowZ = 33.4f, BrowHalf = 0.8f;
     for (LodMaker* visual : {&near, &far})
@@ -1327,14 +1641,16 @@ bool BuildMissileShip(const Context& context)
     {
         float z, water, deck, top;
     };
-    static const Frame frames[] = {{-38.6f, 0.05f, 0.1f, 6.25f}, {-24.8f, 3.4f, 3.9f, 5.65f}, {-10.9f, 5.7f, 7.0f, 5.05f},
-                                   {-2.0f, 6.2f, 7.3f, 4.8f},    {22.0f, 6.2f, 7.3f, 4.8f},   {38.7f, 5.1f, 6.3f, 4.8f}};
+    static const Frame frames[] = {{-38.6f, 0.05f, 0.1f, 6.25f}, {-24.8f, 3.4f, 3.9f, 5.65f},
+                                   {-10.9f, 5.7f, 7.0f, 5.05f},  {-2.0f, 6.2f, 7.3f, 4.8f},
+                                   {22.0f, 6.2f, 7.3f, 4.8f},    {38.7f, 5.1f, 6.3f, 4.8f}};
     for (size_t i = 0; i + 1 < std::size(frames); i++)
     {
         const Frame &a = frames[i], &b = frames[i + 1];
         // (the bow rakes forward over the water)
         const float bow = i == 0 ? 4.0f : 0.0f;
-        std::vector<Vec3> low = HullRing(a.z + bow, a.water, b.z, b.water, -3.0f), high = HullRing(a.z, a.deck, b.z, b.deck, 0);
+        std::vector<Vec3> low = HullRing(a.z + bow, a.water, b.z, b.water, -3.0f),
+                          high = HullRing(a.z, a.deck, b.z, b.deck, 0);
         high[0].y = high[1].y = a.top - 0.03f;
         high[2].y = high[3].y = b.top - 0.03f;
         solid.Between(low, high);
@@ -1344,8 +1660,10 @@ bool BuildMissileShip(const Context& context)
             const float to = i + 2 == std::size(frames) && side > 0 ? 32.4f : b.z;
             const float wide = a.deck + (b.deck - a.deck) * (to - a.z) / (b.z - a.z);
             const float topTo = a.top + (b.top - a.top) * (to - a.z) / (b.z - a.z);
-            std::vector<Vec3> rail{{side * a.deck, a.top, a.z}, {side * (a.deck + 0.1f), a.top, a.z},
-                                   {side * (wide + 0.1f), topTo, to}, {side * wide, topTo, to}};
+            std::vector<Vec3> rail{{side * a.deck, a.top, a.z},
+                                   {side * (a.deck + 0.1f), a.top, a.z},
+                                   {side * (wide + 0.1f), topTo, to},
+                                   {side * wide, topTo, to}};
             std::vector<Vec3> over = rail;
             for (Vec3& p : over)
             {
@@ -1359,27 +1677,43 @@ bool BuildMissileShip(const Context& context)
     solid.Between(HullRing(-9.2f, 2.6f, -3.6f, 2.6f, 10.1f), HullRing(-8.2f, 2.1f, -3.6f, 2.1f, 14.5f));
     solid.Box({-2.1f, 14.5f, -8.4f}, {2.1f, 18.6f, -4.3f});
     solid.Between(HullRing(-0.2f, 2.2f, 4.7f, 2.2f, 10.1f), HullRing(0.5f, 1.5f, 4.0f, 1.5f, 16.1f));
-    solid.Between({{-3.1f, 4.8f, 2.2f}, {3.0f, 4.8f, 2.2f}, {6.0f, 4.8f, 8.2f}, {3.0f, 4.8f, 13.2f}, {-3.1f, 4.8f, 13.2f}, {-6.1f, 4.8f, 8.2f}},
-                  {{-2.9f, 7.37f, 2.2f}, {2.7f, 7.37f, 2.2f}, {5.7f, 7.37f, 8.2f}, {2.7f, 7.37f, 13.2f}, {-2.9f, 7.37f, 13.2f}, {-5.9f, 7.37f, 8.2f}});
+    solid.Between({{-3.1f, 4.8f, 2.2f},
+                   {3.0f, 4.8f, 2.2f},
+                   {6.0f, 4.8f, 8.2f},
+                   {3.0f, 4.8f, 13.2f},
+                   {-3.1f, 4.8f, 13.2f},
+                   {-6.1f, 4.8f, 8.2f}},
+                  {{-2.9f, 7.37f, 2.2f},
+                   {2.7f, 7.37f, 2.2f},
+                   {5.7f, 7.37f, 8.2f},
+                   {2.7f, 7.37f, 13.2f},
+                   {-2.9f, 7.37f, 13.2f},
+                   {-5.9f, 7.37f, 8.2f}});
     solid.Box({-3.0f, 4.8f, 13.2f}, {2.9f, 7.37f, 27.2f});
     solid.Box({-2.1f, 4.8f, 28.3f}, {2.1f, 7.9f, 32.7f});
     solid.Box({-1.3f, 7.4f, 15.6f}, {1.3f, 12.6f, 18.2f});
     for (const float side : {-1.0f, 1.0f})
     {
-        solid.Between({{side * 2.95f, 6.6f, -13.3f}, {side * 5.05f, 6.6f, -13.3f}, {side * 5.05f, 5.1f, -1.2f}, {side * 2.95f, 5.1f, -1.2f}},
-                      {{side * 2.95f, 10.0f, -13.3f}, {side * 5.05f, 10.0f, -13.3f}, {side * 5.05f, 7.2f, -1.2f}, {side * 2.95f, 7.2f, -1.2f}});
+        solid.Between({{side * 2.95f, 6.6f, -13.3f},
+                       {side * 5.05f, 6.6f, -13.3f},
+                       {side * 5.05f, 5.1f, -1.2f},
+                       {side * 2.95f, 5.1f, -1.2f}},
+                      {{side * 2.95f, 10.0f, -13.3f},
+                       {side * 5.05f, 10.0f, -13.3f},
+                       {side * 5.05f, 7.2f, -1.2f},
+                       {side * 2.95f, 7.2f, -1.2f}});
     }
     AddGeometries(lods, solid.Finish(), 400000);
     lods.push_back(road.Finish());
-    lods.push_back(Memory({{"gp_brow", {BrowTo, Pier, BrowZ}},
-                           {"gp_sam", {0, 7.4f, 24.5f}},
-                           {"gp_papers", {4.6f, 4.85f, 15.0f}}}));
+    lods.push_back(Memory(
+        {{"gp_brow", {BrowTo, Pier, BrowZ}}, {"gp_sam", {0, 7.4f, 24.5f}}, {"gp_papers", {4.6f, 4.85f, 15.0f}}}));
     Write(context, "gr_missile_ship", lods);
 
     // 10 m of a pier on piles, along Z, its top where the brow comes down
     LodMaker pier(1), pierRoad(LodRoadway);
     const std::string pile = context.texture(file, "mp05_conctere_generic.rsb", false);
-    Plank(pier, pierRoad, concrete, {{{-1.6f, Pier, -5}, {1.6f, Pier, -5}, {1.6f, Pier, 5}, {-1.6f, Pier, 5}}}, 0.35f, 3);
+    Plank(pier, pierRoad, concrete, {{{-1.6f, Pier, -5}, {1.6f, Pier, -5}, {1.6f, Pier, 5}, {-1.6f, Pier, 5}}}, 0.35f,
+          3);
     Solids pierSolid(MLOD::LodGeometry);
     pierSolid.Box({-1.6f, Pier - 0.35f, -5}, {1.6f, Pier - 0.02f, 5});
     for (const float x : {-1.25f, 1.25f})
@@ -1387,13 +1721,16 @@ bool BuildMissileShip(const Context& context)
         for (const float z : {-3.6f, 0.0f, 3.6f})
         {
             pierSolid.Box({x - 0.2f, -8, z - 0.2f}, {x + 0.2f, Pier - 0.35f, z + 0.2f});
-            const Vec3 ring[] = {{x - 0.2f, 0, z - 0.2f}, {x + 0.2f, 0, z - 0.2f}, {x + 0.2f, 0, z + 0.2f}, {x - 0.2f, 0, z + 0.2f}};
+            const Vec3 ring[] = {
+                {x - 0.2f, 0, z - 0.2f}, {x + 0.2f, 0, z - 0.2f}, {x + 0.2f, 0, z + 0.2f}, {x - 0.2f, 0, z + 0.2f}};
             const Vec3 sides[] = {{0, 0, -1}, {1, 0, 0}, {0, 0, 1}, {-1, 0, 0}};
             for (int i = 0; i < 4; i++)
             {
                 const Vec3 a = ring[i], b = ring[(i + 1) % 4], top{0, Pier - 0.35f, 0}, bottom{0, -8, 0};
-                std::vector<Corner> face{{a + top, sides[i], 0, 0}, {b + top, sides[i], 0.2f, 0},
-                                         {b + bottom, sides[i], 0.2f, 4}, {a + bottom, sides[i], 0, 4}};
+                std::vector<Corner> face{{a + top, sides[i], 0, 0},
+                                         {b + top, sides[i], 0.2f, 0},
+                                         {b + bottom, sides[i], 0.2f, 4},
+                                         {a + bottom, sides[i], 0, 4}};
                 if (Dot(Cross(face[1].p - face[0].p, face[2].p - face[0].p), sides[i]) > 0)
                 {
                     std::reverse(face.begin(), face.end());
@@ -1419,7 +1756,8 @@ bool BuildSubmarine(const Context& context)
     }
     const LevelPart boat = ReadLevelPart(file, {-151.3f, -115, -3.3f}, {-141, -9.5f, 12}, -146.1f, -62.0f);
     // (without the end of its gangway)
-    auto take = [](const std::string& texture, const std::array<Vec3, 3>&) { return texture.find("sub") != std::string::npos; };
+    auto take = [](const std::string& texture, const std::array<Vec3, 3>&)
+    { return texture.find("sub") != std::string::npos; };
     Lods lods;
     for (const float resolution : {1.0f, 4.0f})
     {
@@ -1436,7 +1774,8 @@ bool BuildSubmarine(const Context& context)
     {
         float z, wide, top;
     };
-    static const Frame frames[] = {{-52.5f, 4.2f, 1.2f}, {-43.4f, 5.0f, 1.65f}, {18.7f, 5.0f, 1.45f}, {34.4f, 3.6f, 0.6f}, {52.0f, 0.6f, -1.2f}};
+    static const Frame frames[] = {
+        {-52.5f, 4.2f, 1.2f}, {-43.4f, 5.0f, 1.65f}, {18.7f, 5.0f, 1.45f}, {34.4f, 3.6f, 0.6f}, {52.0f, 0.6f, -1.2f}};
     for (size_t i = 0; i + 1 < std::size(frames); i++)
     {
         const Frame &a = frames[i], &b = frames[i + 1];
@@ -1445,11 +1784,385 @@ bool BuildSubmarine(const Context& context)
         high[2].y = high[3].y = b.top;
         solid.Between(HullRing(a.z, a.wide, b.z, b.wide, -3.2f), high);
     }
-    solid.Between({{-0.4f, 1.4f, -15.4f}, {0.4f, 1.4f, -15.4f}, {2.1f, 1.4f, -10}, {0.3f, 1.4f, 12}, {-0.3f, 1.4f, 12}, {-2.1f, 1.4f, -10}},
-                  {{-0.4f, 6.1f, -14.2f}, {0.4f, 6.1f, -14.2f}, {1.5f, 6.1f, -10}, {0.3f, 6.1f, 2}, {-0.3f, 6.1f, 2}, {-1.5f, 6.1f, -10}});
+    solid.Between({{-0.4f, 1.4f, -15.4f},
+                   {0.4f, 1.4f, -15.4f},
+                   {2.1f, 1.4f, -10},
+                   {0.3f, 1.4f, 12},
+                   {-0.3f, 1.4f, 12},
+                   {-2.1f, 1.4f, -10}},
+                  {{-0.4f, 6.1f, -14.2f},
+                   {0.4f, 6.1f, -14.2f},
+                   {1.5f, 6.1f, -10},
+                   {0.3f, 6.1f, 2},
+                   {-0.3f, 6.1f, 2},
+                   {-1.5f, 6.1f, -10}});
     solid.Box({-0.15f, -1.2f, 42}, {0.15f, 4, 52});
     AddGeometries(lods, solid.Finish(), 3000000);
     Write(context, "gr_submarine", lods);
     return true;
+}
+namespace
+{
+// A picture painted: rectangles, discs, rings, figures, in metres on a panel
+struct Painting
+{
+    int width, height;
+    float perMetre;
+    std::vector<uint8_t> rgba;
+
+    Painting(int w, int h, float scale)
+        : width(w), height(h), perMetre(scale), rgba(static_cast<size_t>(w) * h * 4, 255)
+    {
+    }
+    // each point's colour by how much of it is covered (0 to 1)
+    void Fill(float x0, float y0, float x1, float y1, std::array<int, 3> color,
+              const std::function<float(float, float)>& covered)
+    {
+        for (int y = std::max(0, static_cast<int>(y0 * perMetre) - 1); y < std::min<float>(height, y1 * perMetre + 1);
+             y++)
+        {
+            for (int x = std::max(0, static_cast<int>(x0 * perMetre) - 1);
+                 x < std::min<float>(width, x1 * perMetre + 1); x++)
+            {
+                const float a = std::clamp(covered((x + 0.5f) / perMetre, (y + 0.5f) / perMetre), 0.0f, 1.0f);
+                uint8_t* p = &rgba[(static_cast<size_t>(y) * width + x) * 4];
+                for (int c = 0; c < 3; c++)
+                {
+                    p[c] = static_cast<uint8_t>(p[c] + (color[c] - p[c]) * a);
+                }
+            }
+        }
+    }
+    void Box(float x0, float y0, float x1, float y1, std::array<int, 3> color, float round = 0)
+    {
+        Fill(x0, y0, x1, y1, color,
+             [&](float x, float y)
+             {
+                 const float dx = std::max({x0 + round - x, x - x1 + round, 0.0f}),
+                             dy = std::max({y0 + round - y, y - y1 + round, 0.0f});
+                 return dx + dy <= 0 ? 1.0f : (round - std::sqrt(dx * dx + dy * dy)) * perMetre + 0.5f;
+             });
+    }
+    void Disc(float cx, float cy, float r, std::array<int, 3> color)
+    {
+        Fill(cx - r, cy - r, cx + r, cy + r, color,
+             [&](float x, float y) { return (r - std::hypot(x - cx, y - cy)) * perMetre + 0.5f; });
+    }
+    void Stroke(float ax, float ay, float bx, float by, float thick, std::array<int, 3> color)
+    {
+        Fill(std::min(ax, bx) - thick, std::min(ay, by) - thick, std::max(ax, bx) + thick, std::max(ay, by) + thick,
+             color,
+             [&](float x, float y)
+             {
+                 const float lx = bx - ax, ly = by - ay;
+                 const float t = std::clamp(((x - ax) * lx + (y - ay) * ly) / (lx * lx + ly * ly), 0.0f, 1.0f);
+                 return (thick / 2 - std::hypot(x - ax - lx * t, y - ay - ly * t)) * perMetre + 0.5f;
+             });
+    }
+};
+
+// The UH-60's panel, metres from its middle and from its top edge down
+constexpr float PanelHalf = 0.735f, PanelTop = -0.946f, PanelBottom = -1.303f, PanelSlope = 0.3735f;
+constexpr float ScreenWide = 0.226f, ScreenHigh = 0.158f, ScreenTop = 0.082f;
+constexpr float InnerScreen = 0.281f, OuterScreen = 0.575f; // (their middles)
+constexpr float SmallWide = 0.066f, SmallHigh = 0.055f, SmallTop = 0.075f;
+
+std::vector<uint8_t> PaintUh60Panel(int width, int height)
+{
+    Painting p(width, height, width / (2 * PanelHalf));
+    using Color = std::array<int, 3>;
+    constexpr Color Grey{36, 37, 38}, Plate{29, 30, 31}, Seam{15, 16, 17}, Edge{44, 45, 46}, Black{9, 9, 10},
+        Bezel{17, 18, 19}, Key{33, 34, 35}, Mark{140, 142, 140}, Screw{60, 61, 62}, Green{38, 92, 60};
+    p.Box(0, 0, 2 * PanelHalf, PanelSlope + 0.02f, Grey);
+    // (the paint a little uneven)
+    uint32_t state = 777;
+    for (size_t i = 0; i < p.rgba.size(); i += 4)
+    {
+        state = state * 1664525 + 1013904223;
+        const int off = static_cast<int>(state >> 24) % 5 - 2;
+        for (int c = 0; c < 3; c++)
+        {
+            p.rgba[i + c] = static_cast<uint8_t>(p.rgba[i + c] + off);
+        }
+    }
+    auto screw = [&](float x, float y)
+    {
+        p.Disc(x, y, 0.0032f, Seam), p.Disc(x, y, 0.0025f, Screw);
+        p.Stroke(x - 0.0016f, y - 0.0012f, x + 0.0016f, y + 0.0012f, 0.0007f, Seam);
+    };
+    auto plate = [&](float x0, float y0, float x1, float y1)
+    {
+        p.Box(x0 - 0.0012f, y0 - 0.0012f, x1 + 0.0012f, y1 + 0.0012f, Seam, 0.004f);
+        p.Box(x0, y0, x1, y1, Edge, 0.003f), p.Box(x0 + 0.001f, y0 + 0.001f, x1, y1, Plate, 0.003f);
+    };
+    for (const float side : {-1.0f, 1.0f})
+    {
+        for (const float at : {InnerScreen, OuterScreen})
+        {
+            const float cx = PanelHalf + side * at, x0 = cx - ScreenWide / 2, x1 = cx + ScreenWide / 2;
+            const float y0 = ScreenTop, y1 = ScreenTop + ScreenHigh;
+            constexpr float Rim = 0.0175f;
+            p.Box(x0 - Rim - 0.003f, y0 - Rim - 0.003f, x1 + Rim + 0.003f, y1 + Rim + 0.003f, Seam, 0.008f);
+            p.Box(x0 - Rim, y0 - Rim, x1 + Rim, y1 + Rim, Bezel, 0.006f);
+            p.Box(x0 - 0.003f, y0 - 0.003f, x1 + 0.003f, y1 + 0.003f, Black, 0.002f);
+            // the keys round it, each with its mark
+            auto key = [&](float x, float y, bool upright)
+            {
+                const float w = upright ? 0.0035f : 0.0062f, h = upright ? 0.0062f : 0.0035f;
+                p.Box(x - w - 0.001f, y - h - 0.001f, x + w + 0.001f, y + h + 0.001f, Black, 0.002f);
+                p.Box(x - w, y - h, x + w, y + h, Key, 0.0015f);
+                p.Box(x - w * 0.5f, y - 0.0005f, x + w * 0.5f, y + 0.0005f, Mark);
+            };
+            for (int k = 0; k < 8; k++)
+            {
+                const float x = x0 + ScreenWide * (k + 0.5f) / 8;
+                key(x, y0 - Rim / 2 - 0.001f, false), key(x, y1 + Rim / 2 + 0.001f, false);
+            }
+            for (int k = 0; k < 6; k++)
+            {
+                const float y = y0 + ScreenHigh * (k + 0.5f) / 6;
+                key(x0 - Rim / 2 - 0.001f, y, true), key(x1 + Rim / 2 + 0.001f, y, true);
+            }
+            for (const float sx : {x0 - Rim + 0.004f, x1 + Rim - 0.004f})
+            {
+                screw(sx, y0 - Rim + 0.004f), screw(sx, y1 + Rim - 0.004f);
+            }
+        }
+        // under the inner screen: two rows of keys, knobs and switches; under the
+        // outer, the radio's row of green ones
+        {
+            const float cx = PanelHalf + side * InnerScreen, x0 = cx - 0.122f, x1 = cx + 0.122f, y0 = 0.270f,
+                        y1 = 0.326f;
+            plate(x0, y0, x1, y1);
+            p.Stroke(cx - 0.06f, y0 + 0.004f, cx - 0.06f, y1 - 0.004f, 0.0009f, Seam);
+            for (int k = 0; k < 8; k++)
+            {
+                const float x = cx - 0.045f + k * 0.0205f;
+                p.Box(x - 0.0085f, y0 + 0.006f, x + 0.0085f, y0 + 0.017f, Black, 0.0015f);
+                p.Box(x - 0.0065f, y0 + 0.009f, x + 0.0065f, y0 + 0.0135f, k % 3 ? Green : Mark);
+                p.Box(x - 0.0065f, y0 + 0.023f, x + 0.0065f, y0 + 0.0245f, Mark);
+                p.Disc(x, y0 + 0.036f, 0.0075f, Seam), p.Disc(x, y0 + 0.036f, 0.0062f, Black);
+                p.Stroke(x, y0 + 0.036f, x, y0 + 0.029f, 0.003f, k % 2 ? Color{190, 192, 194} : Color{120, 122, 124});
+                p.Box(x - 0.005f, y0 + 0.047f, x + 0.005f, y0 + 0.0483f, Mark);
+            }
+            for (int k = 0; k < 2; k++)
+            {
+                const float x = x0 + 0.019f + k * 0.026f;
+                for (const float y : {y0 + 0.015f, y0 + 0.040f})
+                {
+                    p.Disc(x, y, 0.0092f, Seam), p.Disc(x, y, 0.0082f, Key), p.Disc(x, y, 0.0056f, Black);
+                    p.Stroke(x, y, x + (k ? 0.004f : -0.004f), y - 0.006f, 0.0013f, Mark);
+                }
+            }
+            for (const float sx : {x0 + 0.004f, x1 - 0.004f})
+            {
+                screw(sx, y0 + 0.004f), screw(sx, y1 - 0.004f);
+            }
+        }
+        {
+            const float cx = PanelHalf + side * OuterScreen, x0 = cx - 0.105f, x1 = cx + 0.105f, y0 = 0.272f,
+                        y1 = 0.296f;
+            plate(x0, y0, x1, y1);
+            for (int k = 0; k < 6; k++)
+            {
+                const float x = cx - 0.075f + k * 0.03f;
+                p.Box(x - 0.011f, y0 + 0.006f, x + 0.011f, y1 - 0.006f, Black, 0.0015f);
+                p.Box(x - 0.007f, y0 + 0.0105f, x + 0.007f, y1 - 0.0105f, Green);
+            }
+            screw(x0 + 0.005f, (y0 + y1) / 2), screw(x1 - 0.005f, (y0 + y1) / 2);
+        }
+    }
+    // the middle: the standby attitude's frame, a clock, a selector
+    {
+        const float cx = PanelHalf;
+        p.Box(cx - 0.049f, SmallTop - 0.018f, cx + 0.049f, SmallTop + SmallHigh + 0.018f, Seam, 0.007f);
+        p.Box(cx - 0.047f, SmallTop - 0.016f, cx + 0.047f, SmallTop + SmallHigh + 0.016f, Bezel, 0.006f);
+        p.Box(cx - SmallWide / 2 - 0.002f, SmallTop - 0.002f, cx + SmallWide / 2 + 0.002f,
+              SmallTop + SmallHigh + 0.002f, Black);
+        for (const float sx : {cx - 0.042f, cx + 0.042f})
+        {
+            screw(sx, SmallTop - 0.011f), screw(sx, SmallTop + SmallHigh + 0.011f);
+        }
+        const float cy = 0.196f, r = 0.030f;
+        p.Box(cx - r - 0.006f, cy - r - 0.006f, cx + r + 0.006f, cy + r + 0.006f, Seam, 0.012f);
+        p.Disc(cx, cy, r + 0.003f, Bezel), p.Disc(cx, cy, r, Black);
+        for (int k = 0; k < 60; k++)
+        {
+            const float a = k * 0.10472f, in = k % 5 ? 0.92f : 0.80f;
+            p.Stroke(cx + std::sin(a) * r * in, cy - std::cos(a) * r * in, cx + std::sin(a) * r * 0.97f,
+                     cy - std::cos(a) * r * 0.97f, k % 5 ? 0.0005f : 0.0011f, {205, 206, 200});
+        }
+        p.Stroke(cx, cy, cx + 0.013f, cy + 0.006f, 0.0022f, {215, 216, 210});
+        p.Stroke(cx, cy, cx - 0.004f, cy - 0.022f, 0.0014f, {215, 216, 210});
+        p.Disc(cx, cy, 0.0028f, Key);
+        const float ky = 0.291f;
+        p.Disc(cx, ky, 0.016f, Seam), p.Disc(cx, ky, 0.0145f, {150, 152, 154}), p.Disc(cx, ky, 0.011f, Key);
+        p.Stroke(cx, ky, cx, ky - 0.012f, 0.0022f, {210, 212, 214});
+        for (int k = -2; k <= 2; k++)
+        {
+            const float a = k * 0.55f;
+            p.Stroke(cx + std::sin(a) * 0.019f, ky - std::cos(a) * 0.019f, cx + std::sin(a) * 0.023f,
+                     ky - std::cos(a) * 0.023f, 0.0012f, Mark);
+        }
+    }
+    // its edge's screws, the name plates over the screens
+    for (int k = 0; k <= 10; k++)
+    {
+        const float x = 0.02f + k * (2 * PanelHalf - 0.04f) / 10;
+        if (std::fabs(x - PanelHalf) < 0.25f)
+        {
+            screw(x, 0.016f);
+        }
+    }
+    for (const float side : {-1.0f, 1.0f})
+    {
+        for (const float at : {0.105f, 0.4225f})
+        {
+            screw(PanelHalf + side * (at + 0.005f), 0.060f), screw(PanelHalf + side * (at + 0.005f), 0.3f);
+        }
+        p.Box(PanelHalf + side * 0.21f - 0.045f, 0.022f, PanelHalf + side * 0.21f + 0.045f, 0.040f, Seam, 0.002f);
+        for (int row = 0; row < 2; row++)
+        {
+            p.Box(PanelHalf + side * 0.21f - 0.036f, 0.0265f + row * 0.0065f,
+                  PanelHalf + side * 0.21f + 0.036f - row * 0.014f, 0.0287f + row * 0.0065f, Mark);
+        }
+    }
+    return p.rgba;
+}
+
+// Leaves out the faces `drop` says, and adds one
+void DropFaces(Lod& lod, const std::function<bool(const MLOD::WriterFace&)>& drop)
+{
+    std::vector<char> gone;
+    for (const auto& face : lod.faces)
+    {
+        gone.push_back(drop(face));
+    }
+    auto shorten = [&](auto& list)
+    {
+        size_t to = 0;
+        for (size_t f = 0; f < list.size(); f++)
+        {
+            if (f >= gone.size() || !gone[f])
+            {
+                list[to++] = list[f];
+            }
+        }
+        list.resize(to);
+    };
+    for (auto& s : lod.selections)
+    {
+        shorten(s.faces);
+    }
+    shorten(lod.faces);
+}
+void AddFace(Lod& lod, const std::string& texture, const std::vector<Corner>& corners)
+{
+    MLOD::WriterFace face;
+    face.texture = texture;
+    for (const Corner& c : corners)
+    {
+        face.vertices.push_back({static_cast<int>(lod.points.size()), static_cast<int>(lod.normals.size()), c.u, c.v});
+        lod.points.push_back({c.p.x, c.p.y, c.p.z, 0});
+        lod.normals.push_back({c.n.x, c.n.y, c.n.z});
+        if (!lod.mass.empty())
+        {
+            lod.mass.push_back(0);
+        }
+    }
+    lod.faces.push_back(std::move(face));
+    for (auto& s : lod.selections)
+    {
+        s.pointWeights.resize(lod.points.size(), 0.0f);
+        s.faces.resize(lod.faces.size(), false);
+    }
+}
+} // namespace
+
+bool FitUh60Screens(
+    Lods& lods, const std::function<std::string(const std::string&, int, int, const std::vector<uint8_t>&)>& picture,
+    const std::function<std::string(const std::string&, uint8_t)>& plain)
+{
+    auto isPanel = [](const MLOD::WriterFace& face)
+    {
+        const std::string t = Lower(face.texture);
+        return t.find("uh60_pilot_palubka1") != std::string::npos ||
+               t.find("uh60_pilot_palubka2") != std::string::npos || t.find("uh60_pilot_palubka3") != std::string::npos;
+    };
+    std::string panel, pages;
+    for (Lod& lod : lods)
+    {
+        const auto first = std::find_if(lod.faces.begin(), lod.faces.end(), isPanel);
+        if (first == lod.faces.end())
+        {
+            continue;
+        }
+        if (panel.empty())
+        {
+            constexpr int Wide = 2048, High = 512;
+            panel = picture("uh60m_panel", Wide, High, PaintUh60Panel(Wide, High));
+            pages = plain("mfd_pages", 4);
+        }
+        // the gauges and their needles, on and just behind the panel
+        DropFaces(lod,
+                  [&](const MLOD::WriterFace& face)
+                  {
+                      const std::string t = Lower(face.texture);
+                      if (isPanel(face) || t.find("palub_sir") != std::string::npos)
+                      {
+                          return false;
+                      }
+                      return std::all_of(face.vertices.begin(), face.vertices.end(),
+                                         [&](const MLOD::WriterVertex& v)
+                                         {
+                                             const auto& p = lod.points[v.point];
+                                             return std::fabs(p.x) < 0.78f && p.y > -1.32f && p.y < -0.93f &&
+                                                    p.z > -5.80f && p.z < -5.55f;
+                                         });
+                  });
+        // (down the slope: 0 at its top edge; the pilots' side is +Z)
+        const float lean = (-5.628f + 5.737f) / PanelSlope, down = (PanelBottom - PanelTop) / PanelSlope;
+        constexpr float PixelsHigh = 2 * PanelHalf / 4; // (the picture is four times as wide as high)
+        for (auto& face : lod.faces)
+        {
+            if (isPanel(face))
+            {
+                face.texture = panel;
+                for (auto& v : face.vertices)
+                {
+                    const auto& p = lod.points[v.point];
+                    v.u = (PanelHalf - p.x) / (2 * PanelHalf);
+                    v.v = std::min((PanelTop - p.y) / -down / PixelsHigh, 0.999f);
+                }
+            }
+        }
+        // (`x`: of its middle, the pilots' right positive, as the picture)
+        auto screen = [&](float x, float top, float wide, float high, float u0, float v0, float u1, float v1)
+        {
+            const Vec3 n{0, -lean, down * -1}; // (out of the panel, towards the seats)
+            const float l = Length(n);
+            const Vec3 out{0, -n.y / l * 0.003f, n.z / l * 0.003f};
+            auto at = [&](float across, float t)
+            { return Vec3{-across, PanelTop + down * t, -5.737f + lean * t} + out; };
+            const Vec3 normal{0, n.y / l, -n.z / l};
+            const float a = x - wide / 2, b = x + wide / 2, bottom = top + high;
+            AddFace(lod, pages,
+                    {{at(b, top), normal, u1, v0},
+                     {at(a, top), normal, u0, v0},
+                     {at(a, bottom), normal, u0, v1},
+                     {at(b, bottom), normal, u1, v1}});
+        };
+        // (where the pages are on the screens' picture: MfdPages.hpp)
+        constexpr float PageU = 0.645f, PageV = 0.5f;
+        for (const float side : {-1.0f, 1.0f})
+        {
+            screen(side * OuterScreen, ScreenTop, ScreenWide, ScreenHigh, 0, 0, PageU, PageV);
+            screen(side * InnerScreen, ScreenTop, ScreenWide, ScreenHigh, 0, PageV, PageU, 2 * PageV);
+        }
+        // the standby: the flight page's attitude alone
+        screen(0, SmallTop, SmallWide, SmallHigh, 44 / 172.0f * PageU, 0.17f * PageV, 128 / 172.0f * PageU,
+               0.85f * PageV);
+    }
+    return !panel.empty();
 }
 } // namespace PoseidonTools::GhostReconVehicles

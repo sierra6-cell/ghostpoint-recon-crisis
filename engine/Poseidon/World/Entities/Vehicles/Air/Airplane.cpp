@@ -223,6 +223,7 @@ void AirplaneType::InitShape()
     }
 
     _animFire.Init(_shape, "zasleh", nullptr);
+    _controls.Init(_shape);
 }
 
 static float UpForce(float speed, float aoa, float maxSpeed)
@@ -572,6 +573,9 @@ void Airplane::Simulate(float deltaT, SimulationImportance prec)
     Limit(delta, -4 * deltaT, 4 * deltaT);
     _elevator += delta;
     Limit(_elevator, -1, +1);
+
+    // (a left bank is a positive aileron, the left pedal a positive rudder)
+    _controlsShown.Follow(TestedInputs({_elevator, -_aileron, -_rudder, _thrust}), deltaT);
 
     bool doServo = false;
 
@@ -1309,6 +1313,7 @@ bool Airplane::IsAnimatedShadow(int level) const
 
 void Airplane::Animate(int level)
 {
+    Type()->_controls.Animate(_shape, level, _controlsShown);
     Type()->_lFlap.Rotate(_shape, -_flaps * 0.5, level);
     Type()->_rFlap.Rotate(_shape, +_flaps * 0.5, level);
     Type()->_lElevator.Rotate(_shape, -_elevator * 0.5, level);
@@ -1395,6 +1400,7 @@ void Airplane::Animate(int level)
 
 void Airplane::Deanimate(int level)
 {
+    Type()->_controls.Restore(_shape, level);
     Type()->_lFlap.Restore(_shape, level);
     Type()->_rFlap.Restore(_shape, level);
     Type()->_lElevator.Restore(_shape, level);

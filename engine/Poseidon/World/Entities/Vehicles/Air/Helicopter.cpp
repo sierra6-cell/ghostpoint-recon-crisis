@@ -89,6 +89,7 @@ Helicopter::Helicopter(VehicleType* name, Person* pilot)
     _mGunFireFrames = 0;
     _mGunFireTime = UITIME_MIN;
     _mGunFirePhase = 0;
+    EffectTuning::SetupMuzzleFlash(_muzzleFlash);
 }
 
 Helicopter::~Helicopter() = default;
@@ -118,6 +119,10 @@ void HelicopterType::Load(const ParamEntry& par)
     {
         _openCabin = static_cast<int>(*entry) != 0;
     }
+    if (const ParamEntry* entry = par.FindEntry("flameFlash"))
+    {
+        _flameFlash = static_cast<int>(*entry) != 0;
+    }
 
     _enableSweep = par >> "enableSweep";
 
@@ -140,6 +145,7 @@ void HelicopterType::InitShape()
     _scopeLevel = 2;
     base::InitShape();
 
+    _controls.Init(_shape);
     _rotorH.Init(_shape, "velka vrtule", nullptr, "velka osa");
     _rotorV.Init(_shape, "mala vrtule", nullptr, "mala osa");
     _hRotorStill.Init(_shape, "velka vrtule staticka", nullptr);
@@ -709,6 +715,9 @@ void Helicopter::Simulate(float deltaT, SimulationImportance prec)
         _cyclicForward += delta, Limit(_cyclicForward, -1, 1);
 
         Limit(_rotorDiveWanted, -1, +1);
+        // (a left bank is a positive cyclicAside, the left pedal a positive back rotor)
+        _controlsShown.Follow(TestedInputs({_cyclicForward, -_cyclicAside, -_backRotor, _mainRotor}), deltaT);
+
         delta = _rotorDiveWanted - _rotorDive;
         Limit(delta, -0.15 * deltaT, 0.15 * deltaT);
         _rotorDive += delta, Limit(_rotorDive, -1, 1);
@@ -1168,7 +1177,20 @@ void Helicopter::Simulate(float deltaT, SimulationImportance prec)
         }
         {
             Matrix4Val toWorld = Transform() * ShootTransform();
-            SimulateMuzzleVents(Vector3(VFastTransform, toWorld, Type()->_gunPos), toWorld.Direction(), deltaT);
+            const Vector3 muzzle(VFastTransform, toWorld, Type()->_gunPos);
+            SimulateMuzzleVents(muzzle, toWorld.Direction(), deltaT);
+            for (Flame& flame : _flames)
+            {
+                if (flame.flash && Glob.uiTime < flame.until)
+                {
+                    flame.flash->SetPosition(muzzle + toWorld.Direction() * flame.length);
+                    flame.flash->SetLean(toWorld.Direction());
+                }
+                else
+                {
+                    flame.flash = nullptr;
+                }
+            }
         }
     }
 
@@ -2389,6 +2411,7 @@ void Helicopter::DammageDeanimation(int level)
 
 void Helicopter::Animate(int level)
 {
+    Type()->_controls.Animate(_shape, level, _controlsShown);
     if (_rotorSpeed < 0.6)
     {
         Type()->_hRotorMove.Hide(_shape, level);
@@ -2805,6 +2828,7 @@ void Helicopter::Deanimate(int level)
     DammageDeanimation(level);
 
     base::Deanimate(level);
+    Type()->_controls.Restore(_shape, level);
     Type()->_rotorH.Restore(_shape, level);
     Type()->_rotorV.Restore(_shape, level);
     //	SelectTexture(level,0);

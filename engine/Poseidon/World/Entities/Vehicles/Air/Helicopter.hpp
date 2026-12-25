@@ -1,8 +1,10 @@
 #pragma once
 
+#include <array>
 #include <Poseidon/World/Entities/Vehicles/Transport.hpp>
 #include <Poseidon/World/Scene/Indicator.hpp>
 #include <Poseidon/World/Entities/Weapons/Shots.hpp>
+#include <Poseidon/World/Entities/Vehicles/Air/CockpitControlSet.hpp>
 
 #include <Poseidon/World/Entities/Infantry/Wounds.hpp>
 
@@ -126,6 +128,10 @@ class HelicopterType: public TransportType
 		Vector3 lo = VZero, hi = VZero;
 	};
 	std::vector<WreckRotor> _wreckRotors;
+	// (its stick, collective and pedals: CockpitControls.hpp)
+	CockpitControlSet _controls;
+	// (flameFlash: its gun's muzzle flash the flame rifles have, not the model's own)
+	bool _flameFlash = false;
 };
 
 class Helicopter: public Transport
@@ -167,6 +173,7 @@ class Helicopter: public Transport
 	float DisplayTorque() const override { return _mainRotor * 110; }
 	protected:
 	float _cyclicForward,_cyclicForwardWanted;
+	CockpitControls::Inputs _controlsShown; // (as its cockpit shows them)
 	float _cyclicAside,_cyclicAsideWanted; // main rotor thrust direction
 
 	float _rotorDive,_rotorDiveWanted;
@@ -182,6 +189,16 @@ class Helicopter: public Transport
 	Foundation::UITime _mGunFireTime;
 	int _mGunFirePhase;
 	WeaponCloudsSource _mGunClouds;
+	CloudletSource _muzzleFlash;
+	Foundation::UITime _muzzleFlashNext = UITIME_MIN;
+	struct Flame
+	{
+		Ref<Cloudlet> flash;
+		float length = 0;
+		Foundation::UITime until = UITIME_MIN;
+	};
+	std::array<Flame, 6> _flames; // (the last few of them, still burning)
+	size_t _flameLast = 0;
 
 	public:
 	Helicopter( VehicleType *name, Person *pilot );

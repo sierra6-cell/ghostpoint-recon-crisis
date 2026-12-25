@@ -90,6 +90,7 @@ inline const Color GunSmokeColor(0.32f, 0.45f, 0.68f); // exhaust is (0.1, 0.2, 
 
 // Muzzle flash for weapons whose model has no "zasleh" flash of its own.
 constexpr float MuzzleFlashSize = 0.22f;    // metres; the stock rifle flashes are about 0.4-0.5
+constexpr float MinigunFlashSize = 0.5f;    // (a door gun's, CfgVehicles flameFlash)
 constexpr float MuzzleFlashOffset = 0.08f;  // metres ahead of the muzzle
 constexpr float MuzzleFlashTime = 0.04f;
 constexpr float MuzzleFlashFadeOut = 0.04f;
@@ -387,14 +388,15 @@ constexpr int RifleTracerLast = 5;
 constexpr int MachineGunTracerEvery = 5;
 
 // roundsLeft counts the round being fired; magazineSize is a full magazine.
+// `every`: a belt's own share of them, one in so many (CfgAmmo tracerEvery; 0: the usual)
 inline bool IsTracer(bool handheld, WeaponHandling::HandlingClass handling, bool bipod, int roundsLeft,
-                     int magazineSize)
+                     int magazineSize, int every = 0)
 {
     using WeaponHandling::HandlingClass;
     const int roundIndex = magazineSize - roundsLeft + 1; // 1 for the first round
     if (!handheld || handling == HandlingClass::MachineGun)
     {
-        return roundIndex % MachineGunTracerEvery == 0;
+        return roundIndex % (every > 0 ? every : MachineGunTracerEvery) == 0;
     }
     switch (handling)
     {

@@ -2490,8 +2490,11 @@ void World::Simulate(float deltaT, bool& enableDraw)
                         // (and a helicopter's gunner, the AH-1's, the Mi-24's, the AH-64's,
                         // down his sight: the same stick, Yev 12-02)
                         const bool heliGunner = dyn_cast<Helicopter>(static_cast<Object*>(cameraVehicle)) != nullptr;
+                        // (not a door gun swung by hand, gunnerStickAim=0: the mouse turns it as
+                        // it does a static gun; Yev 12-25)
+                        const ParamEntry* stickAim = armour ? armour->GetType()->_par->FindEntry("gunnerStickAim") : nullptr;
                         const bool rateAim =
-                            _camType == CamGunner && armour && armour->Type()->HasDriver() && !input.IsJoystickActive() &&
+                            _camType == CamGunner && (!stickAim || static_cast<int>(*stickAim) != 0) && armour && armour->Type()->HasDriver() && !input.IsJoystickActive() &&
                             (dyn_cast<Tank>(static_cast<Object*>(cameraVehicle)) || heliGunner || (dyn_cast<Car>(static_cast<Object*>(cameraVehicle)) && armour->HasFireControl())) &&
                             FocusOn() && FocusOn()->GetPerson() == armour->Gunner();
                         if (rateAim)

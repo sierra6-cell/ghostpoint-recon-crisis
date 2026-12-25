@@ -62,6 +62,9 @@ void Helicopter::DrawMfdPages()
         if (const Magazine* magazine = GetMagazineSlot(i)._magazine)
         {
             f.rounds = std::max(f.rounds, 0) + magazine->_ammo;
+            const WeaponModeType* mode = GetWeaponMode(i);
+            const bool bullets = !mode || !mode->_ammo || mode->_ammo->_simulation == AmmoShotBullet;
+            f.gun = !bullets ? "ROCKETS" : "GUN";
             break;
         }
     }

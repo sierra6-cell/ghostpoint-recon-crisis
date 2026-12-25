@@ -32,6 +32,7 @@ struct Flight
     float engineHit = 0, mainRotorHit = 0, tailRotorHit = 0, hullHit = 0, avionicsHit = 0; // 0 to 1
     bool engineOut = false;
     int rounds = -1; // its gun's (-1: no gun)
+    const char* gun = "GUN"; // (what they are: its gun, its rockets)
     int aboard = 0, seats = 0;
 };
 
@@ -413,7 +414,7 @@ inline Page SystemsPage(const Flight& f)
     Line(page, Ink::Dim, {84, 68}, {169, 68}, 0.6f);
     if (f.rounds >= 0)
     {
-        Text(page, Ink::White, 86, 77, 5, "LEFT GUN");
+        Text(page, Ink::White, 86, 77, 5, f.gun);
         snprintf(s, sizeof(s), "%d", f.rounds);
         Text(page, f.rounds == 0 ? Ink::Red : f.rounds < 300 ? Ink::Yellow : Ink::Green, 169, 77, 5, s, 1);
     }

@@ -1192,6 +1192,24 @@ void HelicopterAuto::FireWeaponEffects(int weapon, const Magazine* magazine, Ent
             case AmmoShotBullet:
                 _mGunClouds.Start(0.1);
                 StartMuzzleVents(weapon);
+                // the flame rifles and tank guns have, along the barrel: a minigun's
+                // rounds are nearer together than one flame lasts, so not every one's
+                if (Type()->_flameFlash && Glob.uiTime >= _muzzleFlashNext)
+                {
+                    _muzzleFlashNext = Glob.uiTime + 0.03f;
+                    const Matrix4 toWorld = Transform() * ShootTransform();
+                    const Vector3 pos(VFastTransform, toWorld, Type()->_gunPos), dir = toWorld.Direction();
+                    const float length = EffectTuning::MinigunFlashSize * (0.8f + 0.4f * GRandGen.RandomValue());
+                    // (kept at the muzzle as the helicopter flies on: Simulate)
+                    Cloudlet* flash = _muzzleFlash.Drop(pos + dir * length, VZero);
+                    flash->SetLean(dir);
+                    flash->SetGrowUp(0, length);
+                    flash->SetPosition(pos + dir * length);
+                    flash->SetFlipbookLoop(0, GRandGen.RandomValue());
+                    flash->SetExact(true);
+                    GLOB_WORLD->AddCloudlet(flash);
+                    _flames[_flameLast = (_flameLast + 1) % _flames.size()] = {flash, length, Glob.uiTime + 0.2f};
+                }
                 _mGunFire.Start(0.1, 0.4, true);
                 _mGunFireFrames = 1;
                 _mGunFireTime = Glob.uiTime;

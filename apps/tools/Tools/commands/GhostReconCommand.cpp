@@ -15454,6 +15454,138 @@ void GlassLast(std::vector<Poseidon::Asset::Formats::MLOD::WriterLod>& lods, con
     }
 }
 
+// (the UH-60s' panel with live screens: FitUh60Screens)
+bool GUh60Screens = false;
+
+// A plain grey texture of the vehicles' (0 to 255): its path in the game
+std::string PlainTexture(const fs::path& staging, const std::string& name, uint8_t grey)
+{
+    constexpr int Size = 64;
+    std::vector<uint8_t> all(static_cast<size_t>(Size) * Size * 4, grey);
+    for (size_t i = 3; i < all.size(); i += 4)
+    {
+        all[i] = 255;
+    }
+    fs::create_directories(staging / "v");
+    const fs::path to = staging / "v" / (name + ".paa");
+    if (!Poseidon::PAAEncoder::WritePAA(to.string(), Poseidon::Image::FromRGBA(Size, Size, all), Poseidon::PixelFormat::DXT1))
+    {
+        throw std::runtime_error("cannot write " + to.string());
+    }
+    return "gr\\v\\" + name + ".paa";
+}
+
+// A picture made here, or the user's own of that name (textures\vehicles\<name>.png;
+// this one shown to them in textures\default\vehicles): its path in the game
+std::string PictureTexture(const fs::path& staging, const std::string& name, int width, int height,
+                           const std::vector<uint8_t>& rgba)
+{
+    Poseidon::Image image = Poseidon::Image::FromRGBA(width, height, rgba);
+    if (!GTextureFolder.empty())
+    {
+        const fs::path shown = GTextureFolder / "default" / "vehicles" / (name + ".png");
+        fs::create_directories(shown.parent_path());
+        image.Save(shown.string());
+        if (const fs::path mine = TextureOverride(name, ""); !mine.empty())
+        {
+            if (Poseidon::Image own = Poseidon::Image::FromFile(mine.string()).ToRGBA(); own.valid())
+            {
+                std::cout << "  " << name << ": the user's own (" << mine.filename().string() << ")" << std::endl;
+                image = std::move(own);
+            }
+        }
+    }
+    fs::create_directories(staging / "v");
+    const fs::path to = staging / "v" / (name + ".paa");
+    if (!Poseidon::PAAEncoder::WritePAA(to.string(), image, Poseidon::PixelFormat::DXT1))
+    {
+        throw std::runtime_error("cannot write " + to.string());
+    }
+    return "gr\\v\\" + name + ".paa";
+}
+
+// The UH-60s' green outside dark grey (Yev 12-25): copies of the stock textures it
+// is painted with, the green out of them and a little darker, on every LOD
+void GreyUh60(std::vector<Poseidon::Asset::Formats::MLOD::WriterLod>& lods, const fs::path& cwaDir, const fs::path& work,
+              const fs::path& staging)
+{
+    constexpr float Exposure = 0.80f;
+    static const std::set<std::string> Green = {
+        "uh60_ocas", "uh60_stred", "uh60_cumak", "uh60_cumak_lod", "uh60_nadrz", "uh60_top_new1", "uh60_top_new2",
+        "uh60_ocas_kridlo", "uh60_bottom_new", "uh60-motor", "uh60_nosic_side", "uh60_zelena_opak", "uh60_noha2",
+        "uh60_kridlo2", "uh60_infra_up", "uh60_infra_spodek", "uh60_vymetnice_front", "uh60_vymetnice_side", "uh60_skla1",
+        "uh60palubka", "uh60_list_vrtule", "uh60_list_vrt_m"};
+    static std::map<std::string, std::string> made; // (by the stock one's file name)
+    int faces = 0;
+    for (auto& lod : lods)
+    {
+        for (auto& face : lod.faces)
+        {
+            const std::string file = Lower(face.texture.substr(face.texture.find_last_of('\\') + 1));
+            const std::string stem = file.substr(0, file.rfind('.'));
+            if (!Green.count(stem))
+            {
+                continue;
+            }
+            auto it = made.find(file);
+            if (it == made.end())
+            {
+                std::string path;
+                const fs::path from = work / "uh60_green";
+                fs::create_directories(from);
+                PboCommand::Extract((cwaDir / "DTA" / "Data.pbo").string(), from.string(), file);
+                for (const auto& entry : fs::recursive_directory_iterator(from))
+                {
+                    if (Lower(entry.path().filename().string()) != file)
+                    {
+                        continue;
+                    }
+                    Poseidon::DecodedImage image = Poseidon::DecodePAAFile(entry.path().string());
+                    if (!image.valid())
+                    {
+                        continue;
+                    }
+                    bool clear = false;
+                    for (size_t i = 0; i + 3 < image.rgba.size(); i += 4)
+                    {
+                        uint8_t* p = &image.rgba[i];
+                        clear = clear || p[3] < 255;
+                        const float r = p[0], g = p[1], b = p[2], light = 0.3f * r + 0.59f * g + 0.11f * b;
+                        // (olive: red and green alike, over the blue; what is redder than
+                        // that, a warning, a light, keeps its colour)
+                        const float keep = std::clamp((r - g * 1.18f) / 30, 0.0f, 1.0f);
+                        const float grey[3] = {light * 0.985f, light, light * 1.02f}, own[3] = {r, g, b};
+                        for (int c = 0; c < 3; c++)
+                        {
+                            p[c] = static_cast<uint8_t>(std::clamp((own[c] * keep + grey[c] * (1 - keep)) * Exposure, 0.0f, 255.0f));
+                        }
+                    }
+                    fs::create_directories(staging / "v");
+                    const std::string name = "g_" + stem + ".paa";
+                    if (Poseidon::PAAEncoder::WritePAA((staging / "v" / name).string(),
+                                                       Poseidon::Image::FromRGBA(image.width, image.height, image.rgba),
+                                                       clear ? Poseidon::PixelFormat::DXT5 : Poseidon::PixelFormat::DXT1))
+                    {
+                        path = "gr\\v\\" + name;
+                    }
+                    break;
+                }
+                if (path.empty())
+                {
+                    std::cerr << "  warning: " << file << " not made grey" << std::endl;
+                }
+                it = made.emplace(file, path).first;
+            }
+            if (!it->second.empty())
+            {
+                face.texture = it->second;
+                faces++;
+            }
+        }
+    }
+    std::cout << "  the UH-60 dark grey: " << faces << " faces" << std::endl;
+}
+
 void MatchStockWinding(std::vector<Poseidon::Asset::Formats::MLOD::WriterLod>& lods,
                        const std::vector<Poseidon::Asset::Formats::MLOD::WriterLod>& stock, const char* label)
 {
@@ -17497,6 +17629,14 @@ bool BuildEditedVehicle(const fs::path& cwaDir, const fs::path& data3d, const fs
     }
     if (const int two = TwoSidedRotorBlur(lods); two > 0)
         std::cout << "  " << label << ": " << two << " rotor blur faces made two-sided" << std::endl;
+    if (std::string(outName).rfind("gr_uh60", 0) == 0)
+    {
+        GreyUh60(lods, cwaDir, work, staging);
+        GUh60Screens = GhostReconVehicles::FitUh60Screens(
+            lods, [&](const std::string& name, int width, int height, const std::vector<uint8_t>& rgba)
+            { return PictureTexture(staging, name, width, height, rgba); },
+            [&](const std::string& name, uint8_t grey) { return PlainTexture(staging, name, grey); });
+    }
     BuildWreckParts(outName, lods, data3d);
     const auto bytes = MLOD::WriteMlod(lods);
     std::ofstream(data3d / (std::string(outName) + ".p3d"), std::ios::binary | std::ios::trunc)
@@ -17525,6 +17665,18 @@ const EditedExtras M6Extras{{{"m6_stinger_launcher", {"otocvez", "launcher"}}},
                             ""};
 
 
+void BuildUh60s(const fs::path& cwaDir, const fs::path& data3d, const fs::path& staging)
+{
+    const bool winding = std::exchange(GMatchStockWinding, true);
+    GUh60Built = BuildEditedVehicle(cwaDir, data3d, staging, "uh-60.blend", "", "uh-60", "gr_uh60", "UH-60", {}, false);
+    if (GUh60Built)
+    {
+        GUh60Lods = GLastEditedLods; // (as they were, for the MH-60K)
+    }
+    GUh60MgBuilt = BuildEditedVehicle(cwaDir, data3d, staging, "uh-60mg.blend", "", "uh-60mg", "gr_uh60mg", "UH-60 MG", {}, false);
+    GMatchStockWinding = winding;
+}
+
 // The user's helicopters from their own blends (the stock ones imported, his
 // hit points and their parts split off to break away: tails, blades, pods,
 // pylons, skids; Yev 11-22): the AH-1, the OH-58, the UH-60s, the Mi-17
@@ -17533,12 +17685,7 @@ void BuildUserHelicopters(const fs::path& cwaDir, const fs::path& data3d, const 
     GMatchStockWinding = true; // (their blends imported from the stock models: MatchStockWinding)
     GAh1Built = BuildEditedVehicle(cwaDir, data3d, staging, "ah1_cobra.blend", "", "ah1_cobra", "gr_ah1", "AH-1F", {}, false);
     GOh58Built = BuildEditedVehicle(cwaDir, data3d, staging, "kiowa.blend", "oh58.pbo", "kiowa", "gr_oh58", "OH-58", {}, false);
-    GUh60Built = BuildEditedVehicle(cwaDir, data3d, staging, "uh-60.blend", "", "uh-60", "gr_uh60", "UH-60", {}, false);
-    if (GUh60Built)
-    {
-        GUh60Lods = GLastEditedLods;
-    }
-    GUh60MgBuilt = BuildEditedVehicle(cwaDir, data3d, staging, "uh-60mg.blend", "", "uh-60mg", "gr_uh60mg", "UH-60 MG", {}, false);
+    BuildUh60s(cwaDir, data3d, staging);
     GMi17Built = BuildEditedVehicle(cwaDir, data3d, staging, "mi17_hip.blend", "", "mi17_hip", "gr_mi17", "Mi-17", {}, false);
     GMatchStockWinding = false;
 }
@@ -18174,23 +18321,9 @@ void BuildGhostReconVehicles(const fs::path& grDir, const fs::path& data3d, cons
                                             return made[stem] = "gr\\v\\" + stem + ".paa";
                                         },
                                         [&](const std::string& name, uint8_t grey)
-                                        {
-                                            constexpr int Size = 64;
-                                            std::vector<uint8_t> dark(static_cast<size_t>(Size) * Size * 4, grey);
-                                            for (size_t i = 3; i < dark.size(); i += 4)
-                                            {
-                                                dark[i] = 255;
-                                            }
-                                            fs::create_directories(staging / "v");
-                                            const fs::path to = staging / "v" / (name + ".paa");
-                                            if (!Poseidon::PAAEncoder::WritePAA(
-                                                    to.string(), Poseidon::Image::FromRGBA(Size, Size, dark),
-                                                    Poseidon::PixelFormat::DXT1))
-                                            {
-                                                throw std::runtime_error("cannot write " + to.string());
-                                            }
-                                            return "gr\\v\\" + name + ".paa";
-                                        }};
+                                        { return PlainTexture(staging, name, grey); },
+                                        [&](const std::string& name, int width, int height, const std::vector<uint8_t>& rgba)
+                                        { return PictureTexture(staging, name, width, height, rgba); }};
     std::cout << "Ghost Recon's vehicles and ships" << std::endl;
     GRubberBoatBuilt = GhostReconVehicles::BuildRubberBoat(context);
     // (its outboard: Island Thunder's own)
@@ -35859,10 +35992,19 @@ void SetupMod(CLI::App& gr)
                         // (Yev 11-22: their parts breaking away)
                         // (flown with its doors open: the cloth of the men in its cabin flutters, 12-24)
                         final << "\tclass UH60: Helicopter\n\t{\n\t\topenCabin=1;\n"
-                              << (GUh60Built ? "\t\tmodel=\"gr_uh60\";\n" : "") << "\t};\n";
+                              << (GUh60Built ? "\t\tmodel=\"gr_uh60\";\n" : "")
+                              // (its panel's screens: the flight page and the systems page, live)
+                              << (GUh60Screens ? "\t\tmfdPages=1;\n\t\tpipScreen=\"gr\\v\\mfd_pages.paa\";\n\t\tpipRate=20;\n"
+                                                  // (he looks a little down, to have them in sight)
+                                                  "\t\tclass ViewPilot\n\t\t{\n\t\t\tinitAngleX=9;\n\t\t\tminAngleX=-30;\n"
+                                                  "\t\t\tmaxAngleX=40;\n\t\t\tinitAngleY=0;\n\t\t\tminAngleY=-100;\n"
+                                                  "\t\t\tmaxAngleY=100;\n\t\t\tinitFov=0.7;\n\t\t\tminFov=0.42;\n\t\t\tmaxFov=0.85;\n\t\t};\n" : "")
+                              << "\t};\n";
                         if (GUh60MgBuilt)
                         {
-                            final << "\tclass UH60MG: UH60\n\t{\n\t\tmodel=\"gr_uh60mg\";\n\t};\n";
+                            final << "\tclass UH60MG: UH60\n\t{\n\t\tmodel=\"gr_uh60mg\";\n"
+                                     // (no bars at the sides of the gunner's sight)
+                                     "\t\tgunnerOpticsWide=1;\n\t\tgunnerOpticsColor[]={1,1,1,1};\n\t};\n";
                         }
                         // Ghost Recon's MH-60K, the team's ride in: the UH-60 without
                         // its rocket pods (Yev 12-24)
@@ -35889,7 +36031,12 @@ void SetupMod(CLI::App& gr)
                                      "\t\t\tmaxAngleX=40;\n\t\t\tinitAngleY=0;\n\t\t\tminAngleY=-100;\n"
                                      "\t\t\tmaxAngleY=100;\n\t\t\tinitFov=0.7;\n\t\t\tminFov=0.42;\n\t\t\tmaxFov=0.85;\n\t\t};\n"
                                      "\t\tgunnerInAction=\"ManActM113Gunner\";\n"
-                                     "\t\tgunnerOpticsModel=\"optika_empty\";\n\t\ttransportSoldier=13;\n\t\tcargoAction[]={";
+                                     // (his sights over the whole screen, no bars at its sides; the gun turned
+                                     // by the mouse as a static one, not by a tank gunner's stick; its
+                                     // flash the engine's flame; Yev 12-25)
+                                     "\t\tgunnerOpticsModel=\"optika_empty\";\n\t\tgunnerOpticsWide=1;\n"
+                                     "\t\tgunnerOpticsColor[]={1,1,1,1};\n\t\tgunnerStickAim=0;\n\t\tflameFlash=1;\n"
+                                     "\t\ttransportSoldier=13;\n\t\tcargoAction[]={";
                             for (int i = 0; i < 12; i++)
                             {
                                 final << "\"ManActCargo\",";
@@ -36234,7 +36381,7 @@ void SetupMod(CLI::App& gr)
                         // the MH-60K's: the M134 (7.62 mm, 3,000 rounds a minute, a box of 4,000)
                         final << "\tclass GR_M134: MachineGun7_6\n\t{\n\t\tdisplayName=\"7.62mm M134\";\n"
                                  "\t\tdisplayNameMagazine=\"7.62mm M134\";\n\t\tshortNameMagazine=\"7.62mm\";\n"
-                                 "\t\tcount=4000;\n\t\treloadTime=0.02;\n\t\tinitSpeed=850;\n\t\tdispersion=0.004;\n"
+                                 "\t\tammo=\"GR_BulletM134\";\n\t\tcount=4000;\n\t\treloadTime=0.02;\n\t\tinitSpeed=850;\n\t\tdispersion=0.004;\n"
                               << (GHmgBursts ? "\t\tsound[]={\"\\gr\\s\\m134_burst.wav\",3.1622777,1};\n"
                                                "\t\tsoundContinuous=1;\n"
                                              : "")
@@ -36378,6 +36525,9 @@ void SetupMod(CLI::App& gr)
                                  "\t\tindirectHitRange=0.3;\n\t\tmaxRange=1500;\n\t\tcost=10;\n"
                                  // (its B-32 API: 32 mm at 500 m)
                                  "\t\tarmourPenetration=32;\n\t\tarmourPenetrationRange=500;\n\t\tarmourPenetrationLoss=0.1;\n\t};\n"
+                                 // (the M134's belt: every other round an orange tracer; Yev 12-25)
+                                 "\tclass GR_BulletM134: Bullet7_6\n\t{\n\t\ttracerEvery=2;\n"
+                                 "\t\ttracerColor[]={1,0.42,0.05,0.12};\n\t\ttracerColorR[]={1,0.42,0.05,0.12};\n\t};\n"
                                  // (armourPenetration, mm of rolled steel: the Malyutka's
                                  // 9M14M, the Hellfire's AGM-114K)
                                  "\tclass AT3: Default\n\t{\n\t\tarmourPenetration=460;\n\t};\n"
@@ -36609,12 +36759,13 @@ void SetupMod(CLI::App& gr)
 void SetupVehicles(CLI::App& gr)
 {
     auto* cmd = gr.add_subcommand("vehicles", "Convert Ghost Recon's rubber boat, T-62, MH-60K, missile ship and submarine");
-    static std::string grDir, cwaDir, output, textures;
+    static std::string grDir, cwaDir, output, textures, models;
     cmd->add_option("ghostrecon", grDir, "Ghost Recon folder")->required()->check(CLI::ExistingDirectory);
     cmd->add_option("cwa", cwaDir, "Cold War Assault data folder (with DTA/Data3D.pbo)")
         ->required()
         ->check(CLI::ExistingDirectory);
     cmd->add_option("output", output, "Folder for the models (and gr\\v, their textures)")->required();
+    cmd->add_option("--models", models, "The edited models (.blend): the UH-60s made from theirs too")->check(CLI::ExistingDirectory);
     cmd->add_option("--textures", textures, "The user's own textures (a mod's textures folder)")->check(CLI::ExistingDirectory);
     cmd->callback(
         []()
@@ -36628,6 +36779,11 @@ void SetupVehicles(CLI::App& gr)
                 }
                 const fs::path gr = fs::path(output) / "gr";
                 GTextureFolder = textures;
+                if (!models.empty())
+                {
+                    GModelFolder = models;
+                    BuildUh60s(cwaDir, output, gr);
+                }
                 BuildGhostReconVehicles(grDir, output, gr);
                 // (and the MH-60K's gun's sound, with the other guns' bursts)
                 if (WriteYakbBurst(cwaDir, fs::path(output) / "stocksounds", gr / "s"))

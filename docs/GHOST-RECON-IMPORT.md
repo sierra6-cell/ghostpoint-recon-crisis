@@ -484,6 +484,17 @@ only them, in under a minute, to look at.
 | `GR_MissileShip`, `GR_Jetty` | the missile ship of a map | an object: deck to walk on, does not sail |
 | `GR_Submarine` | the submarine of a map | an object, outside only |
 
+The MH-60K's miniguns are laid out anew on a texture of their own, black until
+the user paints it: `textures/vehicles/mh-60k_minigun.png`. The UH-60s from the
+user's blends get a dark grey outside (`GreyUh60`: grey copies of the stock
+textures) and a panel after the UH-60M's with four live screens
+(`FitUh60Screens`, `MfdPages.hpp`; its picture can be replaced with
+`textures/vehicles/uh60m_panel.png`). `gr vehicles --models <folder>` makes them too.
+
+Cockpit controls (sticks, collectives, pedals, throttles) move with the inputs
+on every aircraft, by the engine alone: `CockpitControls.hpp` lists where they
+are in each model, by the model's name. A new cockpit needs its boxes there.
+
 A map's models are read with `ReadMapRooms` (a map's geometry with its rooms)
 and `ReadPobPlacements` (where each part of a `.pob` stands).
 

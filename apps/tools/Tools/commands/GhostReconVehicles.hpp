@@ -27,6 +27,8 @@ struct Context
     // A plain grey one (0 to 255), such as a cockpit screen's: the game draws its
     // picture there
     std::function<std::string(const std::string& name, uint8_t grey)> plain;
+    // A picture made here (RGBA), or the user's own of that name in its place
+    std::function<std::string(const std::string& name, int width, int height, const std::vector<uint8_t>& rgba)> picture;
 };
 
 // Each true if made: gr_crrc, gr_t62, gr_mh60k, gr_missile_ship with gr_jetty
@@ -37,4 +39,12 @@ bool BuildT62(const Context& context);
 bool BuildMh60k(const Context& context, const std::vector<Poseidon::Asset::Formats::MLOD::WriterLod>& uh60);
 bool BuildMissileShip(const Context& context);
 bool BuildSubmarine(const Context& context);
+
+// The UH-60's gauges off its instrument panel, a panel after the UH-60M's in
+// their place: four screens (MfdPages.hpp: the flight page on the outer two, the
+// systems page on the inner), a small standby attitude between them. False: not
+// the stock panel. `picture`: Context's.
+bool FitUh60Screens(std::vector<Poseidon::Asset::Formats::MLOD::WriterLod>& lods,
+                    const std::function<std::string(const std::string&, int, int, const std::vector<uint8_t>&)>& picture,
+                    const std::function<std::string(const std::string&, uint8_t)>& plain);
 } // namespace PoseidonTools::GhostReconVehicles
