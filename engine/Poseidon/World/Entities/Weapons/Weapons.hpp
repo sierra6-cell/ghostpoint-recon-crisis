@@ -377,6 +377,8 @@ public:
 	// machine gun's (the L2A1's, the LSW's), round a grip there if it has one (its point)
 	bool _stockHold = false;
 	RString _stockGripPoint;
+	// prone, this much higher again than WeaponHold::Up (m; the L2A1, HK21 sat low on the shoulder)
+	float _proneUp = 0;
 	bool _doubleMagazine;
 	bool _laser;
 	// where its laser comes out (the model's LaserOrigin point; else the muzzle)
@@ -498,6 +500,12 @@ public:
 	bool HandleReciprocates() const {return _hasBoltHandle && _leftHandBack <= 0 && !HasFeedCover();}
 	bool HasFeedCover() const {FindFeedCover(); return _hasFeedCover;}
 	bool HasLauncher() const {FindLauncher(); return _hasLauncher;}
+	// a grenade launcher fitted under it, its second muzzle (M203Muzzle: the M203s, AG36, GP-25)
+	bool HasUnderLauncher() const
+	{
+		return _muzzles.Size() > 1 && _muzzles[1] && _muzzles[1]->_parClass &&
+		       stricmp(_muzzles[1]->_parClass->GetName(), "M203Muzzle") == 0;
+	}
 	// a launcher carried collapsed until it is first in his hands (Man::LauncherModel)
 	mutable Ref<LODShapeWithShadow> _modelCollapsed;
 	mutable AnimationAnimatedTexture _animFire;

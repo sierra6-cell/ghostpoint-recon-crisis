@@ -1063,6 +1063,10 @@ public:
 	// one in hand (frag, smoke, red smoke, IR strobe) taken instead, no further round than
 	// the last; false if there is none (12-24: the weapons key goes through them, then on)
 	bool NextThrownKind(int s);
+	// The same, come round to them again from another weapon: the first kind carried taken
+	// (else the last one thrown stayed in hand; 12-25)
+	void FirstThrownKind(int s);
+	bool ThrownKindFrom(int s, bool first);
 	static constexpr float DoubleMagazineFlipTime = 1.35f; // seconds
 
 	//! find magazine - candidate for automatic reload
