@@ -582,6 +582,10 @@ class World
     // gunner screen) showing what the gunner's sight sees, day or thermal (the
     // thermal sight's last mode): drawn first, kept by the engine (CapturePip).
     void DrawPipScreen(Object* camInsideVehicle, EntityAI* vehicle, bool pnvs = false);
+    // A cockpit's screens with pages of their own (config mfdPages, on pipScreen's
+    // texture: the MH-60K's): the pages drawn and kept as DrawPipScreen's picture
+    // is, dark without power.
+    void DrawMfdScreen(EntityAI* vehicle);
     Ref<Texture> _pipScreenTexture;
     RString _pipScreenName;
     float _pipLastDrawn = -1;

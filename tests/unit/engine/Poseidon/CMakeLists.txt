@@ -458,6 +458,7 @@ list(APPEND POSEIDON_TEST_SOURCES
     World/Entities/Vehicles/test_motorcycle.cpp
     World/Entities/Vehicles/Air/test_airplane.cpp
     World/Entities/Vehicles/Air/test_helicopter.cpp
+    World/Entities/Vehicles/Air/test_mfd_pages.cpp
 
     # Scene tests
     World/Scene/test_object.cpp

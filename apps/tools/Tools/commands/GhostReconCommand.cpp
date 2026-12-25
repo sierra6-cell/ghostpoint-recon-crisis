@@ -18130,6 +18130,19 @@ void BuildGhostReconVehicles(const fs::path& grDir, const fs::path& data3d, cons
                                             {
                                                 image = GR::ReadRsb(ReadFile(file));
                                             }
+                                            // (the user's own of the whole one: it, unless there is one of this)
+                                            bool mine = false;
+                                            if (const fs::path own = TextureOverride(Lower(file.stem().string()), "");
+                                                !own.empty() && TextureOverride(stem, "").empty())
+                                            {
+                                                const auto img = Poseidon::Image::FromFile(own.string()).ToRGBA();
+                                                if (img.valid())
+                                                {
+                                                    image.width = img.width(), image.height = img.height();
+                                                    image.rgba = img.data();
+                                                    mine = true;
+                                                }
+                                            }
                                             if (image.rgba.empty())
                                             {
                                                 std::cerr << "  warning: texture " << name << " not found" << std::endl;
@@ -18146,9 +18159,37 @@ void BuildGhostReconVehicles(const fs::path& grDir, const fs::path& data3d, cons
                                                 }
                                             }
                                             fs::create_directories(staging / "v");
-                                            ConvertTextureFile(file, staging / "v" / (stem + ".paa"), "", false,
-                                                               "vehicles", stem, &image);
+                                            const fs::path to = staging / "v" / (stem + ".paa");
+                                            if (!mine)
+                                            {
+                                                ConvertTextureFile(file, to, "", false, "vehicles", stem, &image);
+                                            }
+                                            else if (!Poseidon::PAAEncoder::WritePAA(
+                                                         to.string(),
+                                                         Poseidon::Image::FromRGBA(image.width, image.height, image.rgba),
+                                                         Poseidon::PixelFormat::DXT5))
+                                            {
+                                                throw std::runtime_error("cannot write " + to.string());
+                                            }
                                             return made[stem] = "gr\\v\\" + stem + ".paa";
+                                        },
+                                        [&](const std::string& name)
+                                        {
+                                            constexpr int Size = 64;
+                                            std::vector<uint8_t> dark(static_cast<size_t>(Size) * Size * 4, 4);
+                                            for (size_t i = 3; i < dark.size(); i += 4)
+                                            {
+                                                dark[i] = 255;
+                                            }
+                                            fs::create_directories(staging / "v");
+                                            const fs::path to = staging / "v" / (name + ".paa");
+                                            if (!Poseidon::PAAEncoder::WritePAA(
+                                                    to.string(), Poseidon::Image::FromRGBA(Size, Size, dark),
+                                                    Poseidon::PixelFormat::DXT1))
+                                            {
+                                                throw std::runtime_error("cannot write " + to.string());
+                                            }
+                                            return "gr\\v\\" + name + ".paa";
                                         }};
     std::cout << "Ghost Recon's vehicles and ships" << std::endl;
     GRubberBoatBuilt = GhostReconVehicles::BuildRubberBoat(context);
@@ -35835,6 +35876,11 @@ void SetupMod(CLI::App& gr)
                             // passenger in the thirteenth place sits beside the pilot)
                             final << "\tclass GR_MH60K: UH60\n\t{\n\t\tdisplayName=\"MH-60K Black Hawk\";\n"
                                      "\t\tmodel=\"gr_mh60k\";\n\t\taccuracy=1000;\n"
+                                     // (its cockpit's screens: the flight and systems pages drawn by the
+                                     // game (MfdPages.hpp), the pilot's inner one the moving map)
+                                     "\t\tmfdPages=1;\n\t\tpipScreen=\"gr\\v\\mfd_pages.paa\";\n\t\tpipRate=20;\n"
+                                     "\t\tmapScreen=\"gr\\v\\mfd_map.paa\";\n\t\tmapScreenUV[]={0,0,1,1};\n"
+                                     "\t\tmapScreenAspect=1.74;\n\t\tmapScreenHeadingUp=1;\n\t\tnoHud=1;\n"
                                      "\t\tweapons[]={\"GR_M134\"};\n\t\tmagazines[]={\"GR_M134\"};\n"
                                      "\t\tthreat[]={0.6,0.1,0.1};\n\t\tenableSweep=0;\n"
                                      "\t\tgunnerUsesPilotView=0;\n\t\tgunnerAction=\"ManActM113Gunner\";\n"
@@ -36558,12 +36604,13 @@ void SetupMod(CLI::App& gr)
 void SetupVehicles(CLI::App& gr)
 {
     auto* cmd = gr.add_subcommand("vehicles", "Convert Ghost Recon's rubber boat, T-62, MH-60K, missile ship and submarine");
-    static std::string grDir, cwaDir, output;
+    static std::string grDir, cwaDir, output, textures;
     cmd->add_option("ghostrecon", grDir, "Ghost Recon folder")->required()->check(CLI::ExistingDirectory);
     cmd->add_option("cwa", cwaDir, "Cold War Assault data folder (with DTA/Data3D.pbo)")
         ->required()
         ->check(CLI::ExistingDirectory);
     cmd->add_option("output", output, "Folder for the models (and gr\\v, their textures)")->required();
+    cmd->add_option("--textures", textures, "The user's own textures (a mod's textures folder)")->check(CLI::ExistingDirectory);
     cmd->callback(
         []()
         {
@@ -36575,6 +36622,7 @@ void SetupVehicles(CLI::App& gr)
                     PboCommand::Extract((fs::path(cwaDir) / "DTA" / "Data3D.pbo").string(), output, stock);
                 }
                 const fs::path gr = fs::path(output) / "gr";
+                GTextureFolder = textures;
                 BuildGhostReconVehicles(grDir, output, gr);
                 // (and the MH-60K's gun's sound, with the other guns' bursts)
                 if (WriteYakbBurst(cwaDir, fs::path(output) / "stocksounds", gr / "s"))

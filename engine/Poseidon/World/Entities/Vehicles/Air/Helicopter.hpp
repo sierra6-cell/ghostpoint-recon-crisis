@@ -342,6 +342,7 @@ protected:
 
 	LSError Serialize(ParamArchive &ar) override;
 	bool ScreensPowered() const override;
+	void DrawMfdPages() override; // (HelicopterMfd.cpp)
 	mutable float _screensOnAt = -1;
 };
 

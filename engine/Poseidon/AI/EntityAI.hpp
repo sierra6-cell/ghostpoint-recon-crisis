@@ -954,6 +954,8 @@ class EntityAI: public Entity
 	virtual void HeliSightLock() {}
 	// (its gunner's reticle drawn over the picture his sight sends the pilot's screen)
 	virtual void DrawPipReticle() {}
+	// (its cockpit screens' own pages, config mfdPages: drawn over the whole frame)
+	virtual void DrawMfdPages() {}
 	// (the player's seeker missile's seeker: what it looks at, 0 searching, 1
 	// tracking, 2 locked; drawn in a vehicle's sight, the M6's)
 	virtual void SetSeekerState(EntityAI* target, int state) {}

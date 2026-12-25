@@ -170,36 +170,6 @@ class LodMaker
         }
     }
 
-    // The points of `from` in no face (the instruments' axes), in selections
-    // `keep` keeps, moved by `move`
-    void CopyLoosePoints(const Lod& from, const std::function<bool(const std::string&)>& keep,
-                         const std::function<Vec3(const Vec3&)>& move)
-    {
-        std::vector<bool> used(from.points.size(), false);
-        for (const auto& face : from.faces)
-        {
-            for (const auto& v : face.vertices)
-            {
-                used[v.point] = true;
-            }
-        }
-        for (size_t p = 0; p < from.points.size(); p++)
-        {
-            Weights in;
-            for (const auto& s : from.selections)
-            {
-                if (!used[p] && p < s.pointWeights.size() && s.pointWeights[p] > 0 && keep(s.name))
-                {
-                    in[s.name] = s.pointWeights[p];
-                }
-            }
-            if (!in.empty())
-            {
-                Point(move({from.points[p].x, from.points[p].y, from.points[p].z}), in);
-            }
-        }
-    }
-
     // Someone's or something's place: a proxy, looking `yaw` degrees to the
     // left of forward
     void Proxy(const std::string& name, const Vec3& at, float yaw)
@@ -1084,19 +1054,64 @@ bool BuildMh60k(const Context& context, const Lods& uh60)
             seat.push_back(!back ? 0 : cloth ? 1 : tube ? 2 : 0);
         }
     }
-    // the UH-60's instrument panel, out of its pilots' view: over the painted
-    // one, under its hood
-    const Vec3 panel{0, 0.36f, -0.92f};
-    auto instruments = [](const std::string& texture, const Vec3& p)
+    // The screens of its own instrument panel, painted on it: live ones a little
+    // over them, where the panel's texture has them (their part of it, u and v).
+    // The outer two show the flight page, the co-pilot's inner one the systems
+    // (MfdPages.hpp: the pages one over the other in a 4:3 picture), the pilot's
+    // the moving map.
+    auto onPanel = [&](float u, float v, Vec3& at)
     {
-        for (const char* name : {"cobra_kokpit_pristr", "cobra_palubka_rucky", "uh60_pilot_palub"})
+        for (const auto& face : body.faces)
         {
-            if (texture.find(name) != std::string::npos)
+            if (face.vertices.size() != 3 || face.texture.find("interior") == std::string::npos)
             {
+                continue;
+            }
+            const auto &a = face.vertices[0], &b = face.vertices[1], &c = face.vertices[2];
+            const auto &pa = body.points[a.point], &pb = body.points[b.point], &pc = body.points[c.point];
+            const float whole = (b.u - a.u) * (c.v - a.v) - (c.u - a.u) * (b.v - a.v);
+            if (pa.z > -6.5f || pb.z > -6.5f || pc.z > -6.5f || std::fabs(whole) < 1e-7f)
+            {
+                continue;
+            }
+            const float kb = ((u - a.u) * (c.v - a.v) - (c.u - a.u) * (v - a.v)) / whole,
+                        kc = ((b.u - a.u) * (v - a.v) - (u - a.u) * (b.v - a.v)) / whole, ka = 1 - kb - kc;
+            if (ka > -1e-4f && kb > -1e-4f && kc > -1e-4f)
+            {
+                at = {ka * pa.x + kb * pb.x + kc * pc.x, ka * pa.y + kb * pb.y + kc * pc.y, ka * pa.z + kb * pb.z + kc * pc.z};
                 return true;
             }
         }
-        return texture.find("blck_sum") != std::string::npos && p.z < -5.55f && p.z > -5.8f && p.y > -1.4f && p.y < -0.85f;
+        return false;
+    };
+    const std::string pages = context.screen("mfd_pages"), map = context.screen("mfd_map");
+    struct Screen
+    {
+        float u0, v0, u1, v1; // on the panel's texture
+        const std::string& shows;
+        float pu0, pv0, pu1, pv1; // of that picture
+    };
+    constexpr float PageU = 0.645f;
+    const Screen screens[] = {{0.4224f, 0.4084f, 0.4663f, 0.4304f, pages, 0, 0, PageU, 0.5f},
+                              {0.4817f, 0.4058f, 0.5261f, 0.4297f, pages, 0, 0.5f, PageU, 1},
+                              {0.5891f, 0.4065f, 0.6335f, 0.4297f, map, 0, 0, 1, 1},
+                              {0.6531f, 0.4094f, 0.6951f, 0.4321f, pages, 0, 0, PageU, 0.5f}};
+    auto addScreens = [&](LodMaker& maker)
+    {
+        for (const Screen& s : screens)
+        {
+            Vec3 bl, br, tr, tl;
+            if (!onPanel(s.u0, s.v1, bl) || !onPanel(s.u1, s.v1, br) || !onPanel(s.u1, s.v0, tr) || !onPanel(s.u0, s.v0, tl))
+            {
+                std::cerr << "  warning: a screen of the MH-60K's panel not found" << std::endl;
+                continue;
+            }
+            // (towards the pilots)
+            const Vec3 n = unit(Cross(tl - bl, br - bl));
+            const Vec3 out{n.x * 0.005f, n.y * 0.005f, n.z * 0.005f};
+            maker.Face(s.shows, {{bl + out, n, s.pu0, s.pv1}, {br + out, n, s.pu1, s.pv1}, {tr + out, n, s.pu1, s.pv0},
+                                 {tl + out, n, s.pu0, s.pv0}}, {});
+        }
     };
 
     if (const Lod* cargo = FindLod(lods, LodViewCargo); cargo && !FindLod(lods, LodViewGunner))
@@ -1176,18 +1191,9 @@ bool BuildMh60k(const Context& context, const Lods& uh60)
                     *cabinView, [&](size_t f) { return seat[f] == 1 || (seat[f] == 2 && near); },
                     [&](const Vec3& p, const std::vector<std::string>&) { return p + cabin; });
             }
-            if (std::fabs(lod.resolution - MLOD::LodViewPilot) < 1)
+            if (inside)
             {
-                auto gauges = [&](const std::string& name) { return !wanted(name); };
-                maker.Copy(
-                    lod,
-                    [&](size_t f)
-                    {
-                        const auto& p = lod.points[lod.faces[f].vertices[0].point];
-                        return !any(f, wanted) && instruments(Lower(lod.faces[f].texture), {p.x, p.y, p.z});
-                    },
-                    [&](const Vec3& p, const std::vector<std::string>&) { return p + panel; }, gauges);
-                maker.CopyLoosePoints(lod, gauges, [&](const Vec3& p) { return p + panel; });
+                addScreens(maker);
             }
             windows(maker, inside);
             Lod made = maker.Finish();

@@ -2,7 +2,7 @@
 
 // Ghost Recon's own vehicles as the game's: the rubber boat, the T-62 (on the
 // stock T-55's running gear, crew and inside), the MH-60K (on the UH-60's
-// cockpit, rotors and crew), and two ships out of its levels, the missile ship
+// rotors, seats and crew), and two ships out of its levels, the missile ship
 // and the submarine, as things standing in the water. Everything is read from
 // the user's own Ghost Recon and Cold War Assault.
 
@@ -24,6 +24,8 @@ struct Context
     std::function<std::string(const std::filesystem::path& model, const std::string& name, bool cutout)> texture;
     // One with windows in it, their glass clearer: for looking out through them
     std::function<std::string(const std::filesystem::path& model, const std::string& name)> clearGlass;
+    // A cockpit screen's own texture, dark: the game draws the screen's picture there
+    std::function<std::string(const std::string& name)> screen;
 };
 
 // Each true if made: gr_crrc, gr_t62, gr_mh60k, gr_missile_ship with gr_jetty
