@@ -6820,6 +6820,8 @@ const ExtraSoldier ExtraSoldiers[] = {
     {"Mods/Origmiss/Character/Specialists/klaus_henkel.chr", "de_henkel", "sp_"},
     // (and Dieter Munz, the other German, for the German special forces)
     {"Mods/Origmiss/Character/Specialists/dieter_munz.chr", "de_munz", "sp_"},
+    // (and Island Thunder's Henkel, in his Cuba kit, for them too)
+    {"Mods/Mp2/Character/specialists/klaus_henkel_cuba.chr", "de_henkel_it", "sc_"},
     // the British regular: Ghost Recon's UN peacekeeper (in DPM), his blue beret dyed
     // tan (TanBeret)
     {"Mods/Origmiss/Character/Allied/npc_un_peacekeeper.chr", "uk_un", ""}, // (no prefix: the names fit)
@@ -6971,11 +6973,11 @@ const SoldierModels SoldierModelPools[] = {
     {"GR_SoldierUKSFGPMG", {"bo_stone", "uk_tunney", "uk_un"}},
     {"GR_SoldierUKSFMarksman", {"uk_tunney", "bo_stone", "uk_un"}},
     // the German special forces (the KSK): Klaus Henkel and Dieter Munz
-    {"GR_SoldierDE", {"de_henkel", "de_munz"}},
-    {"GR_SoldierDEGrenadier", {"de_munz", "de_henkel"}},
-    {"GR_SoldierDEMG", {"de_munz", "de_henkel"}},
-    {"GR_SoldierDEMarksman", {"de_henkel", "de_munz"}},
-    {"GR_SoldierDESniper", {"de_henkel", "de_munz"}},
+    {"GR_SoldierDE", {"de_henkel", "de_munz", "de_henkel_it"}},
+    {"GR_SoldierDEGrenadier", {"de_munz", "de_henkel", "de_henkel_it"}},
+    {"GR_SoldierDEMG", {"de_munz", "de_henkel", "de_henkel_it"}},
+    {"GR_SoldierDEMarksman", {"de_henkel", "de_munz", "de_henkel_it"}},
+    {"GR_SoldierDESniper", {"de_henkel", "de_munz", "de_henkel_it"}},
     // the Black Ops: Ghost Recon's US (male) specialists, Jack Stone kept out for now (Yev)
     {"SoldierWSaboteur", {"bo_ibrahim", "bo_ramirez", "bo_gordon", "bo_jacobs"}},
     {"SoldierWSaboteurPipe", {"bo_ibrahim", "bo_ramirez", "bo_gordon", "bo_jacobs"}},
@@ -30711,7 +30713,7 @@ float GGhostHeadTop = 0;
 // helmet's chin strap; "gr\gs_0.paa": without), "" none (own face kept)
 std::string SpecialistGhostFace(const std::string& model)
 {
-    static const std::set<std::string> strap = {"bo_gordon", "bo_jacobs", "bo_ramirez", "uk_tunney", "de_henkel", "de_munz"};
+    static const std::set<std::string> strap = {"bo_gordon", "bo_jacobs", "bo_ramirez", "uk_tunney", "de_henkel", "de_munz", "de_henkel_it"};
     static const std::set<std::string> camo = {"bo_ibrahim", "res_osadze", "us_gordon"};
     // (in a balaclava: no camouflage paint round the eyes)
     static const std::set<std::string> plain = {"bo_stone"};
@@ -30875,7 +30877,7 @@ int GhostHeadLayout(std::vector<Poseidon::Asset::Formats::MLOD::WriterLod>& lods
     static const Features features[] = {
         {"bo_stone", 1.6350f, 0},          {"bo_ibrahim", 1.6490f, 1.5710f}, {"bo_ramirez", 1.6460f, 1.5675f},
         {"bo_gordon", 1.6575f, 1.5850f},   {"bo_jacobs", 1.6425f, 1.5675f},  {"res_osadze", 1.6340f, 1.5675f},
-        {"uk_tunney", 1.6375f, 1.5775f},   {"de_henkel", 1.6350f, 1.5650f},   {"de_munz", 1.6350f, 1.5650f},
+        {"uk_tunney", 1.6375f, 1.5775f},   {"de_henkel", 1.6350f, 1.5650f},   {"de_munz", 1.6350f, 1.5650f}, {"de_henkel_it", 1.6350f, 1.5650f},
         // the officer: bo_gordon's head, and his lines (Yev 12-09: with 1.6510,
         // 1.5775 the painted mouth sat on his lower lip, its parting 7 mm under
         // the lips' own, the top of his marked "spodni ret" at 1.581; with
