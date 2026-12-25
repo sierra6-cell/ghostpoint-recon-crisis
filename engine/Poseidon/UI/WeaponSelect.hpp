@@ -30,6 +30,8 @@ void MissionLoaded();
 // then be taken from the soldiers before it applies it).
 void BriefingShown();
 bool OpenFromBriefing();
+// the same, as the briefing first shows (the gear screen first in every mission)
+bool OpenWithBriefing();
 bool ChangedInBriefing();
 // The briefing is closing (the mission starts): the screen opened from its
 // gear section closes with it, the picks kept (left open, it came up again

@@ -1675,7 +1675,8 @@ void Man::RightArmRack(Matrix4Array& matrix) const
     const Vector3 tip = weapon->_boltHandleTip + weapon->_boltHandleBack * (back ? weapon->_boltHandleTravel : 0.0f);
     ReachLeftArm(arm, matrix,
                  on * MagazineGripping::BoltHandle::Hand(rest, tip, weapon->_boltHandleBack, _boltCatchTime,
-                                                         back ? MagazineGripping::BoltHandle::Tug : weapon->_boltHandleTravel),
+                                                         back ? MagazineGripping::BoltHandle::Tug : weapon->_boltHandleTravel,
+                                                         weapon->_boltHandleUpright ? 0.0f : 1.0f),
                  1);
 }
 
@@ -2706,7 +2707,8 @@ void Man::PoseClearing(Matrix4Array& matrix) const
         // (standing back on an empty magazine already: a tug)
         const float held = BoltHandleHeld(weapon);
         hands[1] = on * BoltHandle::Hand(restRight, weapon->_boltHandleTip + back * held, back, since,
-                                         held > 0 ? BoltHandle::Tug : weapon->_boltHandleTravel);
+                                         held > 0 ? BoltHandle::Tug : weapon->_boltHandleTravel,
+                                         weapon->_boltHandleUpright ? 0.0f : 1.0f);
     }
     else if (since > 0)
     {

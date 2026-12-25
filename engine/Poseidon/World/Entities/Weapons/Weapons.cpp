@@ -810,6 +810,7 @@ void WeaponType::InitShape() const
                     _boltHandleBack = back.Normalized();
                     _hasBoltHandle = mem->PointIndex("bolt_handle_tip") >= 0;
                     _boltHandleOver = _hasBoltHandle && mem->PointIndex("bolt_handle_over") >= 0;
+                    _boltHandleUpright = _hasBoltHandle && mem->PointIndex("bolt_handle_upright") >= 0;
                     if (_hasBoltHandle)
                     {
                         _boltHandleTip = mem->NamedPosition("bolt_handle_tip");

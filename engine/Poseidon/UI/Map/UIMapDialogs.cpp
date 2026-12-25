@@ -395,6 +395,9 @@ DisplayGetReady::DisplayGetReady(ControlsContainer* parent) : DisplayMap(parent,
     {
         SwitchBriefingSection(section.names[0]);
     }
+    // the gear screen first, over the briefing, in every mission and campaign (stock ones
+    // too): "Back to briefing" closes it onto the briefing, its Gear section opens it again
+    WeaponSelect::OpenWithBriefing();
 }
 
 DisplayGetReady::DisplayGetReady(ControlsContainer* parent, RString resource) : DisplayMap(parent, resource)

@@ -854,25 +854,69 @@ TEST_CASE("MouseState: DPI normalization scales the delta", "[input][mouse][tuni
     REQUIRE(ms.deltaX == Catch::Approx(10.0f * 1.5f * 0.5f));
 }
 
-TEST_CASE("MouseState: smoothing low-passes motion across frames", "[input][mouse][tuning]")
+TEST_CASE("MouseState: smoothing low-passes the aim across frames", "[input][mouse][tuning]")
 {
+    // (one frame unsmoothed, for the full step)
+    MouseState plain;
+    MouseState::CursorAccum plainCursor;
+    plain.BufferMotion(10.0f, 0.0f);
+    plain.Update(plainCursor, 0, false, UITime(1000), nullptr);
+    const float full = plainCursor.aimDeltaX;
+    REQUIRE(full > 0);
+
     MouseState ms;
     MouseState::CursorAccum cursor;
-    ms.tuning.smoothing = 0.5f; // alpha = 0.5
+    ms.tuning.smoothing = 0.5f; // half held back of a 60 Hz frame
 
     ms.BufferMotion(10.0f, 0.0f);
-    ms.Update(cursor, 0, false, UITime(), nullptr);
-    const float frame1 = ms.deltaX; // smoothX = 5 → 5 * 1.5 = 7.5
+    ms.Update(cursor, 0, false, UITime(1000), nullptr);
+    const float frame1 = cursor.aimDeltaX;
+    REQUIRE(frame1 == Catch::Approx(0.5f * full));
+    // (the menu cursor is not smoothed)
+    REQUIRE(cursor.cursorX == Catch::Approx(plainCursor.cursorX));
 
-    REQUIRE(frame1 == Catch::Approx(5.0f * 1.5f));
-    REQUIRE(frame1 < 10.0f * 1.5f); // less than the un-smoothed value
-
+    cursor.aimDeltaX = 0;
     ms.BufferMotion(10.0f, 0.0f);
-    ms.Update(cursor, 0, false, UITime(), nullptr);
-    const float frame2 = ms.deltaX; // smoothX = 7.5 → 11.25
-
-    REQUIRE(frame2 == Catch::Approx(7.5f * 1.5f));
+    ms.Update(cursor, 0, false, UITime(1000 + 17), nullptr);
+    const float frame2 = cursor.aimDeltaX;
     REQUIRE(frame2 > frame1); // converging toward the steady input
+    REQUIRE(frame2 == Catch::Approx(0.75f * full).epsilon(0.02));
+
+    // stopped, what was held back still comes out: the whole movement given in the end
+    float total = frame1 + frame2;
+    for (int i = 2; i < 40; i++)
+    {
+        cursor.aimDeltaX = 0;
+        ms.Update(cursor, 0, false, UITime(1000 + 17 * i), nullptr);
+        total += cursor.aimDeltaX;
+    }
+    REQUIRE(total == Catch::Approx(2 * full).epsilon(0.01));
+}
+
+TEST_CASE("MouseState: smoothing takes as long at any frame rate", "[input][mouse][tuning]")
+{
+    // one flick, then 96 ms at 30 and at 120 frames a second: as much of it given by then
+    auto run = [](int frameMs)
+    {
+        MouseState ms;
+        MouseState::CursorAccum cursor;
+        ms.tuning.smoothing = 0.65f;
+        ms.BufferMotion(10.0f, 0.0f);
+        ms.Update(cursor, 0, false, UITime(1000), nullptr);
+        for (int t = frameMs; t <= 96; t += frameMs)
+        {
+            ms.Update(cursor, 0, false, UITime(1000 + t), nullptr);
+        }
+        MouseState plain;
+        MouseState::CursorAccum all;
+        plain.BufferMotion(10.0f, 0.0f);
+        plain.Update(all, 0, false, UITime(1000), nullptr);
+        return cursor.aimDeltaX / all.aimDeltaX;
+    };
+    const float slow = run(32), quick = run(8);
+    REQUIRE(slow < 1.0f);
+    REQUIRE(quick < 1.0f);
+    REQUIRE(slow == Catch::Approx(quick).margin(0.01));
 }
 
 TEST_CASE("MouseState: acceleration amplifies motion, exponent 1 is a no-op", "[input][mouse][tuning]")

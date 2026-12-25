@@ -131,8 +131,9 @@ struct MouseState
     int buttonLastPressedMs_[N_MOUSE_BUTTONS] = {};
     float bufDeltaX_ = 0, bufDeltaY_ = 0;
     float bufWheel_ = 0;
-    // Smoothing low-pass state (only used when tuning.smoothing > 0).
+    // The aim movement the smoothing still owes (only used when tuning.smoothing > 0).
     float smoothX_ = 0, smoothY_ = 0;
+    Foundation::UITime smoothTime_; // (the last frame's, for the smoothing's time step)
 };
 } // namespace Poseidon
 
