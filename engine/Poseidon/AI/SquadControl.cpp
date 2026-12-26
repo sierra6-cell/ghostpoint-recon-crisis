@@ -116,7 +116,7 @@ float StockSightLimit()
 bool StockAI(const AIGroup* group)
 {
     // (the player's own group too when he does not command it: its leader
-    // the mission's, as in the campaign's Training; Yev 12-06)
+    // the mission's, as in the campaign's Training; the owner 12-06)
     return GStockSenses && group && (!group->IsAnyPlayerGroup() || !SquadPlayAllowed());
 }
 
@@ -150,7 +150,7 @@ bool IsStockMission()
         return true;
     }
     // (a campaign's mission played from its saved progress or the mission
-    // list: the campaign's name not set, its folder is; Yev 12-06)
+    // list: the campaign's name not set, its folder is; the owner 12-06)
     if (strnicmp(GetBaseDirectory(), "campaigns/", 10) == 0 || strnicmp(GetBaseDirectory(), "campaigns\\", 10) == 0)
     {
         return true;
@@ -163,7 +163,7 @@ bool IsStockMission()
     // Missions folder of whichever game or mod folder has it (an absolute
     // path), so it is told by its name: the mod's own are gp_ and gr_
     // (gp_campaign, gr_squad, gr_test). (Only "missions/" was taken before,
-    // so the unpacked stock missions were not counted; Yev 12-05.)
+    // so the unpacked stock missions were not counted; the owner 12-05.)
     const char* name = Glob.header.filename;
     return name && *name && strnicmp(name, "gp_", 3) != 0 && strnicmp(name, "gr_", 3) != 0 &&
            strnicmp(name, "__", 2) != 0;
@@ -379,10 +379,10 @@ AIUnit* NextInSquad()
 bool FightsOn()
 {
     // (not in a stock mission the player does not lead: there he falls as in
-    // the stock game, its scripts waiting on his death; Yev 12-04)
+    // the stock game, its scripts waiting on his death; the owner 12-04)
     // (nor in any stock mission: its scripts wait on the soldier it made him
     // (aP in the helicopter, aP alive), and a mission went on with nobody to
-    // fulfil them, Clean Sweep's helicopter never lifting off; Yev 12-05)
+    // fulfil them, Clean Sweep's helicopter never lifting off; the owner 12-05)
     return SquadPlayAllowed() && !IsStockMission() && NextInSquad() != nullptr;
 }
 
@@ -2476,7 +2476,7 @@ void Update()
     UpdateStockSenses();   // the stock missions' senses and sight limit
     StockRequisition::Update(); // a stock campaign mission's requisition tally
     // (a stock mission: its squad play only if the player begins it in command;
-    // looked at as it starts, Yev 12-04)
+    // looked at as it starts, the owner 12-04)
     const bool squadPlay = SquadPlayAllowed();
     AIGroup* group = PlayerGroup();
     if (!group)

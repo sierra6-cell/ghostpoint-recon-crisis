@@ -791,7 +791,7 @@ void Transport::AICommander(AIUnit* unit, float deltaT)
 
     // (the player flying it and the commander, his gunner the AI: the weapon the
     // pilot chose stays chosen, the gunner's choice for a target not put in its
-    // place; Yev 11-23, the Mi-24's missiles were put away once a target was
+    // place; the owner 11-23, the Mi-24's missiles were put away once a target was
     // locked, so no tone)
     const bool pilotChooses = Type()->DriverIsCommander() && Driver() && Driver()->QIsManual() && Gunner() &&
                               !Gunner()->QIsManual() && Driver() != Gunner();
@@ -1240,7 +1240,7 @@ Matrix4 Transport::InsideCamera(CameraType camType) const
     {
         // (the sight boresighted to the gun, its line the gun's exactly: the
         // M60's sight had looked a little off its bore, so the aim, taken from
-        // the view, crept up as he moved it; gunnerOpticsAlongGun, Yev 11-22)
+        // the view, crept up as he moved it; gunnerOpticsAlongGun, the owner 11-22)
         if (const ParamEntry* along = Type()->_par->FindEntry("gunnerOpticsAlongGun");
             along && static_cast<int>(*along) != 0 && NMagazineSlots() > 0 && GWorld->FocusOn() &&
             GWorld->FocusOn()->GetPerson() == Gunner())
@@ -1298,7 +1298,7 @@ int Transport::InsideLOD(CameraType camType) const
             {
                 // (a gunner standing out in the open, the HMMWVs': he sees the
                 // vehicle as it is outside, not its cab's inside: gunnerViewOutside;
-                // Yev 11-22)
+                // the owner 11-22)
                 if (const ParamEntry* outside = Type()->_par->FindEntry("gunnerViewOutside");
                     outside && static_cast<int>(*outside) != 0)
                 {
@@ -2095,7 +2095,7 @@ void Transport::Draw(int level, ClipFlags clipFlags, const FrameBase& pos)
         GEngine->Clear(true, false);
         // (its inside lit evenly at night, the panels and the screens and the
         // walls alike: a tank's or an APC's in red, an aircraft's cockpit in a
-        // dim white; Yev 11-22: half a panel lit, the rest dark)
+        // dim white; the owner 11-22: half a panel lit, the rest dark)
         if (GScene->MainLight() && this == GWorld->CameraOn())
         {
             const float night = std::clamp(GScene->MainLight()->NightEffect() * 1.3f, 0.0f, 1.0f);
@@ -2141,7 +2141,7 @@ void Transport::Draw(int level, ClipFlags clipFlags, const FrameBase& pos)
                 const bool preserve4x3 = !wide && AspectRatio::ArePillarboxBarsEnabled();
                 // (iron sights zoomed in: their picture, painted for the widest
                 // field, as much larger, as a rifle's; the HMMWV's and the
-                // medium-mount M2's, Yev 11-23)
+                // medium-mount M2's, the owner 11-23)
                 float pictureScale = 1;
                 if (wide && GWorld->GetOpticsFov() > 0.01f)
                 {
@@ -2827,7 +2827,7 @@ void Transport::DrawProxies(int level, ClipFlags clipFlags, const Matrix4& trans
         for (int k = 0; bomb && holder && k < bombs->_ammo && BombStation(k, station); k++)
         {
             // (the bomb's model, loaded as a proxy's, unreversed: its nose along -z,
-            // so turned about to face forward; Yev 11-27, the Mk 82s faced aft)
+            // so turned about to face forward; the owner 11-27, the Mk 82s faced aft)
             Matrix4 at(MIdentity);
             at.SetDirectionAndUp(Vector3(0, 0, -1), VUp);
             at.SetPosition(station);

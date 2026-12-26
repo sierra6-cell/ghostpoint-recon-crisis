@@ -79,8 +79,8 @@ class Airplane: public Transport
 	typedef Transport base;
 	USE_CASTING(base)
 	public:
-	// (charred half as dark as a ground vehicle at worst; Yev 11-24)
-	float CharBrightness(float dammage) const override { return 1; } // (no charring on aircraft for now: Yev 11-26)
+	// (charred half as dark as a ground vehicle at worst; the owner 11-24)
+	float CharBrightness(float dammage) const override { return 1; } // (no charring on aircraft for now: the owner 11-26)
 
 
 	protected:

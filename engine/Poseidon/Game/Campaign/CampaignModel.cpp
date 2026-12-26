@@ -134,7 +134,7 @@ void Finish(MissionOffer& o, float margin)
     }
 }
 
-// (Yev 12-10: "really expand the patrol area": 350, 700 and 500 before)
+// (the owner 12-10: "really expand the patrol area": 350, 700 and 500 before)
 constexpr float AssaultMargin = 600;
 constexpr float ReconMargin = 1100;
 constexpr float DefendMargin = 700;
@@ -1171,7 +1171,7 @@ std::vector<MissionOffer> Offers(const CampaignState& state)
                   "anything of ours within reach. Find them and stop them: your team of 4 in a HMMWV" +
                   ", one of our helicopters patrolling the area and reporting where they may be" +
                   ". If they destroy what they came for, the mission fails and cannot be tried again.";
-        // (in our rear: always a helicopter of ours up, Yev 12-10)
+        // (in our rear: always a helicopter of ours up, the owner 12-10)
         o.airSupport = true;
         offers.push_back(o);
     }
@@ -1311,7 +1311,7 @@ std::vector<MissionOffer> Offers(const CampaignState& state)
                         state.rank >= DeltaRank &&
                         manpower >= std::max(0, o.friendlySupport / FireTeam - 1) * SupportTeamCost + M2TeamCost;
         // (all the manpower allotted to the fire teams, a multi-prong attack's or
-        // an offensive's: Delta goes in place of one of them, Yev 12-07)
+        // an offensive's: Delta goes in place of one of them, the owner 12-07)
         o.m2DropsTeam = o.m2Available && manpower < o.friendlySupport / FireTeam * SupportTeamCost + M2TeamCost;
         // the air war: a Cobra of ours to go with it (the player's choice); a
         // Hind of theirs to a strategic site (always once they are on guard,
@@ -1340,14 +1340,14 @@ std::vector<MissionOffer> Offers(const CampaignState& state)
         {
             o.brief += " Expect an enemy helicopter.";
         }
-        // his radar BRM-1K in the area, up (Yev 12-08): there with its guards;
+        // his radar BRM-1K in the area, up (the owner 12-08): there with its guards;
         // reported, an assault takes it as a secondary objective
         if (o.type == MissionType::Recon || o.type == MissionType::Assault || o.type == MissionType::Raid)
         {
             for (const Radar& r : state.radars)
             {
                 // (or within 2 km of the objective: the area stretched to take
-                // it in, so the team can run into it; Yev 12-10)
+                // it in, so the team can run into it; the owner 12-10)
                 if (o.radarId < 0 && RadarActive(state, r) &&
                     (Distance(o.centre, r.pos) < o.boundary - 100 || Distance(o.objective, r.pos) < RadarNearObjective))
                 {
@@ -3522,7 +3522,7 @@ std::vector<std::string> Apply(CampaignState& state, const MissionOffer& offer, 
             lines.insert(lines.end(), l.begin(), l.end());
         }
     }
-    // General Guba taken or killed: a heavy blow to the East (Yev 11-28)
+    // General Guba taken or killed: a heavy blow to the East (the owner 11-28)
     if (result.commander != 0 && state.gubaFate == 0)
     {
         state.gubaFate = result.commander == 1 ? 1 : 2;
@@ -4096,7 +4096,7 @@ std::vector<std::string> Apply(CampaignState& state, const MissionOffer& offer, 
     OffensivePlan(state, lines);
     WestProngPlan(state, lines);
     // enemy taken prisoner (an aircrew, his recon, saboteurs, General Guba):
-    // brought into our camp (a cutscene, Yev 11-28)
+    // brought into our camp (a cutscene, the owner 11-28)
     {
         const bool caught = result.crewCaptured > 0 &&
                             (offer.type == MissionType::Hunt || offer.type == MissionType::Intercept ||
@@ -4113,7 +4113,7 @@ std::vector<std::string> Apply(CampaignState& state, const MissionOffer& offer, 
         }
     }
     state.turn++;
-    // (an operation: what the hard mode counts; a recon is not one, Yev 11-28)
+    // (an operation: what the hard mode counts; a recon is not one, the owner 11-28)
     state.operations += offer.type == MissionType::Recon ? 0 : 1;
     // the clock: the mission itself, then rest before the next one is planned
     const int64_t before = state.minutes;
@@ -5580,7 +5580,7 @@ bool AssetKnown(const CampaignState& state, const Asset& asset)
 
 std::vector<std::string> AssetDestroyed(CampaignState& state, const Asset& asset)
 {
-    // (seen afterwards: the devastation; Yev 11-28)
+    // (seen afterwards: the devastation; the owner 11-28)
     state.cutscenes.push_back({CutsceneKind::Sabotage, Side::East, asset.pos, 0, AssetLabel(state, asset)});
     std::string cost;
     switch (asset.kind)
@@ -6062,7 +6062,7 @@ std::vector<std::string> HqFireMission(CampaignState& state, int assetId)
 }
 
 
-// --- his radar BRM-1Ks (Yev 12-08) ------------------------------------------------
+// --- his radar BRM-1Ks (the owner 12-08) ------------------------------------------------
 
 bool RadarActive(const CampaignState& state, const Radar& radar)
 {
@@ -6105,7 +6105,7 @@ void MoveRadar(CampaignState& state, Radar& radar)
     radar.moveTurn = radar.quietUntil + RandRange(state, RadarStayMin, RadarStayMax);
     radar.reported = false;
     // (a new emitter to us when it comes up again somewhere else: its own
-    // designation, so its bearings are never mixed with the old spot's; Yev
+    // designation, so its bearings are never mixed with the old spot's; the owner
     // 12-10, two bearings that never crossed)
     radar.id = ++state.radarSerial;
 }
@@ -6239,7 +6239,7 @@ std::vector<std::string> RadarTurn(CampaignState& state)
         Pos at{std::max(100.f, from->pos.x + r * std::sin(a)), std::max(100.f, from->pos.z + r * std::cos(a))};
         // (a 6-figure grid, the middle of its 100 m square, and the bearing from
         // there: every bearing of one emitter crosses at it, within a degree or
-        // two of the square's slack and the direction finder's own; Yev 12-10)
+        // two of the square's slack and the direction finder's own; the owner 12-10)
         at = Pos{std::floor(at.x / 100) * 100 + 50, std::floor(at.z / 100) * 100 + 50};
         const bool aircraft = state.westAir > 0 && Rand01(state) < 0.5f;
         lines.push_back("Papa Bear: emitter " + RadarName(radar) + ", a faint radar signal, picked up by a friendly " +
@@ -6460,7 +6460,7 @@ std::vector<std::string> ScudStrikes(CampaignState& state)
         return lines;
     }
     // aimed at our HQ where he knows it to be, else where he last knew it
-    // (Yev 12-07: the HQ moves after each hit, and the next Scud misses until
+    // (the owner 12-07: the HQ moves after each hit, and the next Scud misses until
     // his recon finds it again and gets away)
     const Pos hq = HqPos(state);
     if (HqKnown(state))
@@ -8303,7 +8303,7 @@ const std::vector<ArmoryItem>& Armory()
          {"CarlGustavLauncher"}, {}, {}},
         {"stinger", "Stinger", "Shoulder-fired anti-aircraft missiles.", 200, 3, "", {"AALauncher"}, {}, {}},
         // crew-served weapons for the player's own team to carry in parts and
-        // set up (Delta has its own from the start; Yev 12-07)
+        // set up (Delta has its own from the start; the owner 12-07)
         {"m252", "M252 mortar", "The 81 mm M252 for your team, carried in parts: tube, mount with sight, base "
          "plate, and the ammunition packs.", 300, 2, "", {"GR_M252Tube", "GR_M252Mount", "GR_M252BasePlate", "GR_M252Ammo"},
          {}, {}},
@@ -8397,7 +8397,7 @@ std::string CurrentWeaponClass(const std::string& weaponClass)
         {"GR_Z84", "GR_Uzi"},       {"GR_VZ58", "GR_AK47"},     {"GR_DP", "GR_PKM"},       {"GR_RP46", "GR_PKM"},
         {"GR_MG3", "GR_M240"},      {"GR_PSG1", "GR_SR25"},     {"GR_L96", "GR_M24"},      {"GR_M98", "GR_M24"},
         {"GR_MM1", "GR_M4"},        {"GR_SVDS", "GR_SVD"},
-        // (Ghost Recon's own models: the user's with the same fitted, Yev 12-15)
+        // (Ghost Recon's own models: the user's with the same fitted, the owner 12-15)
         {"GR_M16GL", "GR_M16_ig"},  {"GR_M4CCO", "GR_M4_c"},    {"GR_AK74GL", "GR_AK74_ig"}};
     const size_t bar = weaponClass.find('_', 3);
     const std::string base = weaponClass.substr(0, bar);

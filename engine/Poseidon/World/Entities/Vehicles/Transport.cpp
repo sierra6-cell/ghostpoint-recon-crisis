@@ -1054,7 +1054,7 @@ void ResourceSupply::GetActions(UIActions& actions, AIUnit* unit, bool now)
     {
         veh = unit->GetPerson();
 
-        // an ammo crate (Yev 11-30): its guns and their rounds through "Open
+        // an ammo crate (the owner 11-30): its guns and their rounds through "Open
         // crate" (the loadout screen, the crate's contents as Ghost Recon's
         // weapons); taken one by one only what that has no place for (hand
         // grenades, explosives, binoculars)
@@ -2139,7 +2139,7 @@ static bool NameInList(const ParamEntry& cfg, const char* name)
 void TransportType::InitShape()
 {
     base::InitShape();
-    // (which of its vertices are inside it: no snow on them; Yev 11-30)
+    // (which of its vertices are inside it: no snow on them; the owner 11-30)
     ComputeSnowInside(_shape);
 
     _deployShow.Clear();

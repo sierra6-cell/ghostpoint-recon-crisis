@@ -1914,7 +1914,7 @@ namespace
 // A soldier's visual LOD without his head, for his own eyes: the faces mostly
 // his head's left out (not every one that touches his neck: that took his collar
 // and the tops of his shoulders too, and he looked down through himself at the
-// ground; Yev 12-12), and what they leave open closed with a lid. A collar
+// ground; the owner 12-12), and what they leave open closed with a lid. A collar
 // standing higher than `collarTop` (the British regular's, 12-22) is cut down to
 // it, or the eye turned aside looks into it; and his shoulders and chest are seen
 // from inside as well, where a turned eye can be.

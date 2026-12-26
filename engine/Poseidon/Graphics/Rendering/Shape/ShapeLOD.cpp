@@ -2088,11 +2088,11 @@ void TurnGraphicNormalsRound(LODShape* lShape)
         shape->InvalidateBuffer();
     }
 }
-// by name: the Nogova conifers; Yev's LAW and Carl Gustaf exports (thin
+// by name: the Nogova conifers; the owner's LAW and Carl Gustaf exports (thin
 // tubes the outward test reads as correct)
 bool KnownReversed(const char* name)
 {
-    // (and the campaign's: Yev's vehicles, their wrecks' pieces and the crew-served
+    // (and the campaign's: the owner's vehicles, their wrecks' pieces and the crew-served
     // guns, built from his blends, every face's normal against its winding;
     // box-shaped, the outward test reads them 50-63%, and vehicles aren't
     // tested at all. The handheld M60 and the GR sniper read under 60% too)
@@ -2380,7 +2380,7 @@ void ComputeSnowInside(LODShape* lShape)
         // middle. Each point gets where it is from that middle across the
         // wheel (y, z over its radius: Shape::_snowBody {y, z, 0, 5}), so the
         // pixels between know how far out they are, on a disc made of its rim's
-        // points alone too: the tyre caked, the hub cleaner; Yev 12-01)
+        // points alone too: the tyre caked, the hub cleaner; the owner 12-01)
         {
             std::vector<int> parent(n);
             for (int i = 0; i < n; i++)

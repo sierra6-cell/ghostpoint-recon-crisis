@@ -525,7 +525,7 @@ bool CheckAccessCreate(const ParamEntry& entry)
 
 // The cold months (mid November to about 20 March): the lightly dressed soldier
 // models (the southern Russians, Island Thunder's Ghosts in their Cuba kit)
-// are left out of a class's variants then (Yev 12-01).
+// are left out of a class's variants then (the owner 12-01).
 static bool ColdMonths()
 {
 #ifdef GP_VARIANT_SEASON
@@ -559,7 +559,7 @@ static bool LightlyDressed(const EntityAIType* variant)
 
 // At night the US soldiers, who then have night vision goggles on a helmet's mount,
 // wear a helmet: those in a boonie hat or a cap are left out of a class's variants
-// (Yev 12-14). (The snipers, in their hoods, have no other.)
+// (the owner 12-14). (The snipers, in their hoods, have no other.)
 static bool HelmetsWorn()
 {
     const float hour = Glob.clock.GetTimeOfDay() * 24.0f;
@@ -647,7 +647,7 @@ EntityAI* NewVehicle(EntityAIType* type, RString shapeName, bool fullCreate)
 
     // The winter officer: Gordon's Island Thunder kit (us_gordon) is too light
     // for the cold months, so Scott Ibrahim (the Black Ops' bo_ibrahim, whose
-    // winter camo Yev made) stands in, with the officer's own kit (Yev 12-01).
+    // winter camo the owner made) stands in, with the officer's own kit (the owner 12-01).
     // (GPDBG_VARIANTS: every man created, by which class and model)
     static const bool dbgVariants = std::getenv("GPDBG_VARIANTS") != nullptr;
     if (dbgVariants)

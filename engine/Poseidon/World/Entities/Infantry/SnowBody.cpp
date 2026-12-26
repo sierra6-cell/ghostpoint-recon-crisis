@@ -1,7 +1,7 @@
 // Where lying and kneeling in the snow or mud dirties a man, and which of his
 // vertices are arm or head (Shape::_snowBody, _snowRest's flag): from his
 // skeleton's bones on the model as made. The graphics build's (Ragdoll.cpp
-// there), without its ragdoll: the campaign's seasons port, step 3 (Yev 12-09).
+// there), without its ragdoll: the campaign's seasons port, step 3 (the owner 12-09).
 
 #include <Poseidon/World/Entities/Infantry/SnowBody.hpp>
 
@@ -132,7 +132,7 @@ int FindBoneAny(const Skeleton* skeleton, int b)
 // Where lying and kneeling dirties a man (Shape::_snowBody): round his knees
 // (their fronts), his elbows, and the front of his hips and belly, from where
 // his skeleton's bones meet on the model as made; his face, chest and
-// shoulders never (Yev 12-01). Each graphic LOD by its own weights.
+// shoulders never (the owner 12-01). Each graphic LOD by its own weights.
 void ComputeSnowBody(LODShape* lShape, const Skeleton* skeleton, const WeightInfo& weights)
 {
     if (!lShape || !skeleton)
@@ -281,7 +281,7 @@ void ComputeSnowBody(LODShape* lShape, const Skeleton* skeleton, const WeightInf
                 const float back = smooth(0.25f, 0.75f, -front) * smooth(hipY + 0.15f, hipY + 0.35f, p.Y()) * (1 - head) * (arm > 0.5f ? 0.0f : 1.0f);
                 // (his whole head and neck, ears and the back of it too, clean
                 // (5), only the top of his helmet or cap as the rest; fading over
-                // the neck, so no hard edge where a face meets the rest; Yev 12-02)
+                // the neck, so no hard edge where a face meets the rest; the owner 12-02)
                 const float restUp = shape->_snowRest[static_cast<size_t>(i) * 4 + 1];
                 const float headK = smooth(0.25f, 0.6f, head) * (1 - smooth(0.45f, 0.75f, restUp));
                 flag = 1.0f + back + (5.0f - (1.0f + back)) * headK;

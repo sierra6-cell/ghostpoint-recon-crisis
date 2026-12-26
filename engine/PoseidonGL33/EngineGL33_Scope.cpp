@@ -1025,7 +1025,7 @@ out vec4 fragColor;
 vec4 natoSymbol(vec2 q, float px, float kind, float side)
 {
     // (the target locked, the Longbow's Hellfire's: a yellow box round it, a cross in it;
-    // side 2, Yev 11-22)
+    // side 2, the owner 11-22)
     if (side > 1.5)
     {
         float box = max(abs(q.x), abs(q.y)) / 1.8;

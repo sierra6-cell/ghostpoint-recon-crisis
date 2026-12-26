@@ -5,7 +5,7 @@
 #include <string>
 #include <vector>
 
-// Missions about the field positions (Yev 2026-12-13): a recon to find one of
+// Missions about the field positions (the owner 2026-12-13): a recon to find one of
 // his we only suspect, a raid on one we know of, the defence of one of ours he
 // knows of and is coming for. Each offer has the position's id and no site;
 // `place` is what its texts call it.

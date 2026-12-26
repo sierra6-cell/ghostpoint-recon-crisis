@@ -1,6 +1,6 @@
 #pragma once
 
-// A bolt action worked by the right hand (Yev 12-12: the M24's, the hunting
+// A bolt action worked by the right hand (the owner 12-12: the M24's, the hunting
 // rifle's): after a shot the bolt turned up, drawn back (the case thrown out
 // only then), pushed home and turned down; and in a reload, the rifle left in
 // the left hand, held open while the rounds go in one by one.
@@ -22,7 +22,7 @@ constexpr float Cycle = 1.6f, Eject = 0.68f, Join = 0.69f;
 constexpr float ReloadTime = 4.78f;
 constexpr int Rounds = 5;
 constexpr float FirstRound = 1.75f, RoundTime = 0.37f;
-// When the bolt's own sounds start (Yev 12-14: they came after the movement). Each
+// When the bolt's own sounds start (the owner 12-14: they came after the movement). Each
 // recording is heard some way in: the opening's knob from 0.10 s and its slide
 // 0.28 to 0.43 s, the closing's slide home 0.17 to 0.24 s and knob 0.27 to 0.34 s.
 constexpr float OpenSound = 0.25f, CloseSound = 3.99f, ShotCloseSound = 1.05f;

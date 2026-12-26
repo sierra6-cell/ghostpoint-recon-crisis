@@ -1,9 +1,9 @@
 # Campaign positions: plan (13 Dec 2026)
 
-From Yev's "Positions Examples" mission (Everon) and the notes of 13 Dec 2026.
+From the owner's "Positions Examples" mission (Everon) and the notes of 13 Dec 2026.
 Steps 1 to 6 are coded (see "Order of work"). Distances and numbers marked * are proposals to tune.
 
-## What Yev's examples hold
+## What the owner's examples hold
 
 Eleven markers. Offsets from the marker, all turned together when placed.
 
@@ -59,7 +59,7 @@ campaign already finds forest edges, level ground and hilltops this way
 **Field of view:** rays from eye height to the town and its roads over the
 terrain; the spot that sees most wins.
 
-## Which ones are there, and when they move (Yev, 13 Dec)
+## Which ones are there, and when they move (the owner, 13 Dec)
 
 - **Every campaign differs.** The campaign's seed decides which positions exist
   and which of the good places each one takes.
@@ -92,7 +92,7 @@ terrain; the spot that sees most wins.
   taken** belongs to the taker.
 - Patrol camps also move on by themselves after about 4 turns*.
 
-## What each position does for its side (Yev, 13 Dec)
+## What each position does for its side (the owner, 13 Dec)
 
 Both sides alike. A side that never had one of a kind fights as the campaign did
 before, with neither the gain nor the loss.
@@ -126,7 +126,7 @@ screen (60 requisition*). What is hit and holds moves.
 **Shown:** our positions on the map with how far they are set up, a list with what each
 does, and lines in the debrief.
 
-## Bushes near the front (Yev, 13 Dec)
+## Bushes near the front (the owner, 13 Dec)
 
 Positions within 3 km* of the enemy's nearest site, and every patrol camp, hide
 their machine guns and sandbags among the game's own bushes. They stand to the
@@ -136,7 +136,7 @@ either side of where a gun or a man looks free.
 ## More kinds of position
 
 - **Forested strategic hill:** a small wood on a strategic hill: an MG
-  position on each side at the edge, tents and resting men inside. (Yev's idea.)
+  position on each side at the edge, tents and resting men inside. (the owner's idea.)
 The road block, ambush, mortar pit, supply point and air defence site are coded (13 Dec).
 
 - **Road block:** today's checkpoint, one of its men on a machine gun by the road.
@@ -207,7 +207,7 @@ A medic from squad size up.
 **AT teams** (2 men), one more where armour is expected:
 
 - US: LAW, AT4, Carl Gustaf.
-- Russian: RPG-75 and RPG-29 (Yev, 13 Dec).
+- Russian: RPG-75 and RPG-29 (the owner, 13 Dec).
 
 **Sentries:** at small positions they move out up to 150 m* to the spot with
 the best view of the ways in, and stay in sight of the position.
@@ -269,7 +269,7 @@ Four states, from the distance to the front and the turns since the last attack 
 ## Order of work
 
 1. **Templates and placing.** All kinds in code, both sides, with a test that sets every
-   kind on Everon and draws the result on a map picture for Yev to judge. Exe only.
+   kind on Everon and draws the result on a map picture for the owner to judge. Exe only.
 2. **On the map in missions.** Which positions there are and how they move, the
    enemy's threat level and density. Overlooks, outposts, patrol camps and the forward
    command post of both sides, with mixed garrisons, AT teams, patrols, and

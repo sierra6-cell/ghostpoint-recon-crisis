@@ -1205,7 +1205,7 @@ Vector3 Airplane::GetEyeDirection() const
 
 bool Airplane::IsContinuous(CameraType camType) const
 {
-    // (the zoom keys setting the cockpit view's field, kept when let go; Yev 11-26)
+    // (the zoom keys setting the cockpit view's field, kept when let go; the owner 11-26)
     return camType == CamInternal || camType == CamGunner;
 }
 
@@ -1292,7 +1292,7 @@ void Airplane::LimitVirtual(CameraType camType, float& heading, float& dive, flo
     base::LimitVirtual(camType, heading, dive, fov);
     // (the cockpit's view held centred, on its screens and head-up display, the
     // head not swung about by the flying; looking about only with the free-look
-    // key (Alt) held, back to the middle once it is let go; Yev 11-26)
+    // key (Alt) held, back to the middle once it is let go; the owner 11-26)
     if (camType == CamInternal && !InputSubsystem::Instance().IsLookAroundEnabled())
     {
         float h, d, f;
@@ -2109,7 +2109,7 @@ float AircraftHitScale(RString ammo); // (Helicopter.cpp)
 
 void Airplane::DoDammage(EntityAI* owner, Vector3Par pos, float val, float valRange, RString ammo)
 {
-    // (its armour a class of its own, as a helicopter's: Yev 11-22)
+    // (its armour a class of its own, as a helicopter's: the owner 11-22)
     const bool aa = !stricmp(ammo, "AA") || !stricmp(ammo, "9K32");
     Transport::DoDammage(owner, pos, val * (aa ? 1.0f : AircraftHitScale(ammo)), valRange, ammo);
 }

@@ -382,7 +382,7 @@ static void SpawnBurstDust(EntityAI* parent, const AmmoType* type, Vector3Par po
     puff->SetSpeed(VZero);
     GLOB_WORLD->AddFastVehicle(puff);
     // (a shell's burst kicking dust up all round it, not at its middle alone:
-    // burstDustRing, its count and radius; Yev 11-22, the artillery's)
+    // burstDustRing, its count and radius; the owner 11-22, the artillery's)
     const ParamEntry& par = type->GetParamEntry();
     const ParamEntry* ring = par.FindEntry("burstDustRing");
     if (!ring)
@@ -731,7 +731,7 @@ ShotShell::ShotShell(EntityAI* parent, const AmmoType* type) : base(parent, type
         }
     }
 
-    // a hand grenade's fuse (Yev 12-05: M67 4-5 s, RGD-5 / F-1 3.2-4 s)
+    // a hand grenade's fuse (the owner 12-05: M67 4-5 s, RGD-5 / F-1 3.2-4 s)
     {
         const ParamEntry* fuse = pars.FindEntry("fuseTime");
         if (parent && parent->GetTargetSide() != TWest)
@@ -1161,7 +1161,7 @@ Poseidon::ArmourGate Poseidon::DirectHitArmour(const EntityAI* vehicle, const Sh
         return gate;
     }
     // (an aircraft's skin stops nothing: its armour a class of its own, every
-    // round through it, its damage by calibre, AircraftHitScale; Yev 11-22)
+    // round through it, its damage by calibre, AircraftHitScale; the owner 11-22)
     if (IsAircraft(vehicle))
     {
         gate.scale = 1;
@@ -1247,7 +1247,7 @@ float ShotShell::DamageFactor() const
     }
     const float share = std::clamp(_speed.Size() / _muzzleSpeed, 0.0f, 1.0f);
     // (a slow, heavy round whose hit falls off faster than its speed, the
-    // VSS's 9x39: the hit times share^hitFalloff; Yev 11-30)
+    // VSS's 9x39: the hit times share^hitFalloff; the owner 11-30)
     // (or as its magazine says, a sniper rifle's match rounds: bulletHitFalloff)
     const ParamEntry* falloff = Type()->GetParamEntry().FindEntry("hitFalloff");
     const float power = _hitFalloff >= 0 ? _hitFalloff : falloff ? static_cast<float>(*falloff) : 1.0f;
@@ -1805,7 +1805,7 @@ void ShotBullet::SupersonicCrack(Vector3Par before)
         if (Squad::StockAI(group))
         {
             // a stock mission's AI: as the stock game's, which a round past did not
-            // tell where the shooter is (Yev 12-06); its suppression noted all the same
+            // tell where the shooter is (the owner 12-06); its suppression noted all the same
             UnderFire::NearMiss(unit, shooter, passed, seg, passDistance, caliber);
             continue;
         }
@@ -1922,7 +1922,7 @@ void Missile::Animate(int level)
 {
     Shape* shape = _shape->Level(level);
     // (a wire- or radio-guided missile's tracking flare, the TOW's, burning bright
-    // all the way to its target: its flame faces never hidden; Yev 12-02)
+    // all the way to its target: its flame faces never hidden; the owner 12-02)
     if (_thrustTime <= 0 && !Type()->manualControl)
     {
         for (Offset o = shape->BeginFaces(); o < shape->EndFaces(); shape->NextFace(o))
@@ -2179,7 +2179,7 @@ void Missile::Simulate(float deltaT, SimulationImportance prec)
     {
         // (nothing to steer it, no target and no sight line: straight on; it was
         // left unset, and the HMMWV TOW's, its car without a MissileSight, shot
-        // up; Yev 12-10)
+        // up; the owner 12-10)
         Vector3 cmdDir = Speed().SquareSize() > 1e-4f ? Speed() : Direction();
         float estT = 0.3;
         // command guidance (SACLOS, MCLOS): on the player gunner's sight line,
@@ -2809,13 +2809,13 @@ SmokeShell::SmokeShell(EntityAI* parent, const AmmoType* type) : base(parent, ty
     const ParamEntry& cls = *type->_par;
     _smoke.Load(cls >> "Smoke");
     _smoke.SetColor(GetColor(cls >> "smokeColor"));
-    EffectTuning::TuneSmokeColumn(_smoke, EffectTuning::SmokeGrenadeSmoke); // (Yev 12-09)
+    EffectTuning::TuneSmokeColumn(_smoke, EffectTuning::SmokeGrenadeSmoke); // (the owner 12-09)
     _onImpact = cls.FindEntry("smokeOnImpact") && static_cast<bool>(cls >> "smokeOnImpact");
     if (cls.FindEntry("smokeTime"))
     {
         _timeToLive = cls >> "smokeTime";
     }
-    // a target marker for aircraft: red smoke, the IR strobe (Yev 12-02)
+    // a target marker for aircraft: red smoke, the IR strobe (the owner 12-02)
     _marker = cls.FindEntry("marker") && static_cast<int>(cls >> "marker") != 0;
     _irStrobe = cls.FindEntry("irStrobe") && static_cast<int>(cls >> "irStrobe") != 0;
     if (_marker)
@@ -2887,7 +2887,7 @@ void SmokeShell::Simulate(float deltaT, SimulationImportance prec)
     if (_irStrobe)
     {
         // the IR strobe: no smoke; a flash a tenth of a second long once a
-        // second, seen only through NVGs and thermal sights (Yev 12-02)
+        // second, seen only through NVGs and thermal sights (the owner 12-02)
         _age += deltaT;
         if (!_strobe && GScene)
         {

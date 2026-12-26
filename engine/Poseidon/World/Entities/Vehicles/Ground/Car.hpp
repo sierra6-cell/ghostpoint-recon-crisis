@@ -65,7 +65,7 @@ class CarType: public TankOrCarType
 	AutoArray<int> _beltRoundNumber[2];
 	AnimationSection _beltBox[2];
 	RString _beltWeapon[2];
-	// missiles on rails (the BRDM's 9K31 Strela; Yev 11-25): fired from the
+	// missiles on rails (the BRDM's 9K31 Strela; the owner 11-25): fired from the
 	// memory's stations "stinger<n>" in turn (none: the gun's muzzle), each its
 	// own selection "missile<n>", gone once fired, its fired rail
 	// "missile_fired<n>" shown then; all back once reloaded
@@ -276,7 +276,7 @@ class Car: public TankOrCar
 	bool AimWeapon( int weapon, Vector3Par direction ) override;
 	bool AimWeapon( int weapon, Target *target ) override;
 	// (a command-guided missile, the HMMWV TOW's: flown on the player gunner's
-	// sight line, as a tank's; Yev 12-10: it flew straight, Car had none)
+	// sight line, as a tank's; the owner 12-10: it flew straight, Car had none)
 	bool MissileSight(Vector3& from, Vector3& dir) const override;
 	Vector3 _guideSight = VZero; // the player gunner's aim (MissileSight)
 	Vector3 GetWeaponDirection( int weapon ) const override;

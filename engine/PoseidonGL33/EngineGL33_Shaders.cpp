@@ -237,7 +237,7 @@ void main() {
                 continue;
             float cos2 = (inside * inside) / size2;
             // (a light's own cone: w its outer cos^2 (over 1: none, the stock
-            // one), the diffuse's w its inner, fading softly between; Yev 12-09)
+            // one), the diffuse's w its inner, fading softly between; the owner 12-09)
             bool own = localLightDir[i].w < 1.5;
             float outer2 = own ? localLightDir[i].w : MIN_INSIDE2;
             float inner2 = own ? lightDiffuse[i].w : MAX_INSIDE2;
@@ -251,7 +251,7 @@ void main() {
         float atten = (size2 >= startAtten2) ? (startAtten2 / size2) : 1.0;
         // (a light of its own cone a short one: gone by 2.5 times its
         // full-strength distance, fading from 1.5 times it; the goggles'
-        // illuminator, Yev 12-09)
+        // illuminator, the owner 12-09)
         if (ownCone)
             atten *= 1.0 - smoothstep(2.25 * startAtten2, 6.25 * startAtten2, size2);
         float cosFi = dot(toLight, worldNormal);
@@ -359,7 +359,7 @@ float GpGreenness(vec3 c) { return smoothstep(0.012, 0.07, c.g - 0.5 * (c.r + c.
 // tree (each tree at its own pace, each leaf in turn), then brown and dead as
 // they would fall (not a conifer's needles)
 // (set when this texel's leaf has fallen: the caller discards it; bare
-// trees and bushes in winter, as in the graphics build; Yev 12-09)
+// trees and bushes in winter, as in the graphics build; the owner 12-09)
 bool gpLeafGone = false;
 vec3 GpSeasonFoliage(vec3 c, vec2 uv) {
     int kind = int(floor(seasonObj.x + 0.01));
@@ -401,7 +401,7 @@ vec3 GpSeasonFoliage(vec3 c, vec2 uv) {
         // crown, a dark dull green-brown; with snow lying the whole crown alike
         // snow-dusted, its lighter texels (the clumps' tops) the most, by the
         // texture itself, not by leaf cells or cards (those came out patchy,
-        // card by card; Yev 12-10). Without snow up to a third of its fine
+        // card by card; the owner 12-10). Without snow up to a third of its fine
         // texels thin out.)
         float snowy = seasonSnow.w > 0.5 ? smoothstep(0.03, 0.35, seasonSnow.x) * (1.0 - 0.7 * seasonSnow.y) : 0.0;
         float lumC = dot(c, vec3(0.30, 0.59, 0.11));
@@ -436,7 +436,7 @@ vec3 GpSeasonGrass(vec3 c) {
 vec3 GpSeason(vec3 c, vec2 uv) { return seasonObj.x > 0.5 ? GpSeasonFoliage(c, uv) : GpSeasonGrass(c); }
 
 // Snow lying (Season.hpp), ported from the graphics build on the campaign's
-// renderer (Yev 12-08): on what faces up, the deeper the snow the steeper the
+// renderer (the owner 12-08): on what faces up, the deeper the snow the steeper the
 // slope it holds on (thin only on the flat, deep to about 60 degrees); patchy
 // while thin, the texture's dark hollows first; clumps on a tree's and bush's
 // tops; a building's roof, not its floors inside (no cover map here: on a
@@ -450,7 +450,7 @@ float GpSnowNoise(vec2 p) {
     float c = GpSeasonHash(i + vec2(0.0, 1.0)), d = GpSeasonHash(i + vec2(1.0, 1.0));
     return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
 }
-// Snow on men and vehicles (seasons port step 3, from the graphics build, Yev
+// Snow on men and vehicles (seasons port step 3, from the graphics build, the owner
 // 12-09): by the model's own data (vSnowRest: 1 + his back or 5 his head,
 // how much it faces up on the model as made, height above its bottom (10+
 // what a man holds), inside; vSnowBody: his knees, elbows, hips, 4 + arm, or
@@ -736,7 +736,7 @@ void main() {
     } else if (r0.a - alphaRef.x * alphaRef.y < 0.0) discard;
 
     // (a cockpit screen's picture: lit from within, as bright as by day, not
-    // by the cockpit's light; Yev 11-22)
+    // by the cockpit's light; the owner 11-22)
     bool screenPx = false;
     if (screenLit.x > 0.5) {
         vec4 ra = screenRectA, rb = screenRectB;
@@ -831,7 +831,7 @@ float GpGreenness(vec3 c) { return smoothstep(0.012, 0.07, c.g - 0.5 * (c.r + c.
 // tree (each tree at its own pace, each leaf in turn), then brown and dead as
 // they would fall (not a conifer's needles)
 // (set when this texel's leaf has fallen: the caller discards it; bare
-// trees and bushes in winter, as in the graphics build; Yev 12-09)
+// trees and bushes in winter, as in the graphics build; the owner 12-09)
 bool gpLeafGone = false;
 vec3 GpSeasonFoliage(vec3 c, vec2 uv) {
     int kind = int(floor(seasonObj.x + 0.01));
@@ -873,7 +873,7 @@ vec3 GpSeasonFoliage(vec3 c, vec2 uv) {
         // crown, a dark dull green-brown; with snow lying the whole crown alike
         // snow-dusted, its lighter texels (the clumps' tops) the most, by the
         // texture itself, not by leaf cells or cards (those came out patchy,
-        // card by card; Yev 12-10). Without snow up to a third of its fine
+        // card by card; the owner 12-10). Without snow up to a third of its fine
         // texels thin out.)
         float snowy = seasonSnow.w > 0.5 ? smoothstep(0.03, 0.35, seasonSnow.x) * (1.0 - 0.7 * seasonSnow.y) : 0.0;
         float lumC = dot(c, vec3(0.30, 0.59, 0.11));
@@ -908,7 +908,7 @@ vec3 GpSeasonGrass(vec3 c) {
 vec3 GpSeason(vec3 c, vec2 uv) { return seasonObj.x > 0.5 ? GpSeasonFoliage(c, uv) : GpSeasonGrass(c); }
 
 // Snow lying (Season.hpp), ported from the graphics build on the campaign's
-// renderer (Yev 12-08): on what faces up, the deeper the snow the steeper the
+// renderer (the owner 12-08): on what faces up, the deeper the snow the steeper the
 // slope it holds on (thin only on the flat, deep to about 60 degrees); patchy
 // while thin, the texture's dark hollows first; clumps on a tree's and bush's
 // tops; a building's roof, not its floors inside (no cover map here: on a
@@ -922,7 +922,7 @@ float GpSnowNoise(vec2 p) {
     float c = GpSeasonHash(i + vec2(0.0, 1.0)), d = GpSeasonHash(i + vec2(1.0, 1.0));
     return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
 }
-// Snow on men and vehicles (seasons port step 3, from the graphics build, Yev
+// Snow on men and vehicles (seasons port step 3, from the graphics build, the owner
 // 12-09): by the model's own data (vSnowRest: 1 + his back or 5 his head,
 // how much it faces up on the model as made, height above its bottom (10+
 // what a man holds), inside; vSnowBody: his knees, elbows, hips, 4 + arm, or
@@ -1194,7 +1194,7 @@ void main() {
     } else if (r0.a - alphaRef.x * alphaRef.y < 0.0) discard;
 
     // (a cockpit screen's picture: lit from within, as bright as by day, not
-    // by the cockpit's light; Yev 11-22)
+    // by the cockpit's light; the owner 11-22)
     bool screenPx = false;
     if (screenLit.x > 0.5) {
         vec4 ra = screenRectA, rb = screenRectB;
@@ -1288,7 +1288,7 @@ float GpGreenness(vec3 c) { return smoothstep(0.012, 0.07, c.g - 0.5 * (c.r + c.
 // tree (each tree at its own pace, each leaf in turn), then brown and dead as
 // they would fall (not a conifer's needles)
 // (set when this texel's leaf has fallen: the caller discards it; bare
-// trees and bushes in winter, as in the graphics build; Yev 12-09)
+// trees and bushes in winter, as in the graphics build; the owner 12-09)
 bool gpLeafGone = false;
 vec3 GpSeasonFoliage(vec3 c, vec2 uv) {
     int kind = int(floor(seasonObj.x + 0.01));
@@ -1330,7 +1330,7 @@ vec3 GpSeasonFoliage(vec3 c, vec2 uv) {
         // crown, a dark dull green-brown; with snow lying the whole crown alike
         // snow-dusted, its lighter texels (the clumps' tops) the most, by the
         // texture itself, not by leaf cells or cards (those came out patchy,
-        // card by card; Yev 12-10). Without snow up to a third of its fine
+        // card by card; the owner 12-10). Without snow up to a third of its fine
         // texels thin out.)
         float snowy = seasonSnow.w > 0.5 ? smoothstep(0.03, 0.35, seasonSnow.x) * (1.0 - 0.7 * seasonSnow.y) : 0.0;
         float lumC = dot(c, vec3(0.30, 0.59, 0.11));
@@ -1365,7 +1365,7 @@ vec3 GpSeasonGrass(vec3 c) {
 vec3 GpSeason(vec3 c, vec2 uv) { return seasonObj.x > 0.5 ? GpSeasonFoliage(c, uv) : GpSeasonGrass(c); }
 
 // Snow lying (Season.hpp), ported from the graphics build on the campaign's
-// renderer (Yev 12-08): on what faces up, the deeper the snow the steeper the
+// renderer (the owner 12-08): on what faces up, the deeper the snow the steeper the
 // slope it holds on (thin only on the flat, deep to about 60 degrees); patchy
 // while thin, the texture's dark hollows first; clumps on a tree's and bush's
 // tops; a building's roof, not its floors inside (no cover map here: on a
@@ -1379,7 +1379,7 @@ float GpSnowNoise(vec2 p) {
     float c = GpSeasonHash(i + vec2(0.0, 1.0)), d = GpSeasonHash(i + vec2(1.0, 1.0));
     return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
 }
-// Snow on men and vehicles (seasons port step 3, from the graphics build, Yev
+// Snow on men and vehicles (seasons port step 3, from the graphics build, the owner
 // 12-09): by the model's own data (vSnowRest: 1 + his back or 5 his head,
 // how much it faces up on the model as made, height above its bottom (10+
 // what a man holds), inside; vSnowBody: his knees, elbows, hips, 4 + arm, or
@@ -2283,7 +2283,7 @@ void EngineGL33::UploadVSMaterialConstants(const TLMaterial& mat, bool sunEnable
     float diffuse[4] = {dif.R(), dif.G(), dif.B(), dif.A()};
     // (the inside the camera is in, lit evenly at night: SetInteriorGlow)
     // (its own glow, a shining face's, put out: the interior lit by the glow
-    // alone, evenly; Yev 11-22, parts of the M1s' insides stayed lit white)
+    // alone, evenly; the owner 11-22, parts of the M1s' insides stayed lit white)
     const bool glowOn = _interiorGlow[0] + _interiorGlow[1] + _interiorGlow[2] > 0;
     float emissive[4] = {glowOn ? _interiorGlow[0] : mat.emmisive.R(), glowOn ? _interiorGlow[1] : mat.emmisive.G(),
                          glowOn ? _interiorGlow[2] : mat.emmisive.B(), mat.emmisive.A()};

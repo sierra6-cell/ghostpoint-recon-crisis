@@ -550,7 +550,7 @@ std::vector<GarrisonMan> PositionGarrison(Side side, int men, int guns, int wall
     const KitMan medium{west ? "SoldierWMG" : "SoldierEMG", west ? "GR_M240" : "GR_PKM", false};
     const KitMan grenadier{west ? "SoldierWG" : "SoldierEG", "", false};
     const KitMan tank{west ? "SoldierWLAW" : "SoldierELAW", "", false};
-    // (the Russian team: the RPG-29, beside the RPG-75 of the single man; Yev 12-13)
+    // (the Russian team: the RPG-29, beside the RPG-75 of the single man; the owner 12-13)
     const KitMan tankTeam{west ? "SoldierWAT" : "SoldierEAT", west ? "" : "GR_RPG29", !west};
     const KitMan medic{west ? "SoldierWMedic" : "SoldierEMedic", "", false};
     // those not on the guns, what matters most first

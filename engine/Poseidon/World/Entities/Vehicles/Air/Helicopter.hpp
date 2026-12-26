@@ -43,7 +43,7 @@ class HelicopterType: public TransportType
 	AutoArray<int> _beltRoundNumber;
 	AnimationSection _ammoBox;
 	// (the AH-64D gunner's engine page, its four versions: both running, both
-	// out, the left one, the right one; Yev 11-30)
+	// out, the left one, the right one; the owner 11-30)
 	AnimationSection _engPages[4];
 	// (the user's engine boxes, memory "gpc_engine..." (the blend's HitPoints
 	// collection: Engine_L, Engine_R): where a hit engine burns, model space)
@@ -55,7 +55,7 @@ class HelicopterType: public TransportType
 	std::vector<EngineBox> _engineBoxes;
 	// (its sights' boxes, memory "gpc_..sight_gunner", "gpc_..sight_pilot" (the
 	// OH-58's mast sight, the AH-64's TADS and PNVS): a hit in one wears that
-	// sight, Transport::_sightHit 0 and 3; Yev 11-25)
+	// sight, Transport::_sightHit 0 and 3; the owner 11-25)
 	struct SightBox
 	{
 		int which;
@@ -152,8 +152,8 @@ class Helicopter: public Transport
 	typedef Transport base;
 	USE_CASTING(base)
 	public:
-	// (charred half as dark as a ground vehicle at worst; Yev 11-24)
-	float CharBrightness(float dammage) const override { return 1; } // (no charring on aircraft for now: Yev 11-26)
+	// (charred half as dark as a ground vehicle at worst; the owner 11-24)
+	float CharBrightness(float dammage) const override { return 1; } // (no charring on aircraft for now: the owner 11-26)
 
 
 	protected:
@@ -171,7 +171,7 @@ class Helicopter: public Transport
 	// (the engine out of the two once hit hard: its box, for the fire and the gunner's engine page)
 	int _failedEngineBox = -1;
 	// (an explosive round at or near an engine set it alight, its damage aside;
-	// Yev 11-26)
+	// the owner 11-26)
 	bool _engineFireStarted = false;
 	void SimulateEngineFire(float deltaT);
 
@@ -282,7 +282,7 @@ class Helicopter: public Transport
 	bool EngineLost() const;
 	// a crash it rides out (HeliSurvivableImpact): wrecked, no explosion, its crew hurt
 	void SurviveCrash(float impact);
-	// (struck the ground hard and lived: blades or rotor, then other parts, off; Yev 11-24)
+	// (struck the ground hard and lived: blades or rotor, then other parts, off; the owner 11-24)
 	void ShedOnImpact(float impact, float rotorTurning);
 	// (a pod or pylon shot away: the missiles on it, or its share of the rockets, gone with it)
 	void LoseStoresOf(size_t piece);
@@ -318,7 +318,7 @@ class Helicopter: public Transport
 	// the enemy's vehicles in its reach and line of sight found and known by type
 	// to its group (onto the map screen's tracker)
 	void SimulateFcr(float deltaT);
-	// (the AH-64's TADS: zoomed in on a target as it is locked, Yev 12-10)
+	// (the AH-64's TADS: zoomed in on a target as it is locked, the owner 12-10)
 	void SimulateTadsZoom();
 	bool _tadsLocked = false;
 	float _fcrSweep = 0;
@@ -349,7 +349,7 @@ class Helicopter: public Transport
 	// the AH-64A's and D's laser (the TADS's), designating for its Hellfires: on
 	// while one it fired is on its way, or its gunner holds a point with them
 	// selected; seen through night vision (World::DrawWeaponLasers), and giving
-	// the aircraft away to those who see it (Yev 12-02). The Longbow guides its
+	// the aircraft away to those who see it (the owner 12-02). The Longbow guides its
 	// Hellfire Ls by its radar: no laser.
 public:
 	bool LaserDesignating(Vector3& from, Vector3& to) const;
@@ -359,7 +359,7 @@ protected:
 	int InsideLOD( CameraType camType ) const override;
 	void InitVirtual( CameraType camType, float &heading, float &dive, float &fov ) const override;
 	void LimitVirtual( CameraType camType, float &heading, float &dive, float &fov ) const override;
-	// (the zoom keys setting the cockpit view's field, kept when let go; Yev 11-26)
+	// (the zoom keys setting the cockpit view's field, kept when let go; the owner 11-26)
 	bool IsContinuous( CameraType camType ) const override;
 	float TrackingSpeed() const override {return 100;}
 

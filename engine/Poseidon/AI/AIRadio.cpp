@@ -708,7 +708,7 @@ void SentenceParams::AddDistance(float dist)
 
 void SentenceParams::AddRelativePosition(Vector3Par dir)
 {
-    // (a three-figure bearing, as the target orders give it: Yev 12-03; it was
+    // (a three-figure bearing, as the target orders give it: the owner 12-03; it was
     // two figures, tens of degrees)
     AddBearing(dir);
 }

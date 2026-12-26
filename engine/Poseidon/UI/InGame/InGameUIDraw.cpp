@@ -911,8 +911,8 @@ void InGameUI::DrawTacticalDisplay(const Camera& camera, AIUnit* unit, const Tar
     int n = list.Size();
     PackedColor color;
     // (what the crew has made out, fading as it is lost: no radar picture of
-    // everything about, whether seen or not; Yev 12-02)
-    // (a stock mission's: the stock game's radar picture; Yev 12-05)
+    // everything about, whether seen or not; the owner 12-02)
+    // (a stock mission's: the stock game's radar picture; the owner 12-05)
     bool modeRadar = Squad::StockSenses();
 #if _ENABLE_CHEATS
     if (_showAll)
@@ -1013,7 +1013,7 @@ void InGameUI::DrawTacticalDisplay(const Camera& camera, AIUnit* unit, const Tar
             else
 #endif
             {
-                // (made out only roughly, "an APC", still shown: the crew has it; Yev 12-02)
+                // (made out only roughly, "an APC", still shown: the crew has it; the owner 12-02)
                 if (tar.type->IsKindOf(manType) ||
                     vehExact && !vehExact->GetType()->_irTarget)
                 {
@@ -1025,7 +1025,7 @@ void InGameUI::DrawTacticalDisplay(const Camera& camera, AIUnit* unit, const Tar
                 }
             }
 
-            // (whose it is only once made out: yellow, unknown, till then; Yev 12-02)
+            // (whose it is only once made out: yellow, unknown, till then; the owner 12-02)
             side = tar.sideChecked ? tar.side : TSideUnknown;
             if (tar.destroyed && tar.sideChecked)
             {

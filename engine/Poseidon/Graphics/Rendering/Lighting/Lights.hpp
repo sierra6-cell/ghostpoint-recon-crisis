@@ -60,7 +60,7 @@ protected:
 	void Switch(bool on = true) {_on = on;}
 	// (an infrared one: it lights the scene only as night vision shows it,
 	// never in a pass drawn for the naked eye, the night round the goggles'
-	// circle included; Scene::SelectActiveLights; Yev 12-09)
+	// circle included; Scene::SelectActiveLights; the owner 12-09)
 	bool _infrared = false;
 	void SetInfrared(bool infrared) {_infrared = infrared;}
 	bool Infrared() const {return _infrared;}

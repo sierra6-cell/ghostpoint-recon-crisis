@@ -90,7 +90,7 @@ struct Loadout
     std::string kit;
     std::vector<std::string> weapons;
     std::vector<std::vector<int>> counts;
-    std::vector<int> markers; // target markers for aircraft: red smoke, IR strobes (Yev 12-02)
+    std::vector<int> markers; // target markers for aircraft: red smoke, IR strobes (the owner 12-02)
 };
 // The next OpenFor starts each soldier on these (his class, as the kit
 // filter allows; each weapon still on offer, with its attachments).
@@ -106,7 +106,7 @@ void LoadoutsChanged();
 void SkipStart();
 bool IsOpen();
 
-// Ammo crates (Yev 11-30): an ammo crate's guns (and the rounds for them) are
+// Ammo crates (the owner 11-30): an ammo crate's guns (and the rounds for them) are
 // taken through "Open crate", this screen for the player alone, offering the
 // mod's weapons its contents stand for (a stock M4 the M4, a stock M60 the
 // M249, M240 and M60, a GR weapon its own family), with their attachments

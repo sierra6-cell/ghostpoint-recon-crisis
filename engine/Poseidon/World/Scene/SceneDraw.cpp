@@ -378,7 +378,7 @@ void Scene::DrawRain()
         float xOffset = atan2(dir.X(), dir.Z()) * 0.3f;
         float yDensity = 0.3f + fabs(dir.Y()) + speed;
         saturate(yDensity, 0.1f, 1);
-        // (winter: snow, ported from the graphics build, Yev 12-08: the rain's
+        // (winter: snow, ported from the graphics build, the owner 12-08: the rain's
         // streaks cut into short flakes (the picture tiled many times down),
         // falling slowly, drifting with the wind and swaying, at three depths,
         // each at its own pace)

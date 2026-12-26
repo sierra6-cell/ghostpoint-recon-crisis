@@ -1,6 +1,6 @@
 #pragma once
 
-// The spent case of a pistol's or submachine gun's round (Yev 12-14): straight,
+// The spent case of a pistol's or submachine gun's round (the owner 12-14): straight,
 // with no neck, just under half the stock rifle case's length and as thick, in the
 // stock case's own brass. Its middle the origin, its open end its +Z, as a model
 // file has it.

@@ -1454,7 +1454,7 @@ std::string WriteSight(const fs::path& staging, GR::SightKind kind, float zoom, 
         img.Save((GSightFolder / "default" / "drawn" / (file + ".png")).string());
         fs::path edited = EditedSight(users.empty() ? file : users);
         // (or named the other way round: sight_<weapon>.png for <weapon>_sight,
-        // Yev's sight_m14.png 12-11)
+        // the owner's sight_m14.png 12-11)
         if (const std::string tail = "_sight"; !fs::exists(edited) && file.size() > tail.size() &&
                                                file.compare(file.size() - tail.size(), tail.size(), tail) == 0)
         {
@@ -1488,7 +1488,7 @@ std::string WriteSight(const fs::path& staging, GR::SightKind kind, float zoom, 
     }
     // (a vehicle's sight, `opaqueSurround`: the engine draws no picture round
     // it, so what lies outside the housing (clear, reached from the corners)
-    // black, not the world; the static Fagot's, Yev 11-25)
+    // black, not the world; the static Fagot's, the owner 11-25)
     if (opaqueSurround)
     {
         img = img.ToRGBA();
@@ -1544,7 +1544,7 @@ std::string WriteSight(const fs::path& staging, GR::SightKind kind, float zoom, 
     // A red dot's reticle seen through night vision goggles (the OKP-7, the
     // Aimpoint, the reflex): its lines alone, white, with a soft glow, as
     // <file>_nv, which the engine draws as a light over the picture while the
-    // goggles are on (MuzzleType::_opticsModelNight; Yev 11-28, the OKP-7's
+    // goggles are on (MuzzleType::_opticsModelNight; the owner 11-28, the OKP-7's
     // own reticle, not a plain dot). The reticle: what is near the middle and
     // drawn there, the OKP-7's dark lines, the others' red or amber dot.
     if (kind == GR::SightKind::OKP7 || kind == GR::SightKind::Aimpoint || kind == GR::SightKind::Reflex)
@@ -1552,7 +1552,7 @@ std::string WriteSight(const fs::path& staging, GR::SightKind kind, float zoom, 
         const Poseidon::Image rgba = img.ToRGBA();
         std::vector<uint8_t> px = rgba.data();
         // (and by day the OKP-7's reticle lit red, as the real one is: the
-        // picture draws it black; Yev 11-30)
+        // picture draws it black; the owner 11-30)
         std::vector<uint8_t> day = px;
         const int iw = rgba.width(), ih = rgba.height();
         const float reach = 0.06f * iw;
@@ -1933,7 +1933,7 @@ fs::path FindBlender()
 // Left out: what the render hides and collections named "ignore"; with
 // "weapon" after the output file, also the stock ArmA LODs a weapon blend was
 // built on (in collections named by resolution, "0m", "1m", "2m.001", ...,
-// and "Memory"), hidden or not: Yev's saves have shown them again (12-11).
+// and "Memory"), hidden or not: the owner's saves have shown them again (12-11).
 const char* BlendDumpScript = R"PY(
 import bpy, mathutils, os, re, sys
 args = sys.argv[sys.argv.index("--") + 1:]
@@ -2035,7 +2035,7 @@ bpy.ops.wm.save_mainfile()
 )PY";
 
 // A weapon whose flat sides are smooth-shaded into each other looks dull and
-// blotched in the game (Yev 12-12: the 9A-91 and SR-25, 43 and 24 % of their
+// blotched in the game (the owner 12-12: the 9A-91 and SR-25, 43 and 24 % of their
 // bodies shaded as if facing elsewhere; the rest 0 to 8 %, the M4 9, the M16 and
 // M240 11): its edges made sharp, on the mesh read in only, never in the user's
 // .blend. The body alone: the attachments are the ones the other weapons have.
@@ -2167,7 +2167,7 @@ GR::Model ReadBlend(const fs::path& blend, const fs::path& work,
             model.points.push_back(point);
         }
     }
-    // an attachment Blender renamed on a copy ("att_ub_foregrip.001", Yev's
+    // an attachment Blender renamed on a copy ("att_ub_foregrip.001", the owner's
     // M4.blend 12-08; "Sight_1P78.001", his VSS 12-10): its own name back, if
     // no other part has it
     for (auto& obj : model.objects)
@@ -2449,7 +2449,7 @@ void RunBlender(const fs::path& blend, const char* scriptText, const std::string
     }
 }
 
-// The crouched moves' lower back (Yev 12-09): Ghost Recon's crouch bends
+// The crouched moves' lower back (the owner 12-09): Ghost Recon's crouch bends
 // SpineMid back off SpineLow by up to 30 degrees. The bend between them is
 // held to these (degrees; forward, back, to either side), and what is taken off
 // goes to the joints either side, SpineLow off the pelvis and SpineTop off
@@ -2692,7 +2692,7 @@ void ClampCrouchSpine(const GR::Model& skeleton, GR::RtmAnimation& rtm, const st
     std::cout << std::endl;
 }
 
-// The left arm (Yev 12-09): where Ghost Recon's moves hold the rifle low, the
+// The left arm (the owner 12-09): where Ghost Recon's moves hold the rifle low, the
 // left hand is out of the arm's reach, so the elbow is straight (or bent the
 // wrong way) and the wrist folded. Such an arm is solved again: the hand kept
 // as it is on the rifle, moved in toward the shoulder only as far as the elbow
@@ -3891,7 +3891,7 @@ const SpecialState SpecialStates[] = {
     {"HandGunCrouchToCrouchDraw", "2901_tce_rfl_draw", true, false, false, 1},
     {"HandGunLyingToLying", "560_tpe_pst_hls", false, false, false, 1},
     {"HandGunLyingToLyingDraw", "530_tpe_rfl_drw", true, false, false, 1},
-    // the pistol's own stance changes (Yev 12-11: it snapped between them):
+    // the pistol's own stance changes (the owner 12-11: it snapped between them):
     // Ghost Recon's pistol ones to and from prone; standing <-> kneeling has
     // none, so the rifle one's legs with the pistol held ready (the stance it
     // ends in)
@@ -4612,7 +4612,7 @@ void AddIdleMoves(std::vector<std::string>& lines)
     }
 }
 
-// Leaning out (Yev 12-07): GR<stance>Lean<L|R>, Ghost Recon's peeks held
+// Leaning out (the owner 12-07): GR<stance>Lean<L|R>, Ghost Recon's peeks held
 // (SpecialStates), each a state of its stance's (its actions: moving or
 // changing stance goes on from it as from the stance) blended to and from the
 // stance; the engine plays it in place of the stance while Q or E is held,
@@ -4990,7 +4990,7 @@ void AddHandGunMoves(std::vector<std::string>& lines)
     };
     // upDegree values are the engine's ManPos numbers (ManPosHandGunLying = 5,
     // ManPosHandGunCrouch = 7, ManPosHandGunStand = 9).
-    // Up and down as the rifle's (Yev 12-12): up (C) kneels and stands, down (Z)
+    // Up and down as the rifle's (the owner 12-12): up (C) kneels and stands, down (Z)
     // goes prone, and from prone stands up.
     static const Stance stances[] = {
         {"HandGunStand", "Combat", "Combat", "CombatActions", "Walk", "Run", 9, "HandGunCrouch", "HandGunLying"},
@@ -5271,7 +5271,7 @@ void AddHandGunMoves(std::vector<std::string>& lines)
     }
 }
 
-// Limping (Yev 12-13): GRLimp<move> for every walk and run on foot, Ghost
+// Limping (the owner 12-13): GRLimp<move> for every walk and run on foot, Ghost
 // Recon's wounded walks (LimpAnimation), in the place of the move itself while
 // the soldier's leg is hurt (LegWounds in the engine, which plays them; without
 // them he crawls, as in the stock game). Each blends with its stance and that
@@ -5694,7 +5694,7 @@ std::string MakeMovesConfig(const std::vector<std::string>& lines, const std::ma
                     }
                 }
                 // a man who gives up holds his hands up (its first and last frames
-                // alike), not back to the stance after it (Yev 12-08)
+                // alike), not back to the stance after it (the owner 12-08)
                 if (state == "FXStandSur")
                 {
                     out << "\t\t\tlooped=1;\n";
@@ -5826,7 +5826,7 @@ struct WeaponPlan
 };
 
 // The stock (Resistance, O.pbo) pistols' sight pictures, for the mod's pistols
-// on their models (Yev 12-10), with their zoom (0.35); null for the others.
+// on their models (the owner 12-10), with their zoom (0.35); null for the others.
 const char* StockPistolOptics(const std::string& className)
 {
     if (className == "GR_M92FS" || className == "GR_M92FSSD")
@@ -5837,7 +5837,7 @@ const char* StockPistolOptics(const std::string& className)
     {
         return "\\O\\Guns\\optika_glock17";
     }
-    // (the Makarov: the TT-33's, Yev 12-10)
+    // (the Makarov: the TT-33's, the owner 12-10)
     if (className == "GR_TT33" || className == "GR_Makarov")
     {
         return "\\O\\Guns\\optika_TokarevT33";
@@ -5857,7 +5857,7 @@ const char* StockOpticsZoom(const std::string& className)
 
 // A weapon .blend's meshes cut down (Blender's Decimate, collapse) to a share
 // of their faces, saved as another .blend: a lower LOD of a hand weapon built
-// from one mesh (Yev's stock-model pistols, 12-10). Args: the output, the ratio.
+// from one mesh (the owner's stock-model pistols, 12-10). Args: the output, the ratio.
 const char* const DecimateScript = R"PY(
 import bpy, sys
 args = sys.argv[sys.argv.index("--") + 1:]
@@ -5876,9 +5876,9 @@ for ob in list(bpy.data.objects):
 bpy.ops.wm.save_as_mainfile(filepath=out, relative_remap=False, copy=True)
 )PY";
 
-// How much lower Yev's stock-model pistols sit in the hand than their Grip
+// How much lower the owner's stock-model pistols sit in the hand than their Grip
 // points put them, and how much further forward (metres; the grip check of
-// 12-11, then Yev's eye in game: 1 cm down, half a centimetre forward, then
+// 12-11, then the owner's eye in game: 1 cm down, half a centimetre forward, then
 // another centimetre, 12-12).
 constexpr float PistolGripDrop = 0.010f;
 constexpr float PistolGripForward = 0.015f;
@@ -5913,7 +5913,7 @@ void LowerInHand(GR::Model& model, bool points, float drop)
 }
 
 // Where the right hand holds a rifle in a weapon .blend (Ghost Recon's frame:
-// x right, y to the muzzle, z up): the Grip empty Yev set on his M82A1, which
+// x right, y to the muzzle, z up): the Grip empty the owner set on his M82A1, which
 // sits in the hand; across, the AKs' bore line.
 constexpr GR::Vec3 RifleHandSpot{-0.0098f, 0.0989f, -0.0094f};
 
@@ -5986,7 +5986,7 @@ const BoltHandlePlace BoltHandles[] = {{"ak47", {-0.004f, 0.308f, 0.086f}, {0.02
                                        {"m82", {0.008f, 0.324f, 0.080f}, {0.043f, 0.329f, 0.092f}},
                                        // (where the SVD's is painted on, without its part)
                                        {"svd", {0.009f, -0.195f, -0.001f}, {0.022f, -0.185f, 0.009f}},
-                                       // (Yev's own parts, 12-13)
+                                       // (the owner's own parts, 12-13)
                                        {"m240", {0.0122f, 0.2502f, 0.0576f}, {0.0432f, 0.2652f, 0.0749f}},
                                        {"m249", {0.0100f, 0.2400f, 0.1110f}, {0.0520f, 0.2770f, 0.1400f}},
                                        // (at the slot painted on its right side: its own part stands there)
@@ -6027,12 +6027,12 @@ struct HeatRate
 const std::map<std::string, HeatRate> HeatRates = {
     {"m249", {0.75f, 0.8f}}, {"minimi", {0.75f, 0.8f}}, {"hk21", {1.5f, 1.0f}},
     {"rpk74", {1.5f, 1.0f}}, {"l2a1", {1.5f, 1.0f}}};
-// those of them pulled by the left hand over the top of the weapon (Yev 12-13)
+// those of them pulled by the left hand over the top of the weapon (the owner 12-13)
 const std::set<std::string> OverTopHandles = {"9a91", "uzi", "uzisd", "g36"};
 // ... of which taken at their front end (the G36's, under its carry handle: 12-24)
 const std::set<std::string> HandleAtFront = {"g36"};
 // how far back the left hand holds a weapon short in front, from where the
-// rifles' animations have it (metres; the Uzi's muzzle was behind it, Yev 12-13)
+// rifles' animations have it (metres; the Uzi's muzzle was behind it, the owner 12-13)
 constexpr float UziLeftHandBack = 0.14f;
 
 // The faces of `model` inside the box taken out of their objects, into one named
@@ -6100,7 +6100,7 @@ size_t SplitPart(GR::Model& model, const GR::Vec3& lo, const GR::Vec3& hi, const
 // "Bolt", found as it is read.
 std::set<std::string> GBoltActions;
 
-// A bolt action's part "Bolt" (Yev's M24 and Remington, 12-12): the middle of its
+// A bolt action's part "Bolt" (the owner's M24 and Remington, 12-12): the middle of its
 // front end is the axis it turns on, what is farthest from that its knob. An empty
 // "Bolt_Axis" or "Bolt_Knob" in the .blend is kept instead.
 bool BoltActionPoints(const GR::Model& model, GR::Vec3& axis, GR::Vec3& knob)
@@ -6153,7 +6153,7 @@ bool BoltActionPoints(const GR::Model& model, GR::Vec3& axis, GR::Vec3& knob)
     return far_ > 0.03f; // (else a bolt without a handle)
 }
 
-// A cocking handle that locks back (Yev's MP5: its parts "ChargingHandleForward"
+// A cocking handle that locks back (the owner's MP5: its parts "ChargingHandleForward"
 // and "ChargingHandleRear"): the left end of the one, the top of the other.
 std::set<std::string> GCockingHandles;
 bool CockingPoints(const GR::Model& model, GR::Vec3& front, GR::Vec3& rear)
@@ -6481,7 +6481,7 @@ void AddBoltPoints(GR::Model& model, const std::string& source)
     {
         if (source == h.source)
         {
-            // (Yev's own part, a "Cocking_Handle" or "Bolt_Handle" (12-12); else
+            // (the owner's own part, a "Cocking_Handle" or "Bolt_Handle" (12-12); else
             // taken out of the rifle)
             auto own = std::find_if(model.objects.begin(), model.objects.end(),
                                     [](const GR::GeometryObject& o)
@@ -6730,8 +6730,8 @@ const WeaponPlan WeaponPlans[] = {
     // single shots and full auto, no burst
     {"mp5.GUN", "GR_Bizon", "HK", "PP-19 Bizon", true, GR::SightKind::AK, "w_bizon9mm.qob", nullptr,
      "\t\tleftHandDrop=0.046;\n", 64, 320},
-    // the AS Val and the VSS Vintorez (the user's vss.blend, Yev 11-30; two
-    // weapons, Yev 12-12; their attachments the AttachmentFamilies'): on the
+    // the AS Val and the VSS Vintorez (the user's vss.blend, the owner 11-30; two
+    // weapons, the owner 12-12; their attachments the AttachmentFamilies'): on the
     // 9A-91's model for its points, with their integral suppressor, single
     // shots and full auto (VssRate). The AS Val, the Spetsnaz's: 20 rounds of
     // SP-6, iron sights. The VSS, the snipers': 10 of the more accurate SP-5,
@@ -6746,10 +6746,10 @@ const WeaponPlan WeaponPlans[] = {
     // than the standard 124-grain ones, 12-26; GR_9mmSubsonic)
     {"m9SD.gun", "GR_M92FSSD", PistolBase, "Beretta 92FS SD", true, std::nullopt,
      "iw_pistol_barretta92fs_sil.qob", nullptr, "\t\tammo=\"GR_9mmSubsonic\";\n", 15, 300},
-    // the Resistance's CZ 75 (Yev 12-10): the stock one's model, prepared as
+    // the Resistance's CZ 75 (the owner 12-10): the stock one's model, prepared as
     // <mod>\models\cz75.blend (on the M9's data: 9 mm, 15 rounds)
     {"m9.gun", "GR_CZ75", PistolBase, "CZ 75", true, std::nullopt, nullptr, nullptr, nullptr, 15},
-    // Yev's stock-model pistols (12-10), each <mod>\models\<name>.blend, set in
+    // the owner's stock-model pistols (12-10), each <mod>\models\<name>.blend, set in
     // the hand by his Grip and Trigger points: the Glock 17 and its suppressed
     // form (the Ghosts'), the TT-33 (on the Makarov's data: 8 rounds, 420 m/s)
     {"m9.gun", "GR_Glock17", PistolBase, "Glock 17", true, std::nullopt, nullptr, nullptr, nullptr, 17},
@@ -6761,18 +6761,18 @@ const WeaponPlan WeaponPlans[] = {
     {"m9.gun", "GR_Mk23", PistolBase, "Mk 23 SOCOM", true, std::nullopt, nullptr, nullptr,
      "\t\tammo=\"GR_45ACP\";\n", 12, 260},
     {"makarov.gun", "GR_TT33", PistolBase, "Tokarev TT-33", true, std::nullopt, nullptr, nullptr, nullptr, 8, 420},
-    // Yev's Uzi (the stock one's model, 12-11), set in the hands by his Grip
+    // the owner's Uzi (the stock one's model, 12-11), set in the hands by his Grip
     // point where the MP5's is: on the MP5's data, 32 rounds; its suppressed
     // form on the MP5SD's; the stock Uzi's sight picture
     {"mp5.GUN", "GR_Uzi", "HK", "Uzi", true, std::nullopt, nullptr, nullptr, nullptr, 32, 400},
     {"mp5SD.GUN", "GR_UziSD", "HK", "Uzi SD", true, std::nullopt, nullptr, nullptr, nullptr, 32},
-    // the M14 (Yev's m21_proxy.blend, 12-11: the stock M21 with its scope an
+    // the M14 (the owner's m21_proxy.blend, 12-11: the stock M21 with its scope an
     // attachment, iron sights without it; <mod>\models\m14.blend, the stock
     // model as the game had it, at its real length): single shots or full
     // auto (the AK-47's data, no burst), 20 rounds of 7.62 mm NATO at 850 m/s,
     // the M24's points for the hands
     {"ak47.gun", "GR_M14", "AK47", "M14", true, GR::SightKind::M16, "iw_srifle_m24.qob", nullptr, nullptr, 20, 850},
-    // the stock hunting rifle (Yev's remington.blend, 12-11: the stock model's
+    // the stock hunting rifle (the owner's remington.blend, 12-11: the stock model's
     // first-person mesh, <mod>\models\huntingrifle.blend at its real length,
     // the M24's points for the hands): the stock HuntingRifle's own rounds,
     // magazines, firing and scope (not its own magazine: o_wp's HuntingRifleMag)
@@ -6783,7 +6783,7 @@ const WeaponPlan WeaponPlans[] = {
 // (one model; its stock, sights and magazine its own).
 std::string BlendFileOf(const std::string& file)
 {
-    // (the M240 with its night sight: Yev's one model has it, 12-15)
+    // (the M240 with its night sight: the owner's one model has it, 12-15)
     // (the Minimi and the GPMG: the M249's and the M240's)
     return file == "asval"                       ? "vss"
            : file == "m240nv" || file == "gpmg" ? "m240"
@@ -6791,7 +6791,7 @@ std::string BlendFileOf(const std::string& file)
                                                 : file;
 }
 
-// Ghost Recon's weapons taken out of the mod (Yev 12-12: those he has not
+// Ghost Recon's weapons taken out of the mod (the owner 12-12: those he has not
 // remade), and what stands in for each: a campaign or save that still names
 // one gets that (their classes kept, in no list).
 struct RemovedWeapon
@@ -7056,7 +7056,7 @@ const SoldierModels SoldierModelPools[] = {
     {"GR_SoldierDEMG", {"de_munz", "de_henkel", "de_henkel_it"}},
     {"GR_SoldierDEMarksman", {"de_henkel", "de_munz", "de_henkel_it"}},
     {"GR_SoldierDESniper", {"de_henkel", "de_munz", "de_henkel_it"}},
-    // the Black Ops: Ghost Recon's US (male) specialists, Jack Stone kept out for now (Yev)
+    // the Black Ops: Ghost Recon's US (male) specialists, Jack Stone kept out for now (the owner)
     {"SoldierWSaboteur", {"bo_ibrahim", "bo_ramirez", "bo_gordon", "bo_jacobs"}},
     {"SoldierWSaboteurPipe", {"bo_ibrahim", "bo_ramirez", "bo_gordon", "bo_jacobs"}},
     {"SoldierWSaboteurDay", {"bo_ibrahim", "bo_ramirez", "bo_gordon", "bo_jacobs"}},
@@ -7136,7 +7136,7 @@ const EastSoldier EastSoldiers[] = {
 const EastSoldier WestSoldiers[] = {
     {"SoldierWB", "Soldier", "us_rifleman", R"("GR_M16","GR_M92FS","Throw","Put")",
      R"("GR_M16","GR_M16","GR_M16","GR_M16","GR_M16","GR_M16","GR_M16","GR_M16","GR_M92FS","GR_M92FS","HandGrenade","HandGrenade","SmokeShell","SmokeShell")"},
-    // (the grenadier's: the M16A4 with its iron sights, PEQ-2 and M203, Yev 12-15)
+    // (the grenadier's: the M16A4 with its iron sights, PEQ-2 and M203, the owner 12-15)
     {"SoldierWG", "SoldierWB", "us_rifleman", R"("GR_M16_igl","Throw","Put")",
      R"("GR_M16","GR_M16","GR_M16","GR_M16","GR_M16","GR_M16","GrenadeLauncher","GrenadeLauncher","GrenadeLauncher","GrenadeLauncher","GrenadeLauncher","GrenadeLauncher")"},
     {"SoldierWMedic", "SoldierWB", "us_rifleman", R"("GR_M16","Throw","Put")",
@@ -7305,7 +7305,7 @@ std::string NewSoldierLines(const std::string& className)
 }
 
 // The soldiers the stock addons define, with their own old weapons: the user's
-// in their place where there is one (Yev 12-15: every soldier the updated ones).
+// in their place where there is one (the owner 12-15: every soldier the updated ones).
 // The Revolver, the Ingram and the Skorpion have none; the magazines as many.
 const EastSoldier AddonSoldiers[] = {
     {"SoldierWXMS", "SoldierWB", nullptr, R"("GR_M4_c","NVGoggles","Throw","Put")",
@@ -7383,7 +7383,7 @@ const GuerrillaSoldier GuerrillaSoldiers[] = {
      R"("GR_AK47","GR_AK47","GR_AK47","GR_AK47","GR_AK47","GR_AK47","GrenadeLauncher","GrenadeLauncher","GrenadeLauncher","GR_CZ75","GR_CZ75","Flare","Flare")"},
 };
 
-// Each Resistance class in a few of the rebels (Yev 12-08: the riflemen
+// Each Resistance class in a few of the rebels (the owner 12-08: the riflemen
 // above all), the first its own model: variants[] (the engine's, VehicleTypes)
 // of subclasses differing only in the model
 const SoldierModels GuerrillaModelPools[] = {
@@ -7457,7 +7457,7 @@ struct WeaponPool
 #define GR_WEST_PISTOLS R"("GR_M92FS","GR_M92FSSD","GR_Glock17","GR_Glock17SD")"
 // (the special forces': the Mk 23 first, 12-26)
 #define GR_SF_PISTOLS R"("GR_Mk23","GR_M92FS","GR_M92FSSD","GR_Glock17","GR_Glock17SD")"
-#define GR_EAST_PISTOLS R"("GR_Makarov")" // (the Russians' only pistol; the TT-33 the Resistance's: Yev 12-11)
+#define GR_EAST_PISTOLS R"("GR_Makarov")" // (the Russians' only pistol; the TT-33 the Resistance's: the owner 12-11)
 #define GR_RES_PISTOLS R"("GR_CZ75","GR_TT33","GR_Makarov","GR_M92FS")"
 #define GR_WEST_LAUNCHERS R"("GR_AT4","LAWLauncher","CarlGustavLauncher","AALauncher")"
 #define GR_EAST_LAUNCHERS R"("GR_RPG29","RPGLauncher","AT4Launcher","9K32Launcher")"
@@ -7663,7 +7663,7 @@ const char* const AkmSubsonic = "GR_AK47SD";
 const char* const AkmSubsonicLines = "\t\tinitSpeed=310;\n\t\tbulletAirFriction=-0.0006;\n\t\tbulletPenetration=3;\n"
                                      "\t\tcyclesSuppressedOnly=1;\n\t\tzeroAs=\"GR_AK47\";\n";
 
-// The AS Val and the VSS (Yev 11-30, two weapons 12-12): semi-automatic and
+// The AS Val and the VSS (the owner 11-30, two weapons 12-12): semi-automatic and
 // fully automatic, about 850 rounds a minute (both are quoted at 700 to 900),
 // a 16 g bullet at 290 m/s through the integral suppressor: quiet as the MP5SD
 // to the AI (the stock silenced bullets' audibleFire), a heavy hit close in
@@ -7723,7 +7723,7 @@ const char* Round9x39(const std::string& weapon, bool fullAuto)
     return nullptr;
 }
 
-// The M24's bolt worked between shots (Yev 12-12: the stock Remington's own
+// The M24's bolt worked between shots (the owner 12-12: the stock Remington's own
 // sound of it, WriteBoltSound), and how long from one shot to the next (s; it
 // fired as fast as the trigger was pulled)
 constexpr float BoltRifleCycle = 1.6f;
@@ -8468,7 +8468,7 @@ void ToneDownNogovaForests(const fs::path& addon, const fs::path& data3d, const 
 // the lit lamps' faces, found by their textures (car_light_flare: the
 // headlights, left or right of the middle; a red light: the tail lights) put
 // in the engine's light selections ("l svetlo", "p svetlo", "zadni svetlo"),
-// hidden while the lights are off (CfgModels sections). Yev 11-28: they shone
+// hidden while the lights are off (CfgModels sections). the owner 11-28: they shone
 // with the lights off. Returns how many faces it took.
 int SelectLampsByTexture(std::vector<Poseidon::Asset::Formats::MLOD::WriterLod>& lods)
 {
@@ -8538,7 +8538,7 @@ int SelectLampsByTexture(std::vector<Poseidon::Asset::Formats::MLOD::WriterLod>&
 // The maker's logo (data\bis_klan) off a vehicle we built or edited: its faces
 // dropped, every LOD
 // A helicopter's blurred rotor discs ("velka vrtule blur", "mala vrtule blur")
-// seen from both sides (Yev 12-06: the AH-1's not from below, some AH-64s' not
+// seen from both sides (the owner 12-06: the AH-1's not from below, some AH-64s' not
 // from above): each disc face without its reverse gets one; how many added.
 int TwoSidedRotorBlur(std::vector<Poseidon::Asset::Formats::MLOD::WriterLod>& lods)
 {
@@ -8956,7 +8956,7 @@ void ApplyEditedLod(Poseidon::Asset::Formats::MLOD::WriterLod& lod, const fs::pa
                   << middle.z << std::endl;
     }
     // (the turret's reactive armour, ERA_Vis_Turret: on the turret as well, in the
-    // vertex groups too; Yev 11-24, the T-72B's had stayed with the hull)
+    // vertex groups too; the owner 11-24, the T-72B's had stayed with the hull)
     if (hasGroups)
     {
         int turned = 0;
@@ -10345,7 +10345,7 @@ void BuildT72(const fs::path& grDir, const fs::path& cwaDir, const fs::path& dat
             // glacis' plane (it rises back towards him), which drew it facing
             // away and the ground through the gap between the fenders; a copy
             // of it laid just under his line of sight and half a metre on, in
-            // the lower part of his periscope's window (Yev's choice over the
+            // the lower part of his periscope's window (the owner's choice over the
             // hull lowered as from the periscope's head, which left it below)
             {
                 auto onGlacis = [](const MLOD::WriterLod::Point& p)
@@ -10377,7 +10377,7 @@ void BuildT72(const fs::path& grDir, const fs::path& cwaDir, const fs::path& dat
                         {
                             MLOD::WriterLod::Point p = view.points[v.point];
                             p.y = -0.80f - (-0.56f - p.y) * 0.3f; // (just under his eye, flatter)
-                            p.z -= 0.30f;                         // (the file's front is -z; Yev 11-22: nearer him)
+                            p.z -= 0.30f;                         // (the file's front is -z; the owner 11-22: nearer him)
                             view.points.push_back(p);
                             it = plateMap.emplace(v.point, static_cast<int>(view.points.size()) - 1).first;
                         }
@@ -10870,7 +10870,7 @@ for ob in bpy.data.objects:
     name = ob.name
     low0 = name.lower().split(".")[0]
     # (the first LOD's pieces the user split off it, its tail, its blades: in
-    # its collection, Yev 11-22: the Mi-8's tail was gone)
+    # its collection, the owner 11-22: the Mi-8's tail was gone)
     split = (not name.startswith("mi17_hip_LOD") and any(c.name == "1m" for c in ob.users_collection) and
              not (low0 in ("nsv", "gunmount", "ammobox") or low0.startswith("round")))
     if name.startswith("mi17_hip_LOD0") or split:
@@ -11313,7 +11313,7 @@ bool BuildBmpMalyutka(const fs::path& data3d)
 // Helicopter::Destroy and BuildWreckParts), when the user split none off:
 // in each outside LOD the faces wholly behind a point 45 % of the way from
 // the main rotor's axis to the tail's end (the side its tail rotor is on).
-// Yev 11-22: "haven't seen any aircraft lose any parts".
+// the owner 11-22: "haven't seen any aircraft lose any parts".
 void AutoTailPiece(std::vector<Poseidon::Asset::Formats::MLOD::WriterLod>& lods, const char* label)
 {
     namespace MLOD = Poseidon::Asset::Formats::MLOD;
@@ -11584,7 +11584,7 @@ Poseidon::Asset::Formats::MLOD::WriterLod::Point Mi8LodShift(const Poseidon::Ass
 
 // A face put onto a stock model from a blend: its normals turned to agree with
 // its winding, as the stock's faces' do (Blender's y and z swapped into the
-// file's leave them reversed, the face lit from inside; Yev 11-23, the Mi-24V's
+// file's leave them reversed, the face lit from inside; the owner 11-23, the Mi-24V's
 // outer rocket pods). Each corner has a normal of its own.
 void AlignNormalsToWinding(Poseidon::Asset::Formats::MLOD::WriterLod& lod,
                            const Poseidon::Asset::Formats::MLOD::WriterFace& face)
@@ -11653,7 +11653,7 @@ bool BuildMi8(const fs::path& data3d, const fs::path& staging)
     // (the user's first LOD's faces: texture, middle in Blender's frame)
     std::vector<std::pair<std::string, std::array<float, 3>>> kept0;
     // (the corners of the pieces the user split off the first LOD, by piece: its
-    // tail, its blades; Yev 11-22, to break away)
+    // tail, its blades; the owner 11-22, to break away)
     std::map<std::string, std::vector<std::pair<std::string, std::array<float, 3>>>> splitCorners;
     {
         std::ifstream in(dump);
@@ -12278,7 +12278,7 @@ bool BuildMi8(const fs::path& data3d, const fs::path& staging)
     }
     // the pieces the user split off the first LOD (its tail, its blades): each a
     // selection of its own, "gpp_<object>", its faces those whose every corner
-    // is one of the piece's; Helicopter's to break away (Yev 11-22)
+    // is one of the piece's; Helicopter's to break away (the owner 11-22)
     if (!splitCorners.empty() && !lods.empty())
     {
         auto& first = lods.front();
@@ -12439,7 +12439,7 @@ def dump_tris(ob, only_new):
             parts += [v.x, v.y, v.z, u, w, n.x, n.y, n.z]
         lines.append("A %s %s" % (ob.name.split(".")[0], " ".join(repr(x) for x in parts)))
 dump_tris(lod0, True)
-# the parts the user split off to break away (Yev 11-22): each face's middle, by part
+# the parts the user split off to break away (the owner 11-22): each face's middle, by part
 _pp = re.compile(r"^(tail|rotor_blade|wpn_pod|wpn_hardpoint|weapon_pilon|pod_|skid_)", re.I)
 for ob in bpy.data.objects:
     if ob.type == "MESH" and _pp.match(ob.name):
@@ -12466,7 +12466,7 @@ with open(out, "w", encoding="utf-8") as f:
 )PY";
 } // namespace Mi24
 
-// The Mi-24s from the stock Hind (data3d\mi24_hind.p3d) and Yev's
+// The Mi-24s from the stock Hind (data3d\mi24_hind.p3d) and the owner's
 // mi24_P.blend (the models folder; mi24_hind.blend beside it, the stock as
 // imported, to see what changed): gr_mi24v.p3d, the stock Hind (the Mi-24V)
 // with the pilot's HUD glass where mi24_P.blend's cockpit has it; gr_mi24p.p3d,
@@ -12489,7 +12489,7 @@ bool BuildMi24(const fs::path& data3d, const fs::path& staging, bool& builtP)
     }
     const fs::path blendV = GModelFolder.empty() ? fs::path() : GModelFolder / "mi24_V.blend";
     // (the stock the V's edits were made on: mi24_V_stock.blend, when the
-    // P's stock is newer than it; Yev 11-22: the V had every face put on twice)
+    // P's stock is newer than it; the owner 11-22: the V had every face put on twice)
     fs::path stockBlendV = GModelFolder.empty() ? fs::path() : GModelFolder / "mi24_V_stock.blend";
     if (stockBlendV.empty() || !fs::exists(stockBlendV))
     {
@@ -12810,7 +12810,7 @@ bool BuildMi24(const fs::path& data3d, const fs::path& staging, bool& builtP)
     auto write = [&](std::vector<MLOD::WriterLod> lods, const char* name)
     {
         // (the parts the user split off: their faces, by middle, a selection each,
-        // "gpp_<object>", to break away; Yev 11-22)
+        // "gpp_<object>", to break away; the owner 11-22)
         if (!lods.empty())
         {
             auto& first = lods.front();
@@ -12953,7 +12953,7 @@ bool BuildMi24(const fs::path& data3d, const fs::path& staging, bool& builtP)
                 }
                 // (a face the stock keeps whole that the blend's stock has in two,
                 // its middle 35 cm from either half's: the Mi-24V's old Shturm
-                // rails, left under its outer pods; Yev 11-24. A face kept has a
+                // rails, left under its outer pods; the owner 11-24. A face kept has a
                 // stock face of its own right on it, nearer than any gone one.)
                 drop[f] = nearestGone && nearest < (first ? 0.55f : 0.6f);
             }
@@ -13004,7 +13004,7 @@ bool BuildMi24(const fs::path& data3d, const fs::path& staging, bool& builtP)
                 }
                 // (the Mi-24V's, from its first LOD's mesh as the importer faced
                 // it: wound the other way round from a blend's own parts, so
-                // turned; Yev 11-24, its outer rocket pods were seen from inside)
+                // turned; the owner 11-24, its outer rocket pods were seen from inside)
                 if (everywhere)
                 {
                     std::reverse(face.vertices.begin(), face.vertices.end());
@@ -13473,7 +13473,7 @@ bool BuildAh64d(const fs::path& cwaDir, const fs::path& data3d, const fs::path& 
     fs::create_directories(staging / "ah64d");
     fs::copy_file(mfd, staging / "ah64d" / "mfd_l.paa", fs::copy_options::overwrite_existing);
     // (the D's and the Longbow's gunner: the user's new front cockpit, its
-    // three screens live; Yev 11-30)
+    // three screens live; the owner 11-30)
     if (dPanel)
     {
         ApplyAh64dGunnerCockpit(lods, cwaDir, data3d, staging);
@@ -13492,7 +13492,7 @@ bool BuildAh64d(const fs::path& cwaDir, const fs::path& data3d, const fs::path& 
         }
         // (the A's, from a blend imported from the stock model: its faces turned
         // to the stock's winding and their normals with it, here, on the LODs it
-        // is built from; Yev 11-26, it was still inside out)
+        // is built from; the owner 11-26, it was still inside out)
         if (!dPanel)
         {
             MatchStockWinding(merged, lods, outName);
@@ -13507,7 +13507,7 @@ bool BuildAh64d(const fs::path& cwaDir, const fs::path& data3d, const fs::path& 
         lods = std::move(merged);
         // (the user's hit boxes, the edited memory's "gpc_<name>": the TADS's,
         // the PNVS's, the FCR's (Helicopter's sight boxes), kept for the stock
-        // memory, the D's too; Yev 11-25)
+        // memory, the D's too; the owner 11-25)
         GAh64HitBoxes.clear();
         for (const auto& lod : *outside)
         {
@@ -13535,7 +13535,7 @@ bool BuildAh64d(const fs::path& cwaDir, const fs::path& data3d, const fs::path& 
     }
     // the user's hit boxes (the Longbow's, BuildAh64dLongbow's, built first) in
     // the stock memory: the Longbow all of them, the D the same but the FCR's
-    // (it has no mast radar; Yev 11-25)
+    // (it has no mast radar; the owner 11-25)
     for (auto& lod : lods)
     {
         if (std::fabs(lod.resolution - 1e15f) >= 1e13f)
@@ -13580,7 +13580,7 @@ bool BuildAh64d(const fs::path& cwaDir, const fs::path& data3d, const fs::path& 
     // inner ones' copies 0.875 m further out (the blend's): the stock's eight
     // proxies copied out there too, "hellfire_proxy.09"..".16", each drawn,
     // fired and lost with its winglet on its own; the stock's eight drew only
-    // the inner launchers'; Yev 11-25)
+    // the inner launchers'; the owner 11-25)
     if (outside && std::string(outName) == "gr_ah64d_lb")
     {
         int copied = 0;
@@ -13688,7 +13688,7 @@ bool BuildAh64d(const fs::path& cwaDir, const fs::path& data3d, const fs::path& 
     return true;
 }
 
-// The BRDM-2 with its BPU turret (gr_brdm2.p3d): Yev's brdm2.blend (the
+// The BRDM-2 with its BPU turret (gr_brdm2.p3d): the owner's brdm2.blend (the
 // models folder: one LOD, the game's frame) its outside, with the stock
 // BRDM's (AddOns\Brmd.pbo, brmd.p3d) proxies; its view from inside the stock
 // one with the turret's parts put in; its geometries the stock ones with a
@@ -13702,13 +13702,13 @@ Poseidon::PixelFormat GunPictureFormat(const Poseidon::Image& rgba);
 // (a visual LOD's see-through faces drawn last: GlassLast; `isGlass` which, else glass textures)
 void GlassLast(std::vector<Poseidon::Asset::Formats::MLOD::WriterLod>& lods, const char* label,
                const std::function<bool(const Poseidon::Asset::Formats::MLOD::WriterFace&)>& isGlass = nullptr);
-// (the BRDM-2's, or, `strela`, the 9P31's: Yev's BRDM_9K31_Strela.blend, the
+// (the BRDM-2's, or, `strela`, the 9P31's: the owner's BRDM_9K31_Strela.blend, the
 // BRDM-2's hull and turret, its four 9M31 missiles on two launcher arms
 // (Launchers, Missile1..4: OtocHlaven) elevating about the empty
 // Launcher_Missile_Pivot, each fired from its MissileN_Direction (the memory's
 // stinger<n>: CarType's stations), gone once fired ("missile<n>"), its fired
 // rail (Missile_Fired.*: "missile_fired<n>", the nearest missile's) shown
-// then; its pictures' transparency kept (GunPictureFormat); Yev 11-25)
+// then; its pictures' transparency kept (GunPictureFormat); the owner 11-25)
 bool BuildBrdm(const fs::path& cwaDir, const fs::path& data3d, const fs::path& staging, const char* blendName,
                const char* outName, bool strela)
 {
@@ -14127,7 +14127,7 @@ bool BuildBrdm(const fs::path& cwaDir, const fs::path& data3d, const fs::path& s
     {
         const std::string stem = images.count(t.texture) ? images[t.texture].first : std::string();
         // (its tyre too, brmdkolokolo: left out, only part of the wheel turned;
-        // Yev 11-29. That texture is on the hull as well, so a face goes with
+        // the owner 11-29. That texture is on the hull as well, so a face goes with
         // a wheel only with every corner of it close to that wheel's middle)
         if (stem.rfind("brmdkolo", 0) != 0)
         {
@@ -14174,7 +14174,7 @@ bool BuildBrdm(const fs::path& cwaDir, const fs::path& data3d, const fs::path& s
     out.push_back(outside);
     // (the Strela's faces on its picture's see-through parts drawn after the
     // rest: drawn first, the launch tubes behind them vanished through them;
-    // Yev 11-25)
+    // the owner 11-25)
     if (strela)
     {
         auto clearAt = [&](const MLOD::WriterFace& face)
@@ -14816,7 +14816,7 @@ for ob, level in jobs:
     nm = m.to_3x3().inverted().transposed()
     flip = m.determinant() < 0
     if level == 0 and ob.name.lower().startswith("humvee_cupola"):
-        # (its origin, as an empty's: the cupola's turning axis, Yev 11-24)
+        # (its origin, as an empty's: the cupola's turning axis, the owner 11-24)
         lines.append("E %s_origin %r %r %r" % (ob.name.replace(" ", "_"), m.translation.x, m.translation.y, m.translation.z))
     lines.append("O %r %s" % (lod, ob.name.replace(" ", "_")))
     for v in me.vertices:
@@ -15051,7 +15051,7 @@ struct EditedExtras
 // case, to its texture's name (gr\v\<model>_<n>.paa): the M1A2's screens' for its config)
 std::map<std::string, std::string> GEditedTextures;
 
-// A model's faces as Yev recut them in Blender (Yev 11-22: the M577's rear):
+// A model's faces as the owner recut them in Blender (the owner 11-22: the M577's rear):
 // one selection's faces of the built model's finest LOD exported as the game
 // has them (x, z, y), edited, and saved in the models folder. The build keeps
 // the faces that are in it; a face of that selection not in it goes; a face
@@ -15190,7 +15190,7 @@ void ApplyRecut(std::vector<Poseidon::Asset::Formats::MLOD::WriterLod>& lods, co
             vs >> a[0] >> a[1] >> a[2] >> a[3] >> a[4];
             // (the export's x, z, y: the model's x, y, z; its v flipped)
             const std::array<float, 5> m{a[0], a[2], a[1], a[3], 1 - a[4]};
-            // (a corner twice over, one after the other: once; Yev 11-22, an
+            // (a corner twice over, one after the other: once; the owner 11-22, an
             // n-gon of five corners, two of them the same)
             if (!face.corners.empty() && std::fabs(face.corners.back()[0] - m[0]) + std::fabs(face.corners.back()[1] - m[1]) +
                                                  std::fabs(face.corners.back()[2] - m[2]) < 0.001f)
@@ -15304,7 +15304,7 @@ void ApplyRecut(std::vector<Poseidon::Asset::Formats::MLOD::WriterLod>& lods, co
         return n;
     };
     // (a face kept, but turned the other way in his file: turned here too, its
-    // corners reversed, its normals the other way; Yev 11-22, faces he had
+    // corners reversed, its normals the other way; the owner 11-22, faces he had
     // flipped stayed invisible)
     {
         // (by their corners' places, each face of his file used once: a face
@@ -15541,7 +15541,7 @@ std::vector<Poseidon::Asset::Formats::MLOD::WriterLod> GLastEditedLods;
 std::vector<Poseidon::Asset::Formats::MLOD::WriterLod> GUh60Lods;
 
 // Blends imported from a stock model keep the importer's facing, the reverse of
-// a blend made in Blender (the Mi-17's body came out inside out, Yev 11-24):
+// a blend made in Blender (the Mi-17's body came out inside out, the owner 11-24):
 // for those, each visual LOD's faces that lie on the stock model's faces take
 // the stock's winding; the user's new parts (no stock face under them) keep
 // their own, or are turned with the rest when most of the model was. Normals
@@ -15551,7 +15551,7 @@ bool GMatchStockWinding = false;
 // Each visual LOD's glass faces (textures named "sklo"/"glass") drawn last, after
 // what lies behind them: the blend's order had the OH-58's front side windows
 // ahead of its cockpit, which then showed through them as if see-through
-// (Yev 11-24). The faces' selections follow them.
+// (the owner 11-24). The faces' selections follow them.
 void GlassLast(std::vector<Poseidon::Asset::Formats::MLOD::WriterLod>& lods, const char* label,
                const std::function<bool(const Poseidon::Asset::Formats::MLOD::WriterFace&)>& isGlass)
 {
@@ -15664,7 +15664,7 @@ std::string PictureTexture(const fs::path& staging, const std::string& name, int
     return "gr\\v\\" + name + ".paa";
 }
 
-// The UH-60s' green outside dark grey (Yev 12-25): copies of the stock textures it
+// The UH-60s' green outside dark grey (the owner 12-25): copies of the stock textures it
 // is painted with, the green out of them and a little darker, on every LOD
 void GreyUh60(std::vector<Poseidon::Asset::Formats::MLOD::WriterLod>& lods, const fs::path& cwaDir, const fs::path& work,
               const fs::path& staging)
@@ -15761,7 +15761,7 @@ void MatchStockWinding(std::vector<Poseidon::Asset::Formats::MLOD::WriterLod>& l
         return std::array<float, 3>{uy * wz - uz * wy, uz * wx - ux * wz, ux * wy - uy * wx};
     };
     // (first counted over the whole model: a blend faced as the importer faced it
-    // has its new parts turned too, the Mi-17's tail and pods; Yev 11-24)
+    // has its new parts turned too, the Mi-17's tail and pods; the owner 11-24)
     int allRight = 0, allWrong = 0;
     for (int pass = 0; pass < 2; pass++)
     for (auto& lod : lods)
@@ -16292,7 +16292,7 @@ bool BuildEditedVehicle(const fs::path& cwaDir, const fs::path& data3d, const fs
                       << matched.z << " (its box's middle " << firstCentre.x << " " << firstCentre.y << " "
                       << firstCentre.z << ")" << std::endl;
             // (a static object keeps the stock one's middle, its place on the
-            // ground as it was: Yev's reworked sandbags (12-11) reach lower,
+            // ground as it was: the owner's reworked sandbags (12-11) reach lower,
             // rearranged, and matched elsewhere would have moved it a metre)
             if (share >= 0.2f && !staticObject)
             {
@@ -16346,7 +16346,7 @@ bool BuildEditedVehicle(const fs::path& cwaDir, const fs::path& data3d, const fs
             }
             // (an aircraft's parts the user split off to break away, each its own
             // selection "gpp_<object>": its tail, a rotor blade, a pod, a pylon,
-            // a skid; Helicopter::Destroy sheds some, Yev 11-22; not a whole main rotor:
+            // a skid; Helicopter::Destroy sheds some, the owner 11-22; not a whole main rotor:
             // the rotor itself breaks away as ever)
             std::string breakable;
             for (const char* prefix : {"tail", "rotor_blade", "wpn_pod", "wpn_hardpoint", "weapon_pilon",
@@ -17503,7 +17503,7 @@ bool BuildEditedVehicle(const fs::path& cwaDir, const fs::path& data3d, const fs
     if (extras && memory && replaced > 0)
     {
         // (the turning parts' selections the point turns with: made in the memory
-        // LOD where the stock had none, a stock car's; Yev 11-22, the HMMWVs'
+        // LOD where the stock had none, a stock car's; the owner 11-22, the HMMWVs'
         // gunner's sight and muzzle had stood still as the gun turned)
         auto turnWith = [&](size_t index, const std::vector<std::string>& with)
         {
@@ -17738,13 +17738,13 @@ bool BuildEditedVehicle(const fs::path& cwaDir, const fs::path& data3d, const fs
     GLastEditedLods = lods;
     if (Lower(outName) == "gr_m577")
     {
-        ApplyRecut(lods, "m577_deployed_as_in_game.blend", "m577_deployed", work); // (Yev 11-22: its rear recut)
+        ApplyRecut(lods, "m577_deployed_as_in_game.blend", "m577_deployed", work); // (the owner 11-22: its rear recut)
     }
     if (Lower(outName) == "gr_hmmwv_m2")
     {
         // (its breech straight behind its muzzle, on the barrel's line: the gun's
         // middle, its handles and box to one side, had set the bore 5 degrees off
-        // the mount's, so the sight following the gun dragged it right; Yev 11-24)
+        // the mount's, so the sight following the gun dragged it right; the owner 11-24)
         for (auto& lod : lods)
         {
             if (std::fabs(lod.resolution - MLOD::LodMemory) > 1e13f)
@@ -17783,7 +17783,7 @@ bool BuildEditedVehicle(const fs::path& cwaDir, const fs::path& data3d, const fs
     {
         MatchStockWinding(lods, stockLodsAsShipped, label);
         GlassLast(lods, label);
-        // (their mass under the main rotor, as the Mi-8's and Mi-24s': Yev 11-24,
+        // (their mass under the main rotor, as the Mi-8's and Mi-24s': the owner 11-24,
         // the helicopters split into pieces sat tail-heavy again)
         CentreUnderRotor(lods, label);
     }
@@ -17839,7 +17839,7 @@ void BuildUh60s(const fs::path& cwaDir, const fs::path& data3d, const fs::path& 
 
 // The user's helicopters from their own blends (the stock ones imported, his
 // hit points and their parts split off to break away: tails, blades, pods,
-// pylons, skids; Yev 11-22): the AH-1, the OH-58, the UH-60s, the Mi-17
+// pylons, skids; the owner 11-22): the AH-1, the OH-58, the UH-60s, the Mi-17
 void BuildUserHelicopters(const fs::path& cwaDir, const fs::path& data3d, const fs::path& staging)
 {
     GMatchStockWinding = true; // (their blends imported from the stock models: MatchStockWinding)
@@ -17850,7 +17850,7 @@ void BuildUserHelicopters(const fs::path& cwaDir, const fs::path& data3d, const 
     GMatchStockWinding = false;
 }
 
-// The AH-64D's and Longbow's gunner's cockpit (Yev 11-30: the user's
+// The AH-64D's and Longbow's gunner's cockpit (the owner 11-30: the user's
 // AH-64D_NewGunner.blend, a file of its own so the working cockpit is safe):
 // its gunner's view LOD in place of the stock one, and over its three MFDs'
 // glass (the faces textured with ApacD_CPG's two MFD pictures) faces of their
@@ -18152,7 +18152,7 @@ bool ApplyAh64dGunnerCockpit(std::vector<Poseidon::Asset::Formats::MLOD::WriterL
             screens += Overlay(view, right, SideGlass, flipV, "apac\\apach_kokpit2.paa", Map, ScreenAhead, nullptr);
             // (the engine page its own copy of the panel's picture, lit_...: lit
             // from within at night as the other screens, the panel round it not;
-            // Yev 12-01)
+            // the owner 12-01)
             if (cpg.rfind("gr\\", 0) == 0)
             {
                 std::string rel = cpg.substr(3);
@@ -18213,7 +18213,7 @@ bool BuildAh64dLongbow(const fs::path& cwaDir, const fs::path& data3d, const fs:
     const std::vector<Poseidon::Asset::Formats::MLOD::WriterLod> outside = GLastEditedLods;
     return BuildAh64d(cwaDir, data3d, staging, "gr_ah64d_lb", &outside);
 }
-// The AH-64A (gr_ah64a; Yev 11-25): the user's apac.blend (the stock Apache, its
+// The AH-64A (gr_ah64a; the owner 11-25): the user's apac.blend (the stock Apache, its
 // TADS and PNVS split off, Sight_Gunner and Sight_Pilot: gpp_ parts that break
 // away when shot away, and its hit boxes) as the Longbow is made, but its own
 // cockpit (no D's panel); else the stock Apache with the Longbow's TADS and PNVS
@@ -18221,7 +18221,7 @@ bool BuildAh64dLongbow(const fs::path& cwaDir, const fs::path& data3d, const fs:
 bool BuildAh64a(const fs::path& cwaDir, const fs::path& data3d, const fs::path& staging)
 {
     // (its faces made to match the stock Apache's winding, normals with them:
-    // turned round by name it came out mostly inside out; Yev 11-26)
+    // turned round by name it came out mostly inside out; the owner 11-26)
     const bool edited = !GModelFolder.empty() && fs::exists(GModelFolder / "apac.blend") &&
                         BuildEditedVehicle(cwaDir, data3d, staging, "apac.blend", "Apac.pbo", "apac", "gr_ah64a", "AH-64A", {}, false);
     if (edited)
@@ -18246,7 +18246,7 @@ const EditedExtras HmmwvM2Extras{{{"humvee_cupola", {"otocvez"}},
                                   {"m2_mg", {"otocvez", "otochlaven"}},
                                   {"round", {"otocvez", "otochlaven"}}},
                                  {{"gripleft", "gunnerview", {"otocvez", "otochlaven"}},
-                                  // (the turning axis the cupola's own origin, Yev 11-24)
+                                  // (the turning axis the cupola's own origin, the owner 11-24)
                                   {"humvee_cupola_origin", "osaveze", {}}},
                                  "",
                                  {},
@@ -18286,7 +18286,7 @@ const EditedExtras HmmwvTowExtras{{{"humvee_cupola", {"otocvez"}},
                                   {},
                                   false,
                                   // (its gunner standing in the cupola at the launcher's controls)
-                                  // (Yev 11-22: placed as the M2's gunner, square in the cupola's middle, as high)
+                                  // (the owner 11-22: placed as the M2's gunner, square in the cupola's middle, as high)
                                   {{0.0f, "jeepgunner", {{-0.016f, 0.1f, 0.55f}, {-0.016f, 0.1f, -1.45f}, {-0.016f, 1.1f, -1.45f}}}}};
 
 // The M60A1 with the user's M85 in its commander's cupola (m60.blend:
@@ -18387,7 +18387,7 @@ const EditedExtras M577Extras{{{"antenna_deployed", {"m577_deployed"}},
                               {{"stulsuplikmapa", false}, {"zidla", false}, {"netdeployed", true}, {"tent_deployed", false, true}},
                               "m577_deployed"};
 
-// The M577's tent on its own, without the vehicle (Yev 2026-12-13, our patrol
+// The M577's tent on its own, without the vehicle (the owner 2026-12-13, our patrol
 // camps'): what is in its selection gp_tent cut out of the model just built
 // (GLastEditedLods: the tent with its net, the map table, the radio, the
 // chairs), its collision boxes those the M577 has for them; the middle of it
@@ -19214,7 +19214,7 @@ void BuildFoliage(const fs::path& grDir, const fs::path& cwaDir, const fs::path&
     const bool longbow = BuildAh64dLongbow(cwaDir, data3d, staging);
     GAh64dBuilt = BuildAh64d(cwaDir, data3d, staging);
     GAh64dLbBuilt = GAh64dBuilt && longbow;
-    // (the A: the stock Apache with the Longbow's TADS and PNVS boxes; Yev 11-25)
+    // (the A: the stock Apache with the Longbow's TADS and PNVS boxes; the owner 11-25)
     GAh64aBuilt = BuildAh64a(cwaDir, data3d, staging);
     // the command vehicles and the BRM-1 (the user's, from the stock ones)
     GUralCmdBuilt = BuildEditedVehicle(cwaDir, data3d, staging, "ural43203Command.blend", "", "uralrepair",
@@ -19270,7 +19270,7 @@ void BuildFoliage(const fs::path& grDir, const fs::path& cwaDir, const fs::path&
 // category in CfgGhostReconVoices.
 struct VoiceSet
 {
-    const char* mod;    // under Mods: Origmiss only (the main game's voices; Yev 12-07)
+    const char* mod;    // under Mods: Origmiss only (the main game's voices; the owner 12-07)
     const char* folder; // under its Sound
     const char* prefix; // file prefix, also the voice's name
 };
@@ -19278,7 +19278,7 @@ const VoiceSet VoiceSets[] = {{"Origmiss", "M_Voice_1", "tm1"},
                               {"Origmiss", "M_Voice_2", "tm2"},
                               {"Origmiss", "M_Voice_3", "tmp"},
                               {"Origmiss", "Russian_Voice", "em1"},
-                              // the woman's (Galinsky's, the Resistance's hunter; Yev 12-06)
+                              // the woman's (Galinsky's, the Resistance's hunter; the owner 12-06)
                               {"Origmiss", "F_Voice_1", "tf1"}};
 // Voices soldiers get, by squad slot (engine side): the three men of the US
 // squad, and the Russian.
@@ -20515,7 +20515,7 @@ void BuildWreckParts(const std::string& model, const std::vector<MLODW::WriterLo
                                {{"velka vrtule"}, "Rotor", 40, 100, 900},
                                {{"mala vrtule"}, "TailRotor", 40, 20, 150}};
     // (an aircraft's parts the user split off to break away: "gpp_<object>",
-    // each a thing of its own for Helicopter::Destroy to shed, Yev 11-22)
+    // each a thing of its own for Helicopter::Destroy to shed, the owner 11-22)
     if (!lods.empty())
     {
         for (const auto& s : lods.front().selections)
@@ -20561,7 +20561,7 @@ void BuildWreckParts(const std::string& model, const std::vector<MLODW::WriterLo
             mine.resolution = lod.resolution;
             std::map<int, int> pointOf, normalOf;
             // (a rotor thrown off solid, its blur left out; a tail with its tail
-            // rotor on it, its blades solid: Yev 11-22)
+            // rotor on it, its blades solid: the owner 11-22)
             auto inSel = [&](const char* name, size_t f)
             {
                 for (const auto& s : lod.selections)
@@ -20593,7 +20593,7 @@ void BuildWreckParts(const std::string& model, const std::vector<MLODW::WriterLo
                         // (a turret's box its shell's alone: not its gun, the cupola's
                         // machine gun, aerials, which made it taller and longer than
                         // the turret, so that thrown on its roof it stood on them and
-                        // floated; Yev 11-22)
+                        // floated; the owner 11-22)
                         bool fitting = false;
                         if (std::string(part.name) == "Turret")
                         {
@@ -20691,7 +20691,7 @@ void BuildWreckParts(const std::string& model, const std::vector<MLODW::WriterLo
             GWreckThings += thing + "\t{\n\t\tscope=1;\n\t\treversed=1;\n\t\tmodel=\"" + file +
                             "\";\n\t\tdisplayName=\"Wreck\";\n\t\ttimeToLive=1800;\n\t\tcharred=" +
                             // (an aircraft's parts not charred for now: a helicopter's, its
-                            // main rotor's; Yev 11-26)
+                            // main rotor's; the owner 11-26)
                             std::string(std::any_of(lods.begin(), lods.end(),
                                                     [](const MLODW::WriterLod& l)
                                                     {
@@ -20778,12 +20778,12 @@ void WriteViewIcon(const OrthoView& view, const fs::path& file)
     WriteShadedIcon(w, h, rgb, cover, file);
 }
 
-// A launcher's or a crew-served part's icon for the weapon selection (Yev
+// A launcher's or a crew-served part's icon for the weapon selection (the owner
 // 12-10: the AT items had none), from its own built model: its first visual
 // LOD from the side, its length across the picture, textured with what it
 // was built with (gr\... from the staging folder, data\... the stock ones).
 // `axis` 2 looks down on it instead (the Carl Gustav's rounds case: from the
-// side only one tube shows, from above how many it holds, Yev 12-11); the
+// side only one tube shows, from above how many it holds, the owner 12-11); the
 // `hidden` selections are left out (the launcher's open venturi and rounds).
 void WriteModelIcon(const std::vector<MLODW::WriterLod>& lods, const fs::path& cwaDir, const fs::path& staging,
                     const std::string& className, int axis = 1, const std::set<std::string>& hidden = {},
@@ -20956,7 +20956,7 @@ struct StockWeaponPlan
 };
 
 const std::vector<StockWeaponPlan> StockWeaponPlans = {
-    // (none now: the M21 is the M14, Yev 12-11, the SVD his .blend, 12-12)
+    // (none now: the M21 is the M14, the owner 12-11, the SVD his .blend, 12-12)
 };
 
 // Looks of converted Ghost Recon weapons (their LODs and textures), for
@@ -21768,7 +21768,7 @@ struct AttachmentOption
     // classes; null: anyone)
     const char* forWho = nullptr;
     // another slot's option it goes only with (its code: the 9A-91's bipod,
-    // foregrip and flashlights on its suppressor, Yev 12-11; null: any)
+    // foregrip and flashlights on its suppressor, the owner 12-11; null: any)
     const char* needs = nullptr;
     // its shots spread this many times as wide (a shorter barrel)
     float spread = 1;
@@ -21854,12 +21854,12 @@ const std::vector<AttachmentSlot> RifleSlots = {
     {"Underbarrel",
      {{"", "None", {"att_ub_heatshield", "att_ob_heatshield"}},
       {"f", "Foregrip", {"att_ub_foregrip", "att_ob_heatshield"}},
-      // (Yev 12-13: its base, sliding barrel, leaf sight and a round its own
+      // (the owner 12-13: its base, sliding barrel, leaf sight and a round its own
       // parts, moved by the engine: WeaponType::MoveLauncher)
       {"g", "M203", {"att_ub_m203", "att_ub_m203_base", "att_ub_m203_barrel", "att_ub_m203_leafsight", "m203_round", "m203_round_casing"}},
       // (special forces only)
       {"k", "MasterKey", {"att_ub_masterkey", "att_ub_masterkey_pump", "att_ob_heatshield"}, nullptr, "BlackOps"}}},
-    // (the PEQ-2 or a flashlight on the left rail, Yev 12-08: white, red or
+    // (the PEQ-2 or a flashlight on the left rail, the owner 12-08: white, red or
     // infrared, all to anyone from the start)
     {"Rail",
      {{"", "None", {"att_leftbarrel_heatshield", "att_leftbarrel_shield"}},
@@ -21941,7 +21941,7 @@ const AttachmentSlot VssUnderbarrel = {
     {{"", "None", {}, "\t\tbipod=0;\n"},
      {"b", "Bipod", {"bipod", "bipodopen"}, "\t\tbipod=1;\n\t\thandheldSwayCoef=1.15;\n\t\thandheldRecoilCoef=1.1;\n"},
      {"f", "Foregrip", {"att_ub_foregrip"}, "\t\tbipod=0;\n\t\thandheldSwayCoef=0.9;\n\t\thandheldRecoilCoef=0.9;\n"},
-     // (a flashlight in the foregrip's or bipod's place: Yev 12-08)
+     // (a flashlight in the foregrip's or bipod's place: the owner 12-08)
      {"w", "Flashlight", {"flashlight"}, "\t\tbipod=0;\n\t\tflashlight=1;\n"},
      {"e", "Flashlight (red)", {"flashlight"}, "\t\tbipod=0;\n\t\tflashlight=2;\n"},
      {"j", "Flashlight (IR)", {"flashlight"}, "\t\tbipod=0;\n\t\tflashlight=3;\n"}}};
@@ -22173,9 +22173,9 @@ AttachmentFamily AttachmentFamilies[] = { // (OfferDoubleMagazine adds to them)
      "M203Muzzle",
      ElcanOptic},
     // The AK-74 (the user's ak_74.blend): Russian optics on the side rail (the
-    // PSO-1 too, Yev 12-10), the PBS-1 suppressor, the GP-25, and three sets of
+    // PSO-1 too, the owner 12-10), the PBS-1 suppressor, the GP-25, and three sets of
     // furniture (cosmetic: AK-74 wood, AKS-74 folding stock, AK-74M polymer;
-    // each with its magazine since Yev's 12-10 model, its own _mag before)
+    // each with its magazine since the owner's 12-10 model, its own _mag before)
     {"GR_AK74",
      "i",
      "ak_74_proxy_lod5_1100m",
@@ -22186,7 +22186,7 @@ AttachmentFamily AttachmentFamilies[] = { // (OfferDoubleMagazine adds to them)
         {"n", "1PN58", {"sight_1pn58"}, NoSightRange},
         {"q", "PSO-1", {"sight_pso-1"}, SightRange1000}}},
       {"Muzzle", {{"", "Muzzle brake", {}}, {"s", "PBS-1", {"suppressor_pbs-1"}}}},
-      // (the flashlight under the barrel, in the GP-25's place: Yev 12-08)
+      // (the flashlight under the barrel, in the GP-25's place: the owner 12-08)
       {"Underbarrel",
        {{"", "None", {}},
         {"g", "GP-25", {"gp25"}},
@@ -22194,7 +22194,7 @@ AttachmentFamily AttachmentFamilies[] = { // (OfferDoubleMagazine adds to them)
         {"e", "Flashlight (red)", {"flashlight"}, "\t\tflashlight=2;\n"},
         {"j", "Flashlight (IR)", {"flashlight"}, "\t\tflashlight=3;\n"}}},
       {"Furniture",
-       // (each with its own magazine, Yev 12-11: bakelite with the wood,
+       // (each with its own magazine, the owner 12-11: bakelite with the wood,
        // polymer with the AK-74M's)
        {{"", "AK-74", {"furniture_74wood", "magazine_74bakelite"}},
         {"x", "AKS-74", {"furniture_s74wood", "magazine_s74bakelite"}},
@@ -22244,7 +22244,7 @@ AttachmentFamily AttachmentFamilies[] = { // (OfferDoubleMagazine adds to them)
         {"n", "1PN58", {"sight_1pn58"}, NoSightRange, "East"},
         {"q", "PSO-1", {"sight_pso-1"}, SightRange1000, "East,Resistance"}}},
       {"Muzzle", {{"", "None", {}}, {"s", "PBS-1", {"suppressor_pbs-1"}, nullptr, "Spetsnaz"}}},
-      // (the flashlight under the barrel, in the GP-25's place: Yev 12-08)
+      // (the flashlight under the barrel, in the GP-25's place: the owner 12-08)
       {"Underbarrel",
        {{"", "None", {}},
         {"g", "GP-25", {"gp25"}},
@@ -22261,8 +22261,8 @@ AttachmentFamily AttachmentFamilies[] = { // (OfferDoubleMagazine adds to them)
      "AK74GrenadeLauncher",
      "GrenadesMuzzle",
      {{"r", {GR::SightKind::OKP7, "okp7"}}, {"p", {GR::SightKind::Kashtan, "1p78"}}, {"n", {GR::SightKind::PN58, "1pn58"}}}},
-    // The AKS-74U (the user's aks_74u.blend): the OKP-7, the 1P78 (Yev 12-10),
-    // the 1PN58 and the PBS-4 (the PBS-1 before Yev's 12-10 model; its rounds
+    // The AKS-74U (the user's aks_74u.blend): the OKP-7, the 1P78 (the owner 12-10),
+    // the 1PN58 and the PBS-4 (the PBS-1 before the owner's 12-10 model; its rounds
     // stay supersonic: its own report muffled)
     {"GR_AKS74U",
      "i",
@@ -22273,8 +22273,8 @@ AttachmentFamily AttachmentFamilies[] = { // (OfferDoubleMagazine adds to them)
         {"p", "1P78", {"sight_1p78"}, NoSightRange},
         {"n", "1PN58", {"sight_1pn58"}, NoSightRange}}},
       {"Muzzle", {{"", "Muzzle brake", {}}, {"s", "PBS-4", {"suppressor_pbs-4", "suppressor_pbs-1"}}}},
-      // (a flashlight under the barrel: Yev 12-08; or the LTSU infrared laser
-      // in the palm rest's place, the Spetsnaz's only (Yev 12-09): "l", laser=1,
+      // (a flashlight under the barrel: the owner 12-08; or the LTSU infrared laser
+      // in the palm rest's place, the Spetsnaz's only (the owner 12-09): "l", laser=1,
       // out of the model's LaserOrigin, seen in night vision, L on and off)
       {"Underbarrel",
        {{"", "None", {"palmrest_s74"}},
@@ -22311,9 +22311,9 @@ AttachmentFamily AttachmentFamilies[] = { // (OfferDoubleMagazine adds to them)
      "AK74GrenadeLauncher",
      "GrenadesMuzzle",
      {{"i", {GR::SightKind::AK, "svdiron"}}, {"p", {GR::SightKind::Kashtan, "1p78"}}, {"n", {GR::SightKind::PN58, "1pn58"}}}},
-    // The VSS Vintorez (the user's vss.blend, Yev 11-30): its PSO-1 (the
+    // The VSS Vintorez (the user's vss.blend, the owner 11-30): its PSO-1 (the
     // rifle's own sight, set from 50 to 400 m), its iron sights (to 400 m), the 1P78
-    // and 1PN58 on the side rail; its wooden stock (Yev 12-12: the metal one only
+    // and 1PN58 on the side rail; its wooden stock (the owner 12-12: the metal one only
     // the AS Val's, StockNotIts); a bipod (steadier resting, heavier offhand), a foregrip or a flashlight;
     // covers (cosmetic), the scope's only on the PSO-1. Its 10-round magazine,
     // or the AS Val's 20, shows as loaded (MagazineParts).
@@ -22359,7 +22359,7 @@ AttachmentFamily AttachmentFamilies[] = { // (OfferDoubleMagazine adds to them)
     // fixed stock and barrel): the standard barrel or the integrated
     // suppressor (the MP5SD's report and subsonic magazines), the fixed or
     // collapsible stock, and the IR laser (the Black Ops'). Its own iron sights.
-    // (and the M4's Aimpoint CCO on top, Yev 12-11: its sight picture)
+    // (and the M4's Aimpoint CCO on top, the owner 12-11: its sight picture)
     {"GR_MP5",
      "",
      "hkm5_sd6_proxy_lod5_1100m",
@@ -22377,7 +22377,7 @@ AttachmentFamily AttachmentFamilies[] = { // (OfferDoubleMagazine adds to them)
      {{"GR_MP5SD", "s"}}, // (Ghost Recon's MP5SD: as the suppressed MP5 in the menus)
      {},
      false},
-    // The 9A-91 (Yev's 9A91.blend, 12-11): its iron sights (100 and 200 m),
+    // The 9A-91 (the owner's 9A91.blend, 12-11): its iron sights (100 and 200 m),
     // the Russian optics and the PSO-1; a suppressor (quiet, its 9x39 rounds
     // subsonic either way), without which it is lighter, steadier standing and
     // climbs less on full auto; the bipod, the foregrip and the flashlights
@@ -22516,7 +22516,7 @@ const ClassFamily ClassFamilies[] = {
     {"Underbarrel", {{"", "None"}, {"g", "GP-25"}}, {{"", "GR_AK74"}, {"g", "GR_AK74GL"}}},
     {"Muzzle", {{"", "None"}, {"s", "Suppressor"}}, {{"", "GR_MP5"}, {"s", "GR_MP5SD"}}},
     {"Muzzle", {{"", "None"}, {"s", "Suppressor"}}, {{"", "GR_M92FS"}, {"s", "GR_M92FSSD"}}},
-    // (Yev 12-11: one Glock with a suppressor to fit, not two)
+    // (the owner 12-11: one Glock with a suppressor to fit, not two)
     {"Muzzle", {{"", "None"}, {"s", "Suppressor"}}, {{"", "GR_Glock17"}, {"s", "GR_Glock17SD"}}},
     {"Muzzle", {{"", "None"}, {"s", "Suppressor"}}, {{"", "GR_Uzi"}, {"s", "GR_UziSD"}}},
 };
@@ -22570,7 +22570,7 @@ std::string DoubleMagazineOf(const std::string& magazine, const std::vector<std:
     return "";
 }
 
-// A weapon whose model has double magazines (Yev's AK-74, 12-12) offered them:
+// A weapon whose model has double magazines (the owner's AK-74, 12-12) offered them:
 // "d", in its magazine's slot if it has one, else a slot of its own, last.
 void OfferDoubleMagazine(const std::string& weapon, const std::vector<std::string>& parts)
 {
@@ -23642,7 +23642,7 @@ bool WriteSuppressedReport(const fs::path& in, const fs::path& out)
     return true;
 }
 
-// The VSS / AS Val's report (Yev 11-30: as quiet as the MP5SD, but its own and
+// The VSS / AS Val's report (the owner 11-30: as quiet as the MP5SD, but its own and
 // punchier) from the MP5SD's shot (16-bit PCM WAV): a heavier 9x39 round and a
 // rifle's gas through a bigger can, so the cough pitched down, a low thump
 // under it, and the bolt's sharp clack as the action cycles a few hundredths
@@ -23793,7 +23793,7 @@ bool WriteBoltSound(const fs::path& cwaDir, const fs::path& work, const fs::path
 }
 
 // The hunting rifle's shot alone, off the same recording: its bolt is heard as it is
-// worked (the engine's, from WriteBoltReloadSounds; Yev 12-14).
+// worked (the engine's, from WriteBoltReloadSounds; the owner 12-14).
 bool WriteHuntingShot(const fs::path& work, const fs::path& out)
 {
     for (const auto& e : fs::recursive_directory_iterator(work))
@@ -23878,7 +23878,7 @@ bool WriteCockingSounds(const fs::path& cwaDir, const fs::path& work, const fs::
     return true;
 }
 
-// A belt gun's reload by hand (the engine's BeltReload; Yev 12-15, the M240): its
+// A belt gun's reload by hand (the engine's BeltReload; the owner 12-15, the M240): its
 // cocking handle drawn and pushed forward again, its feed cover's latch and the
 // cover up, the cover down, the box on or off, and the belt linked or laid in. All
 // from the two recordings above.
@@ -24219,7 +24219,7 @@ const char* ArmourPenetrationAmmo =
     // the M2A2's 25 mm: M792 HEI-T (3 mm), M791 APDS-T (67 mm at 1 km), M919
     // APFSDS-T (88 mm at 1 km; no Bradley here carries it yet)
     // (the AI's reach for the cannons, against aircraft above all: the stock's
-    // 1 km or less left the M2A2 and BMP-2 watching helicopters go by; Yev 11-26)
+    // 1 km or less left the M2A2 and BMP-2 watching helicopters go by; the owner 11-26)
     "\tclass Cannon25HE: ExplosiveBullet\n\t{\n\t\tarmourPenetration=3;\n\t\tblastPenetration=2;\n"
     "\t\tminRange=20;\n\t\tminRangeProbab=0.5;\n\t\tmidRange=600;\n\t\tmidRangeProbab=0.6;\n\t\tmaxRange=2200;\n"
     "\t\tmaxRangeProbab=0.1;\n\t};\n"
@@ -24243,7 +24243,7 @@ const char* ArmourPenetrationAmmo =
     "\tclass Bullet30E: Bullet30\n\t{\n\t\tshapedCharge=0;\n\t\tarmourPenetration=20;\n\t\tarmourPenetrationRange=100;\n"
     "\t\tarmourPenetrationLoss=0.15;\n\t};\n"
     // the Vulcan's 20 mm M56 HEI, the Shilka's 23 mm (its API's 25 mm at 500 m)
-    // (every round of theirs a tracer: allTracers; Yev 11-26)
+    // (every round of theirs a tracer: allTracers; the owner 11-26)
     "\tclass Bullet4x20: ExplosiveBullet\n\t{\n\t\tarmourPenetration=4;\n\t\tallTracers=1;\n\t};\n"
     "\tclass Bullet4x23: ExplosiveBullet\n\t{\n\t\tarmourPenetration=20;\n\t\tallTracers=1;\n\t};\n"
     // the tank guns: the BMP-1's 73 mm OG-15V (high explosive) and PG-15V
@@ -24285,7 +24285,7 @@ const char* ArmourPenetrationAmmo =
     "\tclass AT4: CarlGustav\n\t{\n\t\tarmourPenetration=420;\n\t};\n"
     "\tclass GR_M136: CarlGustav\n\t{\n\t\tarmourPenetration=420;\n\t};\n"
     "\tclass AA: CarlGustav\n\t{\n\t\tshapedCharge=0;\n\t\tarmourPenetration=10;\n\t\tblastPenetration=4;\n\t};\n"
-    // (the TOW-2's 5.9 kg warhead: hit harder than the stock Hellfire's, Yev 11-22)
+    // (the TOW-2's 5.9 kg warhead: hit harder than the stock Hellfire's, the owner 11-22)
     "\tclass GR_TOWAmmo: Hellfire\n\t{\n\t\tarmourPenetration=900;\n\t\thit=1300;\n\t\tindirectHit=700;\n"
     "\t\tindirectHitRange=3;\n\t};\n"
     "\tclass GR_SvirAmmo: Hellfire\n\t{\n\t\tarmourPenetration=750;\n\t};\n"
@@ -24294,7 +24294,7 @@ const char* ArmourPenetrationAmmo =
     "\tclass GR_HellfireL: Hellfire\n\t{\n\t\tirLock=1;\n\t\tlaserLock=0;\n\t\tmaxControlRange=9000;\n"
     "\t\ttimeToLive=45;\n\t\tarmourPenetration=800;\n"
     // (its missiles on the launchers, as the stock Apache's: the base Hellfire
-    // has no model to hang there, so the Longbow's rails stood empty; Yev 11-24)
+    // has no model to hang there, so the Longbow's rails stood empty; the owner 11-24)
     "\t\tproxyShape=\"\\Apac\\Hellfire_proxy\";\n\t};\n"
     "\tclass Maverick: Hellfire\n\t{\n\t\tarmourPenetration=900;\n\t};\n"
     "\tclass Ch29T: Maverick\n\t{\n\t\tshapedCharge=0;\n\t\tarmourPenetration=150;\n\t\tblastPenetration=40;\n\t};\n"
@@ -24377,7 +24377,7 @@ const char* GuidedAmmoConfig =
     "\tclass AT6: Hellfire\n\t{\n\t\tirLock=0;\n\t\tlaserLock=0;\n\t\tmanualControl=1;\n\t\tmaxControlRange=5000;\n"
     "\t\tmaxSpeed=400;\n\t\tmaneuvrability=10;\n\t\tminRange=400;\n\t\tminRangeProbab=0.6;\n\t\tmidRange=2500;\n\t\tmidRangeProbab=0.9;\n\t\tmaxRange=5000;\n\t\tmaxRangeProbab=0.6;\n\t};\n";
 
-// Target markers for aircraft (Yev 12-02): red smoke, thrown or fired from
+// Target markers for aircraft (the owner 12-02): red smoke, thrown or fired from
 // the M203 (GR_M203SmokeRed: added to the M203's rounds by the engine, beside
 // its white smoke), and the US IR strobe (GR_IRStrobe: thrown, a hand
 // grenade's body, a flashing light seen only through NVGs and thermal
@@ -24490,7 +24490,7 @@ std::string WiderSpread(const std::string& modes, float times)
 // One attachment combination's class with the handling its options each set
 // (handheldSwayCoef, handheldRecoilCoef, recoilAutoCoef) multiplied into one
 // line each: the 9A-91's suppressor makes it heavier, and its bipod or
-// foregrip then handle on top of that (Yev 12-11). Other lines as they are.
+// foregrip then handle on top of that (the owner 12-11). Other lines as they are.
 std::string MergeHandling(const std::string& body)
 {
     static const char* const keys[] = {"handheldSwayCoef", "handheldRecoilCoef", "recoilAutoCoef"};
@@ -25020,8 +25020,8 @@ std::string BuildAttachmentFamilies(const fs::path& staging, const std::vector<s
     if (GBlendParts.count("GR_AKS74U") && GBlendParts.count("GR_AK47"))
     {
         // the Spetsnaz: AKS-74Us and AKMS; sights by day, always suppressed at
-        // night, some with a night sight or a flashlight (Yev 12-08); and the
-        // AS Val (Yev 12-08: never seen before, not on these lists)
+        // night, some with a night sight or a flashlight (the owner 12-08); and the
+        // AS Val (the owner 12-08: never seen before, not on these lists)
         const bool val = GBlendParts.count("GR_ASVal") > 0, bizon = GBlendParts.count("GR_Bizon") > 0;
         table << "class CfgGRSpetsnaz\n{\n"
               << "\tday[]={\"GR_AKS74U\",\"GR_AKS74U_r\",\"GR_AKS74U\",\"GR_AK47_ix\",\"GR_AK47_rx\",\"GR_AK47_px\""
@@ -25036,7 +25036,7 @@ std::string BuildAttachmentFamilies(const fs::path& staging, const std::vector<s
     if (GBlendParts.count("GR_AK74"))
     {
         // (a squad leader's at night: with a flashlight, an infrared one if he
-        // has goggles, Yev 12-08)
+        // has goggles, the owner 12-08)
         table << "class CfgGRSquadWeapons\n{\n"
               << "\tclass GR_AK74\n\t{\n\t\tlooks[]={\"GR_AK74\",\"GR_AK74_ix\",\"GR_AK74_im\"};\n"
               << "\t\tlightLooks[]={\"GR_AK74_iw\",\"GR_AK74_iwx\",\"GR_AK74_iwm\"};\n"
@@ -26181,7 +26181,7 @@ std::string M2MediumConfig(bool built, const std::string& optics = "")
             // (as a weapon's iron sights: full width, not the tank's red vignette)
             cfg << "\t\tgunnerOpticsWide=1;\n\t\tgunnerOpticsColor[]={1,1,1,1};\n";
             // (zoomed as a rifle's iron sights are, a little, not the tank's
-            // 0.07 it had inherited: Yev 11-23)
+            // 0.07 it had inherited: the owner 11-23)
             // (written out whole: ViewOpticsBase is not in scope in gr's config)
             cfg << "\t\tclass ViewOptics\n\t\t{\n\t\t\tinitAngleX=0;\n\t\t\tminAngleX=-30;\n\t\t\tmaxAngleX=30;\n"
                    "\t\t\tinitAngleY=0;\n\t\t\tminAngleY=-100;\n\t\t\tmaxAngleY=100;\n\t\t\tinitFov=0.5;\n"
@@ -26811,7 +26811,7 @@ bpy.ops.wm.save_as_mainfile(filepath=out)
 // launcher while a round slides in ("Fagot_Missile_Loading":
 // load_round_closed); the muzzle and bore Missile_Direction ("Mortar_Muzzle");
 // the gunner's eye behind Sight_View ("SightOcular"), his hands under the
-// launcher's rear; the carried parts "<..>_Carry". Yev 11-25.
+// launcher's rear; the carried parts "<..>_Carry". the owner 11-25.
 constexpr const char* FagotGunnerState = "GR_FagotGunner";
 constexpr const char* FagotGunnerRtm = "v_fagot.rtm";
 std::string GFagotBlend;
@@ -27594,7 +27594,7 @@ std::string BuildEastGuns(const fs::path& staging)
         const std::string fagotSight = WriteSight(staging, GR::SightKind::Fagot, Sight(GR::SightKind::Fagot).zoom,
                                                   "sight_fagot_v", true);
         // (its field the picture's own, the 10x's: wider, the range marks came out
-        // half the size they mark; Yev 11-26)
+        // half the size they mark; the owner 11-26)
         const std::string fagotFov = std::to_string(Sight(GR::SightKind::Fagot).zoom);
         fagotExtra += "\t\tgunnerOpticsModel=\"" + fagotSight + "\";\n\t\tgunnerOpticsWide=0;\n"
                       "\t\tclass ViewOptics\n\t\t{\n\t\t\tinitAngleX=0;\n\t\t\tminAngleX=-30;\n\t\t\tmaxAngleX=30;\n"
@@ -27755,7 +27755,7 @@ std::string BuildEastGuns(const fs::path& staging)
            // (the West's: Delta's TOW, four missiles)
            BuildStaticGun(GTow, staging, "tow", "GR_TOW", "M220 TOW", "GR_TOWLauncher", 4, TowGunnerState,
                           "GRTOWGunner", nullptr, towExtra.c_str(), "M2StaticMG") +
-           // (the East's: the 9K111 Fagot, four missiles; Yev 11-25)
+           // (the East's: the 9K111 Fagot, four missiles; the owner 11-25)
            BuildStaticGun(GFagot, staging, "fagot", "GR_Fagot", "9K111 Fagot", "GR_FagotLauncher", 4,
                           FagotGunnerState, "GRFagotGunner", nullptr, fagotExtra.c_str(), "M2StaticMGE");
 }
@@ -27920,7 +27920,7 @@ std::map<std::string, std::string> BuildM2Parts(const fs::path& cwaDir, const fs
                  {"carry:podnos", "GR_PodnosMount", "podnos_mount", "Mount_Carry,Sight_Carry"},
                  {"carry:podnos", "GR_PodnosBasePlate", "podnos_plate", "BasePlate_Carry,AmmoCase_Carry,AmmoCase2_Carry"},
                  {"carry:podnos", "GR_PodnosAmmo", "podnos_ammo", "AmmoCase_Carry,AmmoCase2_Carry"},
-                 // the Fagot's (its team of four, as the user packed it: Yev 11-25):
+                 // the Fagot's (its team of four, as the user packed it: the owner 11-25):
                  // the launcher with its sight (the gunner's), the tripod, the
                  // guidance unit, the missiles (PrepareFagot's real size)
                  {"carry:fagot", "GR_FagotSight", "fagot_sight", "Sight_And_Rail_Carry"},
@@ -28438,7 +28438,7 @@ std::string BuildCarlGustaf(const fs::path& cwaDir, const fs::path& staging, con
     const auto bytes = MLODW::WriteMlod(lods);
     std::ofstream(staging / "w" / "carlgustaf84.p3d", std::ios::binary)
         .write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
-    // (its picture closed and empty, Yev 12-11: not the open venturi, the
+    // (its picture closed and empty, the owner 12-11: not the open venturi, the
     // case or the rounds the reload shows)
     std::set<std::string> notInPicture = {"venturiopen", "casing"};
     for (const auto& p : parts)
@@ -28584,7 +28584,7 @@ std::string BuildCrewServedParts()
         << "\t\tammo=\"GR_TOWAmmo\";\n\t\tcount=1;\n\t\tinitSpeed=80;\n\t\tmagazineReloadTime=20;\n"
         << "\t\treloadTime=0.5;\n\t};\n"; // (one missile a magazine: the 20 s its reload)
     cfg << GuidedWeaponsConfig;
-    // (the East's 9K111 Fagot on its tripod: one 9M111 at a time; Yev 11-25)
+    // (the East's 9K111 Fagot on its tripod: one 9M111 at a time; the owner 11-25)
     cfg << "\tclass GR_FagotLauncher: HellfireLauncher\n\t{\n"
         << "\t\tdisplayName=\"9K111 Fagot\";\n\t\tdisplayNameMagazine=\"9M111\";\n\t\tshortNameMagazine=\"9M111\";\n"
         << "\t\tammo=\"GR_SpigotAmmo\";\n\t\tcount=1;\n\t\tinitSpeed=60;\n\t\tmagazineReloadTime=15;\n"
@@ -28676,7 +28676,7 @@ std::string BuildCrewServedParts()
 
 // The M203's spent case (gr\w\m203_case.p3d, CfgVehicles GR_M203Case), thrown out
 // of its breech as it is opened (Man::SimulateLaunch): the weapon's own part
-// "m203_round_casing" (Yev's, 12-13) on its own, its middle the origin, its open
+// "m203_round_casing" (the owner's, 12-13) on its own, its middle the origin, its open
 // end its +Z. The class ("": no such part).
 std::string GM203Case;
 void BuildM203Case(const MLODW::WriterLod& weapon, const fs::path& staging)
@@ -29145,7 +29145,7 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
                 std::vector<std::pair<std::string, std::string>> images;
                 GR::Model mine = ReadBlend(blend, staging.parent_path() / "blend", images, true);
                 AddBoltPoints(mine, Lower(source));
-                // Yev's stock-model pistols sit lower in the hand than their
+                // the owner's stock-model pistols sit lower in the hand than their
                 // Grip points put them (the grip check, 12-11: the slide rode
                 // on the fists, the trigger guard at the knuckles)
                 const bool lowerInHand = std::string(plan.base) == PistolBase;
@@ -29154,7 +29154,7 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
                     AddPistolPoints(mine);
                     LowerInHand(mine, true, PistolDrop(plan.className));
                 }
-                // a rifle with a Grip empty (Yev's, 12-11: the 9A-91, VSS and SVD,
+                // a rifle with a Grip empty (the owner's, 12-11: the 9A-91, VSS and SVD,
                 // left where the stock models had them, half a metre back): set
                 // in the hand by it
                 // (only these: the PKM's Grip marks its own frame's origin)
@@ -29164,7 +29164,7 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
                 GR::Vec3 toHand{0, 0, 0};
                 // (the SR-25's pistol grip and trigger stand that much further
                 // back in its model than the M4's and M16's: both his hands
-                // were too far forward on it, Yev 12-12)
+                // were too far forward on it, the owner 12-12)
                 if (std::string(plan.className) == "GR_SR25")
                 {
                     toHand = {0, 0.012f, 0};
@@ -29172,7 +29172,7 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
                 }
                 // (the M14's middle is at 0, the others' a centimetre or two to
                 // the left, where his hands are: it was to the right of them,
-                // Yev 12-12)
+                // the owner 12-12)
                 if (std::string(plan.className) == "GR_M14")
                 {
                     toHand = {-0.025f, 0, 0};
@@ -29265,7 +29265,7 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
                     }
                     if (engine.empty())
                     {
-                        // (a name too long for the engine's 31 characters, Yev's
+                        // (a name too long for the engine's 31 characters, the owner's
                         // M4_M16_Accessories_Redone.png: cut, with a short hash of
                         // the whole name to keep it apart from others)
                         std::string stemName = source + "_" + lower;
@@ -29502,7 +29502,7 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
                 ChamberM203Round(mine);
                 std::vector<MLODW::WriterLod> blendLods = GR::ToWeaponLods(mine, own);
                 BuildM203Case(blendLods.front(), staging);
-                // a pistol of one mesh (Yev's stock-model ones), or the stock
+                // a pistol of one mesh (the owner's stock-model ones), or the stock
                 // hunting rifle: lower LODs cut down from it (the engine casts
                 // the shadow from the LOD drawn)
                 if (std::string(plan.base) == PistolBase || std::string(plan.className) == "GR_HuntingRifle")
@@ -29575,7 +29575,7 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
                         shown != MagazineParts.end() && !FamilyOf(plan.className)) // (with one: each icon its own)
                     {
                         // (a part off only if none of its magazines is the weapon's own: the
-                        // AKM's "magazine" is both GR_AK47's and the stock AK47's, Yev 12-09)
+                        // AKM's "magazine" is both GR_AK47's and the stock AK47's, the owner 12-09)
                         std::set<std::string> own;
                         for (const auto& [part, magazine] : shown->second)
                         {
@@ -29653,7 +29653,7 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
                             }
                             // a magazine that is a part of its own, shown as it is loaded
                             // (MagazineParts): the one this combination loads (the AKM's
-                            // subsonic one, the RPK-74's drum; Yev 12-12)
+                            // subsonic one, the RPK-74's drum; the owner 12-12)
                             const std::set<std::string> otherMagazines = OtherMagazineParts(plan.className, pick);
                             hidden.insert(otherMagazines.begin(), otherMagazines.end());
                             const std::string name =
@@ -29896,7 +29896,7 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
         }
         else if (const char* stockOptics = StockPistolOptics(plan.className))
         {
-            // the stock pistol's own sight picture (Yev 12-10: the 92F's, the CZ 75's)
+            // the stock pistol's own sight picture (the owner 12-10: the 92F's, the CZ 75's)
             optics = stockOptics;
             zoom = StockOpticsZoom(plan.className);
         }
@@ -30438,7 +30438,7 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
                 }
             }
         }
-        // a pistol round's case, not a rifle's (Yev 12-14; the 9x39s keep theirs)
+        // a pistol round's case, not a rifle's (the owner 12-14; the 9x39s keep theirs)
         {
             static const std::set<std::string> submachineGuns = {"GR_MP5", "GR_MP5SD", "GR_Uzi", "GR_UziSD", "GR_Bizon"};
             if (std::string(plan.base) == PistolBase || submachineGuns.count(plan.className))
@@ -30495,7 +30495,7 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
                 for (const std::string& part : parts->second)
                 {
                     const bool attachment = part.rfind("att_", 0) == 0;
-                    // (Yev's SD pistols' suppressor is an attachment part, att_muzzle_sd)
+                    // (the owner's SD pistols' suppressor is an attachment part, att_muzzle_sd)
                     const bool suppressor = part.find("suppressor") != std::string::npos || part == "att_muzzle_sd";
                     if ((attachment && !(nightSight && part == "att_optic_anpvs4") && !(suppressed && suppressor)) ||
                         (suppressor && !suppressed))
@@ -30636,7 +30636,7 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
                                "\tclass GR_VOG17: Grenade\n\t{\n\t\tarmDistance[]={10,60};\n\t};\n"
                                // (a hand grenade's fuse: thrown, it bounces and rests, and
                                // bursts as it runs out: the M67 4-5 s, the RGD-5 and F-1
-                               // 3.2-4 s; Yev 12-05)
+                               // 3.2-4 s; the owner 12-05)
                                "\tclass GrenadeHand: Grenade\n\t{\n\t\tarmDistance=0;\n"
                                "\t\tfuseTime[]={4,5};\n\t\tfuseTimeEast[]={3.2,4};\n\t};\n"
                                "\tclass MortarShell: Grenade\n\t{\n\t\tarmDistance=0;\n\t};\n"
@@ -31257,7 +31257,7 @@ bool AddPilotHelmet(Poseidon::Asset::Formats::MLOD::WriterLod& lod, const std::s
         return false;
     }
     // (a shade under the cranium's size times the stock helmet's: at 1.07 it
-    // sat too big on the Ghost Recon pilots, Yev 11-27)
+    // sat too big on the Ghost Recon pilots, the owner 11-27)
     const float scale = ((gr[1] - gr[0]) / (st[1] - st[0]) + (gr[3] - gr[2]) / (st[3] - st[2])) * 0.5f * 0.95f;
     const float gx = (gr[0] + gr[1]) / 2, gz = (gr[2] + gr[3]) / 2, sx = (st[0] + st[1]) / 2, sz = (st[2] + st[3]) / 2;
     (void)mid;
@@ -31298,7 +31298,7 @@ bool AddPilotHelmet(Poseidon::Asset::Formats::MLOD::WriterLod& lod, const std::s
     return true;
 }
 
-// The specialists' heads (Yev 12-06): their own faces are laid out for heads of
+// The specialists' heads (the owner 12-06): their own faces are laid out for heads of
 // their own, so the faces Ghost Recon deals the Ghosts (and the missions'
 // identity faces, CfgFaces' grTexture...) can't be worn on them as they are.
 // Their skin (below the top edge of the Ghosts' head, the line a helmet
@@ -31468,7 +31468,7 @@ int GhostHeadLayout(std::vector<Poseidon::Asset::Formats::MLOD::WriterLod>& lods
         return 0;
     if (GGhostHead.empty())
         throw std::runtime_error("the Ghosts' head (us_rifleman) not built before " + name);
-    // His features where the Ghosts' are (Yev 12-06: on his head as it is, the
+    // His features where the Ghosts' are (the owner 12-06: on his head as it is, the
     // Ghost face sat a centimetre or two low, its mouth on his chin and eyes on
     // his cheekbones): his height scaled so his eyes and mouth (their lines on
     // his own face, measured on front views of him) come where the rifleman's
@@ -31483,10 +31483,10 @@ int GhostHeadLayout(std::vector<Poseidon::Asset::Formats::MLOD::WriterLod>& lods
         {"bo_stone", 1.6350f, 0},          {"bo_ibrahim", 1.6490f, 1.5710f}, {"bo_ramirez", 1.6460f, 1.5675f},
         {"bo_gordon", 1.6575f, 1.5850f},   {"bo_jacobs", 1.6425f, 1.5675f},  {"res_osadze", 1.6340f, 1.5675f},
         {"uk_tunney", 1.6375f, 1.5775f},   {"de_henkel", 1.6350f, 1.5650f},   {"de_munz", 1.6350f, 1.5650f}, {"de_henkel_it", 1.6350f, 1.5650f},
-        // the officer: bo_gordon's head, and his lines (Yev 12-09: with 1.6510,
+        // the officer: bo_gordon's head, and his lines (the owner 12-09: with 1.6510,
         // 1.5775 the painted mouth sat on his lower lip, its parting 7 mm under
         // the lips' own, the top of his marked "spodni ret" at 1.581; with
-        // 1.6575, 1.5850 a touch high, Yev 12-10: 3 mm down)
+        // 1.6575, 1.5850 a touch high, the owner 12-10: 3 mm down)
         {"us_gordon", 1.6545f, 1.5820f},
     };
     constexpr float GhostEyes = 1.6275f, GhostMouth = 1.565f;
@@ -31544,7 +31544,7 @@ int GhostHeadLayout(std::vector<Poseidon::Asset::Formats::MLOD::WriterLod>& lods
             if (!isHead(f.texture) || f.vertices.empty())
                 continue;
             // (all of his head's picture: the ears and the back and sides of the
-            // head too, Yev 12-06; his caps and helmets are the body's)
+            // head too, the owner 12-06; his caps and helmets are the body's)
             std::array<float, 3> centre{0, 0, 0};
             for (const auto& v : f.vertices)
             {
@@ -31591,7 +31591,7 @@ int GhostHeadLayout(std::vector<Poseidon::Asset::Formats::MLOD::WriterLod>& lods
 // The coarser LODs' heads painted with a picture of their own (the rebel
 // leader's LODs a and b: ICE_Rebel_Leader_head_2ver, the face laid out smaller
 // and wider than head.rsb), so a face dealt from grFaces[] (laid out as head.rsb)
-// fell on them stretched and askew (Yev 12-08). They take the UVs of the nearest
+// fell on them stretched and askew (the owner 12-08). They take the UVs of the nearest
 // point on the first LOD's head, and its picture; how many faces moved.
 int CoarseHeadsOnFirst(std::vector<Poseidon::Asset::Formats::MLOD::WriterLod>& lods,
                        const std::set<std::string>& faceTextures)
@@ -31713,13 +31713,13 @@ int CoarseHeadsOnFirst(std::vector<Poseidon::Asset::Formats::MLOD::WriterLod>& l
 }
 
 // The head's points on the bones as their mirror images across the face are
-// (Yev 12-08: the rebel leader's right mouth corner was half on the neck, the
+// (the owner 12-08: the rebel leader's right mouth corner was half on the neck, the
 // left all on the head, so as he turned his head the mouth went crooked). A
 // point weighted unlike its mirror image takes the weights of whichever of the
 // two is more on the head; how many points changed.
 // The x of a face's middle: where the most of its points (`pts`) have a mirror
 // image within a millimetre. Most heads are on x = 0, but some are modelled a
-// little to one side (Yev 12-09: a bearded rebel, res_rebel4, 7 mm to the
+// little to one side (the owner 12-09: a bearded rebel, res_rebel4, 7 mm to the
 // right; the IT demolitions man 9 mm), and mirrored about 0 they lost a corner
 // of the mouth and half the lower lip.
 float FaceMiddleX(const Poseidon::Asset::Formats::MLOD::WriterLod& lod, const std::set<int>& pts)
@@ -31815,7 +31815,7 @@ int SymmetricHeadWeights(std::vector<Poseidon::Asset::Formats::MLOD::WriterLod>&
     return changed;
 }
 
-// Bare forearms (Island Thunder's kits, Yev 12-06): their skin is painted with
+// Bare forearms (Island Thunder's kits, the owner 12-06): their skin is painted with
 // the head's picture, on its bottom strip (the neck), so a face dealt to the
 // head (a Ghost's, painted) would colour them with its painted neck. They take
 // a picture of their own instead, <head>_arm.paa, out of the head's selection;
@@ -31976,7 +31976,7 @@ int SeparateArms(std::vector<Poseidon::Asset::Formats::MLOD::WriterLod>& lods,
 // finds them, with their UVs on the head picture's arm strip): a specialist's
 // own bare forearms (Buzz Gordon's, painted on his body's picture in his own
 // skin) take their layout and the forearm pictures, so they match his dealt
-// face's skin as the Ghosts' do (Yev 12-06).
+// face's skin as the Ghosts' do (the owner 12-06).
 // p's UV on `tris` (its nearest point's) and how far that is (m)
 std::array<float, 2> NearestUV(const std::vector<GhostHeadTri>& tris, const std::array<float, 3>& p, float& distance)
 {
@@ -32117,7 +32117,7 @@ int ArmsOnItLayout(std::vector<Poseidon::Asset::Formats::MLOD::WriterLod>& lods,
         }
         // ... and a face lying in that skin, every corner on it and two of its
         // edges shared with it, whatever its own picture under it shows (a
-        // triangle of the sleeve's green left on his forearm, Yev 12-10)
+        // triangle of the sleeve's green left on his forearm, the owner 12-10)
         for (bool grew = true; grew;)
         {
             grew = false;
@@ -32284,14 +32284,14 @@ void MakeArmPictures(const fs::path& staging, const std::vector<fs::path>& faces
     std::cout << "Forearms: " << faces.size() << " faces' arm pictures" << std::endl;
 }
 
-// A head's mouth marked by hand (Yev 12-08): <models>\<chr stem>_mouth.blend, the
+// A head's mouth marked by hand (the owner 12-08): <models>\<chr stem>_mouth.blend, the
 // CHR as `gr obj` exports it, with the edges where the mouth parts marked sharp.
 // The marked points' UVs on the face picture (v as the engine has it); none
 // when there is no such file.
 const char* MouthMarksScript = R"PY(
 import bpy, sys
 out = sys.argv[sys.argv.index('--') + 1]
-# (a file saved in Edit Mode has its mesh data only there: out of it first, Yev 12-09)
+# (a file saved in Edit Mode has its mesh data only there: out of it first, the owner 12-09)
 for o in bpy.data.objects:
     if o.type == 'MESH' and o.mode == 'EDIT':
         bpy.context.view_layer.objects.active = o
@@ -32375,8 +32375,8 @@ HeadMarks ReadMouthMarks(const fs::path& chr, const fs::path& work)
 }
 
 // The user's corrections to Ghost Recon's skinning of the soldiers' bodies
-// (Yev 12-09): Ghost Recon gives SpineLow the chest's lowest rings, 10-15 cm
-// above SpineMid's joint, so the chest bent with the lower back. Yev moved them
+// (the owner 12-09): Ghost Recon gives SpineLow the chest's lowest rings, 10-15 cm
+// above SpineMid's joint, so the chest bent with the lower back. the owner moved them
 // to SpineMid on the US rifleman's body (models\soldier_skin.txt, from his
 // crouching.blend: each "V u v x y z bone=weight..." line a vertex by its UV,
 // v down, and its place in the .blend, given those bones' weights alone). The
@@ -32720,7 +32720,7 @@ GR::Model BuildSoldier(const fs::path& chr, const std::string& name, const std::
                       << "_mouth.blend not exported from this model?)" << std::endl;
     }
     // the specialists' skin laid out as the Ghosts' head (GhostHeadLayout): their
-    // face selection that skin alone, worn with the Ghost faces (Yev 12-06)
+    // face selection that skin alone, worn with the Ghost faces (the owner 12-06)
     {
         const std::string ghostFace = SpecialistGhostFace(name);
         const int moved = GhostHeadLayout(lods, name, faceTextures, ghostFace);
@@ -32912,7 +32912,7 @@ GR::Model BuildSoldier(const fs::path& chr, const std::string& name, const std::
             }
             // A specialist's head laid on the Ghosts' (GOnGhost): his mouth where
             // the rifleman's is once his head is laid on it, not by the picture
-            // (his lip points would not all fall in its band; Yev 12-06): the
+            // (his lip points would not all fall in its band; the owner 12-06): the
             // lower lip within MouthNear of the rifleman's, each corner the
             // point nearest the rifleman's.
             static std::array<float, 6> lipBox{}; // x0 x1 y0 y1 z0 z1, the rifleman's lower lip
@@ -33040,7 +33040,7 @@ GR::Model BuildSoldier(const fs::path& chr, const std::string& name, const std::
         // lips part, its ends the corners, and the lower lip all of the face
         // below it (as deep as the lower lip and chin found above go), found on
         // the first LOD by the marks' UVs and on the coarser ones by where the
-        // line is (Yev 12-08: the rebel leader's lower lip had lost its top edge
+        // line is (the owner 12-08: the rebel leader's lower lip had lost its top edge
         // to the upper lip).
         if (any && !markedLine.empty())
         {
@@ -33117,7 +33117,7 @@ GR::Model BuildSoldier(const fs::path& chr, const std::string& name, const std::
                 }
             }
         }
-        // The mouth mirrored (Yev 12-08: the Resistance officer's face looked
+        // The mouth mirrored (the owner 12-08: the Resistance officer's face looked
         // lopsided as he spoke): a lower-lip point stays only with its mirror
         // image across the face's middle (or on it), each corner only with the
         // other's mirror image; in the coarser LODs the corners the points
@@ -33272,7 +33272,7 @@ GR::Model BuildSoldier(const fs::path& chr, const std::string& name, const std::
             }
         }
     }
-    // The face selections marked by hand as vertex groups (Yev 12-09): each
+    // The face selections marked by hand as vertex groups (the owner 12-09): each
     // the group's points on the first LOD; on the coarser ones the face points
     // whose nearest first-LOD face point is in it. They replace what was found.
     if (!markedGroups.empty())
@@ -33423,7 +33423,7 @@ GR::Model BuildSoldier(const fs::path& chr, const std::string& name, const std::
         ConvertTextures(models[i], sources[i], staging.string(), prefix, true, "soldiers");
     }
     // a specialist's bare forearms painted with his clothes' picture (Buzz Gordon, on the
-    // Island Thunder rifleman's body): his Ghost face's forearm picture (Yev 12-06)
+    // Island Thunder rifleman's body): his Ghost face's forearm picture (the owner 12-06)
     if (const int arms = ArmsOnItLayout(lods, faceTextures, SpecialistGhostFace(name), staging); arms > 0)
     {
         std::cout << "  " << name << ": " << arms << " bare forearm faces on the Ghost face's arm picture" << std::endl;
@@ -33912,13 +33912,13 @@ void SetupCamo(CLI::App& gr)
 }
 
 // The HMMWVs' gunner's own view: he turns with his gun all round, as the
-// static guns' gunners do (Yev 11-22: he could not turn in first person)
+// static guns' gunners do (the owner 11-22: he could not turn in first person)
 const char* HmmwvViewGunner = "\t\tgunnerViewOutside=1;\n\t\tclass ViewGunner\n\t\t{\n\t\t\tinitAngleX=5;\n\t\t\tminAngleX=-30;\n\t\t\tmaxAngleX=30;\n"
                               "\t\t\tinitAngleY=0;\n\t\t\tminAngleY=-150;\n\t\t\tmaxAngleY=150;\n\t\t\tinitFov=0.7;\n"
                               "\t\t\tminFov=0.42;\n\t\t\tmaxFov=0.85;\n\t\t};\n";
 
 // The stock table and pointing poses (the officers' briefings) hold the arms
-// in too close, his shoulders too narrow on the Ghost Recon man (Yev 12-08):
+// in too close, his shoulders too narrow on the Ghost Recon man (the owner 12-08):
 // each arm (bicep, forearm, hand, and a weapon held in that hand) moved out
 // sideways, along his upper back's own aside axis, every frame.
 const std::map<std::string, std::pair<float, float>> WiderShoulders = {
@@ -34279,7 +34279,7 @@ void SetupMod(CLI::App& gr)
                     {
                         return "campaign_poses";
                     }
-                    // (Ghost Recon's crouched walks and runs, Yev 12-09)
+                    // (Ghost Recon's crouched walks and runs, the owner 12-09)
                     if (state.rfind("Crouch", 0) == 0 && (Contains(state, "Walk") || Contains(state, "Run")))
                     {
                         return "crouching";
@@ -34400,7 +34400,7 @@ void SetupMod(CLI::App& gr)
                         // no weapon at all (the Civil states: a soldier unarmed, as
                         // the civilians are): the stock no-weapon moves, his arms
                         // free, not Ghost Recon's holding a rifle he hasn't got
-                        // (Yev 12-02)
+                        // (the owner 12-02)
                         if (state.rfind("Civil", 0) == 0)
                         {
                             return true;
@@ -34683,7 +34683,7 @@ void SetupMod(CLI::App& gr)
                                                         ReadStockAnimation(stockDir / "klek.rtm"), rig, free);
                                 legs = &kneel;
                             }
-                            // (the Fagot's gunner lies prone behind the launcher, Yev
+                            // (the Fagot's gunner lies prone behind the launcher, the owner
                             // 11-25: the whole body the stock prone idle's, leh.rtm, his
                             // arms brought to the launcher's handles; its sight's eyepiece
                             // low, the 9Sh119 a periscope)
@@ -34754,8 +34754,8 @@ void SetupMod(CLI::App& gr)
                             }
                             // (the prone Fagot gunner: his head under its sight, at the
                             // left of the launcher, behind and left of the eyepiece (0.4 m,
-                            // 0.15 m: Yev 11-26),
-                            // his hands brought to the handles from there; Yev 11-25)
+                            // 0.15 m: the owner 11-26),
+                            // his hands brought to the handles from there; the owner 11-25)
                             if (legs == &prone)
                             {
                                 for (int pass = 0; pass < 2; pass++)
@@ -34776,7 +34776,7 @@ void SetupMod(CLI::App& gr)
                             }
                             plan->seatShift = Sub(seat, seat0);
                             // (the M198's gunner: out of its carriage, to the side and back,
-                            // his hands short of its handwheels: Yev 11-22, "almost fully
+                            // his hands short of its handwheels: the owner 11-22, "almost fully
                             // immersed into the gun")
                             if (eg.plan == &GM198)
                             {
@@ -34916,7 +34916,7 @@ void SetupMod(CLI::App& gr)
                         }
                     }
                     // (the lower back held, ClampCrouchSpine, and the left arm
-                    // solved again, FixLeftArm, Yev 12-09: not where the pose
+                    // solved again, FixLeftArm, the owner 12-09: not where the pose
                     // needs it, prone and the deaths, nor in the user's edited
                     // animations, where only told)
                     if (const std::string animName = fs::path(plan.rtm).stem().string();
@@ -35413,12 +35413,12 @@ void SetupMod(CLI::App& gr)
                              "\"GR_CZ75\",\"HandGrenade\",\"SmokeShell\"};\n\t\tcost=60000;\n\t};\n"
                              "\tclass GR_SoldierGHunter: SoldierGB\n\t{\n\t\tscope=2;\n\t\tdisplayName=\"Hunter\";\n"
                              "\t\tmodel=\"\\gr\\res_galinsky\";\n\t\tmoves=\"CfgMovesGR\";\n"
-                             // (her own face: a woman's, not the Ghosts' camouflaged men's; Yev 12-06)
+                             // (her own face: a woman's, not the Ghosts' camouflaged men's; the owner 12-06)
                              "\t\tgrFaceKind=\"\";\n\t\tgrFaces[]={};\n"
                              // her voice: Ghost Recon's woman's
                              "\t\tgrVoices[]={\"tf1\"};\n"
                           << GRCameraOffset
-                          // (the stock scoped hunting rifle, Yev 12-10, not the Kozlice)
+                          // (the stock scoped hunting rifle, the owner 12-10, not the Kozlice)
                           << "\t\tweapons[]={\"GR_HuntingRifle\",\"GR_CZ75\",\"Throw\",\"Put\"};\n"
                              "\t\tmagazines[]={\"HuntingRifleMag\",\"HuntingRifleMag\",\"HuntingRifleMag\",\"HuntingRifleMag\","
                              "\"HuntingRifleMag\",\"HuntingRifleMag\",\"HuntingRifleMag\",\"HuntingRifleMag\","
@@ -35658,8 +35658,8 @@ void SetupMod(CLI::App& gr)
                     // the M198's M795 (10.8 kg of TNT): a man in the open killed out to
                     // about 50 m, its burst big enough to blaze up into fire and smoke
                     // (GBigBlast); out to 22 km, flights to two minutes
-                    // (Yev 11-22: bigger, thrown up more, harder on armour)
-                    // (Yev 11-22, later: a smaller flash, but a lot of dust round it and a
+                    // (the owner 11-22: bigger, thrown up more, harder on armour)
+                    // (the owner 11-22, later: a smaller flash, but a lot of dust round it and a
                     // column of it high into the air)
                     stock << "\tclass GR_M795HE: GR_M821HE\n\t{\n\t\thit=480;\n\t\tindirectHit=320;\n"
                              "\t\tindirectHitRange=30;\n\t\tminRange=400;\n\t\texplosionScale=1.3;\n"
@@ -35766,7 +35766,7 @@ void SetupMod(CLI::App& gr)
                              "\t};\n";
                     // (the artillery's: a small flash, a column of dust thrown high into
                     // the air from where it burst, GR_ArtyColumn, and the ground round
-                    // it kicked up, GR_ArtyRing puffs in a ring; Yev 11-22)
+                    // it kicked up, GR_ArtyRing puffs in a ring; the owner 11-22)
                     auto artyDust = [&](const char* name, float smokeTime, float interval, float duration, float size,
                                         float growUp, float fadeOut, float accY, float minY, float maxY)
                     {
@@ -35841,7 +35841,7 @@ void SetupMod(CLI::App& gr)
                              "\t\ttimeToLive=18;\n\t\tlaunchSmoke=1;\n"
                              // (the AI's reach, as the real one's 4.2 km: the shouldered
                              // missiles' 1.2 km kept the BRDM's crew from firing beyond
-                             // it; Yev 11-26)
+                             // it; the owner 11-26)
                              "\t\tminRange=500;\n\t\tminRangeProbab=0.5;\n\t\tmidRange=2500;\n\t\tmidRangeProbab=0.9;\n"
                              "\t\tmaxRange=4200;\n\t\tmaxRangeProbab=0.4;\n\t};\n";
                     stock << "\tclass AT4: CarlGustav\n\t{\n\t\tthrustTime=1.5;\n\t\tthrust=300;\n\t\tmaxSpeed=200;\n"
@@ -35859,7 +35859,7 @@ void SetupMod(CLI::App& gr)
                     stock << "\tclass BulletSingle: Default\n\t{\n\t\tpenetration=4.5;\n\t};\n"
                              "\tclass Bullet7_6: BulletSingle\n\t{\n\t\tpenetration=9;\n\t};\n"
                              // (and the AI's reach with it, 1.5 km: the stock's 500 m left
-                             // the heavy machine guns watching aircraft go by; Yev 11-26)
+                             // the heavy machine guns watching aircraft go by; the owner 11-26)
                              "\tclass Bullet12_7: Bullet7_6\n\t{\n\t\tpenetration=22;\n\t\thitSparks=1;\n\t\tblastWound=1;\n"
                              "\t\tmidRange=400;\n\t\tmidRangeProbab=0.5;\n\t\tmaxRange=1500;\n\t\tmaxRangeProbab=0.1;\n\t};\n"
                              "\tclass ExplosiveBullet: BulletSingle\n\t{\n\t\thitSparks=1;\n\t};\n"
@@ -35963,7 +35963,7 @@ void SetupMod(CLI::App& gr)
                                  "\tclass SoldierWSaboteurPipe: SoldierWSaboteur\n\t{\n\t};\n"
                                  "\tclass SoldierWSaboteurDay: SoldierWSaboteurPipe\n\t{\n\t};\n";
                         // the Resistance in their identities' plain faces (the grfaces
-                        // addon; no camouflage paint, Yev 12-08; the others' kind is
+                        // addon; no camouflage paint, the owner 12-08; the others' kind is
                         // their grFaces[]' pool: Man::SetFace)
                         final << "\tclass SoldierGB: Soldier\n\t{\n\t\tgrFaceKind=\"plain\";\n\t};\n";
                         // the stock static M2's gunner view across the whole screen (iron
@@ -36016,7 +36016,7 @@ void SetupMod(CLI::App& gr)
                         }
                         final << "\t};\n"
                                  // (the M113's M2 and the static machine guns raised to 60 degrees,
-                                 // turretMaxElev: their 20 kept them off helicopters; Yev 11-26)
+                                 // turretMaxElev: their 20 kept them off helicopters; the owner 11-26)
                                  "\tclass APC: Tank\n\t{\n\t};\n\tclass M113: APC\n\t{\n\t\tstabilization=0;\n\t\tturretMaxElev=60;\n\t};\n"
                                  "\tclass M2StaticMG: M113\n\t{\n\t\tgunnerOpticsWide=1;\n\t\tgunnerOpticsColor[]={1,1,1,1};\n"
                                  "\t\tturretMaxElev=60;\n\t};\n";
@@ -36073,7 +36073,7 @@ void SetupMod(CLI::App& gr)
                                      "\t\tweapons[]={\"GR_Strela9M31\",\"CarHorn\"};\n"
                                      "\t\tmagazines[]={\"GR_Strela9M31\",\"GR_Strela9M31\"};\n"
                                      // (its sight's cross and the seeker's marks: fire control 15,
-                                     // Transport::DrawStrelaSight; Yev 11-25)
+                                     // Transport::DrawStrelaSight; the owner 11-25)
                                      "\t\tgunnerOpticsModel=\"optika_empty\";\n\t\tfireControl=15;\n"
                                      "\t\tclass ViewOptics\n\t\t{\n\t\t\tinitAngleX=0;\n\t\t\tminAngleX=-30;\n\t\t\tmaxAngleX=30;\n"
                                      "\t\t\tinitAngleY=0;\n\t\t\tminAngleY=-100;\n\t\t\tmaxAngleY=100;\n"
@@ -36143,7 +36143,7 @@ void SetupMod(CLI::App& gr)
                                      "\t\tarmor=150;\n\t};\n";
                         }
                         // Ghost Recon's missile ship and submarine, moored: objects, neither
-                        // sails (Yev 12-24). Destroyed as vehicles are (destrType 2: a blast
+                        // sails (the owner 12-24). Destroyed as vehicles are (destrType 2: a blast
                         // and a column of smoke; the campaign sinks the wreck). Three
                         // satchels' worth sinks the ship.
                         if (GMissileShipBuilt)
@@ -36191,7 +36191,7 @@ void SetupMod(CLI::App& gr)
                                  // looking where he looks till the lights key locks it there
                                  // (fired only locked), and six Mk 82s
                                  // (no radar: the A-10 and the Su-25 have none; their pilots'
-                                 // eyes the better instead, EffectTuning::JetSightSpotting; Yev 12-02)
+                                 // eyes the better instead, EffectTuning::JetSightSpotting; the owner 12-02)
                                  "\tclass Plane: Air\n"
                                  "\t{\n"
                                  "\t};\n"
@@ -36203,16 +36203,16 @@ void SetupMod(CLI::App& gr)
                                  "\t\tpilotSightLockView=1;\n"
                                  "\t\tseekerLockToFire=1;\n"
                                  // (the Maverick its own sensor, no pod: the sight let go as it
-                                 // leaves; V locks too, no sight to look through; Yev 11-24)
+                                 // leaves; V locks too, no sight to look through; the owner 11-24)
                                  "\t\tseekerUnlockOnLaunch=1;\n\t\tpilotSightLockOnOptics=1;\n"
                                  "\t\tsightLimits[]={60,10,60};\n"
                                  "\t\tpipScreen=\"data\\a10_panel_r.paa\";\n"
-                                 // (its picture a little smaller in the panel: Yev 11-24)
+                                 // (its picture a little smaller in the panel: the owner 11-24)
                                  "\t\tpipScreenUV[]={0.38,0.172,0.61,0.418};\n"
-                                 // (dark unless its Mavericks are selected and some left; Yev 11-26)
+                                 // (dark unless its Mavericks are selected and some left; the owner 11-26)
                                  "\t\tpipScreenMissilesOnly=1;\n"
                                  // (the Maverick D's seeker an imaging infrared one: its picture
-                                 // always thermal, white hot; Yev 12-02)
+                                 // always thermal, white hot; the owner 12-02)
                                  "\t\tpipThermal=1;\n"
                                  "\t\tpipFov=0.06;\n"
                                  "\t\tpipMono=1;\n"
@@ -36230,21 +36230,21 @@ void SetupMod(CLI::App& gr)
                                  "\t};\n"
                                  // (the Su-25's pilot's sight, the Mi-24's: its fixed reticle,
                                  // the rockets' and its own cannon's falling marks, the range
-                                 // arc; its glass the A-10's; Yev 11-24)
+                                 // arc; its glass the A-10's; the owner 11-24)
                                  "\tclass Su25: Plane\n\t{\n\t\tpilotSight=2;\n"
                                  "\t\tpilotSightGlass=\"data\\a10_hudn.paa\";\n"
                                  // (L: what lies within a couple of degrees of the boresight
                                  // locked, else the sight held on the ground there, as the A-10's)
                                  // (its missile guided by the sight: off its target once the lock
-                                 // is let go; V locks too; Yev 11-24)
+                                 // is let go; V locks too; the owner 11-24)
                                  "\t\tpilotSightLock=1;\n\t\tmissileNeedsLock=1;\n\t\tpilotSightLockOnOptics=1;\n"
                                  // (its roll gentler: the addon's, on a faster jet than the
-                                 // A-10, overshot and rocked back; Yev 11-24)
+                                 // A-10, overshot and rocked back; the owner 11-24)
                                  "\t\taileronSensitivity=0.7;\n\t};\n"
                                  // (its pilot's IHADSS on the optics key: 1 the A's analogue)
                                  "\tclass AH64: Helicopter\n\t{\n\t\tpilotIhadss=1;\n\t\tthermalOptics=1;\n\t\tthermalColor[]={1,1,1};\n\t\tmuzzleVents[]={\"MachineGun30\"};\n\t\tpipTint[]={0.45,1,0.5};\n"
                               // (the A: the stock Apache with the Longbow's TADS and PNVS hit
-                              // boxes, gr_ah64a; Yev 11-25)
+                              // boxes, gr_ah64a; the owner 11-25)
                               << (GAh64aBuilt ? "\t\tmodel=\"gr_ah64a\";\n" : "") <<
                                  // (no stock head-up display: it fell on its screen, doubling the
                                  // gunner's picture; the gunner's reticle is on that picture)
@@ -36286,7 +36286,7 @@ void SetupMod(CLI::App& gr)
                                      // by day black and white, its FLIR grey)
                                      "\t\tmapScreenHeadingUp=1;\n\t\tpipMono=1;\n\t};\n";
                         }
-                        // the AH-64D Longbow (Yev's blend: the FCR's dome on its mast): the
+                        // the AH-64D Longbow (the owner's blend: the FCR's dome on its mast): the
                         // D's, its fire control radar finding the enemy's vehicles out to
                         // 8 km (fcr, onto the map's tracker), its Hellfires the AGM-114L's
                         if (GAh64dBuilt && GAh64dLbBuilt)
@@ -36342,7 +36342,7 @@ void SetupMod(CLI::App& gr)
                                  "\t\tsightLimits[]={35,15,80};\n"
                                  "\t\tmapScreen=\"o\\vehl\\v-80_pb_mapa.pac\";\n"
                                  // (the screen's face v 0.165 to 0.996; its texture's top strip
-                                 // the panel under the Shkval's screen: Yev 11-22, map there)
+                                 // the panel under the Shkval's screen: the owner 11-22, map there)
                                  "\t\tmapScreenUV[]={0,0.165,1,0.996};\n\t\tmapScreenAspect=1;\n"
                                  "\t\tmapScreenHeadingUp=1;\n\t};\n";
                         // the Mi-24P (mi24_P.blend: BuildMi24): no chin turret, the GSh-30K
@@ -36361,7 +36361,7 @@ void SetupMod(CLI::App& gr)
                               << (GAh1Built ? "\t\tmodel=\"gr_ah1\";\n" : "")
                                  // (its gunner's TSU: drawn (fireControl 13), 2x and 13x, the
                                  // AH-1F's laser; its rockets' pods angled 3 degrees down,
-                                 // Yev 11-22: they came down above its HUD)
+                                 // the owner 11-22: they came down above its HUD)
                               << "\t\tfireControl=13;\n\t\tlaserRangeMax=8000;\n\t\trocketPitch=3;\n"
                                  "\t\tgunnerOpticsModel=\"optika_empty\";\n\t\tclass ViewOptics\n\t\t{\n\t\t\tinitAngleX=0;\n\t\t\tminAngleX=-30;\n\t\t\tmaxAngleX=30;\n\t\t\tinitAngleY=0;\n\t\t\tminAngleY=-100;\n\t\t\tmaxAngleY=100;\n\t\t\tinitFov=0.35;\n\t\t\tminFov=0.054;\n\t\t\tmaxFov=0.35;\n\t\t\tdiscreteZoom=1;\n\t\t};\n"
                                  "\t\tpilotSightGlass=\"data\\cobra_kokpit_huds.paa\";\n\t};\n";
@@ -36378,7 +36378,7 @@ void SetupMod(CLI::App& gr)
                                  "\t\tmapScreenHeadingUp=1;\n"
                               << (GOh58Built ? "\t\tmodel=\"gr_oh58\";\n" : "") << "\t};\n";
                         // the user's helicopters from their blends: the UH-60s, the Mi-17
-                        // (Yev 11-22: their parts breaking away)
+                        // (the owner 11-22: their parts breaking away)
                         // (flown with its doors open: the cloth of the men in its cabin flutters, 12-24)
                         final << "\tclass UH60: Helicopter\n\t{\n\t\topenCabin=1;\n"
                               << (GUh60Built ? "\t\tmodel=\"gr_uh60\";\n" : "")
@@ -36393,12 +36393,12 @@ void SetupMod(CLI::App& gr)
                         {
                             final << "\tclass UH60MG: UH60\n\t{\n\t\tmodel=\"gr_uh60mg\";\n"
                                      // (no bars at the sides of the gunner's sight; the gun swung by
-                                     // the mouse, not by a tank gunner's stick: Yev 12-26)
+                                     // the mouse, not by a tank gunner's stick: the owner 12-26)
                                      "\t\tgunnerOpticsWide=1;\n\t\tgunnerOpticsColor[]={1,1,1,1};\n"
                                      "\t\tgunnerStickAim=0;\n\t};\n";
                         }
                         // Ghost Recon's MH-60K, the team's ride in: the UH-60 without
-                        // its rocket pods (Yev 12-24)
+                        // its rocket pods (the owner 12-24)
                         if (GMh60kBuilt)
                         {
                             if (!GUh60Built && !GUh60MgBuilt)
@@ -36416,7 +36416,7 @@ void SetupMod(CLI::App& gr)
                                      "\t\tweapons[]={\"GR_M134\",\"GR_M134R\"};\n"
                                      "\t\tmagazines[]={\"GR_M134\",\"GR_M134R\"};\n"
                                      // (a second gunner at the right door's, in the commander's seat, the pilot
-                                     // in command: Helicopter, commanderIsGunner; Yev 12-26)
+                                     // in command: Helicopter, commanderIsGunner; the owner 12-26)
                                      "\t\thasCommander=1;\n\t\tcommanderIsGunner=1;\n\t\tcommanderWeapon=\"GR_M134R\";\n"
                                      "\t\tcommanderUsesPilotView=0;\n\t\tcommanderAction=\"ManActM113Gunner\";\n"
                                      "\t\tcommanderInAction=\"ManActM113Gunner\";\n\t\thideWeaponsCommander=1;\n"
@@ -36430,7 +36430,7 @@ void SetupMod(CLI::App& gr)
                                      "\t\tgunnerInAction=\"ManActM113Gunner\";\n"
                                      // (his sights over the whole screen, no bars at its sides; the gun turned
                                      // by the mouse as a static one, not by a tank gunner's stick; its
-                                     // flash the engine's flame; Yev 12-25)
+                                     // flash the engine's flame; the owner 12-25)
                                      "\t\tgunnerOpticsModel=\"optika_empty\";\n\t\tgunnerOpticsWide=1;\n"
                                      "\t\tgunnerOpticsColor[]={1,1,1,1};\n\t\tgunnerStickAim=0;\n\t\tflameFlash=1;\n"
                                      "\t\ttransportSoldier=13;\n\t\tcargoAction[]={";
@@ -36495,7 +36495,7 @@ void SetupMod(CLI::App& gr)
                                 "\t\t\tbody=\"OtocVelitele\";\n\t\t\tgun=\"OtocHlavenVelitele\";\n\t\t};\n";
                             final << "\tclass M1Abrams: Tank\n\t{\n\t\tfireControl=1;\n\t\tlaserRangeMax=7990;\n"
                                      // (the M1A1's commander: no thermal sight of his own, his
-                                     // view a binocular's, night vision with it; Yev 11-22)
+                                     // view a binocular's, night vision with it; the owner 11-22)
                                      "\t\tcommanderThermal=0;\n\t\tcommanderOpticsModel=\"optika_dalekohled\";\n"
                                      // (its components (the user's hit boxes): its composite twice
                                      // the T-72's cheeks; 18 rounds in the ready rack, 18 in the
@@ -36551,7 +36551,7 @@ void SetupMod(CLI::App& gr)
                                   // (its hit boxes the user's, m60.blend: its racks with no
                                   // blowout panels, their rounds going up as any)
                                   << "\tclass M60: Tank\n\t{\n\t\tdisplayName=\"M60A3\";\n\t\tblowoutPanels=0;\n\t\tfireControl=2;\n\t\tlaserRangeMax=5000;\n"
-                                  // (its sight boresighted to its gun: the aim had crept up, Yev 11-22)
+                                  // (its sight boresighted to its gun: the aim had crept up, the owner 11-22)
                                   << "\t\tgunnerOpticsAlongGun=1;\n"
                                      "\t\tthermalOptics=1;\n\t\tthermalColor[]={0.35,1,0.3};\n\t\tgunnerOpticsModel=\""
                                   << sight << "\";\n" << tankView
@@ -36593,7 +36593,7 @@ void SetupMod(CLI::App& gr)
                                   << "\";\n\t};\n"
                                      // (the Shilka's: the same lead-computing sight, its RPK-2 radar
                                      // locking on and tracking what is in its circle, the turret
-                                     // laid after it: the lights key, radarTrack; Yev 11-26)
+                                     // laid after it: the lights key, radarTrack; the owner 11-26)
                                      "\tclass ZSU: Tank\n\t{\n\t\tradar=1;\n\t\tfireControl=4;\n\t\tradarTrack=1;\n\t\tgunnerOpticsModel=\""
                                   << sight << "\";\n\t};\n"
                                      // (the BMPs' gunner sights, fireControl=8: the BMP-1's 1PN22M1
@@ -36673,12 +36673,12 @@ void SetupMod(CLI::App& gr)
                             final << "\tclass GR_HMMWV_M2: JeepMG\n\t{\n\t\tscope=2;\n\t\tdisplayName=\"HMMWV M2\";\n"
                                      "\t\tmodel=\"gr_hmmwv_m2\";\n\t\tarmor=80;\n\t\tcost=150000;\n\t\ttransportSoldier=2;\n"
                                      // (its gunner looking round and aiming down the M2's
-                                     // sights, as the static M2's does: Yev 11-22)
+                                     // sights, as the static M2's does: the owner 11-22)
                                      "\t\tgunnerOpticsModel=\"\\gr\\w\\m2hb_sight\";\n\t\tgunnerOpticsWide=1;\n"
                                      "\t\tgunnerOpticsColor[]={1,1,1,1};\n"
                                      // (its sight raised and lowered as the gun elevates; the
                                      // static M2's 100-round boxes, their belt running out
-                                     // into the gun: Yev 11-22)
+                                     // into the gun: the owner 11-22)
                                      "\t\tclass ViewOptics\n\t\t{\n\t\t\tinitAngleX=0;\n\t\t\tminAngleX=-5;\n\t\t\tmaxAngleX=40;\n"
                                      "\t\t\tinitAngleY=0;\n\t\t\tminAngleY=-150;\n\t\t\tmaxAngleY=150;\n\t\t\tinitFov=0.5;\n"
                                      // (no wider than the sight's picture, which grows as it zooms)
@@ -36694,7 +36694,7 @@ void SetupMod(CLI::App& gr)
                                      "\t\tthreat[]={1,1,0.3};\n\t\tweapons[]={\"GR_TOWLauncher\"};\n"
                                      "\t\tmagazines[]={\"GR_TOWLauncher\",\"GR_TOWLauncher\",\"GR_TOWLauncher\"};\n"
                                      // (its gunner's sight the static TOW's, as he
-                                     // stands as the M2's gunner: Yev 11-22)
+                                     // stands as the M2's gunner: the owner 11-22)
                                   << (GTowCasing.find("GR_TOWCase") != std::string::npos ? "\t\tloadCasing=\"GR_TOWCase\";\n" : "")
                                   << "\t\tfireControl=6;\n\t\tlaserRangeMax=3750;\n\t\tthermalOptics=1;\n"
                                      "\t\tthermalColor[]={0.92,0.92,0.92};\n\t\tgunnerOpticsColor[]={1,1,1,1};\n"
@@ -36825,18 +36825,18 @@ void SetupMod(CLI::App& gr)
                                  // (the Humvee's TOW: the mod's own, as the M2A2's is, so a
                                  // mission with the Humvee needs no Bradley addon to start)
                                  // (one round in the tube, a reload after each, out at 80 m/s:
-                                 // the static launcher's and the Humvee's alike; Yev 11-22)
+                                 // the static launcher's and the Humvee's alike; the owner 11-22)
                                  "\tclass GR_TOWLauncher: AT3Launcher\n\t{\n\t\tammo=\"GR_TOWAmmo\";\n\t\tcount=1;\n"
                                  "\t\tinitSpeed=80;\n\t\tmagazineReloadTime=20;\n"
                                  "\t\treloadTime=0.5;\n\t\tdisplayName=\"TOW\";\n\t\tdisplayNameMagazine=\"TOW\";\n"
                                  "\t\tshortNameMagazine=\"TOW\";\n\t\tcost=20000;\n\t};\n"
                                  // (the 9K111 Fagot on its tripod, the East's: one 9M111 in the
-                                 // launcher, a reload after each; Yev 11-25)
+                                 // launcher, a reload after each; the owner 11-25)
                                  "\tclass GR_FagotLauncher: AT3Launcher\n\t{\n\t\tammo=\"GR_SpigotAmmo\";\n\t\tcount=1;\n"
                                  "\t\tinitSpeed=60;\n\t\tmagazineReloadTime=15;\n"
                                  "\t\treloadTime=0.5;\n\t\tdisplayName=\"9K111 Fagot\";\n\t\tdisplayNameMagazine=\"9M111\";\n"
                                  "\t\tshortNameMagazine=\"9M111\";\n\t\tcost=15000;\n\t};\n"
-                                 // (the Longbow's: sixteen AGM-114L (its rocket pods off, Yev 11-22), locked on, fired and forgotten)
+                                 // (the Longbow's: sixteen AGM-114L (its rocket pods off, the owner 11-22), locked on, fired and forgotten)
                                  "\tclass GR_HellfireLLauncher: HellfireLauncher\n\t{\n\t\tammo=\"GR_HellfireL\";\n"
                                  "\t\tdisplayName=\"AGM-114L Hellfire\";\n\t\tdisplayNameMagazine=\"AGM-114L\";\n"
                                  "\t\tshortNameMagazine=\"Hellfire L\";\n\t\tcount=16;\n\t\tcanLock=2;\n\t};\n"
@@ -36931,7 +36931,7 @@ void SetupMod(CLI::App& gr)
                                  "\t\tindirectHitRange=0.3;\n\t\tmaxRange=1500;\n\t\tcost=10;\n"
                                  // (its B-32 API: 32 mm at 500 m)
                                  "\t\tarmourPenetration=32;\n\t\tarmourPenetrationRange=500;\n\t\tarmourPenetrationLoss=0.1;\n\t};\n"
-                                 // (the M134's belt: every other round an orange tracer; Yev 12-25)
+                                 // (the M134's belt: every other round an orange tracer; the owner 12-25)
                                  "\tclass GR_BulletM134: Bullet7_6\n\t{\n\t\ttracerEvery=2;\n"
                                  "\t\ttracerColor[]={1,0.42,0.05,0.12};\n\t\ttracerColorR[]={1,0.42,0.05,0.12};\n\t};\n"
                                  // (armourPenetration, mm of rolled steel: the Malyutka's
@@ -36998,7 +36998,7 @@ void SetupMod(CLI::App& gr)
                         // (grfx.pbo: Unity Labs' Explosion01): long enough to burn
                         // and darken, not to hang about as a field of little ones
                         // how each set of goggles shows the night (ManType::NvgLook, by
-                        // the goggles' model: BuildGoggles), Yev 11-27: aperture the round
+                        // the goggles' model: BuildGoggles), the owner 11-27: aperture the round
                         // view's radius (screen heights; a binocular set's wider field),
                         // noise the tube's grain, warp and blur the lens's bend and
                         // softness towards the rim, gain the most gain, screen the phosphor
@@ -37007,7 +37007,7 @@ void SetupMod(CLI::App& gr)
                                  "\tclass nvg_proxy\n\t{\n\t\taperture=0.47;\n\t\tnoise=0.12;\n\t\twarp=0.06;\n"
                                  "\t\tblur=0.004;\n\t\tgain=18;\n\t\tscreen[]={0.55,1,0.42};\n\t};\n"
                                  // the AN/AVS-6 (ANVIS): aviators' third generation, the sharpest,
-                                 // binocular: a wide field like the PNV-57E's, sharp to its edge (Yev 11-27)
+                                 // binocular: a wide field like the PNV-57E's, sharp to its edge (the owner 11-27)
                                  "\tclass nvg_avs6\n\t{\n\t\taperture=0.58;\n\t\tnoise=0.08;\n\t\twarp=0.04;\n"
                                  "\t\tblur=0.002;\n\t\tgain=20;\n\t\tscreen[]={0.55,1,0.45};\n\t};\n"
                                  // the PNV-10T: second generation, grainier, softer at the rim
@@ -37027,7 +37027,7 @@ void SetupMod(CLI::App& gr)
                         for (const char* heli : {"gr_mi8", "gr_mi24v", "gr_mi24p", "gr_ah64a", "gr_ah64d", "gr_ah64d_lb", "gr_ah1",
                                                  "gr_oh58", "gr_uh60", "gr_uh60mg", "gr_mi17", "gr_mh60k"})
                         {
-                            // (and its parts to break away: hidden as they go, Yev 11-22)
+                            // (and its parts to break away: hidden as they go, the owner 11-22)
                             std::string pieces;
                             if (auto it = GPieceSelections.find(heli); it != GPieceSelections.end())
                             {
@@ -37038,7 +37038,7 @@ void SetupMod(CLI::App& gr)
                             }
                             // (the OH-58's front side windows not split off: their own
                             // sections drawn ahead of the cockpit behind them, which
-                            // vanished through them; Yev 11-24)
+                            // vanished through them; the owner 11-24)
                             const bool glass = std::string(heli) != "gr_oh58";
                             // (the D's and Longbow's gunner's engine page, its four
                             // versions sections of their own: hidden in turn, one shown)
@@ -37060,7 +37060,7 @@ void SetupMod(CLI::App& gr)
                                  "\"missile_fired4\",\"zasleh\",\"l svetlo\",\"p svetlo\",\"zadni svetlo\","
                                  "\"brzdove svetlo\"};\n\t};\n"
                                  // (the BRDM-2's lamps, hidden while off: SelectLampsByTexture;
-                                 // Yev 11-28, they shone with the lights off)
+                                 // the owner 11-28, they shone with the lights off)
                                  "\tclass gr_brdm2: Default\n\t{\n\t\tsections[]={\"zasleh\",\"l svetlo\",\"p svetlo\","
                                  "\"zadni svetlo\",\"brzdove svetlo\",\"ammobox\",\"ammobox_2\"};\n\t};\n"
                                  // (the mortars' rounds, each shown only as it drops)
@@ -37069,7 +37069,7 @@ void SetupMod(CLI::App& gr)
                                  "\tclass podnos: Default\n\t{\n\t\tsections[]={\"drop_he\",\"drop_smk\",\"drop_ill\"};\n"
                                  "\t};\n"
                                  // (the command vehicles' masts, net and radar, up or stowed;
-                                 // their lamps too, hidden while off: Yev 11-28)
+                                 // their lamps too, hidden while off: the owner 11-28)
                                  "\tclass gr_ural_cmd: Default\n\t{\n\t\tsections[]={\"antenna_collapsed\","
                                  "\"antenna_deployed\",\"netdeployed\",\"clan\",\"podsvit pristroju\",\"l svetlo\","
                                  "\"p svetlo\",\"zadni svetlo\",\"brzdove svetlo\"};\n\t};\n"

@@ -521,7 +521,7 @@ class EntityAIType: public EntityType
 	float _irScanRangeMax; //! max. IR scanner range
 	// a real search radar (config radar=1, or an FCR: fcr>0): the AH-64D's Longbow,
 	// the Shilka's, the jets'; without one a crew finds vehicles by eye and
-	// optics as it does men, and its HUD box shows only what it has made out (Yev 12-02)
+	// optics as it does men, and its HUD box shows only what it has made out (the owner 12-02)
 	bool _radar = false;
 	float _irScanToEyeFactor; //! ratio of IR scanner range to eye distance
 

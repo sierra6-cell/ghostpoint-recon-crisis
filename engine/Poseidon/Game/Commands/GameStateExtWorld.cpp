@@ -156,7 +156,7 @@ GameValue VehCreate(const GameState* state, GameValuePar oper1, GameValuePar ope
 // mission's "flying" vehicle (level, engines and rotors running, at least the
 // height it flies at), heading north; anything else as createVehicle. A
 // helicopter made by createVehicle and moved up falls out of the sky (the
-// campaign cutscene's Chinooks, Yev 12-07).
+// campaign cutscene's Chinooks, the owner 12-07).
 GameValue VehCreateFlying(const GameState* state, GameValuePar oper1, GameValuePar oper2)
 {
     GameStringType type = oper1;

@@ -18,7 +18,7 @@ protected:
 	Ref<SoundObject> _sound;
 	bool _burning;
 	// (its few flames, each burning on its own spot on the logs: when the next
-	// takes over from the one there; Yev 12-03)
+	// takes over from the one there; the owner 12-03)
 	static constexpr int FlameSlots = 3;
 	float _flameTime[FlameSlots] = {};
 

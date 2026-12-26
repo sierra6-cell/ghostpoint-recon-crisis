@@ -170,7 +170,7 @@ constexpr float HeliRifleHit = 10.5f, HeliMediumHit = 16.0f, HeliHeavyHit = 60.0
 // (below .50 calibre (a 12.7 mm's 13): it wears what it strikes, however many rounds, but
 // never breaks a pylon, a weapon, a sight, a blade, the tail or the tail rotor off)
 constexpr float HeliBreaksHit = 12.5f;
-// (aircraft armour a class of its own, Yev 11-22: anything goes through it;
+// (aircraft armour a class of its own, the owner 11-22: anything goes through it;
 // below 12.7 mm much less, an explosive cannon round, the Shilka's or the
 // Vulcan's, most: HeliCannonScale; helicopters and aeroplanes alike)
 constexpr float HeliRifleScale = 0.35f, HeliMediumScale = 0.55f, HeliHeavyScale = 2.5f, HeliCannonScale = 3.5f;
@@ -180,21 +180,21 @@ constexpr float HeliRifleScale = 0.35f, HeliMediumScale = 0.55f, HeliHeavyScale 
 // burst tears it
 constexpr float AirAPStructural = 0.3f, AirHEStructural = 1.2f;
 // (cold smoke and dust in a thermal sight: this share of their opacity by eye,
-// Yev 11-22: a little opaque, not invisible)
+// the owner 11-22: a little opaque, not invisible)
 constexpr float ThermalSmokeOpacity = 0.3f;
 // (a helicopter's tail torn off in flight once its tail rotor is wrecked this far)
 constexpr float HeliTailOffLoss = 0.95f;
 // (a part of a helicopter broken away in flight once the hits on it add up to
 // this much of the aircraft's armour)
 constexpr float HeliPieceOffDamage = 0.3f;
-// (its tail: hits on the tail adding up to this much; Yev 11-24, off too easily
+// (its tail: hits on the tail adding up to this much; the owner 11-24, off too easily
 // at 0.3, the Mi-8's hardly at all at 1)
 // (a solid round, however heavy, goes through a tail or a rotor and leaves a hole: no
 // more than this of the tail's and of a rotor's damage each, so no single shot of a .50
 // rifle takes a tail off. An engine takes all of it.)
 constexpr float HeliTailPerRound = 0.12f;
 constexpr float HeliRotorPerRound = 0.08f;
-constexpr float HeliTailOffDamage = 0.9f; // (Yev 11-26: a few more hits than 0.6; the tail rotor's own as before)
+constexpr float HeliTailOffDamage = 0.9f; // (the owner 11-26: a few more hits than 0.6; the tail rotor's own as before)
 // (an explosive round at or near an engine: its chance of setting it alight)
 constexpr float HeliEngineFireChance = 0.3f;
 // (a helicopter's sight (the OH-58's mast sight, the AH-64's TADS, PNVS): its
@@ -202,7 +202,7 @@ constexpr float HeliEngineFireChance = 0.3f;
 constexpr float HeliSightOffDamage = 0.25f;
 // (its tail rotor gone: the main rotor's lift kept, its power spent on the spin;
 // below a hover, a spiral down the crew may live through)
-constexpr float HeliTailLostLift = 0.78f; // (Yev 11-26: 0.86 came down too slowly)
+constexpr float HeliTailLostLift = 0.78f; // (the owner 11-26: 0.86 came down too slowly)
 // (its whole tail torn off)
 constexpr float HeliTailOffLift = 0.62f;
 constexpr float HeliAAStructural = 0.25f;  // a direct hit: about half its health
@@ -232,7 +232,7 @@ constexpr float HeliMissileGuideCone = 60.0f;  // degrees
 // to soldiers.
 constexpr float RocketSpreadAI = 0.03f, RocketSpreadPlayer = 0.005f;
 constexpr float AircraftDamageToMen = 0.5f;
-// AI helicopters against what can hurt them (Yev 11-29: not fleeing air
+// AI helicopters against what can hurt them (the owner 11-29: not fleeing air
 // defence, nor flying up to armour):
 // - armour and gun vehicles (a tank, an IFV's cannon, an APC's heavy machine
 //   gun: HeliGunReachCannon, HeliGunReachHMG) fought from beyond their guns'
@@ -256,7 +256,7 @@ constexpr float AircraftDamageToMen = 0.5f;
 // HeliRetreatTotal of damage. AirDefenceStrong: the air threat a man (an AA
 // launcher) needs to count.
 constexpr float AirDefenceStrong = 0.8f, AirDefenceStrongRange = 1000.0f;
-constexpr float HeliRetreatDamage = 0.6f, HeliRetreatFor = 600.0f; // (0.3 sent them home for good on a light hit; Yev 11-29)
+constexpr float HeliRetreatDamage = 0.6f, HeliRetreatFor = 600.0f; // (0.3 sent them home for good on a light hit; the owner 11-29)
 constexpr float HeliGunReachCannon = 2000.0f, HeliGunReachHMG = 1500.0f, HeliGunReachAAA = 1800.0f;
 constexpr float HeliNoMissileStandOff = 1000.0f;
 constexpr float HeliBackOutSpeed = 15.0f; // m/s
@@ -275,12 +275,12 @@ constexpr float HeliSightSpotting = 2.5f;
 // (a jet's pilot, with no radar (the A-10's, the Su-25's), sees what is on the
 // ground JetSightSpotting times as well as the stock reckoning, about twice
 // as far, and his speed blurs it far less than a man's running: he flies
-// looking for it; Yev 12-02)
+// looking for it; the owner 12-02)
 constexpr float JetSightSpotting = 4.0f;
 constexpr float JetSpeedBlurPer = 1.0f / 1000; // (of his visibility per m/s, at most JetSpeedBlurMax)
 constexpr float JetSpeedBlurMax = 0.3f;
 // (a thermal sight makes out and tells whose a warm target is FlirIdentify
-// times as well as the stock reckoning: about three times as far; Yev 12-02)
+// times as well as the stock reckoning: about three times as far; the owner 12-02)
 constexpr float FlirIdentify = 9.0f;
 // (holding off with nothing for its gunner to fire at, every HeliCreepEvery s
 // its stand-off shrinks by HeliCreepStep of the reach, down to HeliCreepFloor)
@@ -309,20 +309,20 @@ constexpr float ComGunRange = 1200.0f, ComGunSeen = 10.0f, ComGunStay = 15.0f;
 // night (NightEffect over IRNight) with the headlights off, seen only through
 // night vision.
 constexpr float IRNight = 0.5f, IRBrightness = 1.2f, IRAngle = 0.35f;
-// A weapon's flashlight (Yev 12-08: white, red or infrared) and the IR
+// A weapon's flashlight (the owner 12-08: white, red or infrared) and the IR
 // illuminator on a soldier's goggles: their brightness (as the reflectors'),
 // the size of the glow drawn at the lamp, and how far off an enemy notices one
 // (the infrared ones only through his goggles), going to look where it was.
 constexpr float FlashlightWhite = 0.35f, FlashlightRed = 0.12f, FlashlightIR = 0.35f, GogglesIR = 0.15f;
 constexpr float FlashlightGlow = 0.15f;
-// the goggles' illuminator (Yev 12-09): a wide beam, about the goggles' own
+// the goggles' illuminator (the owner 12-09): a wide beam, about the goggles' own
 // 40-degree view, fading softly from GogglesConeInner to GogglesConeOuter off
 // its axis (half-angles, degrees; the stock reflector's 8 and 12, hard),
 // GogglesIRNear as bright near by, and short-reaching (a PVS-7's, for close
 // work): full out to GogglesIRReach m, falling off with the square of the
 // distance beyond, fading out from 1.5 times it and gone by 2.5 times it (the
 // GL33 light loop, for a light with a cone of its own); it reached about 80 m
-// before (Yev 12-09)
+// before (the owner 12-09)
 constexpr float GogglesConeInner = 6.0f, GogglesConeOuter = 21.0f;
 constexpr float GogglesIRNear = 0.55f;
 constexpr float GogglesIRReach = 10.0f;
@@ -487,7 +487,7 @@ constexpr float BlastFlashTime = 0.4f;       // x stock emission time
 constexpr float BlastFlashSize = 2.4f;       // x stock puff size (2.1 at x10, 1.8 at interval x6, 1.3 at x3)
 constexpr float BlastFlashFullSize = 0.25f;  // explosion size from which the puffs are full size
 constexpr float BlastFlashSourceSize = 0.5f; // x stock spread (2.6 scattered the puffs metres off the blast)
-constexpr float BlastFlashInterval = 13.0f;  // x stock (fewer, larger puffs; 10, 6 before, Yev 12-09/10)
+constexpr float BlastFlashInterval = 13.0f;  // x stock (fewer, larger puffs; 10, 6 before, the owner 12-09/10)
 constexpr float BlastFlashBurst = 2.0f;      // m/s outward per metre off the middle (stock 4)
 constexpr float BlastFlashDuration = 0.07f;  // seconds each puff lasts (stock 0.2)
 constexpr float BlastFlashFadeOut = 0.1f;    // (stock 0.2)
@@ -516,7 +516,7 @@ constexpr float BlastSmokeGrowFrom = 0.3f;
 constexpr float BlastSmokeGrowUp = 40.0f;
 constexpr float BlastSmokeDuration = 20.0f;
 constexpr float BlastSmokeFadeOut = 60.0f;
-constexpr float BlastSmokeInterval = 0.26f;  // (0.2, 0.12 before; Yev 12-09/10)
+constexpr float BlastSmokeInterval = 0.26f;  // (0.2, 0.12 before; the owner 12-09/10)
 constexpr float BlastSmokeEmit = 2.5f;       // seconds the crater gives off smoke, then fading over as long
 // the guns' smoke colour, greyed: massed in a big cloud it reads much bluer
 inline const Color BlastSmokeColor(0.46f, 0.5f, 0.58f);
@@ -533,19 +533,19 @@ constexpr float BlastPushOther = 0.25f;
 
 // A vehicle blowing up: a larger, more irregular, more transparent fireball,
 // and black smoke billowing from it for about three minutes, fading over two.
-// (Yev 12-09: still many small puffs flying about: far fewer, a little larger,
+// (the owner 12-09: still many small puffs flying about: far fewer, a little larger,
 // thrown out much slower, their flipbooks a little quicker)
 constexpr float VehicleFireSize = 5.75f;     // x stock (5, 4 before)
 constexpr float VehicleFireSpread = 0.6f;    // x size: the puffs' spread (0.8, 1.2 before)
 constexpr float VehicleFireAlpha = 0.5f;
-constexpr float VehicleFireInterval = 10.0f; // x stock (8, 2 before; Yev 12-10: a little fewer, larger, much slower)
+constexpr float VehicleFireInterval = 10.0f; // x stock (8, 2 before; the owner 12-10: a little fewer, larger, much slower)
 constexpr float VehicleFireBurst = 0.6f;     // m/s outward per metre off the middle (1.2; stock 4, to 25 m/s)
 constexpr float ExplosionFlip = 1.3f;        // its fire's and smoke's flipbooks x faster
 constexpr float VehicleFireDuration = 0.45f;  // seconds a puff burns (stock 0.2)
 constexpr float VehicleSmokeLive = 180.0f;   // seconds
 constexpr float VehicleSmokeOut = 120.0f;
 constexpr float VehicleSmokeDensity = 1.1f;
-// x the wreck's own size (its smoke's source; Yev 12-10 16:34: ~25 m across, it
+// x the wreck's own size (its smoke's source; the owner 12-10 16:34: ~25 m across, it
 // had been x the wreck smoke's tuned size, 1.2 x WreckSmoke's 3 x 1.9 = 6.8 in all;
 // 2.9 in all the evening before, 1.65 the morning)
 constexpr float VehicleSmokeSize = 2.0f;
@@ -594,9 +594,9 @@ inline void TuneCannonSmoke(SmokeSource& smoke, float craterSize)
 // smoke, with flames still licking at its foot for a minute.
 constexpr float CookOffDelay = 1.8f;         // seconds after the fireball starts (as it goes dark)
 // the wreck's parts (the turret) thrown this long after the fireball starts
-// (Yev 12-10: it was already in the air as the blast began)
+// (the owner 12-10: it was already in the air as the blast began)
 constexpr float WreckShedAfterBlast = 0.15f;
-// a round's mark on a vehicle in a thermal sight (Yev 12-10: they looked cold):
+// a round's mark on a vehicle in a thermal sight (the owner 12-10: they looked cold):
 // hot when fresh, by kind (scuff, gouge, scorch, soot), cooling over a minute
 // to a little over the hull round it
 inline constexpr float MarkHeatFresh[4] = {0.75f, 0.95f, 1.15f, 1.0f};
@@ -684,15 +684,15 @@ inline float VehicleScorchSize(float indirectHit, float range, float radius)
     return std::clamp(std::max(1.7f * ScorchSize(indirectHit, range), 5.0f * radius), 10.0f, 30.0f);
 }
 constexpr float CookOffTimeMax = 2.0f;
-constexpr float CookOffInterval = 0.09f;     // seconds between flames (0.07 at 4.2 m, 0.025 at 3.4 m; Yev 12-09/10)
+constexpr float CookOffInterval = 0.09f;     // seconds between flames (0.07 at 4.2 m, 0.025 at 3.4 m; the owner 12-09/10)
 constexpr float CookOffSize = 4.8f;          // metres (x the explosion's fire size)
 constexpr float CookOffSpeedMin = 2.0f;      // m/s, upwards in a wide cone (4-11, 8-22 before)
 constexpr float CookOffSpeedMax = 5.5f;
 constexpr float CookOffDuration = 0.4f;      // seconds a flame burns
 constexpr float CookOffFadeOut = 0.35f;
-constexpr float SparkInterval = 0.04f;       // (0.03, 0.012 before; Yev 12-09/10)
+constexpr float SparkInterval = 0.04f;       // (0.03, 0.012 before; the owner 12-09/10)
 constexpr float SparkSize = 0.3f;            // metres
-constexpr float SparkSpeedMin = 6.0f;        // (10-26 before; Yev 12-10: slower)
+constexpr float SparkSpeedMin = 6.0f;        // (10-26 before; the owner 12-10: slower)
 constexpr float SparkSpeedMax = 15.0f;
 constexpr float SparkTime = 1.2f;            // seconds a spark flies before fading
 // white hot, cooling to orange as they fly (the stock fire's colour table)
@@ -773,12 +773,12 @@ constexpr float EngineSmokeTime = 120.0f;
 inline const Color EngineSmokeColor(0.2f, 0.2f, 0.18f);
 constexpr float EmberLive = 60.0f;           // seconds the flames at the smoke's foot burn
 constexpr float EmberOut = 30.0f;            // then dying down over this long
-constexpr float EmberInterval = 0.3f;   // (was 0.12 at 1.2 m: a clump of small flames, Yev 12-08)
+constexpr float EmberInterval = 0.3f;   // (was 0.12 at 1.2 m: a clump of small flames, the owner 12-08)
 constexpr float EmberSize = 1.8f;            // metres
 constexpr float EmberAlpha = 0.8f;
 inline const Color EmberColor(1.0f, 0.55f, 0.2f);
 // the black smoke rising higher: each cloudlet climbs faster and for longer
-constexpr float VehicleSmokeRise = 1.6f;     // m/s, fastest (3, 6 before; Yev 12-10: still too fast; 4 stock)
+constexpr float VehicleSmokeRise = 1.6f;     // m/s, fastest (3, 6 before; the owner 12-10: still too fast; 4 stock)
 constexpr float VehicleSmokeLift = 0.05f;    // m/s^2 (was 0.15; -0.3 stock: slowing)
 constexpr float VehicleSmokeBirthRise = 0.8f; // m/s at birth (1.5; stock 1.5 + 2 x its size: 5-11)
 constexpr float VehicleSmokeSpread = 0.3f;   // its scatter (1 stock)
@@ -787,7 +787,7 @@ constexpr float VehicleSmokeInterval = 2.5f; // x (0.3 / density: every 0.27 s; 
 constexpr float VehicleSmokeFlip = 1.3f;     // its flipbook x faster than over its life
 constexpr float VehicleSmokeCloudletTime = 13.0f;  // seconds at full strength (8, 4 before)
 constexpr float VehicleSmokeCloudletFade = 26.0f;  // seconds fading (16, 10 before)
-// ... and a column (Yev 12-08): each puff born at VehicleSmokeGrowFrom of its size,
+// ... and a column (the owner 12-08): each puff born at VehicleSmokeGrowFrom of its size,
 // swelling to it over VehicleSmokeGrowUp s as it climbs, fading in over
 // VehicleSmokeFadeIn s (thin at the wreck, which stays in sight); born within
 // VehicleSmokeAcross of the old spread sideways; carried by VehicleSmokeWind of
@@ -795,8 +795,8 @@ constexpr float VehicleSmokeCloudletFade = 26.0f;  // seconds fading (16, 10 bef
 constexpr float VehicleSmokeGrowFrom = 0.3f;
 constexpr float VehicleSmokeGrowUp = 14.0f;
 constexpr float VehicleSmokeFadeIn = 3.0f;
-constexpr float VehicleSmokeAcross = 0.25f;   // (0.35, Yev 12-10: spread too wide)
-constexpr float VehicleSmokeWind = 0.35f;    // (0.6, 1 before; Yev 12-09/10: drifting off too fast)
+constexpr float VehicleSmokeAcross = 0.25f;   // (0.35, the owner 12-10: spread too wide)
+constexpr float VehicleSmokeWind = 0.35f;    // (0.6, 1 before; the owner 12-09/10: drifting off too fast)
 
 // Call after loading the sparks with the stock fire (CfgCloudlets Explosion).
 inline void SetupSparks(CloudletSource& sparks)
@@ -829,10 +829,10 @@ inline void SetupSparks(CloudletSource& sparks)
     }
 }
 
-// (Yev 12-09 18:34: fire smoke still in small clumps; the grenade's, its puffs
+// (the owner 12-09 18:34: fire smoke still in small clumps; the grenade's, its puffs
 // 1.5-2 m across, looked right: the fires' now as few and as large, interval
 // x3-6 and size x1.75-2.6 of their own, was x1.5-2.5 and x1.25-1.6)
-// Fire smoke and exhaust (Yev 12-09: still many small clumps, flying off the
+// Fire smoke and exhaust (the owner 12-09: still many small clumps, flying off the
 // source too fast). As the wreck's column (12-08): fewer, larger puffs (the
 // interval x `interval`, the size x `size`, so about the same cover), born
 // small near the source, swelling as they rise slowly, the burst they are born
@@ -864,7 +864,7 @@ inline void TuneSmokeColumn(SmokeSource& smoke, const SmokeColumn& c)
     smoke.SetFlipbookRate(c.flip);
 }
 // a campfire (the stock Fire >> Smoke: every 0.01 s, 0.4-0.6 m, rising 1.7 m/s)
-// (Yev 12-10: the count right, but the puffs too small and drifting off too
+// (the owner 12-10: the count right, but the puffs too small and drifting off too
 // fast: ~1.7x the size, half the rise and the wind's drift, living ~1.7x
 // longer to stand as tall; was size 2.6, rise 0.6, lift 0.03, max 0.9, life 1.5)
 inline constexpr SmokeColumn CampfireSmoke{6.0f, 4.4f, 0.3f, 7.0f, 0.3f, 0.2f, 0.35f, 0.015f, 0.45f, 1.5f, 2.6f, 0.5f, 10.0f, 1.4f, 0.25f};
@@ -879,8 +879,8 @@ inline constexpr SmokeColumn WreckSmoke{3.0f, 3.0f, 0.35f, 16.0f, 0.4f, 0.2f, 0.
 inline constexpr SmokeColumn SmokeGrenadeSmoke{2.0f, 1.45f, 0.35f, 6.0f, 0.6f, 0.4f, 0.6f, -0.1f, 1.0f, 0.8f, 1.3f, 0.5f, 6.0f, 1.4f};
 // a vehicle's exhaust: thin, close to it (stock every 0.05 s, out of the pipe
 // at 9 m/s on a big vehicle, gone in about a second)
-constexpr float ExhaustInterval = 0.14f;  // s (stock 0.05; 0.1 small clumps, 0.2 too rare, Yev 12-09/10)
-constexpr float ExhaustSize = 2.8f;       // x stock (3.6 too large, 2.2 too small; Yev 12-10)
+constexpr float ExhaustInterval = 0.14f;  // s (stock 0.05; 0.1 small clumps, 0.2 too rare, the owner 12-09/10)
+constexpr float ExhaustSize = 2.8f;       // x stock (3.6 too large, 2.2 too small; the owner 12-10)
 constexpr float ExhaustMinSize = 0.45f;   // m: a car's puffs no smaller (0.6, 0.35; theirs were 0.1-0.4 m)
 constexpr float ExhaustSpeed = 1.25f;     // m/s out of the pipe, x min(1, its size) (2.5; stock 9)
 constexpr float ExhaustScatter = 0.2f;    // x stock random burst (0.4)
@@ -927,7 +927,7 @@ inline void TuneBlastDust(DustSource& dust, float craterSize)
     dust.ResetTemperatureTable();
     dust.SetColor(BlastDustColor);
     dust.SetAlpha(BlastDustAlpha);
-    dust.SetSize(BlastDustSize * 1.45f * craterSize, 1.5f * craterSize); // (x1.45 every 0.2 s; x1.25 every 0.16 s, Yev 12-09/10)
+    dust.SetSize(BlastDustSize * 1.45f * craterSize, 1.5f * craterSize); // (x1.45 every 0.2 s; x1.25 every 0.16 s, the owner 12-09/10)
     dust.SetGrowFrom(VehicleDustGrowFrom);
     dust.SetTimes(VehicleDustDuration, 1.0f);
     dust.SetFades(VehicleDustGrowUp, 0.2f, VehicleDustFadeOut);

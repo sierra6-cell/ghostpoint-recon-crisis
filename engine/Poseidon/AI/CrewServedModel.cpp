@@ -190,7 +190,7 @@ const std::vector<DeployedWeapon>& DeployedWeapons()
         // its gunner kneeling at the sight): the launcher with its sight (the
         // gunner's), the tripod, the guidance unit, all three to set it up; the
         // gunner brings a missile, the fourth man three more. Set up in under a
-        // minute (Yev 11-25).
+        // minute (the owner 11-25).
         {"Fagot",
          "9K111 Fagot",
          "GR_Fagot",

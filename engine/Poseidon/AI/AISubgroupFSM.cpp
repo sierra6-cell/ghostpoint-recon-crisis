@@ -294,7 +294,7 @@ static bool Leashed(AISubgroup* subgrp, Vector3Par pos)
     AIGroup* group = subgrp->GetGroup();
     AIUnit* leader = group ? group->Leader() : nullptr;
     if (!unit || !leader || leader == unit || !unit->IsFreeSoldier() || leader->IsAnyPlayer() || !leader->GetVehicle() ||
-        Squad::StockAI(group)) // (a stock mission's AI goes after its attacks as the stock game's; Yev 12-06)
+        Squad::StockAI(group)) // (a stock mission's AI goes after its attacks as the stock game's; the owner 12-06)
     {
         return false;
     }

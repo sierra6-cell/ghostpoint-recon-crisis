@@ -194,7 +194,7 @@ const char* RadioMessageReportTarget::PrepareSentence(SentenceParams& params)
     else // near
     {
         // direction: on foot by the clock; a vehicle's crew by a three-figure
-        // compass bearing from where they are ("090, enemy T-72, 500"; Yev 12-03)
+        // compass bearing from where they are ("090, enemy T-72, 500"; the owner 12-03)
         if (_from->GetVehicleIn())
         {
             params.AddBearing(tgt->position - _from->Position());

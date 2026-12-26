@@ -96,7 +96,7 @@ namespace Poseidon
 extern int gPerfDrawCalls;
 
 // The AH-64's gunner looking out of his cockpit (a helmet sight's, pilotIhadss:
-// `ihadss`): his head follows his gun (Yev 12-01), his cursor fixed in the
+// `ihadss`): his head follows his gun (the owner 12-01), his cursor fixed in the
 // world (the gun chasing it, his view the gun), not on his view, which would
 // carry it, the gun after it, round and round
 static bool GunnerHeadFollowsAim(bool ihadss, const Object* cameraVehicle, const AIUnit* focus, CameraType camType)
@@ -299,7 +299,7 @@ void World::DrawWeaponLasers()
         GEngine->DrawLine3D(to - side, to + side, dot, spec, true);
     }
     // the AH-64A's and D's designating laser (Helicopter::LaserDesignating),
-    // the same through night vision, a little thicker (Yev 12-02)
+    // the same through night vision, a little thicker (the owner 12-02)
     for (int i = 0; i < _vehicles.Size(); i++)
     {
         const Helicopter* heli = dyn_cast<Helicopter>(_vehicles.Get(i));
@@ -478,7 +478,7 @@ void World::DrawPipScreen(Object* camInsideVehicle, EntityAI* vehicle, bool pnvs
     Camera& camera = *_scene.GetCamera();
     const Matrix4 saved = camera.Transform();
     // (the main view's own thermal picture, the PNVS's, kept over the screen's
-    // pass: it had been switched off after it; Yev 11-26)
+    // pass: it had been switched off after it; the owner 11-26)
     const int mainThermal = GEngine->GetThermal();
     const Color mainScreen = GEngine->GetThermalScreen(), mainGain = GEngine->GetThermalGain();
     // the gunner's sight: its eye (the gunner's optics point, else the pilot's
@@ -569,7 +569,7 @@ void World::DrawPipScreen(Object* camInsideVehicle, EntityAI* vehicle, bool pnvs
         dir = vehicle->DirectionModelToWorld(Vector3(sy * cp, sp, cy * cp));
         // (on top of the nose's sensor turret, as the real one sits on the
         // TADS's, clear of the cockpit's frame: the outside model's highest
-        // point within 0.8 m of its nose, near its middle; Yev 11-22)
+        // point within 0.8 m of its nose, near its middle; the owner 11-22)
         static const LODShape* lastShape = nullptr;
         static Vector3 sensor;
         const LODShape* lodShape = vehicle->GetShape();
@@ -685,7 +685,7 @@ void World::DrawPipScreen(Object* camInsideVehicle, EntityAI* vehicle, bool pnvs
     const ParamEntry* optics = par.FindEntry("thermalOptics");
     int thermal = optics && static_cast<int>(*optics) ? _thermalMode : 0;
     // (its gunner not the player, at night: his thermal sight on, white hot, as
-    // any gunner would have it; Yev 11-22, the AH-64s' gunners never used it)
+    // any gunner would have it; the owner 11-22, the AH-64s' gunners never used it)
     if (optics && static_cast<int>(*optics) && !thermal && vehicle->GunnerUnit() && vehicle->GunnerUnit() != FocusOn() &&
         _scene.MainLight() && _scene.MainLight()->NightEffect() > 0.3f)
     {
@@ -1271,7 +1271,7 @@ void World::UpdateMapScreen(EntityAI* vehicle, bool show)
             }
         }
         // (the target locked, the Longbow's radar Hellfire's or the sight held
-        // on it: a box round it, Yev 11-22)
+        // on it: a box round it, the owner 11-22)
         {
             const EntityAI* locked = vehicle->SightTarget();
             if (!locked)
@@ -1342,7 +1342,7 @@ void World::ShakeFromShot(const EntityAI* shooter, const AmmoType* ammo)
     if (ammo->_simulation == AmmoShotBullet)
     {
         // (a heavy machine gun, 12.7 mm and up, mounted: shaking his view
-        // as it hammers, Yev 11-22: the HMMWV M2's did not)
+        // as it hammers, the owner 11-22: the HMMWV M2's did not)
         _shake = std::max(_shake, amount * (ammo->hit >= 12 ? 0.8f : 0.2f));
         return;
     }
@@ -1726,7 +1726,7 @@ void World::Simulate(float deltaT, bool& enableDraw)
         _nvSightOnly = false;
     }
     // On foot the zoom button tapped puts him on his sights or off them, and held
-    // zooms (Yev 12-14). Not with the binoculars, nor a launcher that locks on:
+    // zooms (the owner 12-14). Not with the binoculars, nor a launcher that locks on:
     // there it is as it was.
     bool zoomTapped = false, zoomTaps = false;
     if (const Man* man = FocusOn() ? dynamic_cast<const Man*>(FocusOn()->GetVehicle()) : nullptr)
@@ -1784,7 +1784,7 @@ void World::Simulate(float deltaT, bool& enableDraw)
             const EntityAI* flown = FocusOn() ? FocusOn()->GetVehicle() : nullptr;
             const ParamEntry* ihadss = flown ? flown->GetType()->_par->FindEntry("pilotIhadss") : nullptr;
             // (and its gunner, his own helmet sight and its thermal picture in its box,
-            // looking out of his cockpit, not through the TADS; Yev 11-28)
+            // looking out of his cockpit, not through the TADS; the owner 11-28)
             const bool ihadssPilot = ihadss && static_cast<int>(*ihadss) > 0 &&
                                      (flown->PilotUnit() == FocusOn() || flown->GunnerUnit() == FocusOn());
             _ihadssPilot = ihadssPilot;
@@ -1801,7 +1801,7 @@ void World::Simulate(float deltaT, bool& enableDraw)
                 pnvsTested = true;
                 TogglePnvs();
             }
-            // (its PNVS turret shot away: no picture to put on; Yev 11-25)
+            // (its PNVS turret shot away: no picture to put on; the owner 11-25)
             if (const Transport* pnvsOf = dynamic_cast<const Transport*>(flown); pnvsOf && pnvsOf->PilotSightBroken())
             {
                 _pnvs = false;
@@ -1815,7 +1815,7 @@ void World::Simulate(float deltaT, bool& enableDraw)
             }
             // (a jet's pilot, no sight to look through: the optics key locks, as
             // the lights key does; config pilotSightLockOnOptics, the A-10's and
-            // Su-25's; Yev 11-24)
+            // Su-25's; the owner 11-24)
             else if (const ParamEntry* lockKey = flown ? flown->GetType()->_par->FindEntry("pilotSightLockOnOptics") : nullptr;
                      lockKey && static_cast<int>(*lockKey) && flown->PilotUnit() == FocusOn() &&
                      input.GetActionToDo(UAOptics))
@@ -2099,7 +2099,7 @@ void World::Simulate(float deltaT, bool& enableDraw)
                     _thermalAvailable = false;
             }
             // (his sight shot away, the OH-58's mast sight, the AH-64's TADS: no
-            // thermal picture either; Yev 11-25)
+            // thermal picture either; the owner 11-25)
             if (gasOf && person && gasOf->SightDestroyed(person))
             {
                 _thermalAvailable = false;
@@ -2109,7 +2109,7 @@ void World::Simulate(float deltaT, bool& enableDraw)
                 _thermalMode = std::atoi(forced); // (tests: the mode, not the key)
             }
             // (the AH-64's pilot's PNVS: its picture in its box on his helmet's sight
-            // only, not his whole view; Yev 11-27)
+            // only, not his whole view; the owner 11-27)
             const bool pnvsView = false;
             const int thermal = _thermalAvailable ? _thermalMode : 0;
             if (thermal)
@@ -2173,7 +2173,7 @@ void World::Simulate(float deltaT, bool& enableDraw)
             // (switched another way than the goggles' own fade: a night sight
             // raised or lowered, a sight's night channel; the eye's gain caught
             // up a frame or two late and the sky flashed bright: dark at once,
-            // light again as on the goggles; Yev 11-30)
+            // light again as on the goggles; the owner 11-30)
             if (_nvSwitchAt < 0)
             {
                 _nvCutAt = Glob.uiTime.toFloat();
@@ -2488,10 +2488,10 @@ void World::Simulate(float deltaT, bool& enableDraw)
                         // aim near the middle), until the stick is brought back
                         const Transport* armour = dyn_cast<Transport>(static_cast<Object*>(cameraVehicle));
                         // (and a helicopter's gunner, the AH-1's, the Mi-24's, the AH-64's,
-                        // down his sight: the same stick, Yev 12-02)
+                        // down his sight: the same stick, the owner 12-02)
                         const bool heliGunner = dyn_cast<Helicopter>(static_cast<Object*>(cameraVehicle)) != nullptr;
                         // (not a door gun swung by hand, gunnerStickAim=0: the mouse turns it as
-                        // it does a static gun; Yev 12-25)
+                        // it does a static gun; the owner 12-25)
                         const ParamEntry* stickAim = armour ? armour->GetType()->_par->FindEntry("gunnerStickAim") : nullptr;
                         const bool rateAim =
                             _camType == CamGunner && (!stickAim || static_cast<int>(*stickAim) != 0) && armour && armour->Type()->HasDriver() && !input.IsJoystickActive() &&
@@ -2514,7 +2514,7 @@ void World::Simulate(float deltaT, bool& enableDraw)
                             // (from where the gun looks now: the sight is the gun; a
                             // helicopter's gunner from where his aim already is, held
                             // in the world: his sight sits off the gun's bore, and taken
-                            // from it his aim crept away by itself, Yev 12-01)
+                            // from it his aim crept away by itself, the owner 12-01)
                             if (!heliGunner)
                             {
                                 cursorDir = GScene->GetCamera()->Direction();
@@ -2849,7 +2849,7 @@ void World::Simulate(float deltaT, bool& enableDraw)
                         transform.SetOrientation(transform.Orientation() * camChange);
                         // the AH-64's gunner (a helmet sight's, pilotIhadss): his head
                         // follows his gun, its aim kept in the middle of his view, as
-                        // the TADS's picture and his monocle's show it (Yev 12-01)
+                        // the TADS's picture and his monocle's show it (the owner 12-01)
                         const EntityAI* manned = dyn_cast<const EntityAI>(cameraVehicle.GetLink());
                         if (manned && GunnerHeadFollowsAim(_ihadssPilot, cameraVehicle, FocusOn(), _camType))
                         {
@@ -3157,7 +3157,7 @@ void World::Simulate(float deltaT, bool& enableDraw)
                     _pnvsLast = -1;
                 }
                 // (the A-10's Maverick screen, pipScreenMissilesOnly: on only with its
-                // Mavericks selected and some left; Yev 11-26)
+                // Mavericks selected and some left; the owner 11-26)
                 bool missileScreen = true;
                 if (const ParamEntry* only = vehicle->GetType()->_par->FindEntry("pipScreenMissilesOnly");
                     only && static_cast<int>(*only))
@@ -3171,7 +3171,7 @@ void World::Simulate(float deltaT, bool& enableDraw)
                 }
                 // (the PNVS's picture first, kept apart for the box on his helmet's
                 // sight, Transport::DrawIhadss; the screen then the gunner's TADS:
-                // Yev 11-26 and 11-27, not his whole view thermal)
+                // the owner 11-26 and 11-27, not his whole view thermal)
                 if (pnvs && vehicle->ScreensPowered())
                 {
                     DrawPipScreen(camInsideVehicle, vehicle, true);

@@ -342,7 +342,7 @@ bool KeepPuff(Entity* object)
     {
         float keep, grow, due;
     };
-    // (Yev 12-08: fewer and larger still, the flipbooks shown at a size their
+    // (the owner 12-08: fewer and larger still, the flipbooks shown at a size their
     // animation reads at; kept share x size squared as before, the same cover)
     static Thin smoke{0.3f, 1.85f, 0}, flame{0.25f, 2.0f, 0}, fireball{0.2f, 1.8f, 0};
     const LODShapeWithShadow* shape = puff->GetShape();
@@ -798,17 +798,17 @@ void SmokeSourceVehicle::SimulateExplosion()
             SetColor(EffectTuning::VehicleSmokeColor * (0.8f + 0.4f * GRandGen.RandomValue()));
             SetDensity(EffectTuning::VehicleSmokeDensity);
             // (from the wreck's own size, not the size its burning-out smoke
-            // was tuned to: the two had multiplied, Yev 12-10)
+            // was tuned to: the two had multiplied, the owner 12-10)
             SmokeSource::SetSize(_sourceSize * EffectTuning::VehicleSmokeSize, _sourceSize);
             SetTimes(EffectTuning::VehicleSmokeCloudletTime, 3.0f);
-            // (a column, Yev 12-08: born small and thin over the wreck, so it
+            // (a column, the owner 12-08: born small and thin over the wreck, so it
             // stays in sight, swelling and darkening as it rises, drifting downwind)
             SetGrowFrom(EffectTuning::VehicleSmokeGrowFrom);
             SetFades(EffectTuning::VehicleSmokeGrowUp, EffectTuning::VehicleSmokeFadeIn,
                      EffectTuning::VehicleSmokeCloudletFade);
             SetColumn(EffectTuning::VehicleSmokeAcross, EffectTuning::VehicleSmokeWind);
             SetClimbRate(EffectTuning::VehicleSmokeLift, 0, EffectTuning::VehicleSmokeRise);
-            // (fewer, larger, rising slowly; Yev 12-09)
+            // (fewer, larger, rising slowly; the owner 12-09)
             SetRise(EffectTuning::VehicleSmokeBirthRise, EffectTuning::VehicleSmokeSpread);
             SetDrag(EffectTuning::VehicleSmokeDrag);
             SetFlipbookRate(EffectTuning::VehicleSmokeFlip);
@@ -2003,7 +2003,7 @@ void WeaponCloudsSource::Simulate(Vector3Par pos, Vector3Par speed, float densit
         {
             // (a muzzle's flash along the barrel: carried out along it with the
             // round's blast, no climb, no drift up or aside; it had left a thin
-            // wisp standing half a metre up; Yev 12-03)
+            // wisp standing half a metre up; the owner 12-03)
             cloudlet->SetClimbRate(0, 0, 0);
             cloudlet->SetSideSpeed(0, 0, 0, 0);
             cloudlet->SetSpeed(VZero);
@@ -2011,7 +2011,7 @@ void WeaponCloudsSource::Simulate(Vector3Par pos, Vector3Par speed, float densit
             // tip out ahead of it, drawn `size` either side of its middle; one
             // frame of the flame held, not played, so it never lifts off its
             // base or curls up as a fire's does; put as it is, never thinned
-            // or enlarged; Yev 12-03)
+            // or enlarged; the owner 12-03)
             const float length = newSize * 1.3f;
             cloudlet->SetGrowUp(_cloudletGrowUp, length);
             cloudlet->SetPosition(pos + offset * 0.3f + _lean.Normalized() * length);

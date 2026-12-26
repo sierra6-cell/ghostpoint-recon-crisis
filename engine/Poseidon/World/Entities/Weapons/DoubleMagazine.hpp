@@ -2,7 +2,7 @@
 
 // How a double magazine goes from the first of its pair in the well to the
 // second, found from the two models of it: the M4's and M16's move across, the
-// AK's, taped the other way up, turn right over (Yev 12-12).
+// AK's, taped the other way up, turn right over (the owner 12-12).
 
 #include <Poseidon/Foundation/Math/Math3D.hpp>
 #include <algorithm>

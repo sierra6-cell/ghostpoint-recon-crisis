@@ -51,7 +51,7 @@
 
 namespace
 {
-// the AH-64D gunner's engine page (Yev 11-30): one engine shown out from
+// the AH-64D gunner's engine page (the owner 11-30): one engine shown out from
 // this hit of the engines on (which one: Helicopter::_failedEngineBox), both
 // from EnginePageBoth (or the engine lost)
 constexpr float EnginePageFailed = 0.5f, EnginePageBoth = 0.9f;
@@ -602,9 +602,9 @@ void Helicopter::Simulate(float deltaT, SimulationImportance prec)
     SimulateTadsZoom();
     SimulateEngineFire(deltaT);
     // its tail torn off when shot to pieces (its tail rotor wrecked), still
-    // flying: no tail rotor any more, spinning harder (Yev 11-22: tails off
+    // flying: no tail rotor any more, spinning harder (the owner 11-22: tails off
     // before it is destroyed)
-    // (Yev 11-24: the tail rotor alone, not the whole tail: that takes hits on
+    // (the owner 11-24: the tail rotor alone, not the whole tail: that takes hits on
     // the tail itself, HeliTailOffDamage)
     if (!_isDead && _tailRotorBreaks && TailRotorLoss() >= EffectTuning::HeliTailOffLoss && GRandGen.RandomValue() < deltaT * 0.6f)
     {
@@ -770,15 +770,15 @@ void Helicopter::Simulate(float deltaT, SimulationImportance prec)
             }
             // blades broken off: lift lost with them, more than their share (the
             // rest out of balance, the disc no longer a disc), and the rotor
-            // flailing the airframe about; Yev 11-24
+            // flailing the airframe about; the owner 11-24
             // the tail rotor gone (shot off, or the tail with it): the main rotor's
             // power going into the spin, not the lift; short of a hover, down in a
-            // slow spiral, a crash the crew may live through (Yev 11-24: they had
+            // slow spiral, a crash the crew may live through (the owner 11-24: they had
             // hung in the air spinning for good)
             if (TailRotorLoss() >= 0.99f)
             {
                 // (the whole tail torn off, its weight gone from behind too: down
-                // faster still; Yev 11-26, they took too long to come down)
+                // faster still; the owner 11-26, they took too long to come down)
                 bool tailOff = false;
                 const auto& parts = Type()->_wreckRotors;
                 for (size_t i = 0; i < parts.size() && i < 32 && !tailOff; i++)
@@ -1117,7 +1117,7 @@ void Helicopter::Simulate(float deltaT, SimulationImportance prec)
                     if (IsLocal() && !_isDead && impact < EffectTuning::HeliSurvivableImpact)
                     {
                         // (its blades or whole rotor, then its other parts, off
-                        // as it strikes, by how hard; Yev 11-24)
+                        // as it strikes, by how hard; the owner 11-24)
                         if (impact > 6)
                         {
                             ShedOnImpact(impact, _rotorSpeed);
@@ -1354,7 +1354,7 @@ float Helicopter::MissileGuidanceCone() const
 }
 
 // An aircraft's damage by the round's calibre (helicopters' and aeroplanes':
-// their armour a class of its own, Yev 11-22): rifles little, 7.62 mm not
+// their armour a class of its own, the owner 11-22): rifles little, 7.62 mm not
 // much, 12.7 mm and up much, an explosive cannon round (the Shilka's, the
 // Vulcan's) most; shells, rockets and missiles as they are
 float AircraftHitScale(RString ammo)
@@ -1415,7 +1415,7 @@ void Helicopter::DoDammage(EntityAI* owner, Vector3Par pos, float val, float val
     }
     // a part struck hard enough breaking away while it still flies: a pod, a
     // pylon, a skid, a blade, its tail (and its tail rotor with it, the
-    // aircraft spinning); Yev 11-22
+    // aircraft spinning); the owner 11-22
     if (!small && !IsDammageDestroyed() && pos.SquareSize() > 1e-4f)
     {
         const auto& parts = Type()->_wreckRotors;
@@ -1433,7 +1433,7 @@ void Helicopter::DoDammage(EntityAI* owner, Vector3Par pos, float val, float val
                 continue;
             }
             // (the tail a good deal more than a pod or a blade: not off to a few
-            // 12.7 mm rounds; Yev 11-24)
+            // 12.7 mm rounds; the owner 11-24)
             const bool tail = strstr(static_cast<const char*>(r.selection), "tail") != nullptr;
             _pieceHurt[i] += solid && tail ? std::min(val * scale, HeliTailPerRound) : val * scale;
             if (_pieceHurt[i] >= (tail ? HeliTailOffDamage : HeliPieceOffDamage) && ShedPart(i))
@@ -1449,7 +1449,7 @@ void Helicopter::DoDammage(EntityAI* owner, Vector3Par pos, float val, float val
     }
     // (an explosive round, a shell's, a rocket's, a 20-30 mm high explosive's,
     // striking at or near an engine (its box, 1.5 m about): a chance of setting
-    // it alight; Yev 11-26)
+    // it alight; the owner 11-26)
     if (!_engineFireStarted && pos.SquareSize() > 1e-4f && val > 0 && ammo.GetLength() > 0)
     {
         const ParamEntry* cls = (Pars >> "CfgAmmo").FindEntry(ammo);
@@ -1476,7 +1476,7 @@ void Helicopter::DoDammage(EntityAI* owner, Vector3Par pos, float val, float val
     }
     // a sight struck (the OH-58's mast sight, the AH-64's TADS or PNVS): worn by
     // the hit, broken (Transport::SightDestroyed: its view dark, no thermal, its
-    // screen blank) at HeliSightOffDamage; Yev 11-25
+    // screen blank) at HeliSightOffDamage; the owner 11-25
     if (pos.SquareSize() > 1e-4f && val > 0)
     {
         for (const auto& box : Type()->_sightBoxes)
@@ -1498,7 +1498,7 @@ void Helicopter::DoDammage(EntityAI* owner, Vector3Par pos, float val, float val
     }
     // (a sight split off as a part of its own, the AH-64A's TADS and PNVS
     // "gpp_sight_gunner", "gpp_sight_pilot": broken off once shot away; and
-    // shot off, shot away; Yev 11-25)
+    // shot off, shot away; the owner 11-25)
     if (!IsDammageDestroyed())
     {
         const auto& parts = Type()->_wreckRotors;
@@ -1684,7 +1684,7 @@ void Helicopter::WatchForMissiles()
 // A pod or pylon shot away (a piece "wpn_pod", "pod_", "wpn_hardpoint",
 // "weapon_pilon"): the missiles hung on it (its missile proxies, inside its box)
 // gone with it, as many as were still loaded; a rocket pod (no missile on it)
-// its share of the rockets, the pods' rockets split between them. Yev 11-24: the
+// its share of the rockets, the pods' rockets split between them. the owner 11-24: the
 // Mi-24's Shturm rail took one missile with it, not its two; the AH-1's and
 // AH-64's launchers carry four.
 void Helicopter::LoseStoresOf(size_t piece)
@@ -1704,7 +1704,7 @@ void Helicopter::LoseStoresOf(size_t piece)
     // the missile proxies on a piece (by id), loaded or not: each its nearest
     // store's (a pod's, a pylon's, a winglet's), within 1.5 m of its box (the
     // missiles hang under their rails, outside the rails' own box: the
-    // Longbow's outer launchers, the AH-1's TOW tubes; Yev 11-25)
+    // Longbow's outer launchers, the AH-1's TOW tubes; the owner 11-25)
     auto boxDistance = [&](size_t k, Vector3Par at)
     {
         const auto& r = parts[k];
@@ -1819,11 +1819,11 @@ void Helicopter::LoseStoresOf(size_t piece)
     // left, or, on an aircraft whose pods are not parts of their own (the
     // AH-64A's, hung under its winglets), a winglet's or pylon's share (the pods
     // fired from in turn, each holding as many as the others still on: those
-    // left over the stores still on, this one with them; Yev 11-25)
+    // left over the stores still on, this one with them; the owner 11-25)
     // (missiles not drawn one by one, the Mi-24's and the AH-1's, theirs part of
     // their launchers: those on the outermost pair of stores, the wingtip rails,
     // the AH-1's outer TOW launchers; each its share of the missiles left over
-    // the launchers still on; Yev 11-25)
+    // the launchers still on; the owner 11-25)
     bool missileProxies = false;
     for (int p = 0; p < first->NProxies() && !missileProxies; p++)
     {
@@ -2013,7 +2013,7 @@ void Helicopter::SurviveCrash(float impact)
 // The AH-64's TADS (fire control 11) zooming in on a target as the gunner locks
 // it: his sight to its narrowest field once, at the lock (his zoom keys his own
 // again after it); the pilot's screen, its picture, zoomed with it as long as
-// the lock holds (Transport::PipZoom). Yev 12-10.
+// the lock holds (Transport::PipZoom). the owner 12-10.
 bool Transport::TadsLocked() const
 {
     if (Type()->_fireControl != 11)
@@ -2206,7 +2206,7 @@ void Helicopter::SimulateTrails(float deltaT, SimulationImportance prec)
     // engine shakes the airframe while it turns, the worse the harder
     if (GWorld->CameraOn() == this && _rotorSpeed > 0.2f && !_isDead)
     {
-        // (a blade gone: violent, the more the worse; Yev 11-24)
+        // (a blade gone: violent, the more the worse; the owner 11-24)
         const float blades = BladeLoss();
         const float vibration = (0.007f * MainRotorLoss() + 0.004f * TailRotorLoss() +
                                  0.003f * GetHitCont(Type()->_engineHit) + (blades > 0 ? 0.025f + 0.035f * blades : 0.0f)) *
@@ -2333,7 +2333,7 @@ void Helicopter::LimitVirtual(CameraType camType, float& heading, float& dive, f
     base::LimitVirtual(camType, heading, dive, fov);
     // (the cockpit's view held centred, on its screens and head-up display, the
     // head not swung about by the flying; looking about only with the free-look
-    // key (Alt) held, back to the middle once it is let go; Yev 11-26)
+    // key (Alt) held, back to the middle once it is let go; the owner 11-26)
     if (camType == CamInternal && !InputSubsystem::Instance().IsLookAroundEnabled())
     {
         float h, d, f;
@@ -2900,7 +2900,7 @@ void Helicopter::Destroy(EntityAI* killer, float overkill, float minExp, float m
     {
         if (!r.piece)
         {
-            // (a rotor: the harder it struck, the likelier it came apart; Yev 11-22,
+            // (a rotor: the harder it struck, the likelier it came apart; the owner 11-22,
             // blades off on impact)
             const float impact = std::min((fall + fast) / 15.0f, 1.0f);
             return r.main ? 0.7f + 0.3f * impact : 0.5f + 0.4f * impact;
@@ -2926,7 +2926,7 @@ void Helicopter::Destroy(EntityAI* killer, float overkill, float minExp, float m
         return std::clamp(p, 0.0f, 0.95f);
     };
     // (its tail first: broken off, it takes its tail rotor with it, the rotor
-    // not thrown on its own; else the rotor may come off by itself. Yev 11-22)
+    // not thrown on its own; else the rotor may come off by itself. the owner 11-22)
     std::vector<size_t> order;
     for (size_t i = 0; i < rotors.size() && i < 32; i++)
     {
@@ -3528,7 +3528,7 @@ void Helicopter::SimulateEngineFire(float deltaT)
 
 namespace Poseidon
 {
-// (the zoom keys setting the cockpit view's field, kept when let go; Yev 11-26)
+// (the zoom keys setting the cockpit view's field, kept when let go; the owner 11-26)
 bool Helicopter::IsContinuous(CameraType camType) const
 {
     return camType == CamInternal || camType == CamGunner;

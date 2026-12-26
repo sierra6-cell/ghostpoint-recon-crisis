@@ -1026,7 +1026,7 @@ void Tank::CommanderGunThink(AIUnit* unit, float deltaT)
     using namespace EffectTuning;
     const int slot = CommanderGunSlot();
     if (slot < 0 || !unit || !unit->GetGroup() || !unit->GetGroup()->GetCenter() || unit->GetPerson()->QIsManual() ||
-        _isDead || Squad::StockSenses()) // (none in a stock mission; Yev 12-05)
+        _isDead || Squad::StockSenses()) // (none in a stock mission; the owner 12-05)
     {
         _comGunTarget = nullptr;
         return;

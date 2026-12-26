@@ -136,7 +136,7 @@ public:
 	void AddDistance(float dist);
 	void AddRelativePosition(Vector3Par dir);
 	// a compass bearing, three figures ("090"), spoken digit by digit: a vehicle
-	// crew's way of giving a direction (Yev 12-03)
+	// crew's way of giving a direction (the owner 12-03)
 	void AddBearing(Vector3Par dir);
 };
 

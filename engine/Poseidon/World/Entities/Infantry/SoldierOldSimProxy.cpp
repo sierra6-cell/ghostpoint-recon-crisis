@@ -116,7 +116,7 @@ WeaponType::PartState Man::PartStateOf(const WeaponType* weapon) const
         }
         state.ammo = slot._magazine ? static_cast<int>(slot._magazine->_ammo) : 0;
         // (the reload is this muzzle's: with its launcher loaded, the rifle's
-        // own magazine stays in; Yev 12-12)
+        // own magazine stays in; the owner 12-12)
         const bool ownMuzzle = _currentWeapon >= 0 && _currentWeapon < NMagazineSlots() &&
                                GetMagazineSlot(_currentWeapon)._weapon == weapon &&
                                GetMagazineSlot(_currentWeapon)._muzzle == slot._muzzle;
@@ -128,7 +128,7 @@ WeaponType::PartState Man::PartStateOf(const WeaponType* weapon) const
         const bool flipping = ownMuzzle && _gestureAction == GestureMagFlip;
         state.reloading = state.reloading && !flipping;
         state.magazineFlipped = _doubleMagFlipped && !(flipping && _gestureTime < MagFlip::SwapAt(weapon->DoubleMagazineMove().turns));
-        // (an MP5's handle stays forward but in an empty reload, below; Yev 12-13)
+        // (an MP5's handle stays forward but in an empty reload, below; the owner 12-13)
         state.cockingBack = weapon->_hasCocking ? 0 : -1;
         // (pulled back to clear a stoppage: in its rear place once past half way)
         if (weapon->_hasCocking && ClearingStoppage() && ClearKind(weapon) == StoppageClear::Tube)
@@ -1041,7 +1041,7 @@ Man::GearLight Man::ShownLight(Vector3& pos, Vector3& dir) const
         }
         else
         {
-            // (AI, at night, with light discipline (Yev 12-08): none with an
+            // (AI, at night, with light discipline (the owner 12-08): none with an
             // enemy known near, or in combat or stealth; a white or red one only
             // relaxed (safe, careless: away from the front); an infrared one
             // aware too)
@@ -1080,7 +1080,7 @@ Man::GearLight Man::ShownLight(Vector3& pos, Vector3& dir) const
     {
         dir = GunTransform().Rotate(_headTrans.Direction());
         // (the man the camera is on, seen from his eyes: where the view looks,
-        // freelook too, not where the cursor aims; Yev 12-09. The light is his,
+        // freelook too, not where the cursor aims; the owner 12-09. The light is his,
         // in his own coordinates: the camera's world direction turned into them
         // (2def77f gave it the world direction as it was, so it pointed off by
         // however far he had turned from north). From outside him, where his
@@ -1125,7 +1125,7 @@ void Man::SimulateGearLight()
         {
             case GearLight::Red:
                 // (a deep red: with any green or blue in it, lit ground came out
-                // near white once the eye adjusted; Yev 12-09)
+                // near white once the eye adjusted; the owner 12-09)
                 color = Color(1.0f, 0.02f, 0.0f);
                 brightness = FlashlightRed;
                 break;
@@ -1161,7 +1161,7 @@ void Man::SimulateGearLight()
 
 // His goggles' illuminator turned to the view just set for this frame (World::
 // Simulate, after the camera; the light was last placed in the simulation, a
-// frame behind), with a line now and then comparing the two (Yev 12-09).
+// frame behind), with a line now and then comparing the two (the owner 12-09).
 void Man::AimGearLightAtView()
 {
     if (_gearLight.Size() == 0)
@@ -1691,7 +1691,7 @@ void Man::Draw(int level, ClipFlags clipFlags, const FrameBase& pos)
                     // Aimpoint, the reflex): its dot is a light, bright in the tube, not
                     // lit by the night. The sight's picture drawn as the night lights it,
                     // then the dot over it as a light of its own, with a little bloom
-                    // (Yev 11-27: the OKP-7's far too dark, the others dim; 11-28 the
+                    // (the owner 11-27: the OKP-7's far too dark, the others dim; 11-28 the
                     // whole picture drawn self-lit made the OKP-7's window rim glow).
                     const ParamEntry* gogglesSight = nightSight ? nightSight->_parClass->FindEntry("opticsGoggles") : nullptr;
                     const bool dotInTube = !glowing && gogglesSight && static_cast<int>(*gogglesSight) &&
@@ -2412,7 +2412,7 @@ bool Man::PlayGesture(ManAction action, ActionContextBase* context)
 {
     if (action == ManActReloadMagazine && IsHandGunSelected())
     {
-        // the pistol's own reload, the pistol in hand (not the rifle's; Yev 12-12)
+        // the pistol's own reload, the pistol in hand (not the rifle's; the owner 12-12)
         return IsHandGunInMove() && StartGesture(GestureHandGunReload, static_cast<int>(GetHandlingStance()), context);
     }
     return StartGesture(action, static_cast<int>(GetHandlingStance()), context);
@@ -2838,7 +2838,7 @@ MoveInfo::MoveInfo(MotionType* motion, const ParamEntry& entry)
         _speed = -1 / _speed;
     }
     // Ghost Recon's blast deaths (GRDie_*_exp_*: thrown by an explosion)
-    // played twice as fast, as quick as a blast throws a man (Yev 12-05)
+    // played twice as fast, as quick as a blast throws a man (the owner 12-05)
     if (const char* state = entry.GetName(); strnicmp(state, "GRDie_", 6) == 0 && strstr(state, "_exp_"))
     {
         _speed *= 2;

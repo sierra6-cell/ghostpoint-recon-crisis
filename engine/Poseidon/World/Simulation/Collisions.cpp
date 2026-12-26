@@ -1156,7 +1156,7 @@ void Landscape::ExplosionDammageEffects(EntityAI* owner, Shot* shot, Object* dir
         float maxDist = type->hit * 0.5f + type->indirectHit * type->indirectHitRange * 0.5f;
         float maxRange = floatMax(300, AI_SIGHT_RANGE);
         // an explosion: heard from as far as EffectTuning::HeardExplosionMax
-        // (a stock mission's: as far as it was, Yev 12-05)
+        // (a stock mission's: as far as it was, the owner 12-05)
         if (type->explosive && !Squad::StockSenses())
         {
             maxDist = std::clamp(200.0f + type->indirectHit * type->indirectHitRange, 200.0f, EffectTuning::HeardExplosionMax);
@@ -1223,7 +1223,7 @@ void Landscape::ExplosionDammage(EntityAI* owner, Shot* shot, Object* directHit,
         // a heavy anti-tank missile (a Hellfire, a TOW, a Shturm: a shaped
         // charge of hit 500 and up) through a light armoured vehicle's armour
         // (a BMP, a BRDM, an M113, a Bradley: armor 260 and under): destroyed,
-        // its crew with it, as the real ones are (Yev 11-22: a Hellfire left a
+        // its crew with it, as the real ones are (the owner 11-22: a Hellfire left a
         // BMP standing)
         if (EntityAI* light = dyn_cast<EntityAI>(directHit); light && shot && !gate.outsideOnly &&
             type->_simulation == AmmoShotMissile && IsShapedCharge(type) && type->hit >= 500 && light->GetArmor() <= 260 &&

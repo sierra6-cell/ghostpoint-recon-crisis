@@ -358,7 +358,7 @@ void Soldier::KeyboardPilot(float deltaT, SimulationImportance prec)
             int best = FindMagazineByType(slot._muzzle, mType);
             // throwing: the reload key goes on to the next kind he carries (frag,
             // smoke, red smoke, the IR strobe), else only the first kind ever
-            // came to hand (Yev 12-02: the red smoke and strobes picked in the
+            // came to hand (the owner 12-02: the red smoke and strobes picked in the
             // gear screen could not be thrown)
             if (slot._weapon && stricmp(slot._weapon->GetName(), "Throw") == 0 && slot._muzzle)
             {
@@ -802,7 +802,7 @@ void Soldier::KeyboardPilot(float deltaT, SimulationImportance prec)
 
     MoveId moveWanted = map ? map->GetAction(selAction) : GetDefaultMove();
 
-    // Leaning out (Q / E on foot; Yev 12-07): standing still with the rifle,
+    // Leaning out (Q / E on foot; the owner 12-07): standing still with the rifle,
     // kneeling or prone, the stance's lean (Ghost Recon's peek, held: the gr
     // mod's GR<stance>Lean<L|R> states, in place of the stance's own). A soldier
     // whose moves have none (the stock ones) does not lean.
@@ -839,7 +839,7 @@ void Soldier::KeyboardPilot(float deltaT, SimulationImportance prec)
         }
     }
 
-    // (another weapon taken out or put away as he walks on; Yev 12-12)
+    // (another weapon taken out or put away as he walks on; the owner 12-12)
     if (_forceMove.id == MoveIdNone && SwitchWeaponWalking(moveWanted))
     {
         moveWanted = _primaryMove.id;

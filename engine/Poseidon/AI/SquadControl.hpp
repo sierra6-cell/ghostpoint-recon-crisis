@@ -35,10 +35,10 @@ bool IsStockMission();
 // Squad play (switching soldiers by key, going on in another soldier after
 // death, fire teams split) is for every mission but a stock one the player
 // does not begin in command: there he is who the mission made him, its
-// scripts and its leader's waypoints as they were written (Yev 12-04).
+// scripts and its leader's waypoints as they were written (the owner 12-04).
 bool SquadPlayAllowed();
 
-// The stock missions' AI (Yev 12-05). In one (StockSenses: kept from Update,
+// The stock missions' AI (the owner 12-05). In one (StockSenses: kept from Update,
 // cheap to ask) the vehicles' crews are the stock game's: radar where there
 // is a scanner, night vision as it was, none of our sights' and crews' extras;
 // its helicopters fly and fight as the stock game's (no stand-off, no breaking
@@ -52,11 +52,11 @@ bool SquadPlayAllowed();
 bool StockSenses();
 float StockSightLimit();
 // An AI group (or a soldier of one) in a stock mission that has no player in it:
-// the stock game's AI, as its missions and cutscenes were made for (Yev 12-06),
+// the stock game's AI, as its missions and cutscenes were made for (the owner 12-06),
 // but in COMBAT ours under fire (UnderFire: suppressing, returning fire,
 // pinned down; no moves of their own, retreats or contact drills), smoke
 // popped when pinned and at night flares over enemy it knows of
-// (StockGroupThink; Yev 12-06). The player's own group keeps all of ours.
+// (StockGroupThink; the owner 12-06). The player's own group keeps all of ours.
 bool StockAI(const AIGroup* group);
 bool StockAI(const AIUnit* unit);
 // setViewDistance from a mission's script (the distance it was made for).
@@ -86,7 +86,7 @@ bool FightsOn();
 // (onPlayerKilled.sqs, which brings up the end of the mission) held back.
 // Should the squad then fall before he goes on in another soldier (all of
 // them killed at once), ContinueAfterDeath plays it after all, or the mission
-// would never end (Yev 11-27). PlayPlayerKilled starts it (Man::KilledBy's).
+// would never end (the owner 11-27). PlayPlayerKilled starts it (Man::KilledBy's).
 void NoteDeathUnseen(Person* dead, EntityAI* killer);
 void PlayPlayerKilled(Person* dead, EntityAI* killer);
 

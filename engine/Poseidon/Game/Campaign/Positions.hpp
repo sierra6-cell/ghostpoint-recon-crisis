@@ -8,7 +8,7 @@
 #include <string>
 #include <vector>
 
-// The campaign's field positions (Yev's "Positions Examples", 2026-12-13;
+// The campaign's field positions (the owner's "Positions Examples", 2026-12-13;
 // docs/POSITIONS-PLAN.md): what each is made of, where on an island it may
 // stand, and it set there. No engine in here: the ground comes through
 // `Ground`, so the tools and the tests place them as the game does.
@@ -96,12 +96,12 @@ constexpr float Nudge = 8;
 std::optional<Position> PlacePosition(const Ground& ground, PositionKind kind, Pos at, float turn);
 
 // Bushes round the machine guns and the sandbags of a position near the front
-// (Yev 2026-12-13): to the sides and a little ahead of each, turned with it; none
+// (the owner 2026-12-13): to the sides and a little ahead of each, turned with it; none
 // in front of a gun or of the men behind a wall (BushArc either side of where
 // they look, out to BushView), nor on another piece.
 constexpr float BushArc = 35, BushView = 25;
 std::vector<PlacedPiece> Concealment(const Ground& ground, const Position& position);
-// Where its heavy weapons stand (Yev 2026-12-13): a launcher beside a machine
+// Where its heavy weapons stand (the owner 2026-12-13): a launcher beside a machine
 // gun, that looking the way the position does first; a mortar some way behind
 // the middle. Those with no room are left out.
 std::vector<PlacedPiece> HeavyWeapons(const Ground& ground, const Position& position, int launchers, int mortars);
@@ -139,7 +139,7 @@ std::optional<Position> FindPosition(const Ground& ground, const PositionRequest
 constexpr float PatrolCampFromRoads = 200; // a patrol camp: no main road nearer
 bool Sees(const Ground& ground, Pos from, Pos to, float eye = 1.7f, float target = 1.5f);
 
-// Where a fire team waits to go in (Yev 12-14: they waited so close that they were
+// Where a fire team waits to go in (the owner 12-14: they waited so close that they were
 // seen): StepOffNear m from the objective at least, StepOffClear from every one of
 // `enemy` (the garrison where it stands, where its sentries walk, his others near
 // by), out of sight of all of them if there is such a place, in woods rather than

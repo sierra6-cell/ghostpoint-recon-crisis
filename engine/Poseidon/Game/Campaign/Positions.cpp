@@ -9,7 +9,7 @@ namespace
 {
 constexpr float Degrees = 57.29578f;
 
-// One piece as it stands in Yev's example: metres east and north of the
+// One piece as it stands in the owner's example: metres east and north of the
 // position's marker, and its azimuth.
 struct Spot
 {
@@ -488,7 +488,7 @@ std::optional<Candidate> Judge(const Ground& ground, const PositionRequest& requ
             const float here = ground.Height(cell);
             float round = 0;
             // (a summit, or a shoulder or spur: higher ground behind it on
-            // one side only, the rest falling away; Yev 12-13)
+            // one side only, the rest falling away; the owner 12-13)
             int higher = 0;
             for (int k = 0; k < 8; k++)
             {
@@ -535,7 +535,7 @@ std::optional<Candidate> Judge(const Ground& ground, const PositionRequest& requ
             const bool main = request.kind == PositionKind::MainCamp;
             const int round = WoodsRound(ground, cell);
             // (a command post: any edge of the woods, or the open within 125 m
-            // of them, the more they close round it the better; Yev 12-13)
+            // of them, the more they close round it the better; the owner 12-13)
             bool by = round > 0;
             for (int k = 0; k < 8 && !by; k++)
             {

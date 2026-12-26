@@ -50,7 +50,7 @@ void TankType::Load(const ParamEntry& par)
 
     _mainTurret.Load(par >> "Turret");
     // (its gun's elevation raised for aircraft, turretMaxElev (degrees): the
-    // static M2s' and the M113's 20 kept them off helicopters; Yev 11-26)
+    // static M2s' and the M113's 20 kept them off helicopters; the owner 11-26)
     if (const ParamEntry* elev = par.FindEntry("turretMaxElev"))
     {
         _mainTurret._maxElev = std::max(_mainTurret._maxElev, static_cast<float>(*elev) * (H_PI / 180)); // (never lowered: the mortars')

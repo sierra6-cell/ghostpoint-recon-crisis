@@ -169,7 +169,7 @@ public:
 	// plain; grTextureCamo, camouflage-painted; grTextureHelmet, painted with a
 	// helmet's chin strap: by his class's grFaceKind, "plain", "camo" or
 	// "strap"; its blinking one, "b" before the extension, beside it): false,
-	// the face kept, when it has none (Yev 12-02, 12-04)
+	// the face kept, when it has none (the owner 12-02, 12-04)
 	bool SetGRFace(const HeadType &type, LODShape *lShape, RString name, const char *kind);
 	RString GetFaceTextureName() const;
 	void SetGlasses(const HeadType &type, LODShape *lShape, RString name);

@@ -397,7 +397,7 @@ inline float SwapAt(bool turns)
 }
 } // namespace MagFlip
 
-// The magazine in his left hand in the rifles' reload (Yev 12-12): when, of the
+// The magazine in his left hand in the rifles' reload (the owner 12-12): when, of the
 // animation, he has hold of the old one, has put it away, has the new one out
 // and has it in the well. Read off the animations, standing, kneeling, prone.
 namespace MagReload
@@ -405,7 +405,7 @@ namespace MagReload
 struct Times
 {
     float grab, away, out, in;
-    float back; // (the hand on the rifle again: what the right one does waits for it; Yev 12-13)
+    float back; // (the hand on the rifle again: what the right one does waits for it; the owner 12-13)
 };
 constexpr Times Of[3] = {
     {0.24f, 0.40f, 0.45f, 0.61f, 0.73f}, {0.24f, 0.37f, 0.42f, 0.60f, 0.91f}, {0.105f, 0.25f, 0.29f, 0.485f, 0.94f}};
@@ -571,7 +571,7 @@ class ManType : public EntityAIType, public MotionType
         float aperture = 0.47f, noise = 0.12f, warp = -1, blur = 0, gain = 18;
         Color screen = Color(0.55f, 1.0f, 0.42f);
         // (an IR illuminator of its own: not the tank crews' PNV-57E, theirs
-        // the tank's; Yev 12-09)
+        // the tank's; the owner 12-09)
         bool illuminator = true;
     };
     NvgLook _nvgLook;
@@ -1070,7 +1070,7 @@ class Man : public Person
     // (World::DrawWeaponLasers).
     bool LaserBeam(Vector3& from, Vector3& to) const;
     int WeaponProxyIndex(const WeaponType* weapon) const;
-    // The light he shows (Yev 12-08): the flashlight of the weapon in hand (a
+    // The light he shows (the owner 12-08): the flashlight of the weapon in hand (a
     // flashlight on its rail: white, red or infrared), else his goggles' IR
     // illuminator (the player only, his weapon without a flashlight or laser),
     // when on (the player: the lights key, L; AI: an infrared flashlight only,

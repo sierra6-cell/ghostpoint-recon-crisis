@@ -930,7 +930,7 @@ UnitWeaponsInfo::UnitWeaponsInfo(AIUnit* u)
         WeaponType* weapon = const_cast<WeaponType*>(veh->GetWeaponSystem(i));
         // (scope 1 kept too: the loadout screen's attachment variants, GR_M4_..., hidden
         // from the editor; dropped, a pick made in the briefing left the man unarmed;
-        // Revenge, Yev 12-06)
+        // Revenge, the owner 12-06)
         if (weapon->_scope < 1)
         {
             continue;

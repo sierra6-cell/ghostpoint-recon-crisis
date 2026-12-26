@@ -10,7 +10,7 @@
 // Ghost Recon's reload takes the weapon down to the waist (20 cm under where it
 // began, prone with the muzzle in the ground): out of his own sight, the
 // magazine's change with it. It stays before his chest instead, a little ahead,
-// the muzzle up, where he sees what he does (Yev 12-14).
+// the muzzle up, where he sees what he does (the owner 12-14).
 namespace Poseidon::ReloadHeight
 {
 using Foundation::Matrix4;
@@ -74,7 +74,7 @@ inline Matrix4 Raised(const Place& now, const Place& aiming, const Vector3& midd
 // How far back toward him the weapon comes (metres, level, against `front`) so
 // that the left wrist, `reach` from its shoulder, is no further than BentReach
 // of the arm's `length`: held by the front (a foregrip) and up before him, the
-// arm would be straight, its elbow locked (Yev 12-15).
+// arm would be straight, its elbow locked (the owner 12-15).
 constexpr float BentReach = 0.94f, BackMost = 0.16f;
 inline float Back(const Vector3& reach, const Vector3& front, float length)
 {

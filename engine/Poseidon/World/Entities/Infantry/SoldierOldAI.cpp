@@ -1331,7 +1331,7 @@ void Soldier::FireWeaponEffects(int weapon, const Magazine* magazine, EntityAI* 
                 Vector3 pos = PositionModelToWorld(GetWeaponPoint(weapon)) + dir * EffectTuning::MuzzleFlashOffset;
                 // (the flame sprite tilted along the barrel, its base at the muzzle
                 // and its tip out ahead, one frame of it held, as a tank gun's;
-                // it had stood upright; Yev 12-05)
+                // it had stood upright; the owner 12-05)
                 Cloudlet* flash = _muzzleFlash.Drop(pos, Speed());
                 const float length = EffectTuning::MuzzleFlashSize * 1.3f;
                 flash->SetLean(dir);
@@ -1390,7 +1390,7 @@ float Soldier::GetFieldCost(const GeographyInfo& info) const
     // the player's own men (not in a stock mission) go where he sends them
     // the short way: in stealth or combat the stock costs (roads half as dear
     // again, woods half price) took them far round through the trees and off
-    // the roads in a recon (Yev 12-07); roads and woods weigh a little only
+    // the roads in a recon (the owner 12-07); roads and woods weigh a little only
     AIGroup* group = unit ? unit->GetGroup() : nullptr;
     const bool players = group && !Squad::StockSenses() && group->IsAnyPlayerGroup();
     static const float PlayersRoadPenalty[4] = {1.0f / 1.5f, 1.0f / 1.2f, 1.1f, 1.1f};
@@ -2038,7 +2038,7 @@ void Soldier::AIPilot(float deltaT, SimulationImportance prec)
         // happened to face when it stopped)
         if (_fire._fireMode >= 0 && _fire._fireTarget && _fire._fireTarget->idExact &&
             _fire._fireTarget->IsKnownBy(unit) && unit->IsFireEnabled(_fire._fireTarget) &&
-            !Squad::StockAI(unit)) // (a stock mission's AI holds its heading, its cutscenes as made; Yev 12-06)
+            !Squad::StockAI(unit)) // (a stock mission's AI holds its heading, its cutscenes as made; the owner 12-06)
         {
             Vector3 aimDir = PositionWorldToModel(_fire._fireTarget->LandAimingPosition());
             headChange = atan2(aimDir.X(), aimDir.Z());
@@ -2521,7 +2521,7 @@ void Soldier::AIPilot(float deltaT, SimulationImportance prec)
             const bool downStays = map && map->GetAction(ManActDown) == map->GetAction(ManActStop);
             const ManAction handGunRise = downStays ? ManActUp : ManActDown;
             // (straight there where up or down leads to it: from standing to
-            // prone and back as with the rifle, Yev 12-12; else a step towards it)
+            // prone and back as with the rifle, the owner 12-12; else a step towards it)
             auto handGunTo = [&](int degree, ManAction step)
             {
                 for (const ManAction act : {ManActUp, ManActDown})

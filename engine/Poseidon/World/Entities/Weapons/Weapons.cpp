@@ -556,7 +556,7 @@ void MuzzleType::Init(const ParamEntry& cls, const WeaponType* weapon)
         }
     }
     // (the M203's red smoke beside its white: a target marker for aircraft,
-    // in config-final, the launchers' own lists in the addon; Yev 12-02)
+    // in config-final, the launchers' own lists in the addon; the owner 12-02)
     for (int i = 0; i < _magazines.Size(); i++)
     {
         if (_magazines[i] && stricmp(_magazines[i]->GetName(), "GR_M203Smoke") == 0 &&
@@ -783,7 +783,7 @@ void WeaponType::InitShape() const
 {
     RStringB wModelName = (*_parClass) >> "model";
     const_cast<WeaponType*>(this)->_handForward =
-        !stricmp(GetName(), "Tokarev") ? 0.10f : 0.0f; // (the Makarov now Yev's model, set in the hand by his Grip point)
+        !stricmp(GetName(), "Tokarev") ? 0.10f : 0.0f; // (the Makarov now the owner's model, set in the hand by his Grip point)
 
     const ParamEntry* handBack = _parClass->FindEntry("leftHandBack");
     const_cast<WeaponType*>(this)->_leftHandBack = handBack ? static_cast<float>(*handBack) : 0.0f;
