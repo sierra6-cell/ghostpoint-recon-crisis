@@ -305,6 +305,12 @@ TEST_CASE("the wrist bends only so far, the fingers stay on what they hold", "[m
         // one that bends little is left as it is
         const Matrix4 again = Wrist::Eased(eased, wrist, arm, Wrist::Bend + 0.03f);
         CHECK(again.FastTransform(wrist).Distance(eased.FastTransform(wrist)) < 1e-6f);
+        // or turned about the heel of the hand: that stays where it was, the wrist near it
+        const Matrix4 heeled = Wrist::Eased(hand, wrist, arm, Wrist::Bend, Wrist::HeelAlong, Wrist::HeelThick);
+        CHECK(bend(heeled) < Wrist::Bend + 0.03f);
+        const Vector3 heel = wrist + Vector3(Wrist::HeelAlong * turned, -Wrist::HeelThick, 0);
+        CHECK(heeled.FastTransform(heel).Distance(hand.FastTransform(heel)) < 1e-4f);
+        CHECK(heeled.FastTransform(wrist).Distance(hand.FastTransform(wrist)) < 0.05f);
     }
 }
 
