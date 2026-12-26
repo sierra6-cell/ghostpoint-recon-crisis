@@ -1,3 +1,4 @@
+#include <Poseidon/World/Season.hpp>
 #include <SDL3/SDL_scancode.h>
 
 #include <Poseidon/Core/Application.hpp>
@@ -16,6 +17,7 @@
 #include <Poseidon/World/Entities/Infantry/SoldierOld.hpp>
 #include <Poseidon/World/Entities/Infantry/MoveActions.hpp>
 #include <Poseidon/Graphics/Rendering/Effects/EffectTuning.hpp>
+#include <Poseidon/Graphics/Rendering/Effects/HeatHaze.hpp>
 #include <Poseidon/Input/CheatCode.hpp>
 #include <Poseidon/Graphics/Rendering/Lighting/Lights.hpp>
 #include <Poseidon/Graphics/Rendering/Frame/WorldFrameObserver.hpp>
@@ -292,10 +294,41 @@ void World::DrawWeaponLasers()
         }
         GEngine->SetLine3DWidth(EffectTuning::LaserWidth * pixelsPerMetre, EffectTuning::LaserMinPixels,
                                 EffectTuning::LaserMaxPixels);
-        GEngine->DrawLine3D(from, to, beam, spec, true);
-        // the dot: a short, wide stroke across the view where the beam lands
-        GEngine->SetLine3DWidth(EffectTuning::LaserDotSize * pixelsPerMetre, 2, 24);
+        // grainy: the air's dust and damp catch it unevenly, a speck brighter
+        // here, fainter there, flickering (short pieces, each its own
+        // brightness, about the same size on the screen whatever the range)
+        {
+            const Vector3 run = to - from;
+            const float length = run.Size();
+            const float flicker = std::floor(Glob.time.toFloat() * 24.0f);
+            float t = 0;
+            int piece = 0;
+            while (t < length && piece < 400)
+            {
+                const Vector3 a = from + run * (t / length);
+                const float range = a.Distance(cam.Position());
+                const float step = std::max(0.2f, range * 0.012f);
+                const float t1 = std::min(length, t + step);
+                // (hashed from where along the beam it is and the moment)
+                uint32_t h = static_cast<uint32_t>(piece) * 0x9e3779b9u ^ static_cast<uint32_t>(flicker) * 0x85ebca6bu ^
+                             static_cast<uint32_t>(i) * 0xc2b2ae35u;
+                h ^= h >> 15, h *= 0x2c1b3c6du, h ^= h >> 12;
+                const float grain = static_cast<float>(h & 0xffff) / 65535.0f;
+                const float k = 0.35f + 1.3f * grain * grain;
+                const PackedColor bit(Color(1, 1, 1, std::min(EffectTuning::LaserAlpha * k, 1.0f)));
+                GEngine->DrawLine3D(a, from + run * (t1 / length), bit, spec, true);
+                t = t1;
+                piece++;
+            }
+        }
+        // the dot: bright and hard where the beam lands, drawn over itself
+        // for strength, a softer spot round it (the goggles' halo adds its glow)
         const Vector3 side = cam.DirectionAside() * (EffectTuning::LaserDotSize * 0.5f);
+        GEngine->SetLine3DWidth(EffectTuning::LaserDotSize * 2.2f * pixelsPerMetre, 4, 40);
+        const Vector3 wide = side * 2.2f;
+        GEngine->DrawLine3D(to - wide, to + wide, PackedColor(Color(1, 1, 1, 0.35f)), spec, true);
+        GEngine->SetLine3DWidth(EffectTuning::LaserDotSize * pixelsPerMetre, 3, 24);
+        GEngine->DrawLine3D(to - side, to + side, dot, spec, true);
         GEngine->DrawLine3D(to - side, to + side, dot, spec, true);
     }
     // the AH-64A's and D's designating laser (Helicopter::LaserDesignating),
@@ -316,6 +349,219 @@ void World::DrawWeaponLasers()
         GEngine->DrawLine3D(to - side, to + side, dot, spec, true);
     }
     GEngine->ResetLine3DWidth();
+}
+
+// The air over hot gun barrels shimmering (HeatHaze.hpp; Yev 12-18/19): each
+// gun's barrel as hot as the rounds it fired left it, cooling toward the air
+// (EntityAI::BarrelShimmerOf, BarrelTemperature.hpp), so a pistol drawn after
+// a long burst is cool and the machine gun stays hot. Along the barrel, from
+// just behind the muzzle back; under a heat shield (WeaponType::HeatShielded)
+// that length much less, the muzzle end as much. Vehicles: every gun, the
+// main gun, the autocannon and the machine guns, each its own.
+void World::AddHotBarrels()
+{
+    if (!Poseidon::HeatHaze::Enabled() || !_scene.GetCamera())
+    {
+        return;
+    }
+    const Vector3 cam = _scene.GetCamera()->Position();
+    auto add = [](Vector3Par at, float radius, float strength, float rise)
+    {
+        if (strength > 0.01f)
+        {
+            const float pos[3] = {at.X(), at.Y(), at.Z()};
+            Poseidon::HeatHaze::AddFrame(pos, radius, strength, rise);
+        }
+    };
+    for (int i = 0; i < _vehicles.Size(); i++)
+    {
+        EntityAI* e = dyn_cast<EntityAI>(_vehicles.Get(i));
+        if (!e || e->_barrelTemps.empty() || e->IsDammageDestroyed())
+        {
+            continue;
+        }
+        const float range2 = e->Position().Distance2(cam);
+        if (Man* man = dyn_cast<Man>(e))
+        {
+            // (in a vehicle: his gun not out in the air)
+            if (range2 > Square(150.0f) || (man->Brain() && man->Brain()->GetVehicleIn()))
+            {
+                continue;
+            }
+            const int w = man->SelectedWeapon();
+            const WeaponType* weapon = w >= 0 && w < man->NMagazineSlots() ? man->GetMagazineSlot(w)._weapon.GetRef() : nullptr;
+            const float shimmer = weapon ? man->BarrelShimmerOf(weapon) : 0.0f;
+            if (shimmer <= 0.01f)
+            {
+                continue;
+            }
+            const bool shielded = weapon->HeatShielded();
+            Vector3 muzzle, dir;
+            man->GetMuzzleWorld(w, muzzle, dir);
+            const WeaponModeType* mode = man->GetWeaponMode(w);
+            if (mode && mode->_ammo && mode->_ammo->_simulation == AmmoShotMissile)
+            {
+                // (a rocket launcher just fired: the hot gas at its muzzle, and
+                // at the back of the tube, Yev 12-19)
+                add(muzzle + dir * 0.05f, 0.17f, shimmer, 3.5f);
+                add(muzzle - dir * 0.95f, 0.2f, shimmer * 0.8f, 3.0f);
+                continue;
+            }
+            add(muzzle - dir * 0.1f, 0.11f, Poseidon::HeatHaze::BarrelShimmer(shimmer, false, true), 3.5f);
+            add(muzzle - dir * 0.33f, 0.13f, Poseidon::HeatHaze::BarrelShimmer(shimmer, shielded, false), 3.0f);
+            continue;
+        }
+        if (range2 > Square(500.0f))
+        {
+            continue;
+        }
+        const WeaponType* done[8] = {};
+        int nDone = 0;
+        for (int s = 0; s < e->NMagazineSlots() && nDone < 8; s++)
+        {
+            const WeaponType* weapon = e->GetMagazineSlot(s)._weapon.GetRef();
+            const WeaponModeType* mode = e->GetWeaponMode(s);
+            const AmmoType* ammo = mode ? mode->_ammo : nullptr;
+            if (!weapon || !ammo || (ammo->_simulation != AmmoShotShell && ammo->_simulation != AmmoShotBullet) ||
+                std::find(done, done + nDone, weapon) != done + nDone)
+            {
+                continue;
+            }
+            done[nDone++] = weapon;
+            const float shimmer = e->BarrelShimmerOf(weapon);
+            if (shimmer <= 0.01f)
+            {
+                continue;
+            }
+            Vector3 muzzle, dir;
+            e->GetMuzzleWorld(s, muzzle, dir);
+            if (ammo->_simulation == AmmoShotShell)
+            {
+                for (float back : {0.5f, 1.7f, 2.9f})
+                {
+                    add(muzzle - dir * back, 0.35f, shimmer * (back < 1 ? 1.0f : 0.85f), 2.5f);
+                }
+            }
+            else if (ammo->explosive || ammo->hit >= 30)
+            {
+                add(muzzle - dir * 0.3f, 0.22f, shimmer, 3.0f);
+                add(muzzle - dir * 1.0f, 0.22f, shimmer * 0.85f, 3.0f);
+            }
+            else
+            {
+                add(muzzle - dir * 0.15f, 0.13f, shimmer, 3.0f);
+                add(muzzle - dir * 0.45f, 0.13f, shimmer * 0.85f, 3.0f);
+            }
+        }
+    }
+}
+
+// Rain on the glass the player looks through, or in his own eyes on foot
+// (EngineGL33::ApplyScreenRain). Glass: as wet as the rain, drying over a
+// minute or two after it, the drops running down, back and sideways as the
+// vehicle moves. On foot: drops gather looking up into the rain, are blinked
+// and shaken off looking down, and stay few.
+void World::DrawScreenRain(Object* camInsideVehicle)
+{
+    static float glassWet = 0, eyeWet = 0, lastTime = -1;
+    const float now = Glob.time.toFloat();
+    float dt = lastTime < 0 ? 0.0f : now - lastTime;
+    lastTime = now;
+    if (dt < 0 || dt > 5)
+        dt = 0;
+    const Camera* cam = _scene.GetCamera();
+    // (under the sea: none, and the water washes the glass and goggles clean)
+    const bool underSea = cam && GLandscape && cam->Position().Y() < GLandscape->GetSeaLevel();
+    if (underSea)
+        glassWet = eyeWet = 0;
+    // (snow: no drops on the glass or the goggles)
+    const float rain = GLandscape && !underSea && !Poseidon::Season().snowPrecip
+                           ? std::clamp(GLandscape->GetRainDensity(), 0.0f, 1.0f)
+                           : 0.0f;
+    const bool firstPerson = cam && camInsideVehicle && (_camType == CamInternal || _camType == CamGunner) &&
+                             !_showMap && !_cameraEffect;
+    // (a soldier sitting in a vehicle, in its cargo or an open seat: no drops on
+    // his face; the vehicle's glass has them)
+    Man* camMan = firstPerson ? dyn_cast<Man>(camInsideVehicle) : nullptr;
+    Object* seatIn = camMan && camMan->Brain() ? camMan->Brain()->GetVehicleIn() : nullptr;
+    if (seatIn)
+        camInsideVehicle = seatIn;
+    const bool onFoot = camMan != nullptr && !seatIn;
+    const bool inVehicle = firstPerson && !onFoot;
+    Engine::ScreenRainFrame f;
+    f.time = now;
+    float speed = 0, fwd = 0, side = 0;
+    if (inVehicle)
+    {
+        const Vector3 v = camInsideVehicle->ObjectSpeed();
+        speed = v.Size();
+        fwd = v.DotProduct(cam->Direction());
+        side = v.DotProduct(cam->DirectionAside());
+    }
+    // the glass: wets with the rain (faster driving into it), dries slowly
+    if (rain > 0.02f)
+        glassWet = std::min(rain, glassWet + dt * (0.15f + 0.02f * std::max(fwd, 0.0f)) * (0.3f + rain));
+    else
+        glassWet = std::max(0.0f, glassWet - dt * (1.0f + speed * 0.05f) / 90.0f);
+    // the eye: looking up into it gathers drops, looking down sheds them
+    const float pitch = cam ? cam->Direction().Y() : 0.0f;
+    if (onFoot && rain > 0.02f && pitch > -0.15f)
+        eyeWet = std::min(0.75f * rain + 0.1f, eyeWet + dt * rain * (0.02f + 0.3f * (pitch + 0.15f)));
+    else if (onFoot && pitch < -0.35f)
+        eyeWet = std::max(0.0f, eyeWet - dt / 2.5f);
+    else
+        eyeWet = std::max(0.0f, eyeWet - dt / 25.0f);
+    static float travelFront = 0, travelSide = 0;
+    if (inVehicle)
+    {
+        f.glass = glassWet;
+        // (the drops sit on the vehicle's glass: where the camera looks in the
+        // vehicle's own frame, so turning the head doesn't move them)
+        const Vector3 vx = camInsideVehicle->DirectionAside(), vy = camInsideVehicle->DirectionUp(),
+                      vz = camInsideVehicle->Direction();
+        const Vector3 v = camInsideVehicle->ObjectSpeed();
+        const float vFwd = v.DotProduct(vz), vSide = v.DotProduct(vx);
+        auto toVehicle = [&](Vector3Par w, float out[3])
+        {
+            out[0] = w.DotProduct(vx);
+            out[1] = w.DotProduct(vy);
+            out[2] = w.DotProduct(vz);
+        };
+        toVehicle(cam->DirectionAside(), f.camAside);
+        toVehicle(cam->DirectionUp(), f.camUp);
+        toVehicle(cam->Direction(), f.camFwd);
+        f.tanX = cam->Left();
+        f.tanY = cam->Top();
+        f.vehicleFrame = f.tanX > 0.01f && f.tanY > 0.01f;
+        // (on the windscreen: down under its own weight, pushed up at speed, and
+        // aside; on the side and back windows just down)
+        f.flow[0] = std::clamp(-vSide * 0.02f, -0.8f, 0.8f);
+        f.flow[1] = std::clamp(-0.22f + std::max(vFwd, 0.0f) * 0.03f, -0.4f, 1.5f);
+        travelFront = std::fmod(travelFront + dt * std::hypot(f.flow[0], f.flow[1]), 1000.0f);
+        travelSide = std::fmod(travelSide + dt * 0.22f, 1000.0f);
+        f.travelFront = travelFront;
+        f.travelSide = travelSide;
+        f.speed = speed;
+        f.coverHeight = 5.0f; // (above the vehicle's own roof)
+    }
+    else if (onFoot)
+    {
+        f.eye = eyeWet;
+        f.flow[0] = 0;
+        f.flow[1] = -0.15f;
+        f.coverHeight = 0.4f;
+    }
+    if (f.glass > 0.01f || f.eye > 0.01f)
+        GEngine->ApplyScreenRain(f);
+}
+
+bool World::NightVisionSurroundFromFrame()
+{
+    static const bool fromFrame = [] {
+        const char* e = std::getenv("GHOSTPOINT_NV_SURROUND_PASS");
+        return !(e && std::atoi(e) != 0);
+    }();
+    return fromFrame;
 }
 
 // The rifle round the scope the player aims through, as the eye behind it sees
@@ -703,7 +949,7 @@ void World::DrawPipScreen(Object* camInsideVehicle, EntityAI* vehicle, bool pnvs
     if (thermal)
     {
         const LightSun* sun = _scene.MainLight();
-        const Color light = sun ? sun->Diffuse() + sun->Ambient() : Color(1, 1, 1);
+        const Color light = sun ? sun->DiffuseNoMoon() + sun->AmbientNoMoon() : Color(1, 1, 1); // (FLIR: moonlight changes nothing)
         const float level = 0.3f * light.R() + 0.59f * light.G() + 0.11f * light.B();
         const float gain = std::clamp(0.55f / std::max(level, 0.01f), 0.3f, 20.0f);
         GEngine->SetThermalGain(Color(gain, gain, gain));
@@ -2035,7 +2281,9 @@ void World::Simulate(float deltaT, bool& enableDraw)
         if (lookedThrough)
         {
             const LightSun* sun = _scene.MainLight();
-            const Color light = sun ? sun->Diffuse() + sun->Ambient() : Color(1, 1, 1);
+            // Moonlight: the tube's gain follows only half of it, so a moonlit night shows
+            // brighter and clearer than a moonless one (lit ground stands out of its shadows).
+            const Color light = sun ? (sun->DiffuseNoMoon() + sun->AmbientNoMoon()) * 0.5f + (sun->Diffuse() + sun->Ambient()) * 0.5f : Color(1, 1, 1);
             const float level = 0.3f * light.R() + 0.59f * light.G() + 0.11f * light.B();
             // Unlit ground comes to about NightVisionHeadroom of full: lighting is capped
             // at 1, so more gain would leave what a flare, headlight or street lamp
@@ -2094,7 +2342,7 @@ void World::Simulate(float deltaT, bool& enableDraw)
             {
                 wantNV = false;
                 const LightSun* sun = _scene.MainLight();
-                const Color light = sun ? sun->Diffuse() + sun->Ambient() : Color(1, 1, 1);
+                const Color light = sun ? sun->DiffuseNoMoon() + sun->AmbientNoMoon() : Color(1, 1, 1); // (FLIR: moonlight changes nothing)
                 const float level = 0.3f * light.R() + 0.59f * light.G() + 0.11f * light.B();
                 const float gain = std::clamp(0.55f / std::max(level, 0.01f), 0.3f, 20.0f);
                 GEngine->SetThermalGain(Color(gain, gain, gain));
@@ -3067,9 +3315,23 @@ void World::Simulate(float deltaT, bool& enableDraw)
                      looker->IsNVWanted() && looker->IsNVEnabled() && (_camType == CamInternal || _camType == CamGunner) &&
                      !_showMap && IsDisplayEnabled() && _scene.GetLandscape() && !_cameraEffect;
         }
-        if (_nvPip)
+        if (_nvPip && !NightVisionSurroundFromFrame())
         {
-            DrawScopeSurroundings(camInsideVehicle, true);
+            // (the old way: a second, wide pass of the scene without the tube's
+            // gain. GHOSTPOINT_NV_SURROUND_EVERY=n draws it every n frames)
+            static const int every = [] {
+                const char* e = std::getenv("GHOSTPOINT_NV_SURROUND_EVERY");
+                return e ? std::max(1, std::atoi(e)) : 1;
+            }();
+            static uint32_t lastFrame = 0, drawnFrame = 0;
+            const uint32_t frame = GEngine->GetFrameCounter();
+            const bool fresh = frame != lastFrame + 1; // (just put on: draw it now)
+            lastFrame = frame;
+            if (fresh || every <= 1 || frame - drawnFrame >= static_cast<uint32_t>(every))
+            {
+                DrawScopeSurroundings(camInsideVehicle, true);
+                drawnFrame = frame;
+            }
         }
         // a cockpit screen showing the gunner's sight (config pipScreen), seen
         // from inside the cockpit
@@ -3204,6 +3466,10 @@ void World::Simulate(float deltaT, bool& enableDraw)
             if (!_showMap && IsDisplayEnabled())
             {
                 {
+                    // (this frame's hot barrels for the heat haze, before the
+                    // world is drawn: the scope's picture of it has them too)
+                    Poseidon::HeatHaze::BeginFrame(Glob.time.toFloat());
+                    AddHotBarrels();
                     CollectObjectsForDrawing(camInsideVehicle);
                 }
 
@@ -3217,6 +3483,8 @@ void World::Simulate(float deltaT, bool& enableDraw)
 
                 _scene.ObjectsDrawn();
                 GEngine->FlushQueues();
+                DrawScreenRain(camInsideVehicle);
+                GEngine->ApplySceneGrade();
 
                 // Frame validation ??? ExtractSceneInputs ??? BuildFrame ???
                 // ValidateFrame + runtime checks, after the world's

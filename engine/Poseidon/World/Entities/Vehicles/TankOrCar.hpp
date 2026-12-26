@@ -83,6 +83,8 @@ class TankOrCar: public Transport
 	float _rpm,_rpmWanted;
 	GearBox _gearBox;
 	DustSource _leftDust,_rightDust;
+	// (in the snow: powder and clumps instead of dust; VehicleSnowSpray.hpp)
+	DustSource _leftSnow,_rightSnow,_leftClumps,_rightClumps;
 	Link<IWave> _gearSound;
 
 	ExhaustSource _exhaust;
@@ -126,6 +128,16 @@ class TankOrCar: public Transport
 		float start, end, size, next;
 	};
 	std::vector<DebrisFire> _debrisFires;
+	// (those fires burning: a car's as a tank's, Yev 12-19)
+	void SimulateDebrisFires(float deltaT);
+	// A flame burning where it is (a fire on the hull, a wreck's, a part's):
+	// the flame sheet standing on the spot, its own flicker its only motion;
+	// living `life` s at the least, so a wreck simulated seldom keeps burning
+	// between its steps rather than going out and flaring up again (Yev 12-19)
+	static void SteadyFlameAt(Vector3Par pos, Vector3Par vel, float size, float life);
+	// (how long a flame dropped in a step of `deltaT` s must live to last to
+	// the next one)
+	static float FlameLife(float deltaT) { return deltaT * 1.6f > 0.7f ? deltaT * 1.6f : 0.7f; }
 	// (its parts' damage at the least once it is a wreck: none, each part as
 	// hurt as it was; Transport::CharBrightness chars a wreck lightly all over)
 	virtual float WreckCharBase() const { return 0.0f; }

@@ -1,3 +1,4 @@
+#include <Poseidon/World/Entities/Infantry/Ragdoll.hpp>
 #include <Poseidon/World/Entities/Infantry/SoldierOldCommon.hpp>
 #include <Poseidon/Graphics/Rendering/Effects/EffectTuning.hpp>
 #include <Poseidon/Core/Application.hpp>
@@ -755,9 +756,9 @@ void Man::BlendMatrix(Matrix4& mat, const Matrix4& trans, float factor) const
 void Man::AnimateMatrix(Matrix4& mat, const AnimationRTWeight& wgt) const
 {
     const ManType* type = Type();
-    if (PoseLayered())
+    if (PoseLayered() || RagdollActive())
     {
-        // with a gesture layered on, go through the combined bone matrices
+        // with a gesture layered on (or limp), go through the combined bone matrices
         MATRIX_4_ARRAY(matrix, 128);
         PrepareMoveMatrices(matrix);
         if (matrix.Size() > 0)
@@ -823,6 +824,12 @@ void Man::AnimateMatrix(Matrix4& mat, int level, int selection) const
     const AnimationRTWeight& wg = GetSelWeights(level, selection);
     AnimateMatrix(mat, wg);
     int matIndex = wg[0].GetSel();
+    // (limp: the ragdoll's pose alone, no aim or head turn laid on it; the
+    // aim's turn moved the rifle off the hand that held it)
+    if (RagdollActive())
+    {
+        return;
+    }
 
     if (!_gunTransIdent)
     {
@@ -874,7 +881,7 @@ Vector3 Man::AnimatePoint(int level, int index) const
     Vector3 res = VZero;
     const WeightInfo& rtw = type->GetWeights();
     bool layered = false;
-    if (PoseLayered() && index >= 0)
+    if ((PoseLayered() || RagdollActive()) && index >= 0)
     {
         // with a gesture layered on, go through the combined bone matrices
         MATRIX_4_ARRAY(matrix, 128);

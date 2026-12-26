@@ -487,6 +487,7 @@ struct AutoKeyEvent
     TimedTrigger trigger;
     SDL_Scancode scancode;
     SDL_Keymod mod;
+    int kind = 0; // 0 = tap (down, then up), 1 = down only, 2 = up only (a held key's release)
 };
 
 struct AutoScreenshotSpec
@@ -495,7 +496,9 @@ struct AutoScreenshotSpec
     std::string path;
 };
 
-// Parse --auto-keys ("trigger:scancode[:modflags],..."). Missing-colon tokens skipped.
+// Parse --auto-keys ("trigger:scancode[:modflags[:holdSeconds]],..."). Missing-colon tokens skipped.
+// With holdSeconds > 0 the key is pressed at the trigger and released holdSeconds later
+// (a frame trigger releases hold*60 frames later).
 static std::vector<AutoKeyEvent> ParseAutoKeys(const std::string& spec)
 {
     std::vector<AutoKeyEvent> out;
@@ -513,16 +516,37 @@ static std::vector<AutoKeyEvent> ParseAutoKeys(const std::string& spec)
         auto colon2 = rest.find(':');
         int sc;
         SDL_Keymod mod = SDL_KMOD_NONE;
+        float hold = 0;
         if (colon2 != std::string::npos)
         {
             sc = std::stoi(rest.substr(0, colon2));
-            mod = (SDL_Keymod)std::stoi(rest.substr(colon2 + 1));
+            std::string modStr = rest.substr(colon2 + 1);
+            auto colon3 = modStr.find(':');
+            if (colon3 != std::string::npos)
+            {
+                hold = std::stof(modStr.substr(colon3 + 1));
+                modStr = modStr.substr(0, colon3);
+            }
+            mod = (SDL_Keymod)std::stoi(modStr);
         }
         else
         {
             sc = std::stoi(rest);
         }
-        out.push_back({trig, (SDL_Scancode)sc, mod});
+        if (hold > 0)
+        {
+            out.push_back({trig, (SDL_Scancode)sc, mod, 1});
+            TimedTrigger up = trig;
+            if (up.timeMs >= 0)
+                up.timeMs += static_cast<int>(hold * 1000.0f);
+            else
+                up.frame += static_cast<int>(hold * 60.0f);
+            out.push_back({up, (SDL_Scancode)sc, mod, 2});
+        }
+        else
+        {
+            out.push_back({trig, (SDL_Scancode)sc, mod});
+        }
     }
     if (!out.empty())
         LOG_INFO(Core, "Auto-keys: {} events scheduled", out.size());
@@ -1049,9 +1073,13 @@ void GameApplication::RunMainLoop()
                 ev.type = SDL_EVENT_KEY_DOWN;
                 ev.key.scancode = ak.scancode;
                 ev.key.mod = ak.mod;
-                SDL_PushEvent(&ev);
+                ev.key.down = true;
+                if (ak.kind != 2)
+                    SDL_PushEvent(&ev);
                 ev.type = SDL_EVENT_KEY_UP;
-                SDL_PushEvent(&ev);
+                ev.key.down = false;
+                if (ak.kind != 1)
+                    SDL_PushEvent(&ev);
                 LOG_INFO(Core, "Auto-key injected: frame={} t={:.1f}s sc={}", mainFrameCounter, elapsedMs / 1000.0f,
                          (int)ak.scancode);
             }
@@ -1252,14 +1280,17 @@ void GameApplication::RunMainLoop()
             ev.key.key = SDL_GetKeyFromScancode(ak.scancode, ak.mod, false);
             ev.key.mod = ak.mod;
             ev.key.down = true;
-            SDL_PushEvent(&ev);
+            if (ak.kind != 2)
+                SDL_PushEvent(&ev);
 
-            // Also push KEY_UP on the next tick
+            // Also push KEY_UP on the next tick (a held key: only at its release)
             ev.type = SDL_EVENT_KEY_UP;
             ev.key.down = false;
-            SDL_PushEvent(&ev);
-            LOG_INFO(Core, "Auto-key injected: frame={} t={:.1f}s scancode={} mod={}", mainFrameCounter,
-                     elapsedMs / 1000.0f, (int)ak.scancode, (int)ak.mod);
+            if (ak.kind != 1)
+                SDL_PushEvent(&ev);
+            LOG_INFO(Core, "Auto-key injected: frame={} t={:.1f}s scancode={} mod={} {}", mainFrameCounter,
+                     elapsedMs / 1000.0f, (int)ak.scancode, (int)ak.mod,
+                     ak.kind == 1 ? "down" : ak.kind == 2 ? "up" : "tap");
         }
 
         auto frameT0 = TerrainProfile::Now();

@@ -1,4 +1,4 @@
-#include <Poseidon/World/Entities/Infantry/SnowBody.hpp>
+#include <Poseidon/World/Entities/Infantry/Ragdoll.hpp>
 #include <Poseidon/World/Entities/Infantry/SoldierOldCommon.hpp>
 #include <Poseidon/AI/CrewServed.hpp>
 #include <Poseidon/World/Entities/Weapons/ReticleLight.hpp>
@@ -609,6 +609,38 @@ void Man::DrawProxies(int level, ClipFlags clipFlags, const Matrix4& transform, 
         }
         pTransform = pTransform * HandForward(pshape);
         onBody = onBody * HandForward(pshape);
+        // (GPDBG_RAGDOLL: every weapon a dead body draws, once a second of game
+        // time per proxy: which bone carries it, where and which way it points)
+        if (_ragdoll && weapon)
+        {
+            static const bool logDraw = std::getenv("GPDBG_RAGDOLL") != nullptr;
+            if (logDraw)
+            {
+                const int slot = int((Glob.time - Time(0))) * 64 + i;
+                if (std::find(_ragdollDrawLogged.begin(), _ragdollDrawLogged.end(), slot) == _ragdollDrawLogged.end())
+                {
+                    if (_ragdollDrawLogged.size() > 256)
+                    {
+                        _ragdollDrawLogged.clear();
+                    }
+                    _ragdollDrawLogged.push_back(slot);
+                    const Vector3 at = pTransform.Position();
+                    const Vector3 dir = pTransform.Rotate(VForward).Normalized();
+                    const char* bone = matIndex == type->_gunMatIndex   ? "gun"
+                                       : matIndex == type->_rpgMatIndex ? "rpg(back)"
+                                       : matIndex == type->_handMatIndex ? "hand"
+                                       : matIndex == type->_rightHandMatIndex ? "righthand"
+                                                                              : "other";
+                    LOG_INFO(Physics,
+                             "Ragdoll draw: t {:.1f} age {:.2f} settled {} {} proxy {} bone {} ({}) level {} weapon {} at "
+                             "[{:.2f},{:.2f},{:.2f}] barrel [{:.2f},{:.2f},{:.2f}] showPri {} showSec {}",
+                             (Glob.time - Time(0)), _ragdoll->Age(), _ragdoll->Settled() ? 1 : 0,
+                             (const char*)GetType()->GetName(), i, bone, matIndex, level,
+                             (const char*)weapon->GetName(), at.X(), at.Y(), at.Z(), dir.X(), dir.Y(), dir.Z(),
+                             _showPrimaryWeapon ? 1 : 0, _showSecondaryWeapon ? 1 : 0);
+                }
+            }
+        }
         Matrix4Val invPTransform = pTransform.InverseScaled();
 
         int pLevel = -1;
@@ -1260,6 +1292,13 @@ void Man::DrawNVOptics()
                 // the stock overlay, whose clear area is oval), with the naked-eye
                 // night view around it (World::DrawScopeSurroundings).
                 const float aspect = GEngine->Width() / static_cast<float>(GEngine->Height());
+                if (World::NightVisionSurroundFromFrame())
+                {
+                    // the night round the tube from this same frame: its light
+                    // without the tube's gain (every frame, no second scene pass)
+                    const float gain = std::max(GEngine->GetNightVisionTint().G(), 0.01f);
+                    GEngine->CaptureNightBackgroundFromFrame(1.0f / gain);
+                }
                 // (each set its own: CfgNVGoggles, ManType::NvgLook)
                 const ManType::NvgLook& look = Type()->_nvgLook;
                 if (look.valid)
@@ -2193,6 +2232,13 @@ void Man::Animate(int level)
     if (matrix.Size() > 0)
     {
         int memory = _shape->FindMemoryLevel();
+        if (RagdollActive())
+        {
+            // (the ragdoll's pose as it is: no head turn, aim or leg pose on it)
+            AnimationRT::ApplyMatrices(type->GetWeights(), _shape, level, matrix);
+            BasicAnimation(level);
+            return;
+        }
         if (type->_headAxisPoint >= 0 && !_headTransIdent)
         {
             BLEND_ANIM(head);
@@ -2595,6 +2641,12 @@ void Man::SimulateGesture(float deltaT)
 
 void Man::PrepareMoveMatrices(Matrix4Array& matrix) const
 {
+    // dead and limp: the ragdoll's pose
+    if (_ragdoll && !_ragdollBypass)
+    {
+        _ragdoll->Pose(matrix, InvTransform());
+        return;
+    }
     const ManType* type = Type();
     if (_primaryFactor > 0.01f)
     {

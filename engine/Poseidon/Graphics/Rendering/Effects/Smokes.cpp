@@ -4,8 +4,8 @@
 #include <Poseidon/Core/Config/EngineConfig.hpp>
 #include <Poseidon/Graphics/Rendering/Effects/Smokes.hpp>
 #include <Poseidon/Graphics/Rendering/Effects/Downwash.hpp>
-#include <Poseidon/Graphics/Rendering/Effects/BlastHalo.hpp>
 #include <Poseidon/Graphics/Rendering/Effects/ColumnSheets.hpp>
+#include <Poseidon/Graphics/Rendering/Effects/HeatHaze.hpp>
 #include <Poseidon/Graphics/Rendering/Effects/EffectTuning.hpp>
 #include <Poseidon/Graphics/Rendering/Effects/StandingSheet.hpp>
 #include <Poseidon/World/Scene/Scene.hpp>
@@ -543,6 +543,51 @@ bool SmokeSource::Simulate(Vector3Par pos, Vector3Par speed, float deltaT, Simul
             _nextTime += _interval * _generalize * _generalize * ParticleCrowding();
             float size05 = 0.5 * _sourceSize;
             Vector3Val windSpeed = GLandscape->GetWind() * _wind;
+            if (_fixedSpots > 0)
+            {
+                // (fires that stay where they burn: each place fed a flame,
+                // only a little jitter, Yev 12-19; fed as often far off too,
+                // or its flames stop overlapping and it flickers out)
+                _nextTime = std::min(_nextTime, _interval * 1.2f);
+                // (one batch a step, each flame living past the step, so a
+                // wreck simulated only now and then keeps burning instead of
+                // its batch going out all at once: the popping, Yev 12-19)
+                const float keepDuration = GetDuration();
+                CloudletSource::SetTimes(std::max(keepDuration, deltaT * 1.6f), GetAnimPeriod());
+                if (_spotOffsets.empty())
+                {
+                    for (int k = 0; k < _fixedSpots; k++)
+                    {
+                        const float reach = k == 0 ? 0.25f : 0.65f;
+                        _spotOffsets.push_back(Vector3((GRandGen.RandomValue() * 2 - 1) * reach * _sourceSize * _across,
+                                                       GRandGen.RandomValue() * 0.25f * _sourceSize,
+                                                       (GRandGen.RandomValue() * 2 - 1) * reach * _sourceSize * _across));
+                        _spotScales.push_back(k == 0 ? 1.0f : 0.55f + 0.35f * GRandGen.RandomValue());
+                    }
+                }
+                for (size_t k = 0; k < _spotOffsets.size(); k++)
+                {
+                    const Vector3 jitter((GRandGen.RandomValue() - 0.5f) * 0.25f, 0.0f,
+                                         (GRandGen.RandomValue() - 0.5f) * 0.25f);
+                    const Vector3 lick((GRandGen.RandomValue() - 0.5f) * 0.2f, _speed[1] + GRandGen.RandomValue() * 0.2f,
+                                       (GRandGen.RandomValue() - 0.5f) * 0.2f);
+                    CloudletSource::SetSize((GRandGen.RandomValue() * 0.4f + 2) * _size * 2 * _spotScales[k]);
+                    CloudletSource::SetAlpha(_inOutDensity * _density * 0.7);
+                    Cloudlet* flame = Drop(pos + _spotOffsets[k] + jitter, lick);
+                    // (every one kept: thinned to one in four, one count shared
+                    // by every fire, a spot could go without for a second and
+                    // pop, Yev 12-19; the size the thinning would have given it)
+                    flame->SetExact(true);
+                    flame->SetSpeed(VZero);
+                    flame->SetClimbRate(0, 0, 0);
+                    flame->SetSideSpeed(0, 0, 0, 0);
+                    flame->ScaleSize(2.0f);
+                    GLOB_WORLD->AddCloudlet(flame);
+                }
+                CloudletSource::SetTimes(keepDuration, GetAnimPeriod());
+                _nextTime = std::max(_nextTime, _interval * 0.5f);
+                break;
+            }
             Vector3 speed((GRandGen.RandomValue() * (1 + _sourceSize) - (0.5 + size05)) * _spread * _across + _speed[0],
                           (GRandGen.RandomValue() - 0.5) * _spread + _speed[1],
                           (GRandGen.RandomValue() * (1 + _sourceSize) - (0.5 + size05)) * _spread * _across + _speed[2]);
@@ -657,6 +702,9 @@ SmokeSourceVehicle::SmokeSourceVehicle(LODShapeWithShadow* shape, float density,
     _embers.SetTimes(0.5f, 0.5f);
     _embers.SetFades(0.2f, 0.05f, 0.4f);
     _embers.SetClimbRate(0.0f, 0.0f, 0.0f); // (standing where they burn, not drifting up)
+    // (in one to three places that stay put, not flaring up anywhere over the
+    // wreck and going out again, Yev 12-19)
+    _embers.SetFixedSpots(2 + (GRandGen.RandomValue() < 0.5f ? 1 : 0)); // (several fires on the wreck, Yev 12-19)
 }
 
 void SmokeSourceVehicle::Sound(bool inside, float deltaT) {}
@@ -703,11 +751,6 @@ LSError SmokeSourceVehicle::Serialize(ParamArchive& ar)
     return LSOK;
 }
 
-static const Color ExploColor(1, 1, 1);
-static const Color ExploAmbient(0.2, 0.2, 0.2);
-
-static const Color FireColor(1, 0.8, 0);
-static const Color FireAmbient(0.2, 0.2, 0.2);
 
 void SmokeSourceVehicle::SimulateExplosion()
 {
@@ -783,9 +826,12 @@ void SmokeSourceVehicle::SimulateExplosion()
                 _popNext = EffectTuning::PopsFrom + GRandGen.RandomValue();
             }
             SetSimulationPrecision(0.03f);
+            // the vehicle blowing up: its shockwave spreading out, its halo with it
+            // (HeatHaze: graphics' own, not BlastHalo; Yev 12-19)
             {
-                const float at[3] = {Position().X(), Position().Y() + 1, Position().Z()};
-                Poseidon::BlastHalo::Add(at, 14 + 16 * fireSize, 0.8f, Glob.time.toFloat());
+                const Vector3 at = Position() + VUp * 1.0f;
+                const float p[3] = {at.X(), at.Y(), at.Z()};
+                Poseidon::HeatHaze::AddShock(p, 14.0f + 16.0f * fireSize, 0.8f, Glob.time.toFloat());
             }
             // the ammunition cooking off as the fireball dies down
             _cookOffSize = bigFire;
@@ -845,6 +891,14 @@ void SmokeSourceVehicle::SimulateExplosion()
             {
                 GLOB_LAND->ExplosionDammage(_owner, nullptr, GetObject(), Position(), VUp, &type);
             }
+        }
+        else if (GetObject())
+        {
+            // (a wreck with little in it to blow up: a smaller shockwave all
+            // the same, so every vehicle that blows has one, Yev 12-19)
+            const Vector3 at = Position() + VUp * 1.0f;
+            const float p[3] = {at.X(), at.Y(), at.Z()};
+            Poseidon::HeatHaze::AddShock(p, 12.0f, 0.7f, Glob.time.toFloat(), 0.8f);
         }
     }
 }
@@ -1025,28 +1079,44 @@ void SmokeSourceVehicle::Simulate(float deltaT, SimulationImportance prec)
         }
     }
 
-    if (_fire.Active() && prec <= SimulateInvisibleNear && (ENGINE_CONFIG.lights & LIGHT_EXPLO))
+    if ((_fire.Active() || _burning) && prec <= SimulateInvisibleNear && (ENGINE_CONFIG.lights & LIGHT_EXPLO))
     {
         if (!_light)
         {
             _light = new LightPoint(HBlack, HBlack);
             GLOB_SCENE->AddLight(_light);
+            if (!_fire.Active())
+            {
+                _lightTime = 2.0f; // come upon still burning: no fireball
+            }
         }
     }
     if (_light)
     {
+        // the fireball's light, then flickering with the ammunition cooking
+        // off, then the flames at the wreck's foot for as long as they burn
         _lightTime += deltaT * 1.0;
-        float intensity = (1 - fabs(_lightTime - 1)) * _size;
-        if (_cookOffDelay <= 0 && _cookOffTime > 0)
+        const float blast = floatMax(1 - fabs(_lightTime - 1), 0);
+        const bool cookingOff = _cookOffDelay <= 0 && _cookOffTime > 0;
+        const float k = floatMin(EffectTuning::FireLightFlicker * deltaT, 1.0f);
+        _lightFlicker += ((0.55f + 0.45f * GRandGen.RandomValue()) - _lightFlicker) * k;
+        float level = blast * 1.3f, radius = EffectTuning::WreckBlastLightRadius;
+        if (cookingOff && _lightFlicker > level)
         {
-            // flickering with the flames cooking off
-            saturateMax(intensity, (0.4f + 0.6f * GRandGen.RandomValue()) * _size);
+            level = _lightFlicker, radius = EffectTuning::CookOffLightRadius;
         }
-        saturateMax(intensity, 0);
-        _light->SetPosition(Position());
-        _light->SetDiffuse(ExploColor * intensity);
-        _light->SetAmbient(ExploAmbient * intensity);
-        if (_lightTime >= 2.0 && _cookOffTime <= 0)
+        if (_burning && EffectTuning::WreckFireLightLevel * _lightFlicker > level)
+        {
+            level = EffectTuning::WreckFireLightLevel * _lightFlicker, radius = EffectTuning::WreckFireLightRadius;
+        }
+        const float* c = level > blast * 1.3f ? EffectTuning::FireLightColor : EffectTuning::FlashLightColor;
+        const Color col(c[0], c[1], c[2]);
+        _light->SetPosition(Position() + VUp * 1.0f);
+        _light->SetDiffuse(col * level);
+        _light->SetAmbient(col * (level * 0.2f));
+        _light->SetBrightness(radius * (1.0f / 50)); // LightPoint: 50 m per unit
+        _light->SetDayStrength(blast > 0 ? EffectTuning::BlastLightDay : EffectTuning::FireLightDay);
+        if (_lightTime >= 2.0 && _cookOffTime <= 0 && !_burning)
         {
             _light.Free();
         }
@@ -1330,6 +1400,19 @@ void Cloudlet::Draw(int level, ClipFlags clipFlags, const FrameBase& frame)
 {
 #if !ALPHA_SPLIT
     PoseidonAssert(level != LOD_INVISIBLE);
+    // a flame's hot air shimmering over it (HeatHaze.hpp); a muzzle's tiny
+    // flash none, a fading flame less
+    if (GLOB_SCENE && _shape == GLOB_SCENE->Preloaded(CloudletFire))
+    {
+        const float size = _size * _growSize;
+        const float alpha = _constantColor.A8() * (1.0f / 255);
+        if (size > 0.35f && alpha > 0.05f)
+        {
+            const Vector3 at = frame.Position();
+            const float pos[3] = {at.X(), at.Y(), at.Z()};
+            Poseidon::HeatHaze::AddFlame(pos, std::min(size * 0.7f, 12.0f), std::min(1.0f, 0.4f + alpha * 0.6f));
+        }
+    }
     DrawDecal(level, clipFlags, frame);
 #endif
 }
@@ -2067,25 +2150,33 @@ void WeaponLightSource::Simulate(Vector3Par pos, float deltaT)
         {
             if (!_light)
             {
-                _light = new LightPoint(FireColor, FireAmbient);
+                const float* c = EffectTuning::FlashLightColor;
+                _light = new LightPoint(Color(c[0], c[1], c[2]), Color(c[0], c[1], c[2]) * 0.15f);
+                _light->SetDayStrength(EffectTuning::MuzzleLightDay);
                 GLOB_SCENE->AddLight(_light);
             }
             if (_light)
             {
+                // the light's reach in metres: a short flick round the muzzle,
+                // a tank gun's flash lighting the ground round it
                 float animation = _timeToLight * _invTotalTimeToLight;
-                float intensity = _lightIntensity;
+                float radius;
                 if (_lightMGun)
                 {
-                    intensity *= GRandGen.PlusMinus(0.8, 0.2);
+                    // the stock gives soldiers 0.004 and vehicles 0.4
+                    radius = _lightIntensity < 0.05f ? EffectTuning::MuzzleLightRadius
+                                                     : EffectTuning::VehicleMGunLightRadius;
+                    radius *= GRandGen.PlusMinus(0.8, 0.2) * floatMin(animation * 1.5f, 1.0f);
                 }
                 else
                 {
-                    intensity *= (0.5 - fabs(animation - 0.5)) * 2.0 * _lightIntensity;
+                    radius = EffectTuning::CannonLightRadius * (0.5 - fabs(animation - 0.5)) * 2.0 *
+                             floatMin(_lightIntensity, 1.0f);
                 }
 
-                saturateMax(intensity, 0);
+                saturateMax(radius, 0);
                 _light->SetPosition(pos);
-                _light->SetBrightness(intensity);
+                _light->SetBrightness(radius * (1.0f / 50)); // LightPoint: 50 m per unit
             }
         }
     }
@@ -2795,11 +2886,19 @@ void Explosion::Simulate(float deltaT, SimulationImportance prec)
             _fire.SetColor(EffectTuning::BlastCoreTint);
             Cloudlet* core = _fire.Drop(pos, Speed());
             core->SetGrowUp(growUp, coreSize);
-            if (_big) // (a heavy shell's)
+            // the blast's hot air: a wide shimmer for a second or two (HeatHaze.hpp)
             {
                 const float at[3] = {pos.X(), pos.Y(), pos.Z()};
-                Poseidon::BlastHalo::Add(at, 18 + 14 * floatMin(_exSize, 1.5f), 0.85f, Glob.time.toFloat());
-                // (its fire, smoke and dust standing on the ground where it burst, or up where it did)
+                Poseidon::HeatHaze::AddBlast(at, std::clamp(coreSize * 1.6f, 1.0f, 18.0f), 1.0f,
+                                             1.2f + 0.8f * floatMin(_exSize, 2.0f), Glob.time.toFloat());
+            }
+            if (_big) // (a heavy shell's)
+            {
+                // its shockwave spreading out, its halo with it (HeatHaze: graphics'
+                // own, not BlastHalo; Yev 12-19)
+                const float at[3] = {pos.X(), pos.Y(), pos.Z()};
+                Poseidon::HeatHaze::AddShock(at, 18.0f + 14.0f * floatMin(_exSize, 1.5f), 0.85f, Glob.time.toFloat());
+                // (its fire and smoke standing on the ground where it burst, or up where it did)
                 const float ground = GLandscape->RoadSurfaceY(pos[0], pos[2]);
                 AnchoredBlast(pos[1] - ground < 2 * coreSize ? Vector3(pos[0], ground - 0.3f, pos[2]) : pos,
                               EffectTuning::ShellBlastSize * (9 + 9 * floatMin(_exSize, 1.5f)), EffectTuning::ShellBlastTime,
@@ -2810,6 +2909,12 @@ void Explosion::Simulate(float deltaT, SimulationImportance prec)
             _fire.SetFades(growUp, fadeIn, fadeOut);
             _fire.SetTemperatures(EffectTuning::FireInitT, EffectTuning::FireDeltaT);
             _fire.SetColor(tint);
+        }
+        else if (_big)
+        {
+            // (far off: no fire or smoke, but its shockwave still seen, Yev 12-19)
+            const float at[3] = {pos.X(), pos.Y(), pos.Z()};
+            Poseidon::HeatHaze::AddShock(at, 18.0f + 14.0f * floatMin(_exSize, 1.5f), 0.85f, Glob.time.toFloat());
         }
     }
 
@@ -2846,12 +2951,16 @@ void Explosion::Simulate(float deltaT, SimulationImportance prec)
         }
         if (_light)
         {
-            float intensity = 1.0;
-            saturateMax(intensity, 0);
-            _light->SetPosition(Position());
-            _light->SetDiffuse(ExploColor * intensity);
-            _light->SetAmbient(ExploAmbient * intensity);
-            _light->SetBrightness(EffectTuning::BlastFlashBrightness * _exSize);
+            const float* c = EffectTuning::FlashLightColor;
+            const Color col(c[0], c[1], c[2]);
+            _light->SetPosition(Position() + VUp * 0.5f);
+            _light->SetDiffuse(col * 1.4f);
+            _light->SetAmbient(col * 0.25f);
+            // its reach in metres, growing with the explosion (stock: 800 m x its size)
+            const float radius = floatMin(EffectTuning::BlastLightRadiusMin + EffectTuning::BlastLightRadiusPerSize * _exSize,
+                                          EffectTuning::BlastLightRadiusMax);
+            _light->SetBrightness(radius * (1.0f / 50));
+            _light->SetDayStrength(EffectTuning::BlastLightDay);
         }
     }
     else

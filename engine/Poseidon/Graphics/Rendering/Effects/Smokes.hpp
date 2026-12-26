@@ -434,6 +434,14 @@ class SmokeSource: public CloudletSource
 	// (its puffs' burst dying into the wind's drift, 1/s: Cloudlet::SetDrag)
 	void SetDrag(float drag) {_drag = drag;}
 	float _drag = 0;
+	// (flames burning in `n` places that stay put, every place fed at each
+	// tick, instead of one flame at a time anywhere over the source: a
+	// wreck's fires, Yev 12-19; 0 as it was). The places are picked at the
+	// first tick, within the source's size.
+	void SetFixedSpots(int n) {_fixedSpots = n; _spotOffsets.clear(); _spotScales.clear();}
+	int _fixedSpots = 0;
+	std::vector<Vector3> _spotOffsets;
+	std::vector<float> _spotScales;
 	// (a wreck's: one standing column, so many metres tall, not puffs, where the mod has its sheet)
 	void SetStandingColumn(float height) {_standing = height;}
 	float _standing = 0, _standingNext = 0;
@@ -484,6 +492,7 @@ class SmokeSourceVehicle: public Entity,public SmokeSource
 	protected:
 	Ref<LightPoint> _light;
 	float _lightTime;
+	float _lightFlicker = 0.8f; // the flames' flicker, smoothed (EffectTuning::FireLightFlicker)
 	OLink<EntityAI> _owner;
 	WeaponCloudsSource _fire,_darkFire;
 	// the ammunition cooking off after the fireball, and the flames at the

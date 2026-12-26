@@ -455,6 +455,9 @@ class EntityAI: public Entity
 	virtual void PerformAction(const UIAction &action, AIUnit *unit);
 	//! Get list of available actions
 	virtual void GetActions(UIActions &actions, AIUnit *unit, bool now);
+	// where it is supplied from (rearm, take a weapon): its type's supply point;
+	// a dead man's body where it lies
+	virtual Vector3 SupplyWorldPosition() const;
 
 	//! Check if some action is beign processed
 	//! (used for actions connected to animation)
@@ -722,6 +725,21 @@ class EntityAI: public Entity
 	float _stoppageShotAt = -1;
 	mutable float _engineHeat = 0.4f, _engineHeatAt = -1;
 	float BarrelHeat() const;
+	// (heat haze, Yev 12-19) each of its guns' barrel temperature (C): warmed by
+	// the rounds it fires, by calibre and barrel (BarrelTemperature.hpp), cooling
+	// toward the air's; the gun that fired keeps it
+	struct BarrelTemp
+	{
+		const WeaponType *weapon = nullptr;
+		float temp = 0, at = 0;
+		int barrel = 0;
+	};
+	std::vector<BarrelTemp> _barrelTemps;
+	void WarmBarrel(const WeaponType *weapon, const AmmoType *ammo, int rounds, int magazineSize);
+	// its temperature now, and how much the air over it shimmers 0..1
+	float BarrelTemperatureOf(const WeaponType *weapon) const;
+	float BarrelShimmerOf(const WeaponType *weapon) const;
+	static float AirTemperature();
 	// his gun's fouling and heat, and the campaign's supply, as StoppageChance has them
 	// (not his rate of fire): a gas-regulated gun slowed by them
 	float CyclingWear(float foulRate = 1) const; // (`foulRate`: the weapon's, WeaponType::_foulRate)
@@ -1184,6 +1202,11 @@ public:
 
 	//! Get weapon position (where the projectiles leave the weapon)
 	virtual Vector3 GetWeaponPoint( int weapon ) const;
+	//! Where the gun's muzzle is and which way it points, in world
+	//! coordinates, as it fires (the heat haze over a hot barrel: a tank's
+	//! main gun, coax and commander's gun each from its own muzzle, not the
+	//! turret's centre)
+	virtual void GetMuzzleWorld( int weapon, Vector3 &pos, Vector3 &dir ) const;
 	//! Get weapon dumped cartridge position
 	virtual bool GetWeaponCartridgePos
 	(

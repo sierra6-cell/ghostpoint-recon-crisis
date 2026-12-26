@@ -256,6 +256,9 @@ class Tank: public TankOrCar
 	WeaponCloudsSource _mGunClouds;
 
 	float _phaseL,_phaseR; // texture animation
+	float _dbgSuspT = 0; // (GPDBG_SUSPENSION log interval)
+	float _wtPrevVz = 0; // (weight transfer: last forward speed)
+	Vector3 _wtAccel = VZero; // (and the smoothed acceleration)
 	
 	TrackOptimized _track;
 
@@ -442,6 +445,7 @@ class Tank: public TankOrCar
 	OLink<EntityAI> _comLayTarget;
 	Vector3 _guideSight = VZero; // the player gunner's aim (MissileSight)
 	Vector3 GetWeaponCenter( int weapon ) const override;
+	void GetMuzzleWorld( int weapon, Vector3 &pos, Vector3 &dir ) const override;
 
 	Vector3 GetEyeDirection() const override;
 	// (the commander turned in looks through the CITV, unless it is broken or he

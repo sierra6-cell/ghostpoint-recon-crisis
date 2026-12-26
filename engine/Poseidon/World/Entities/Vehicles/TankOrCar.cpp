@@ -413,12 +413,68 @@ void TankOrCar::ShedWreckParts()
         // (some of them burning a while where they come down: the turret more
         // often than not, a wheel or a track now and then)
         const bool turretPart = part.kind == TankOrCarType::WreckKind::Turret;
-        if (GRandGen.RandomValue() < (turretPart ? 0.7f : 0.3f))
+        // (more of them, and longer, Yev 12-19)
+        if (GRandGen.RandomValue() < (turretPart ? 0.8f : 0.5f))
         {
             const float start = Glob.time.toFloat() + GRandGen.Gauss(1.2f, 2.0f, 3.5f);
-            _debrisFires.push_back({Ref<Object>(thing.GetRef()), start, start + GRandGen.Gauss(8.0f, 15.0f, 30.0f), turretPart ? 1.3f : 0.55f, 0});
+            _debrisFires.push_back({Ref<Object>(thing.GetRef()), start, start + GRandGen.Gauss(20.0f, 45.0f, 90.0f), turretPart ? 1.3f : 0.55f, 0});
             LOG_INFO(AI, "{}: {} to burn where it lands", (const char*)GetDebugName(), (const char*)part.thing);
         }
+    }
+}
+
+void TankOrCar::SteadyFlameAt(Vector3Par pos, Vector3Par vel, float size, float life)
+{
+    static CloudletSource* flames = nullptr;
+    if (!flames)
+    {
+        flames = new CloudletSource(GLOB_SCENE->Preloaded(CloudletFire)); // (never freed, as the others)
+        flames->ResetTemperatureTable();
+        flames->SetColor(EffectTuning::EmberColor);
+        flames->SetAlpha(EffectTuning::EmberAlpha);
+        flames->SetFades(0.15f, 0.1f, 0.4f);
+        flames->SetClimbRate(0.0f, 0.0f, 0.0f);
+    }
+    flames->SetTimes(life, 0.7f);
+    flames->SetSize(EffectTuning::EmberSize * size * (0.8f + 0.4f * GRandGen.RandomValue()));
+    Cloudlet* flame = flames->Drop(pos, vel);
+    flame->SetSideSpeed(0, 0, 0, 0); // (no wander: it stays where it is put)
+    // (every one kept, not thinned to one in four, or a lone fire has gaps
+    // between its flames and pops in and out, Yev 12-19; the size the thinning
+    // would have given it)
+    flame->SetExact(true);
+    flame->SetClimbRate(0, 0, 0);
+    flame->ScaleSize(2.0f);
+    GLOB_WORLD->AddCloudlet(flame);
+}
+
+// the parts it threw that burn where they came down, a while each
+// (ShedWreckParts), dying down over their last few seconds; the wreck's own
+// fires or not
+void TankOrCar::SimulateDebrisFires(float deltaT)
+{
+    const float life = FlameLife(deltaT);
+    for (size_t i = 0; i < _debrisFires.size();)
+    {
+        DebrisFire& f = _debrisFires[i];
+        const float at = Glob.time.toFloat();
+        if (!f.thing || at >= f.end)
+        {
+            _debrisFires.erase(_debrisFires.begin() + i);
+            continue;
+        }
+        if (at >= f.start)
+        {
+            const float strength = floatMin(1.0f, (f.end - at) / 5.0f);
+            for (f.next -= deltaT; f.next <= 0; f.next += 0.22f)
+            {
+                const Vector3 jitter((GRandGen.RandomValue() - 0.5f) * 0.06f * f.size, 0.0f,
+                                     (GRandGen.RandomValue() - 0.5f) * 0.06f * f.size);
+                SteadyFlameAt(f.thing->Position() + VUp * (0.2f + 0.3f * f.size) + jitter, VZero,
+                              f.size * (0.4f + 0.6f * strength), life);
+            }
+        }
+        i++;
     }
 }
 
@@ -477,6 +533,7 @@ void TankOrCar::Simulate(float deltaT, SimulationImportance prec)
         GLOB_WORLD->AddAnimal(smoke);
         _engineSmoke = smoke;
     }
+    SimulateDebrisFires(deltaT); // (the parts it threw, burning where they came down; tanks and cars)
 
     base::Simulate(deltaT, prec);
 }

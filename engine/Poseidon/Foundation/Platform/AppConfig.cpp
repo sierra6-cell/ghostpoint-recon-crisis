@@ -643,7 +643,7 @@ void AppConfig::ParseCommandLine(int argc, char** argv)
 
         showOption(debugGroup->add_option("--auto-keys", _autoKeys,
                                           "Inject key events at specific frames (format: "
-                                          "frame:scancode,frame:scancode,...)"),
+                                          "frame:scancode[:mod[:holdSeconds]],...; 2.5s:... for a time)"),
                    CliHelpVisibility::Dev);
         showOption(debugGroup->add_option("--auto-screenshot", _autoScreenshot,
                                           "Capture screenshot at frame and exit (format: frame:path)"),

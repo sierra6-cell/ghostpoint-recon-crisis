@@ -1282,6 +1282,31 @@ Vector3 Tank::GetWeaponCenter(int weapon) const
     return _mainTurret.GetCenter(Type()->_mainTurret);
 }
 
+// (as FireWeapon fires it: the commander's gun from his turret, the main gun
+// and the guns shot from it from its muzzle, the coax from its own)
+void Tank::GetMuzzleWorld(int weapon, Vector3& pos, Vector3& dir) const
+{
+    Vector3 at, along;
+    if (weapon == CommanderGunSlot())
+    {
+        Matrix4Val obs = ObsGunTurretTransform();
+        at = obs.FastTransform(Type()->_comGunPos);
+        along = obs.Rotate(Type()->_comGunDir);
+    }
+    else
+    {
+        Matrix4Val shoot = GunTurretTransform();
+        const WeaponModeType* mode = GetWeaponMode(weapon);
+        const AmmoType* ammo = mode ? mode->_ammo : nullptr;
+        const WeaponType* gun = weapon >= 0 && weapon < NMagazineSlots() ? GetMagazineSlot(weapon)._weapon.GetRef() : nullptr;
+        const bool coax = ammo && ammo->_simulation == AmmoShotBullet && !(gun && gun->_shotFromTurret);
+        at = shoot.FastTransform(coax ? Type()->_gunPos : Type()->_mainTurret._pos);
+        along = shoot.Rotate(coax ? Type()->_gunDir : Type()->_mainTurret._dir);
+    }
+    pos = PositionModelToWorld(at);
+    dir = DirectionModelToWorld(along).Normalized();
+}
+
 static const float ObjPenalty1[] = {1.0, 1.05, 1.1, 1.4};
 
 static const float ObjPenalty2[] = {1.0, 1.10, 1.25, 1.5};

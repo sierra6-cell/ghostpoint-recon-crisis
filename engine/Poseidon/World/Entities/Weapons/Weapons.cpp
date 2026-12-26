@@ -1336,6 +1336,7 @@ void WeaponType::DeinitShape() const
     }
     _parts.Clear();
     _partHidden.Clear();
+    _heatShieldFound = -1;
     _partKind.Clear();
     _partMode.Clear();
     _partMagazines.Clear();
@@ -1604,6 +1605,42 @@ void WeaponType::ShowParts(const PartState& state) const
     {
         AnimateLoad(_model, level, state.loadProgress);
     }
+}
+
+bool WeaponType::HeatShielded() const
+{
+    if (_heatShieldFound >= 0)
+    {
+        return _heatShieldFound > 0;
+    }
+    if (!_model || !_parClass)
+    {
+        return false; // (not loaded yet: asked again once it is)
+    }
+    _heatShieldFound = 0;
+    const Shape* shape = _model->LevelOpaque(0);
+    if (!shape)
+    {
+        return false;
+    }
+    const ParamEntry* parts = _parClass->FindEntry("partSelections");
+    for (int i = 0; i < shape->NNamedSel() && _heatShieldFound == 0; i++)
+    {
+        RString name = shape->NamedSel(i).Name();
+        name.Lower();
+        const char* s = name;
+        if (!strstr(s, "heatshield") && !strstr(s, "heat_shield") && !strstr(s, "m60_barrel_standard"))
+        {
+            continue;
+        }
+        bool shown = true;
+        for (int p = 0; parts && p < parts->GetSize() && p < _partHidden.Size(); p++)
+        {
+            shown = shown && (stricmp(RStringB((*parts)[p]), name) != 0 || !_partHidden[p]);
+        }
+        _heatShieldFound = shown ? 1 : 0;
+    }
+    return _heatShieldFound > 0;
 }
 
 const WeaponHold::Stock& WeaponType::HeldStock() const
