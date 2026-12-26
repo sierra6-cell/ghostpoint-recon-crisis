@@ -625,6 +625,10 @@ class ManType : public EntityAIType, public MotionType
     // whether his left glove is one with a cuff (the US gloves: modelled open, the palm low)
     bool GlovedLeft() const { return Gloved(false); }
     bool Gloved(bool right) const;
+    // an open hand not in a glove (the Russians'): their hands meet the sleeve as a cuffed
+    // glove's do (Gloved), but are bare, modelled with fewer faces than the US gloves (12-26)
+    bool BareOpen(bool right) const;
+    mutable int _handFaces[2] = {-1, -1};
     // the points of a level that the forearms turn along their length (ForearmTwist)
     struct TwistPoint
     {

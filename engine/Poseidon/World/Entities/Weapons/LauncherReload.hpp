@@ -201,6 +201,21 @@ inline Matrix4 MuzzleHand(const Arm& arm, const Place& at, const Times& when, co
     return way(OnMuzzle(arm, at, MuzzleIn), animated, when.in, when.again, 0.06f);
 }
 
+// The weapon drawn back and lowered for it as far as the arm needs to have the round at the
+// muzzle (12-26: out of reach, the hand stopped at the launcher's rear).
+inline Vector3 MuzzleDrawn(const Arm& arm, const Place& at, const Times& when, const Vector3& shoulder, float reach,
+                           float t)
+{
+    using MagazineGripping::BoltCatch::Smooth;
+    const Vector3 from = shoulder - OnMuzzle(arm, at, -MuzzleAhead).FastTransform(arm.wrist);
+    const float along = from.DotProduct(at.back), over = from.DotProduct(at.up) + Lowered;
+    const float side = from.DotProduct(at.up.CrossProduct(at.back));
+    const float left = Reached * Reached * reach * reach - over * over - side * side;
+    const float back = std::clamp(along - std::sqrt(std::max(left, 0.0f)), 0.0f, 2 * MostBack);
+    const float share = Smooth(when.free, when.behind, t) * (1 - Smooth(when.in + 0.03f, when.again + 0.05f, t));
+    return (at.back * back - at.up * Lowered) * share;
+}
+
 // How the weapon is moved for it: lowered, and drawn back as far as the arm
 // (`reach` long, its shoulder at `shoulder`) needs to have the barrel all the
 // way forward, the stock under his right arm.

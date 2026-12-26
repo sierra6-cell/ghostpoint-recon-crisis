@@ -1996,6 +1996,37 @@ void WeaponType::MovePump(const PartState& state) const
     }
 }
 
+bool WeaponType::HasUnderLauncher() const
+{
+    if (_underLauncher < 0 && _model) // (a rifle grenade is known from the model's parts)
+    {
+        _underLauncher = FindUnderLauncher() ? 1 : 0;
+    }
+    return _underLauncher < 0 ? FindUnderLauncher() : _underLauncher > 0;
+}
+
+bool WeaponType::FindUnderLauncher() const
+{
+    if (_muzzles.Size() < 2 || !_muzzles[1] || !_muzzles[1]->_parClass)
+    {
+        return false;
+    }
+    const ParamEntry& second = *_muzzles[1]->_parClass;
+    if (stricmp(second.GetName(), "M203Muzzle") == 0)
+    {
+        return true;
+    }
+    if (_hasRifleGrenade || (_muzzles[0] && _muzzles[0]->_parClass && stricmp(_muzzles[0]->_parClass->GetName(), "RiffleMuzzle") == 0))
+    {
+        return false;
+    }
+    const ParamEntry* launcher = Pars.FindEntry("CfgWeapons");
+    launcher = launcher ? launcher->FindEntry("GrenadeLauncher") : nullptr;
+    return launcher && second.IsClass() && launcher->IsClass() &&
+           (&second == launcher ||
+            static_cast<const ParamClass&>(second).IsDerivedFrom(static_cast<const ParamClass&>(*launcher)));
+}
+
 // A GP-25 under it, loaded from its muzzle (the owner 12-26): the middle of the front of its tube,
 // from the points of "gp25" (as long as it is shown) at its front, under the rifle's own bore.
 void WeaponType::FindMuzzleLoader() const
@@ -2045,6 +2076,30 @@ void WeaponType::FindMuzzleLoader() const
     sum = sum / static_cast<float>(n);
     _launchMuzzle = true;
     _launchFront = sum + back * (front - sum.DotProduct(back));
+    // (its grip and trigger under its rear: the lowest 3 cm of its last 6)
+    float rear = -1e6f, lowest = 1e6f;
+    for (int k = 0; k < points.Size(); k++)
+    {
+        rear = std::max(rear, shape->OrigPos(points[k]).DotProduct(back));
+    }
+    for (int k = 0; k < points.Size(); k++)
+    {
+        const Vector3 p = shape->OrigPos(points[k]);
+        lowest = p.DotProduct(back) > rear - 0.06f ? std::min(lowest, p.Y()) : lowest;
+    }
+    Vector3 grip = VZero;
+    int m = 0;
+    for (int k = 0; k < points.Size(); k++)
+    {
+        const Vector3 p = shape->OrigPos(points[k]);
+        if (p.DotProduct(back) > rear - 0.06f && p.Y() < lowest + 0.03f)
+        {
+            grip += p;
+            m++;
+        }
+    }
+    // (its trigger is ahead of that: 12-26, the hand sat behind it, at the magazine)
+    _launchGrip = (m > 0 ? grip / static_cast<float>(m) : _launchFront) - back * 0.04f;
 }
 
 void WeaponType::FindLauncher() const

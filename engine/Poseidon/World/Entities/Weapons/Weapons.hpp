@@ -492,6 +492,7 @@ public:
 	// (or one loaded from its muzzle, the GP-25 ("gp25", shown): the middle of its muzzle, model space)
 	mutable bool _launchMuzzle = false;
 	mutable Vector3 _launchFront = VZero;
+	mutable Vector3 _launchGrip = VZero; // (and its grip: the low middle of its rear, where "gl_grip" would be)
 	mutable Ref<VehicleType> _launchCasing;
 	// the spent case it throws out, not its ammunition's (CfgWeapons cartridge: a
 	// pistol's; the ammunition is shared with rifles)
@@ -518,15 +519,12 @@ public:
 	bool HasLauncher() const {FindLauncher(); return _hasLauncher;}
 	bool HasMuzzleLoader() const {FindLauncher(); return _launchMuzzle;}
 	void FindMuzzleLoader() const;
-	// a grenade launcher fitted under it, its second muzzle (M203Muzzle: the M203s, AG36; the
-	// GP-25s' is the stock AK74GrenadeLauncher's own GrenadeLauncher, which was missed, and the
-	// Russians' hands never went to its grip, the owner 12-26)
-	bool HasUnderLauncher() const
-	{
-		return _muzzles.Size() > 1 && _muzzles[1] && _muzzles[1]->_parClass &&
-		       (stricmp(_muzzles[1]->_parClass->GetName(), "M203Muzzle") == 0 ||
-		        stricmp(_muzzles[1]->_parClass->GetName(), "GrenadeLauncher") == 0);
-	}
+	// a grenade launcher fitted under it, its second muzzle (M203Muzzle: the M203s, AG36; or one
+	// of the GrenadeLauncher class, the GP-25s' GrenadesMuzzle, which was missed, and the
+	// Russians' hands never went to its grip, the owner 12-26; not a rifle grenade's)
+	bool HasUnderLauncher() const;
+	mutable int _underLauncher = -1; // (found once: -1 not yet)
+	bool FindUnderLauncher() const;
 	// a launcher carried collapsed until it is first in his hands (Man::LauncherModel)
 	mutable Ref<LODShapeWithShadow> _modelCollapsed;
 	mutable AnimationAnimatedTexture _animFire;

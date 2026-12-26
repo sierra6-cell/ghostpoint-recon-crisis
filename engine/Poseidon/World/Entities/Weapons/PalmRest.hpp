@@ -115,7 +115,7 @@ inline Profile Make(const std::vector<std::vector<Vector3>>& polygons, const Vec
 // out to the side of the bore: it goes up and in by this much more (12-26, the C8 seen in the
 // game and the gloves posed on it offline).
 constexpr float GloveUp = 0.02f, GloveIn = 0.015f;
-// And lower, as seen in the game (the owner 12-26): a fist or a bare hand (the Russians' AKs, SVD,
+// And lower, as seen in the game (the owner 12-26): a bare open hand (the Russians' AKs, SVD,
 // 9A-91) a little; under a launcher (the M203, the GP-25) a little more; and under the 9x39 rifles'
 // fore-end over their suppressor (AS Val, VSS) more again.
 constexpr float BareLower = 0.005f, LauncherLower = 0.008f, SilencedLower = 0.012f;
