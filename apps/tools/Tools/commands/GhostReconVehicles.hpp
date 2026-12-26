@@ -38,11 +38,13 @@ struct Context
     std::function<std::string(const std::string& name, uint8_t grey)> plain;
     // A picture made here (RGBA), or the user's own of that name in its place
     std::function<std::string(const std::string& name, int width, int height, const std::vector<uint8_t>& rgba)> picture;
+    // A dark grey copy of a texture made before (its path in the game), as the UH-60s'
+    std::function<std::string(const std::string& path)> grey;
     // The faces of the user's own file of that name among the edited models (none: empty)
     std::function<std::vector<UserFace>(const std::string& blend)> blend;
 };
 
-// Each true if made: gr_crrc, gr_t62, gr_mh60k, gr_missile_ship with gr_jetty
+// Each true if made: gr_crrc, gr_t62, gr_mh60k with gr_mh60k_grey, gr_missile_ship with gr_jetty
 // (10 m of a pier for it), gr_submarine (.p3d).
 bool BuildRubberBoat(const Context& context);
 bool BuildT62(const Context& context);

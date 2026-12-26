@@ -2305,7 +2305,7 @@ void MarkMission()
 
 // --- helicopters ----------------------------------------------------------------
 
-// The classes our team rides in on: Ghost Recon's MH-60K and rubber boat, or
+// The classes our team rides in on: Ghost Recon's MH-60K (dark grey) and rubber boat, or
 // (a mod made before them) the UH-60 and the Mark II.
 bool HaveVehicle(const char* cls)
 {
@@ -2313,7 +2313,7 @@ bool HaveVehicle(const char* cls)
 }
 const char* LiftClass()
 {
-    return HaveVehicle("GR_MH60K") ? "GR_MH60K" : "UH60";
+    return HaveVehicle("GR_MH60K_Grey") ? "GR_MH60K_Grey" : HaveVehicle("GR_MH60K") ? "GR_MH60K" : "UH60";
 }
 const char* BoatClass()
 {

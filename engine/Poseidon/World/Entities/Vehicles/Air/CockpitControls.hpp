@@ -240,7 +240,7 @@ struct Known
 };
 inline constexpr Known Models[] = {
     {"uh-60", Uh60, &Uh60Hands},        {"uh-60mg", Uh60, &Uh60Hands},     {"gr_uh60", Uh60, &Uh60Hands},
-    {"gr_uh60mg", Uh60, &Uh60Hands},    {"gr_mh60k", Mh60k, &Mh60kHands},  {"ch-47d", Ch47, &Ch47Hands},
+    {"gr_uh60mg", Uh60, &Uh60Hands},    {"gr_mh60k", Mh60k, &Mh60kHands},  {"gr_mh60k_grey", Mh60k, &Mh60kHands}, {"ch-47d", Ch47, &Ch47Hands},
     {"kiowa", Oh58, &Oh58Hands},        {"gr_oh58", Oh58, &Oh58Hands},     {"ah1_cobra", Ah1, &Ah1Hands},
     {"gr_ah1", Ah1, &Ah1Hands},         {"apac", Ah64, &Ah64Hands},        {"gr_ah64a", Ah64, &Ah64Hands},
     {"gr_ah64d", Ah64, &Ah64Hands},     {"gr_ah64d_cpg", Ah64, &Ah64Hands}, {"gr_ah64d_lb", Ah64, &Ah64Hands},
