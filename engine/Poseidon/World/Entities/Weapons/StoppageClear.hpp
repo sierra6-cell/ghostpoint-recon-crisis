@@ -128,7 +128,9 @@ inline Away AwayOf(Kind kind, int stance, bool rested)
 inline Matrix4 SideHand(const Matrix4& rest, const Vector3& wrist, const Vector3& tip, const Vector3& back, float since,
                         float travel)
 {
-    constexpr float Along = 0.12f, Thick = 0.032f, Lift = 0.05f, Out = 0.30f;
+    // (Index: the hand moved across its width so that the index finger, not the little finger,
+    // is the one on the knob, the owner 12-26; seen from above in the game)
+    constexpr float Along = 0.12f, Thick = 0.032f, Lift = 0.05f, Out = 0.30f, Index = -0.045f;
     const Vector3 up(0, 1, 0), right = back.CrossProduct(up);
     const float go = Smooth(0, Grab, since) * (1 - Smooth(Release, Home, since));
     const Vector3 fingers = (right * 0.50f - up * 0.78f - back * 0.30f).Normalized();
@@ -143,7 +145,7 @@ inline Matrix4 SideHand(const Matrix4& rest, const Vector3& wrist, const Vector3
     // (in from above and outside it, and up and out again once it is let go)
     const float lift = since < Release ? 1 - Smooth(0.6f * Grab, Grab, since) : Smooth(Release, Release + 0.12f, since);
     const Vector3 at = tip + back * (travel * Smooth(Pull, Back, since)) + (up - right) * (Lift * lift);
-    const Vector3 there = at - fingers * Along - palm * Thick;
+    const Vector3 there = at - fingers * Along - palm * Thick + fingers.CrossProduct(palm) * Index;
     const Vector3 to = rest.FastTransform(wrist) * (1 - go) + there * go - right * (Out * go * (1 - go));
     Matrix4 hand = rest;
     hand.SetDirectionAside(aside1);
