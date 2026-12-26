@@ -201,6 +201,7 @@ class AICenter : public AI
 
 	int _nSoldier;
 	int _nWoman;
+	int _nListed = 0; // (in a soldier type's own list: NextSoldierIdentity)
 
 	// guarded targets
 	AutoArray<AIGuardingGroup> _guardingGroups;
@@ -321,6 +322,9 @@ public:
 	void Dump(int indent = 0) const;
 
 	const ParamEntry &NextSoldierIdentity(bool woman);
+	// ... for this soldier: from his type's own list where it names one ("identityList":
+	// CfgWorlds >> side + it >> Soldiers, the German special forces' German names: 12-25)
+	const ParamEntry &NextSoldierIdentity(const EntityAI *soldier, bool woman);
 
 // Implementation
 private:

@@ -547,6 +547,51 @@ bool EntityAI::IsMagazineUsed(const Magazine* magazine) const
 // gesture, GestureMagFlip, takes as long).
 static constexpr float DoubleMagFlipTime = EntityAI::DoubleMagazineFlipTime;
 
+bool EntityAI::NextThrownKind(int s)
+{
+    return ThrownKindFrom(s, false);
+}
+
+void EntityAI::FirstThrownKind(int s)
+{
+    ThrownKindFrom(s, true);
+}
+
+bool EntityAI::ThrownKindFrom(int s, bool first)
+{
+    if (s < 0 || s >= NMagazineSlots())
+    {
+        return false;
+    }
+    const MagazineSlot& slot = GetMagazineSlot(s);
+    if (!slot._weapon || !slot._muzzle || stricmp(slot._weapon->GetName(), "Throw") != 0)
+    {
+        return false;
+    }
+    const MagazineType* now = slot._magazine ? slot._magazine->_type.GetRef() : nullptr;
+    const auto& kinds = slot._muzzle->_magazines;
+    int at = -1;
+    for (int k = 0; !first && k < kinds.Size(); k++)
+    {
+        at = kinds[k].GetRef() == now ? k : at;
+    }
+    for (int k = at + 1; k < kinds.Size(); k++)
+    {
+        for (int i = 0; i < NMagazines(); i++)
+        {
+            const Magazine* carried = GetMagazine(i);
+            if (carried && carried->_type == kinds[k] && carried->_ammo > 0)
+            {
+                // (already the one in hand: nothing to do)
+                return first && kinds[k].GetRef() == now && slot._magazine && slot._magazine->_ammo > 0
+                           ? true
+                           : ReloadMagazineTimed(s, i, false);
+            }
+        }
+    }
+    return false;
+}
+
 bool EntityAI::DoubleMagFlipNext(int s) const
 {
     if (s < 0 || s >= NMagazineSlots())
@@ -603,14 +648,16 @@ bool EntityAI::ReloadMagazineTimed(int s, int m, bool afterAnimation)
         return false;
     }
 
-    if (magazine->_type->_modes.Size() != muzzle->_nModes)
+    // (more modes or fewer than the weapon's: a 30-round L2A1 magazine in the semi-automatic L1A1,
+    // a 20-round L1A1 one in the L2A1; MagazineType::ModeFor: 12-25)
+    if (magazine->_type->_modes.Size() == 0 || muzzle->_nModes == 0)
     {
         LOG_ERROR(AI, "Error: Reload magazine {} into {} {}", (const char*)magazine->_type->GetName(),
                   (const char*)slot._weapon->GetName(), (const char*)muzzle->GetName());
         return false;
     }
 
-    if (slot._mode < 0 || slot._mode >= magazine->_type->_modes.Size())
+    if (slot._mode < 0 || magazine->_type->_modes.Size() == 0)
     {
         return false;
     }
@@ -641,7 +688,7 @@ bool EntityAI::ReloadMagazineTimed(int s, int m, bool afterAnimation)
             _doubleMagFlipped = false;
         }
     }
-    const WeaponModeType* mode = magazine->_type->_modes[slot._mode];
+    const WeaponModeType* mode = magazine->_type->ModeFor(slot._mode, slot._muzzle);
 
     // vary reload time depending on skill in range 0..2
 
@@ -1140,9 +1187,9 @@ void EntityAI::StartRecoilFF()
 
 void EntityAI::OnRecoilAbort() {}
 
-float EntityAI::CyclingWear() const
+float EntityAI::CyclingWear(float foulRate) const
 {
-    return StoppageChance::Wear(_roundsThrough, BarrelHeat(), StoppageChance::RapidGap) *
+    return StoppageChance::Wear(static_cast<int>(_roundsThrough * foulRate), BarrelHeat(), StoppageChance::RapidGap) *
            std::max(Campaign::StoppageFactor(GetTargetSide() == TWest), 0.0f);
 }
 
@@ -2354,11 +2401,11 @@ bool EntityAI::FireMGun(int weapon, Vector3Par offset, Vector3Par direction, Tar
         return false;
     }
     const MagazineType* aInfo = magazine->_type;
-    if (!aInfo || slot._mode < 0 || slot._mode >= aInfo->_modes.Size())
+    if (!aInfo || slot._mode < 0 || aInfo->_modes.Size() == 0)
     {
         return false;
     }
-    const WeaponModeType* mode = aInfo->_modes[slot._mode];
+    const WeaponModeType* mode = aInfo->ModeFor(slot._mode, slot._muzzle);
     const AmmoType* type = mode->_ammo;
     if (!type)
     {
@@ -2758,9 +2805,9 @@ void EntityAI::FireWeaponEffects(int weapon, const Magazine* magazine, EntityAI*
     const WeaponModeType* mode = nullptr;
     bool continuous = muzzle ? muzzle->_soundContinuous : false;
     bool noSound = false;
-    if (mType && slot._mode >= 0 && slot._mode < mType->_modes.Size())
+    if (mType && slot._mode >= 0 && mType->_modes.Size() > 0)
     {
-        mode = mType->_modes[slot._mode];
+        mode = mType->ModeFor(slot._mode, slot._muzzle);
         sound = &mode->_sound;
         // (the weapon's own report for the mode: a suppressed variant firing
         // the magazine it shares with the plain weapon)
@@ -2927,9 +2974,9 @@ bool EntityAI::FireWeapon(int weapon, TargetType* target)
     const MagazineType* type = magazine ? magazine->_type : nullptr;
     if (magazine)
     {
-        if (type && slot._mode >= 0 && slot._mode < type->_modes.Size())
+        if (type && slot._mode >= 0 && type->_modes.Size() > 0)
         {
-            mode = type->_modes[slot._mode];
+            mode = type->ModeFor(slot._mode, slot._muzzle);
         }
     }
 
@@ -2958,7 +3005,7 @@ bool EntityAI::FireWeapon(int weapon, TargetType* target)
     // (a gas-regulated gun slowed by its wear: StoppageChance)
     if (mode->_gasEnergy > 0)
     {
-        magazine->_reload /= StoppageChance::Slowed(CyclingWear());
+        magazine->_reload /= StoppageChance::Slowed(CyclingWear(slot._weapon ? slot._weapon->_foulRate : 1.0f));
     }
 
     magazine->_burstLeft--; // count shots in burst
@@ -2970,7 +3017,9 @@ bool EntityAI::FireWeapon(int weapon, TargetType* target)
     // round little)
     if (mode->_ammo && (mode->_ammo->_simulation == AmmoShotShell || mode->_ammo->_simulation == AmmoShotBullet))
     {
-        _barrelHeat = std::min(1.0f, BarrelHeat() + std::min(0.7f, mode->_ammo->hit * 0.0012f * burst));
+        // (each weapon as quickly as it heats: 12-25)
+        const float rate = slot._weapon ? slot._weapon->_heatRate : 1.0f;
+        _barrelHeat = std::min(1.0f, BarrelHeat() + std::min(0.7f, mode->_ammo->hit * 0.0012f * burst * rate));
         _barrelHeatAt = Glob.time.toFloat();
     }
     // a subsonic round fired without the suppressor: too little gas to cycle
@@ -2990,8 +3039,10 @@ bool EntityAI::FireWeapon(int weapon, TargetType* target)
         _roundsThrough += burst;
         const float chance =
             mode->_gasEnergy > 0
-                ? StoppageChance::PerShotGas(slot._weapon->_stoppageRounds, burst, CyclingWear(), gap, mode->_gasEnergy)
-                : StoppageChance::PerShot(slot._weapon->_stoppageRounds, burst, _roundsThrough, BarrelHeat(), gap,
+                ? StoppageChance::PerShotGas(slot._weapon->_stoppageRounds, burst, CyclingWear(slot._weapon->_foulRate),
+                                             gap, mode->_gasEnergy)
+                : StoppageChance::PerShot(slot._weapon->_stoppageRounds, burst,
+                                          static_cast<int>(_roundsThrough * slot._weapon->_foulRate), BarrelHeat(), gap,
                                           Campaign::StoppageFactor(GetTargetSide() == TWest));
         if (GRandGen.RandomValue() < chance)
         {

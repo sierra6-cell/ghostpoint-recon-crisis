@@ -17,6 +17,7 @@
 #include <Poseidon/Foundation/Math/Math3D.hpp>
 #include <algorithm>
 #include <cmath>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -1492,6 +1493,12 @@ float Man::LeftArmShortFront(Matrix4Array& matrix) const
     {
         return LeftArmForegrip(matrix);
     }
+    if (weapon && weapon->_model && !belt && !onStock && !weapon->IsMachineGun() && weapon->_leftHandBack <= 0 &&
+        weapon->_leftHandDrop <= 0)
+    {
+        LeftArmPalmRest(matrix);
+        return 0;
+    }
     if (!weapon || !weapon->_model || (weapon->_leftHandBack <= 0 && weapon->_leftHandDrop <= 0 && !belt && !onStock) || weapon->_boltHandleBack.SquareSize() < 0.5f ||
         !arm.valid || !IsPrimaryWeaponInMove() ||
         matrix.Size() <= std::max({arm.bicep, arm.forearm, arm.hand, arm.gun}))
@@ -1553,6 +1560,89 @@ float Man::LeftArmShortFront(Matrix4Array& matrix) const
     ReachLeftArm(arm, matrix, stock > 0 ? EasedHand(arm, matrix, weapon, on * hand, hang, WeaponHold::ProneOut) : on * hand,
                  weight, 0, hang, WeaponHold::ProneOut);
     return onForegrip;
+}
+
+void Man::LeftArmPalmRest(Matrix4Array& matrix) const
+{
+    using namespace MagazineGripping;
+    const WeaponType* weapon = GetMagazineSlot(_currentWeapon)._weapon;
+    const LeftArmRig& arm = Type()->_moveType->GetLeftArm();
+    if (weapon->_boltHandleBack.SquareSize() < 0.5f || !arm.valid || !IsPrimaryWeaponInMove() ||
+        matrix.Size() <= std::max({arm.bicep, arm.forearm, arm.hand, arm.gun}))
+    {
+        return;
+    }
+    const Matrix4 on = matrix[arm.gun] * WeaponOnGun(weapon);
+    const Matrix4 toGun = on.InverseGeneral();
+    // (wherever the animation has his hand on the fore-end, held: only near the short rifles'
+    // rest while a reload or the like moves it; 12-25 evening, it was that alone, and the
+    // longer rifles' hands, further forward, never moved for a launcher)
+    const float weight = ActiveGesture() ? ShortFront::Weight(toGun.FastTransform(matrix[arm.hand].FastTransform(arm.wrist)),
+                                                              weapon->_boltHandleBack)
+                                         : 1.0f;
+    if (weight <= 0.001f)
+    {
+        return;
+    }
+    // (12-26: the palm up to the underside of the fore-end over it, or of the launcher under
+    // it, as each rifle is made and fitted: PalmRest)
+    const bool launcher = weapon->HasUnderLauncher();
+    Matrix4 held = toGun * matrix[arm.hand];
+    weapon->FindPalmRest();
+    const float out = arm.wrist.X() < 0 ? -1.0f : 1.0f;
+    const Vector3 wrist = held.FastTransform(arm.wrist);
+    const Vector3 palm = wrist + held.DirectionAside() * (out * PalmRest::PalmAlong) - held.DirectionUp() * PalmRest::PalmOut;
+    const float along = palm.DotProduct(weapon->_boltHandleBack);
+    const float bare = weapon->_palmBare.At(along), fitted = weapon->_palmFitted.At(along);
+    const float lift = PalmRest::Lift(palm.Y(), bare, fitted);
+    held.SetPosition(held.Position() + VUp * lift);
+    if (static bool log = getenv("GR_HAND_LOG") != nullptr; log)
+    {
+        static std::string last;
+        char line[256];
+        snprintf(line, sizeof(line), "palm rest %s: wrist %.3f %.3f %.3f palm %.3f %.3f %.3f under %.3f fitted %.3f lift %.3f",
+                 (const char*)weapon->GetName(), wrist.X(), wrist.Y(), wrist.Z(), palm.X(), palm.Y(), palm.Z(),
+                 bare == PalmRest::None ? 9.0f : bare, fitted == PalmRest::None ? 9.0f : fitted, lift);
+        if (std::string(line).substr(0, 60) != last.substr(0, 60))
+        {
+            last = line;
+            LOG_INFO(Graphics, "{}", line);
+        }
+    }
+    Matrix4 hand = on * held;
+    if (launcher && _launcherHold > 0)
+    {
+        const Vector3 above = on.Rotate(VUp).Normalized(), ahead = -on.Rotate(weapon->_boltHandleBack).Normalized();
+        const Vector3 right = on.Rotate(weapon->_boltHandleBack.CrossProduct(VUp)).Normalized();
+        Matrix4 trigger = hand;
+        bool found = false;
+        if (weapon->_model->MemoryPointExists("gl_grip"))
+        {
+            const Wrist::Arm now{matrix[arm.bicep].FastTransform(arm.shoulder), matrix[arm.bicep].FastTransform(arm.elbow),
+                                 arm.shoulder.Distance(arm.elbow), arm.elbow.Distance(arm.wrist)};
+            trigger = Foregrip::Hand(matrix[arm.hand], arm.wrist, now, on.FastTransform(weapon->_model->MemoryPoint("gl_grip")),
+                                     Foregrip::Axis(above, ahead, 0), Foregrip::Axis(ahead, -above, 0), right);
+            found = true;
+        }
+        else
+        {
+            const WeaponType::MagazineHold& hold = weapon->HoldOfMagazine(false, LoadedMagazineName(weapon));
+            if (hold.spot.SquareSize() > 1e-6f)
+            {
+                // (high on it, the forefinger forward to the trigger just ahead of it)
+                trigger = EasedHand(arm, matrix, weapon,
+                                    matrix[arm.gun] * MagazineGrip(arm, weapon, hold, Vector3(0, 0.03f, 0)));
+                found = true;
+            }
+        }
+        if (found)
+        {
+            const float by = SmoothStep(0, 1, _launcherHold);
+            hand = BeltReload::Between(hand, trigger, arm.wrist, by, -right * 0.04f - above * 0.02f);
+            ShoulderAhead(arm, matrix, hand.FastTransform(arm.wrist), weight * by);
+        }
+    }
+    ReachLeftArm(arm, matrix, hand, weight);
 }
 
 // The shoulder forward, the whole arm with it, for a wrist to be where the arm
@@ -1661,7 +1751,9 @@ void Man::RightArmRack(Matrix4Array& matrix) const
     const Vector3 tip = weapon->_boltHandleTip + weapon->_boltHandleBack * (back ? weapon->_boltHandleTravel : 0.0f);
     ReachLeftArm(arm, matrix,
                  on * MagazineGripping::BoltHandle::Hand(rest, tip, weapon->_boltHandleBack, _boltCatchTime,
-                                                         back ? MagazineGripping::BoltHandle::Tug : weapon->_boltHandleTravel),
+                                                         back ? MagazineGripping::BoltHandle::Tug : weapon->_boltHandleTravel,
+                                                         weapon->_boltHandleUpright ? 0.0f : 1.0f,
+                                                         weapon->_boltHandleUpright ? 1.0f : 0.0f),
                  1);
 }
 
@@ -1835,6 +1927,10 @@ void Man::SimulateHold(float deltaT)
         _currentWeapon >= 0 && _currentWeapon < NMagazineSlots() ? GetMagazineSlot(_currentWeapon)._weapon : nullptr;
     const bool rifle = !_isDead && weapon && IsPrimaryWeaponInMove();
     _proneRaise = WeaponHold::Step(_proneRaise, rifle && QIsManual() && IsDown(), deltaT);
+    _launcherHold = WeaponHold::Step(_launcherHold,
+                                     rifle && weapon->HasUnderLauncher() &&
+                                         GetMagazineSlot(_currentWeapon)._muzzle != weapon->_muzzles[0] && !ActiveGesture(),
+                                     deltaT);
     _stockHold = WeaponHold::Step(_stockHold,
                                   rifle && weapon->_model && weapon->HoldsStock() && BipodOpen(weapon) &&
                                       (!ActiveGesture() || BeltWeapon() == weapon),
@@ -1858,7 +1954,7 @@ void Man::RaiseProne(Matrix4Array& matrix) const
                         ? -matrix[left.gun].Rotate(WeaponOnGun(weapon).Rotate(weapon->_boltHandleBack))
                         : wrist - matrix[right.hand].FastTransform(right.wrist);
     front = Vector3(front.X(), 0, front.Z());
-    Vector3 move = VUp * (WeaponHold::Up * by);
+    Vector3 move = VUp * ((WeaponHold::Up + (weapon ? weapon->_proneUp : 0)) * by);
     if (front.SquareSize() > 1e-4f)
     {
         front.Normalize();
@@ -2269,10 +2365,10 @@ void Man::BeltParts(WeaponType::PartState& state, const WeaponType* weapon) cons
         state.boxMoved = _beltBox;
         for (int n = 1; n <= at.rounds; n++)
         {
-            state.rounds[n] = BeltHk::RoundAt(at, _beltHk, n, state.ammo, fresh, _beltBox, t);
+            state.rounds[n] = BeltHk::RoundAt(at, _beltHk, n, state.ammo, fresh, t);
         }
-        state.tabShown = BeltHk::TabShown(_beltHk, t);
-        state.tabMoved = Matrix4(MTranslation, at.To(0, 0, -1) * BeltHk::BeltOff(_beltHk, t));
+        state.tabShown = BeltHk::TabShown(at, _beltHk, t);
+        state.tabMoved = BeltHk::TabMoved(at, weapon->_beltHkPlace, _beltHk, t);
         // (its charging handle in the slap: folded out as it is pulled, locked back)
         const BeltHk::Handle handle = BeltHk::HandleAt(_beltHk, t);
         state.cockingBack = handle.locked ? 1 : 0;
@@ -2327,21 +2423,28 @@ void Man::SimulateBelt(float deltaT)
     if (_beltHk)
     {
         const BeltHk::Times& h = BeltHk::Of(_beltHk);
-        if (_beltHk == BeltHk::Swap)
+        if (_beltHk == BeltHk::Swap || _beltHk == BeltHk::Clear)
         {
             at(h.cover + 0.05f, weapon->_coverOpenSound);
-            at(h.drawn - 0.1f, weapon->_beltLinkSound);
-            at(h.laid - 0.05f, weapon->_beltLinkSound);
             at(h.shut - 0.03f, weapon->_coverShutSound);
         }
-        else
+        if (_beltHk == BeltHk::Swap || _beltHk == BeltHk::Clear)
+        {
+            at(h.drawn - 0.1f, weapon->_beltLinkSound);
+            at(h.laid - 0.05f, weapon->_beltLinkSound);
+        }
+        if (_beltHk == BeltHk::Thread)
         {
             at(h.pushed - 0.05f, weapon->_beltLinkSound);
             at(h.pull - 0.03f, weapon->_beltLinkSound);
         }
-        at(h.box + 0.05f, weapon->_beltBoxSound);
-        at(h.in - 0.02f, weapon->_beltBoxSound);
-        at(h.back - 0.02f, weapon->_boltOpenSound.name.GetLength() > 0 ? weapon->_boltOpenSound : weapon->_beltCockSound);
+        if (_beltHk != BeltHk::Clear)
+        {
+            at(h.box + 0.05f, weapon->_beltBoxSound);
+            at(h.in - 0.02f, weapon->_beltBoxSound);
+        }
+        // (the handle pulled back and locked at the start, the bolt held open: slapped at the end)
+        at(h.locked - 0.02f, weapon->_boltOpenSound.name.GetLength() > 0 ? weapon->_boltOpenSound : weapon->_beltCockSound);
         at(h.slap - 0.01f, weapon->_boltCatchSound);
         return;
     }
@@ -2743,7 +2846,9 @@ void Man::PoseClearing(Matrix4Array& matrix) const
         // (standing back on an empty magazine already: a tug)
         const float held = BoltHandleHeld(weapon);
         hands[1] = on * BoltHandle::Hand(restRight, weapon->_boltHandleTip + back * held, back, since,
-                                         held > 0 ? BoltHandle::Tug : weapon->_boltHandleTravel);
+                                         held > 0 ? BoltHandle::Tug : weapon->_boltHandleTravel,
+                                         weapon->_boltHandleUpright ? 0.0f : 1.0f,
+                                         weapon->_boltHandleUpright ? 1.0f : 0.0f);
     }
     else if (since > 0)
     {

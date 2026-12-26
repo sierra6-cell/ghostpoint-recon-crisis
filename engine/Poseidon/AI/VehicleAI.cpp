@@ -1283,11 +1283,11 @@ bool EntityAI::EmptySlot(const MagazineSlot& slot) const
         return false;
     }
     const MagazineType* type = magazine->_type;
-    if (!type || slot._mode < 0 || slot._mode >= type->_modes.Size())
+    if (!type || slot._mode < 0 || type->_modes.Size() == 0)
     {
         return true;
     }
-    if (!magazine->_type->_modes[slot._mode]->_ammo)
+    if (!magazine->_type->ModeFor(slot._mode, slot._muzzle)->_ammo)
     {
         return false;
     }

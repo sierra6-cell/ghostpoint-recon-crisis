@@ -9,6 +9,7 @@
 #include <Poseidon/UI/Options/OptionsScrollList.hpp>
 #include <Poseidon/UI/Locale/Stringtable/Stringtable.hpp>
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/catch_approx.hpp>
 
 #include <filesystem>
 #include <string>
@@ -78,12 +79,24 @@ void LoadMainMenuStringtable()
 }
 } // namespace
 
-TEST_CASE("MousePage: provider exposes 5 rows + close", "[UI][MousePage]")
+TEST_CASE("MousePage: provider exposes 7 rows + close", "[UI][MousePage]")
 {
     TestableMousePage page;
     auto& p = page.Provider();
-    // 5 mouse rows (incl. Mouse DPI) + the auto-appended Close row.
-    CHECK(p.RowCount() == 6);
+    // 7 mouse rows (incl. Mouse DPI and the aim smoothing pair) + the auto-appended Close row.
+    CHECK(p.RowCount() == 8);
+}
+
+TEST_CASE("MousePage: aim smoothing presets and slider", "[UI][MousePage]")
+{
+    CHECK(MousePage::SmoothingToIndex(0.0f) == 0);
+    CHECK(MousePage::SmoothingToIndex(0.4f) == 1);
+    CHECK(MousePage::SmoothingToIndex(0.65f) == 2);
+    CHECK(MousePage::SmoothingToIndex(0.5f) == MousePage::kSmoothingPresetCount); // Custom
+    CHECK(MousePage::SmoothingToPercent(0.0f) == 0);
+    CHECK(MousePage::SmoothingToPercent(MousePage::kSmoothingMost) == 100);
+    CHECK(MousePage::PercentToSmoothing(100) == Catch::Approx(MousePage::kSmoothingMost));
+    CHECK(MousePage::PercentToSmoothing(MousePage::SmoothingToPercent(0.4f)) == Catch::Approx(0.4f).margin(0.01f));
 }
 
 TEST_CASE("MousePage: row labels match the resource bundle expectations", "[UI][MousePage]")
@@ -125,7 +138,9 @@ TEST_CASE("MousePage: kind is Stepper for toggles, Slider for sensitivities, Act
     CHECK(p.RowKind(2) == OptionsScrollList::KindSlider);  // Sensitivity X
     CHECK(p.RowKind(3) == OptionsScrollList::KindSlider);  // Sensitivity Y
     CHECK(p.RowKind(4) == OptionsScrollList::KindStepper); // Mouse DPI (preset select)
-    CHECK(p.RowKind(5) == OptionsScrollList::KindAction);  // Close
+    CHECK(p.RowKind(5) == OptionsScrollList::KindStepper); // Aim smoothing (Off/Low/High/Custom)
+    CHECK(p.RowKind(6) == OptionsScrollList::KindSlider);  // Smoothing amount
+    CHECK(p.RowKind(7) == OptionsScrollList::KindAction);  // Close
 }
 
 TEST_CASE("MousePage: toggle rows round-trip through the InputSubsystem", "[UI][MousePage]")

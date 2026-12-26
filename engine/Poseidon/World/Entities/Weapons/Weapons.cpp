@@ -735,6 +735,24 @@ void MuzzleType::DeinitShape()
     _animFire.Deinit();
 }
 
+const WeaponModeType* MagazineType::ModeFor(int mode, const MuzzleType* muzzle) const
+{
+    if (_modes.Size() == 0 || mode < 0)
+    {
+        return _modes.Size() > 0 ? _modes[0] : nullptr;
+    }
+    if (mode < _modes.Size())
+    {
+        return _modes[mode];
+    }
+    const MagazineType* own = muzzle ? muzzle->_typicalMagazine.GetRef() : nullptr;
+    if (own && own != this && mode < own->_modes.Size())
+    {
+        return own->_modes[mode];
+    }
+    return _modes[_modes.Size() - 1];
+}
+
 bool MuzzleType::CanUse(const MagazineType* type) const
 {
     for (int i = 0; i < _magazines.Size(); i++)
@@ -810,6 +828,7 @@ void WeaponType::InitShape() const
                     _boltHandleBack = back.Normalized();
                     _hasBoltHandle = mem->PointIndex("bolt_handle_tip") >= 0;
                     _boltHandleOver = _hasBoltHandle && mem->PointIndex("bolt_handle_over") >= 0;
+                    _boltHandleUpright = _hasBoltHandle && mem->PointIndex("bolt_handle_upright") >= 0;
                     if (_hasBoltHandle)
                     {
                         _boltHandleTip = mem->NamedPosition("bolt_handle_tip");
@@ -837,7 +856,7 @@ void WeaponType::InitShape() const
                     }
                 }
             }
-            _hasSlide = _hasHammer = _hasSelector = _hasRifleGrenade = false;
+            _hasSlide = _hasHammer = _hasSelector = _hasRifleGrenade = _hasBarrelTilt = false;
             _boltAlone = _hasDustCover = _hasChargingHandle = false;
             _magazineWay = -VUp;
             if (Shape* mem = _model->MemoryLevel(); mem && _boltHandleBack.SquareSize() > 0.5f)
@@ -864,6 +883,11 @@ void WeaponType::InitShape() const
                 {
                     _hasHammer = true;
                     _hammerAxis = mem->NamedPosition("hammer_axis");
+                }
+                if (mem->PointIndex("barrel_pivot") >= 0)
+                {
+                    _hasBarrelTilt = true;
+                    _barrelPivot = mem->NamedPosition("barrel_pivot");
                 }
                 if (mem->PointIndex("selector_axis") >= 0)
                 {
@@ -1040,6 +1064,10 @@ void WeaponType::InitShape() const
                     else if (strcmp(s, "hammer") == 0)
                     {
                         _partKind[i] = PartHammer;
+                    }
+                    else if (strcmp(s, "pistol_barrel") == 0)
+                    {
+                        _partKind[i] = PartPistolBarrel;
                     }
                     else if (strcmp(s, "fire_selector") == 0)
                     {
@@ -1260,8 +1288,23 @@ void WeaponType::FindScopeEyepiece() const
         }
         ScopeEyepiece::Eyepiece found =
             ScopeEyepiece::Find(points.data(), static_cast<int>(points.size()), _scopeBack);
+        if (found.radius <= 0)
+        {
+            // (an eyepiece turned aside, the CWS's)
+            found = ScopeEyepiece::FindTurned(points.data(), static_cast<int>(points.size()), _scopeBack);
+        }
         found.shown = ScopeEyepiece::CupOf(name);
         take(found, name);
+    }
+    // (a sight built into the weapon, the G36's in its carry handle: its eyepiece's middle and
+    // a point on its rim marked in the model, "fixed_eyepiece" and "fixed_eyepiece_edge")
+    if (_scopeRadius <= 0 && mem->PointIndex("fixed_eyepiece") >= 0 && mem->PointIndex("fixed_eyepiece_edge") >= 0)
+    {
+        ScopeEyepiece::Eyepiece found;
+        found.centre = mem->NamedPosition("fixed_eyepiece");
+        found.radius = (mem->NamedPosition("fixed_eyepiece_edge") - found.centre).Size();
+        take(found, "fixed");
+        return;
     }
     // (the hunting rifle's scope: no part of its own)
     if (_scopeRadius <= 0 && !named)
@@ -1593,6 +1636,84 @@ const WeaponHold::Stock& WeaponType::HeldStock() const
     return _stock;
 }
 
+void WeaponType::FindPalmRest() const
+{
+    if (_palmFound)
+    {
+        return;
+    }
+    _palmFound = true;
+    Shape* shape = _model && _model->NLevels() > 0 ? _model->Level(0) : nullptr;
+    Shape* mem = _model ? _model->MemoryLevel() : nullptr;
+    if (!shape || _boltHandleBack.SquareSize() < 0.5f)
+    {
+        return;
+    }
+    const Vector3 back = _boltHandleBack, right = back.CrossProduct(VUp);
+    _palmSide = mem && mem->PointIndex("usti hlavne") >= 0 ? mem->NamedPosition("usti hlavne").DotProduct(right) : 0;
+    // (what is not under the hand: parts it is not fitted with, magazines, bipods, sights,
+    // the muzzle flash; and for the rifle's own, its launcher)
+    std::vector<char> off(shape->NPos(), 0), launcher(shape->NPos(), 0);
+    for (int i = 0; i < shape->NNamedSel(); i++)
+    {
+        const NamedSelection& sel = shape->NamedSel(i);
+        RString name = sel.Name();
+        name.Lower();
+        const char* n = name;
+        bool hidden = false;
+        for (int p = 0; p < _parts.Size() && p < _partHidden.Size(); p++)
+        {
+            hidden = hidden || (_partHidden[p] && _parts[p].GetSelection(0) == i);
+        }
+        const bool skip = hidden || strncmp(n, "magazine", 8) == 0 || strncmp(n, "emergencymag", 12) == 0 ||
+                          strncmp(n, "bipod", 5) == 0 || strncmp(n, "att_optic", 9) == 0 ||
+                          strncmp(n, "sight_", 6) == 0 || strstr(n, "zasleh") != nullptr;
+        const bool gl = strstr(n, "m203") || strstr(n, "ag36") || strstr(n, "gp25") || strstr(n, "launcher");
+        for (int v = 0; v < sel.Size(); v++)
+        {
+            const int at = sel[v];
+            if (at >= 0 && at < shape->NPos())
+            {
+                off[at] = off[at] || skip;
+                launcher[at] = launcher[at] || gl;
+            }
+        }
+    }
+    std::vector<std::vector<Vector3>> bare, fitted;
+    float from = 1e9f, to = -1e9f;
+    for (Offset o = shape->BeginFaces(), e = shape->EndFaces(); o < e; shape->NextFace(o))
+    {
+        const Poly& face = shape->Face(o);
+        std::vector<Vector3> ring;
+        bool skip = face.N() < 3, gl = false;
+        for (int v = 0; v < face.N() && !skip; v++)
+        {
+            const int at = face.GetVertex(v);
+            skip = at < 0 || at >= shape->NPos() || off[at];
+            if (!skip)
+            {
+                gl = gl || launcher[at];
+                ring.push_back(shape->Pos(at));
+                from = std::min(from, ring.back().DotProduct(back));
+                to = std::max(to, ring.back().DotProduct(back));
+            }
+        }
+        if (!skip)
+        {
+            if (!gl)
+            {
+                bare.push_back(ring);
+            }
+            fitted.push_back(std::move(ring));
+        }
+    }
+    if (from < to)
+    {
+        _palmBare = PalmRest::Make(bare, back, _palmSide, from, to);
+        _palmFitted = PalmRest::Make(fitted, back, _palmSide, from, to);
+    }
+}
+
 void WeaponType::FindFeedCover() const
 {
     if (_beltFound || !_model)
@@ -1616,6 +1737,7 @@ void WeaponType::FindFeedCover() const
     BeltReload::Place place;
     place.back = _boltHandleBack;
     place.tip = _boltHandleTip;
+    place.upright = _boltHandleUpright;
     place.hinge = _model->MemoryPoint("feedcover_hinge");
     const Vector3 right = place.back.CrossProduct(VUp);
     // a part's reach: forward to back, down to up, left to right
@@ -2026,7 +2148,8 @@ void WeaponType::PoseAction(LODShape* shape, int level, float slide, float hamme
     for (int i = 0; i < _parts.Size(); i++)
     {
         const int kind = _partKind[i];
-        if ((kind != PartSlide && kind != PartHammer && kind != PartSelector) || _parts[i].GetSelection(level) < 0)
+        if ((kind != PartSlide && kind != PartHammer && kind != PartSelector && kind != PartPistolBarrel) ||
+            _parts[i].GetSelection(level) < 0)
         {
             continue;
         }
@@ -2043,6 +2166,10 @@ void WeaponType::PoseAction(LODShape* shape, int level, float slide, float hamme
         else if (kind == PartSelector && _hasSelector)
         {
             moved = PistolAction::Turn(_boltHandleBack, _selectorAxis, selector);
+        }
+        else if (kind == PartPistolBarrel && _hasBarrelTilt)
+        {
+            moved = PistolAction::Barrel(_boltHandleBack, _barrelPivot, slide);
         }
         _parts[i].Transform(shape, moved, level);
     }
@@ -2439,6 +2566,8 @@ void WeaponType::Init(const char* name)
     _stockHold = entry && static_cast<int>(*entry) != 0;
     entry = cls.FindEntry("stockGripPoint");
     _stockGripPoint = entry ? RString(static_cast<RStringB>(*entry)) : RString();
+    entry = cls.FindEntry("proneUp");
+    _proneUp = entry ? std::clamp(static_cast<float>(*entry), 0.0f, 0.1f) : 0.0f;
     entry = cls.FindEntry("handheldRecoilCoef");
     _handheldRecoilCoef = entry ? static_cast<float>(*entry) : 1.0f;
     entry = cls.FindEntry("slideTravel");
@@ -2454,6 +2583,10 @@ void WeaponType::Init(const char* name)
     _clearStoppage = entry && static_cast<int>(*entry) != 0;
     entry = cls.FindEntry("stoppageRounds");
     _stoppageRounds = entry ? std::max(0.0f, static_cast<float>(*entry)) : 0.0f;
+    entry = cls.FindEntry("heatRate");
+    _heatRate = entry ? std::clamp(static_cast<float>(*entry), 0.1f, 5.0f) : 1.0f;
+    entry = cls.FindEntry("foulRate");
+    _foulRate = entry ? std::clamp(static_cast<float>(*entry), 0.1f, 5.0f) : 1.0f;
     entry = cls.FindEntry("feedCoverAngle");
     _feedCoverAngle = entry ? static_cast<float>(*entry) : 0.0f;
     entry = cls.FindEntry("foregripPoint");

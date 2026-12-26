@@ -1492,6 +1492,33 @@ const ParamEntry& AICenter::NextSoldierIdentity(bool woman)
     Fail("Unaccessible");
 }
 
+const ParamEntry& AICenter::NextSoldierIdentity(const EntityAI* soldier, bool woman)
+{
+    const EntityAIType* type = soldier ? soldier->GetType() : nullptr;
+    const ParamEntry* list = !woman && type && type->_par ? type->_par->FindEntry("identityList") : nullptr;
+    const char* side = _side == TEast ? "East" : _side == TWest ? "West" : _side == TCivilian ? "Civilian" : "Guerrila";
+    const ParamEntry* own = list ? (Pars >> "CfgWorlds").FindEntry(RString(side) + RString(*list)) : nullptr;
+    const ParamEntry* names = own ? own->FindEntry("Soldiers") : nullptr;
+    const int n = names ? names->GetEntryCount() : 0;
+    for (int tries = 0; tries < 2 * n; tries++)
+    {
+        if (_nListed >= n)
+        {
+            _nListed = 0;
+            if (tries >= n)
+            {
+                EmptyDeadIdentities();
+            }
+        }
+        const ParamEntry& entry = names->GetEntry(_nListed++);
+        if (entry.IsClass() && !IsIdentityDead(entry.GetContext()))
+        {
+            return entry;
+        }
+    }
+    return NextSoldierIdentity(woman);
+}
+
 extern void ApplyEffects(AIGroup* group, int index);
 
 AIUnit* AICenter::CreateSoldier(Transport* transport, int rank, const ParamEntry& cfgSide, bool multiplayer)
@@ -1514,7 +1541,7 @@ AIUnit* AICenter::CreateSoldier(Transport* transport, int rank, const ParamEntry
     soldier->SetMoveOutDone(transport);
 
     AIUnit* unit = soldier->Brain();
-    unit->Load(NextSoldierIdentity(soldier->IsWoman()));
+    unit->Load(NextSoldierIdentity(soldier, soldier->IsWoman()));
 
     AIUnitInfo& info = soldier->GetInfo();
     info._rank = (Rank)rank;
@@ -1600,7 +1627,7 @@ AIUnit* AICenter::CreateUnit(const ArcadeUnitInfo& info, ArcadeTemplate& t, bool
         }
 
         AIUnit* unit = soldier->Brain();
-        unit->Load(NextSoldierIdentity(soldier->IsWoman()));
+        unit->Load(NextSoldierIdentity(soldier, soldier->IsWoman()));
 
         AIUnitInfo& aiInfo = soldier->GetInfo();
         aiInfo._rank = (Rank)info.rank;

@@ -547,8 +547,13 @@ void InGameUI::SimulateHUD(const Camera& camera, EntityAI* vehicle, CameraType c
         bool weaponChanged = false;
         if (input.GetActionToDo(UAToggleWeapons))
         {
-            weapon = vehicle->NextWeapon(weapon);
-            weaponChanged = true;
+            // (grenades in hand: their next kind first, then the next weapon; 12-24)
+            if (!vehicle->NextThrownKind(weapon))
+            {
+                weapon = vehicle->NextWeapon(weapon);
+                weaponChanged = true;
+                vehicle->FirstThrownKind(ValidateWeapon(vehicle, weapon));
+            }
         }
         else if (weapon >= 0 && weapon < vehicle->NMagazineSlots())
         {
@@ -1557,9 +1562,9 @@ void InGameUI::SimulateHUD(const Camera& camera, EntityAI* vehicle, CameraType c
             if (magazine)
             {
                 const MagazineType* type = magazine->_type;
-                if (type && slot._mode >= 0 && slot._mode < type->_modes.Size())
+                if (type && slot._mode >= 0 && type->_modes.Size() > 0)
                 {
-                    ammo = type->_modes[slot._mode]->_ammo;
+                    ammo = type->ModeFor(slot._mode, slot._muzzle)->_ammo;
                 }
             }
 

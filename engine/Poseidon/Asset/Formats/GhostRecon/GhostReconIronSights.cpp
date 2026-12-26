@@ -895,21 +895,38 @@ void Aug(Picture& p, const IronSightOptions& o)
 
 void G36(Picture& p, const IronSightOptions& o)
 {
-    // G36 3x: a ring with a centre point for up to 200 m, and range bars for
-    // 400, 600 and 800 m (numbered in hundreds) on the post below it.
-    const float t = 0.3f;
-    std::vector<Sdf> r = {Ring(0, 0, 6, 0.5f), Circle(0, 0, 0.6f), Line(0, -6, 0, -40, t)};
-    // (each where its round strikes, a metre wide there: o.marks)
-    float above = 0;
+    // G36 3x (its manual, "Optical sight reticle"): a ring whose inside is a 1.75 m man
+    // at 400 m across (4.4 mrad), aimed with up to 200 m, its outer sides the lead for a
+    // walker crossing at 200 m; a level line out to either side, to see a canted rifle;
+    // below, on a post, the aim for 400 m and crossmarks for 600 and 800 m as tall as
+    // a 1.75 m man there, numbered in hundreds (12-25: the ring was 12 mrad across).
+    const float t = 0.25f, inside = 1.75f / 0.4f / 2;
+    std::vector<Sdf> r = {Ring(0, 0, inside + t / 2, t), Circle(0, 0, 0.35f), Line(-30, 0, -inside - 4, 0, t),
+                          Line(inside + 4, 0, 30, 0, t)};
+    // (each where its round strikes, zeroed for 200 m: o.marks; one inside the ring, 400 m's,
+    // the post's tip, numbered beside it; below it each a metre wide there)
+    float tip = inside + t, low = inside + t;
     for (const RangeMark& m : o.marks)
     {
-        const float hw = 500.0f / m.range, digit = std::clamp((m.drop - above) * 0.8f, 0.7f, 2.2f);
+        const float hw = 500.0f / m.range, tall = 1750.0f / m.range;
+        if (m.drop < inside)
+        {
+            tip = m.drop;
+            r.push_back(Text(Hundreds(m.range), 0.6f, -m.drop - 0.45f, 0.9f, 0.11f));
+            continue;
+        }
+        const float digit = 1.4f;
         r.push_back(Line(-hw, -m.drop, hw, -m.drop, t));
+        if (m.range >= 600)
+        {
+            r.push_back(Line(0, -m.drop + tall / 2, 0, -m.drop - tall / 2, t));
+        }
         r.push_back(Text(Hundreds(m.range), hw + 0.7f, -m.drop - digit / 2, digit, 0.12f * digit));
-        above = m.drop;
+        low = std::max(low, m.drop + (m.range >= 600 ? tall / 2 : 0));
     }
+    r.push_back(Line(0, -tip, 0, -low - 3, t * 0.8f));
     p.Add(Union(r), Ink);
-    ScopeField(p, o, Eyepiece::Square);
+    ScopeField(p, o);
 }
 void Pvs4(Picture& p, const IronSightOptions& o)
 {

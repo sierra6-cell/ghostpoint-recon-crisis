@@ -8,6 +8,7 @@
 #include <Poseidon/World/Entities/Weapons/RifleAction.hpp>
 #include <Poseidon/World/Entities/Weapons/DoubleMagazine.hpp>
 #include <Poseidon/World/Entities/Weapons/ScopeEyepiece.hpp>
+#include <Poseidon/World/Entities/Weapons/PalmRest.hpp>
 #include <Poseidon/IO/ParamFileExt.hpp>
 #include <Poseidon/IO/ParamFile/LocalizedString.hpp>
 #include <Poseidon/World/Entities/Vehicles/Vehicle.hpp>
@@ -192,6 +193,10 @@ public:
 	RStringB _zeroAs;
 	float _value; // used in MP to decide which body to hide
 	RefArray<WeaponModeType> _modes;
+	// Its mode for a weapon's `mode` (fired from `muzzle`, null: none known): its own of that
+	// number; one it has fewer of (a 20-round L1A1 magazine in the L2A1, set to automatic) the
+	// weapon's own magazine's, else its last. Null if it has none.
+	const WeaponModeType* ModeFor(int mode, const class MuzzleType* muzzle = nullptr) const;
 
 	ManAction _reloadAction;
 	mutable Ref<LODShapeWithShadow> _model;
@@ -377,6 +382,8 @@ public:
 	// machine gun's (the L2A1's, the LSW's), round a grip there if it has one (its point)
 	bool _stockHold = false;
 	RString _stockGripPoint;
+	// prone, this much higher again than WeaponHold::Up (m; the L2A1, HK21 sat low on the shoulder)
+	float _proneUp = 0;
 	bool _doubleMagazine;
 	bool _laser;
 	// where its laser comes out (the model's LaserOrigin point; else the muzzle)
@@ -410,6 +417,8 @@ public:
 	// (_opticFitted: an optic on it, over such a handle: OverTop::Round)
 	// (_boltStaysBack: held back by an empty magazine, let go by a tug: "bolt_stays_back")
 	mutable bool _boltHandleOver = false, _opticFitted = false, _boltStaysBack = false;
+	// (an upright handle, taken in the fist as it stands: "bolt_handle_upright")
+	mutable bool _boltHandleUpright = false;
 	float _leftHandBack = 0; // the left hand further back along it (ShortFront)
 	float _leftHandDrop = 0; // or lower, under a magazine along its barrel (the Bizon's)
 	float _feedCoverAngle = 0; // how far its feed cover opens (feedCoverAngle, degrees; 0: BeltReload's)
@@ -425,6 +434,9 @@ public:
 	// place in the model: safe, automatic, single): PistolAction
 	mutable bool _hasSlide = false, _hasHammer = false, _hasSelector = false;
 	mutable Vector3 _hammerAxis = VZero, _selectorAxis = VZero, _magazineWay = VZero;
+	// (and a barrel that tilts as the slide unlocks: "pistol_barrel", about "barrel_pivot")
+	mutable bool _hasBarrelTilt = false;
+	mutable Vector3 _barrelPivot = VZero;
 	float _slideTravel = PistolAction::Travel, _hammerAngle = 0;
 	float _selectorAngles[PistolAction::Selects] = {0, 0, 0};
 	SoundPars _selectorSound; // (a mode switch's click, with or without the part)
@@ -451,6 +463,8 @@ public:
 	// rounds it fires on average between stoppages, clean and cool ("stoppageRounds";
 	// 0: none). StoppageChance raises it in use.
 	float _stoppageRounds = 0;
+	// how quickly it heats and fouls against the others' 1 ("heatRate", "foulRate": 12-25)
+	float _heatRate = 1, _foulRate = 1;
 	// or a cocking handle that locks back (CockingHandle: the MP5's), slapped to
 	// let the bolt go (its point "bolt_catch" too): "cocking_front", "cocking_rear"
 	mutable bool _hasCocking = false, _cockingDrawn = false;
@@ -498,6 +512,12 @@ public:
 	bool HandleReciprocates() const {return _hasBoltHandle && _leftHandBack <= 0 && !HasFeedCover();}
 	bool HasFeedCover() const {FindFeedCover(); return _hasFeedCover;}
 	bool HasLauncher() const {FindLauncher(); return _hasLauncher;}
+	// a grenade launcher fitted under it, its second muzzle (M203Muzzle: the M203s, AG36, GP-25)
+	bool HasUnderLauncher() const
+	{
+		return _muzzles.Size() > 1 && _muzzles[1] && _muzzles[1]->_parClass &&
+		       stricmp(_muzzles[1]->_parClass->GetName(), "M203Muzzle") == 0;
+	}
 	// a launcher carried collapsed until it is first in his hands (Man::LauncherModel)
 	mutable Ref<LODShapeWithShadow> _modelCollapsed;
 	mutable AnimationAnimatedTexture _animFire;
@@ -535,7 +555,7 @@ public:
 	// are fired; PartLinkPort the cover over their way out, "linkportcover", open)
 	// (PartFeedCover a belt gun's feed cover, "feedcover", and PartCoverSight the
 	// sights on it, "att_optic...": MoveBelt)
-	enum {PartPlain, PartFeedCover, PartCoverSight, PartBipodFolded, PartBipodOpen, PartPouch, PartAmmoBox, PartSpareMagazine, PartModeSwitch, PartMagazine, PartVenturiClosed, PartVenturiOpen, PartCasing, PartChargingForward, PartChargingRear, PartMagazineFirst, PartMagazineSecond, PartBoltHandle, PartBolt, PartBoltSlide, PartLaunchBarrel, PartLaunchSight, PartLaunchRound, PartLaunchCase, PartRifleGrenade, PartPump, PartSlide, PartHammer, PartSelector, PartDustCover, PartChargingHandle, PartLinkPort, PartChargingOpen, PartBeltTab, PartRound};
+	enum {PartPlain, PartFeedCover, PartCoverSight, PartBipodFolded, PartBipodOpen, PartPouch, PartAmmoBox, PartSpareMagazine, PartModeSwitch, PartMagazine, PartVenturiClosed, PartVenturiOpen, PartCasing, PartChargingForward, PartChargingRear, PartMagazineFirst, PartMagazineSecond, PartBoltHandle, PartBolt, PartBoltSlide, PartLaunchBarrel, PartLaunchSight, PartLaunchRound, PartLaunchCase, PartRifleGrenade, PartPump, PartSlide, PartHammer, PartSelector, PartDustCover, PartChargingHandle, PartLinkPort, PartChargingOpen, PartBeltTab, PartRound, PartPistolBarrel};
 	mutable AutoArray<int> _partKind;
 	// where a magazine is held (model space) and half its thickness there
 	struct MagazineHold {Vector3 spot = VZero; float half = 0.01f;};
@@ -550,6 +570,12 @@ public:
 	RString _foregripPoint;
 	float _foregripLean = 0;
 	bool HasForegrip() const {FindMagazines(); return _hasForegrip;}
+	// The underside of its fore-end along the bore (PalmRest): of the rifle's own parts, and of
+	// all it is fitted with (its launcher's too); the bore's line, to the right of the origin
+	mutable bool _palmFound = false;
+	mutable PalmRest::Profile _palmBare, _palmFitted;
+	mutable float _palmSide = 0;
+	void FindPalmRest() const;
 	mutable bool _stockFound = false;
 	mutable WeaponHold::Stock _stock;
 	float _underStockRaise = 0; // (m: a stock higher than the one the model's point is for)

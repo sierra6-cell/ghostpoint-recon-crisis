@@ -47,22 +47,31 @@ Setup Gun(float turned)
 TEST_CASE("the HK21's reload steps come one after the other", "[beltreload][weapon][hk21]")
 {
     const Times& s = SwapTimes;
-    const float swap[] = {0, s.cover, s.opened, s.drawn, s.box, s.off, s.gone, s.out, s.under, s.in,
+    const float swap[] = {0, s.lock, s.locked, s.cover, s.opened, s.drawn, s.box, s.off, s.gone, s.out, s.under, s.in,
                           s.belt, s.laid, s.top, s.shut, s.handle, s.back, s.slap, s.rest};
     for (size_t i = 1; i < std::size(swap); i++)
     {
         CHECK(swap[i] > swap[i - 1]);
     }
     const Times& t = ThreadTimes;
-    const float thread[] = {0, t.box, t.off, t.gone, t.out, t.under, t.in, t.tab, t.pushed, t.grab, t.pull,
-                            t.handle, t.back, t.slap, t.rest};
+    // (the left hand back on the gun before the right one goes for the tab, which is done
+    // before the slap)
+    const float thread[] = {0, t.lock, t.locked, t.box, t.off, t.gone, t.out, t.under, t.in, t.tab, t.pushed, t.home,
+                            t.grab, t.pull, t.grip, t.handle - 0.3f, t.handle, t.back, t.slap, t.rest};
     for (size_t i = 1; i < std::size(thread); i++)
     {
         CHECK(thread[i] > thread[i - 1]);
     }
-    CHECK(t.grip > t.pull);
+    const Times& c = ClearTimes;
+    const float clear[] = {0, c.lock, c.locked, c.cover, c.opened, c.drawn, c.sweep, c.swept, c.belt, c.laid,
+                           c.top, c.shut, c.handle, c.back, c.slap, c.rest};
+    for (size_t i = 1; i < std::size(clear); i++)
+    {
+        CHECK(clear[i] > clear[i - 1]);
+    }
     CHECK(KindOf(0) == Thread);
     CHECK(KindOf(30) == Swap);
+    CHECK(KindOf(30, true) == Clear);
 }
 
 TEST_CASE("the HK21's cover swings down at its rear with the box, only with rounds left", "[beltreload][weapon][hk21]")
@@ -80,26 +89,74 @@ TEST_CASE("the HK21's cover swings down at its rear with the box, only with roun
         CHECK(down.FastTransform(s.x.coverRear).Y() < s.x.coverRear.Y() - 0.03f);
         // (the box goes down with it)
         CHECK(BoxMoved(s.at, Swap, MIdentity, SwapTimes.opened).FastTransform(s.at.box).Y() < s.at.box.Y() - 0.01f);
+        // (a stoppage's: the box stays on it all the while; the belt back in it as the tray is
+        // swept, out again after)
+        for (float t = 0; t < ClearTimes.rest; t += 0.05f)
+        {
+            CHECK(BoxShown(Clear, t));
+            CHECK_FALSE(BoxInHand(Clear, t));
+        }
+        const Times& c = ClearTimes;
+        CHECK(RoundAt(s.at, Clear, 3, 50, 100, c.opened).shown);
+        CHECK_FALSE(RoundAt(s.at, Clear, 1, 50, 100, (c.sweep + c.swept) / 2).shown);
+        CHECK(RoundAt(s.at, Clear, 3, 50, 100, c.rest).shown);
+        CHECK(RoundAt(s.at, Clear, 3, 50, 100, c.rest).moved.Position().Size() < 1e-5f);
+        CHECK(Cover(Clear, c.swept) == Approx(-CoverDown));
     }
 }
 
 TEST_CASE("the HK21's new belt comes in from the left, the right hand pulling its last part", "[beltreload][weapon][hk21]")
 {
     const Times& t = ThreadTimes;
-    CHECK(BeltOff(Thread, t.out + 0.1f) == Approx(Threaded));
-    CHECK(BeltOff(Thread, t.pushed) == Approx(Pulled));
-    CHECK(BeltOff(Thread, t.pull) == Approx(0).margin(1e-5));
-    CHECK(BeltOff(Swap, 3) == 0);
-    CHECK(TabShown(Thread, t.tab));
-    CHECK_FALSE(TabShown(Thread, t.box));
-    CHECK_FALSE(TabShown(Swap, 4));
-    const Handle pulling = HandleAt(Thread, (t.handle + t.back) / 2);
-    CHECK(pulling.open);
-    CHECK_FALSE(pulling.locked);
-    const Handle locked = HandleAt(Thread, (t.back + t.slap) / 2);
-    CHECK(locked.locked);
-    CHECK(locked.back == Approx(1));
-    CHECK(HandleAt(Thread, t.slap + 0.01f).back == 0);
+    const Setup s = Gun(1);
+    CHECK_FALSE(RoundAt(s.at, Thread, 8, 0, 100, t.in).shown); // (in the box)
+    CHECK(Lead(s.at, Thread, t.pushed) == Approx(PullBy));
+    CHECK(Lead(s.at, Thread, t.pull) == Approx(0).margin(1e-5));
+    // (out of the box one by one from its first, the one with the tab)
+    int was = 0;
+    for (float time = t.tab; time <= t.pull; time += 0.02f)
+    {
+        int shown = 0;
+        for (int n = 1; n <= s.at.rounds; n++)
+        {
+            shown += RoundAt(s.at, Thread, n, 0, 100, time).shown ? 1 : 0;
+        }
+        CHECK(shown >= was);
+        CHECK((shown == 0 || RoundAt(s.at, Thread, 1, 0, 100, time).shown));
+        was = shown;
+    }
+    CHECK(was == s.at.rounds);
+    // (at the end each in its own place, the tab on the first)
+    for (int n = 1; n <= s.at.rounds; n++)
+    {
+        CHECK(RoundAt(s.at, Thread, n, 0, 100, t.pull).moved.Position().Size() < 1e-5f);
+    }
+    CHECK(TabMoved(s.at, s.x, Thread, t.pull).Position().Size() < 1e-5f);
+    CHECK(TabShown(s.at, Thread, t.pushed));
+    CHECK_FALSE(TabShown(s.at, Thread, t.box));
+    CHECK_FALSE(TabShown(s.at, Clear, 1));
+    // (the old belt of a swap goes back into the box, its last round first)
+    CHECK(RoundAt(s.at, Swap, 1, 50, 100, SwapTimes.opened).shown);
+    CHECK_FALSE(RoundAt(s.at, Swap, 8, 50, 100, (SwapTimes.opened + SwapTimes.drawn) / 2).shown);
+    CHECK(RoundAt(s.at, Swap, 1, 50, 100, (SwapTimes.opened + SwapTimes.drawn) / 2).shown);
+    // (pulled back and locked at the start, the bolt open all the reload, slapped at the end)
+    for (const Kind kind : {Thread, Swap, Clear})
+    {
+        const Times& k = Of(kind);
+        const Handle pulling = HandleAt(kind, (k.lock + k.locked) / 2);
+        CHECK(pulling.open);
+        CHECK_FALSE(pulling.locked);
+        for (const float when : {k.locked + 0.01f, (k.locked + k.handle) / 2, (k.back + k.slap) / 2})
+        {
+            const Handle locked = HandleAt(kind, when);
+            CHECK(locked.locked);
+            CHECK(locked.back == Approx(1));
+        }
+        CHECK(HandleAt(kind, k.slap + 0.01f).back == 0);
+    }
+    // (the right hand stays on the grip until the left one is back on the gun)
+    CHECK(RightHand(s.at, s.x, Thread, s.right, s.wrist * -1, t.home - 0.01f).Position().Distance(
+              s.right.Position()) < 1e-5f);
 }
 
 TEST_CASE("the HK21's hands move without jumps", "[beltreload][weapon][hk21]")
@@ -107,7 +164,7 @@ TEST_CASE("the HK21's hands move without jumps", "[beltreload][weapon][hk21]")
     for (const float turned : {1.0f, -1.0f})
     {
         const Setup s = Gun(turned);
-        for (const Kind kind : {Thread, Swap})
+        for (const Kind kind : {Thread, Swap, Clear})
         {
             Vector3 was = LeftHand(s.at, s.x, kind, s.rest, s.vest, s.wrist, 0).FastTransform(s.wrist);
             Vector3 wasRight = RightHand(s.at, s.x, kind, s.right, s.wrist * -1, 0).FastTransform(s.wrist * -1);

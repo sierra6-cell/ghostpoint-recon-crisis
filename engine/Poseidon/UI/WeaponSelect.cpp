@@ -1006,6 +1006,15 @@ bool OpenFromBriefing()
     return !s_open && unit && Open(unit->GetGroup(), true);
 }
 
+bool OpenWithBriefing()
+{
+    if (getenv("GR_SKIP_WEAPON_SELECT")) // (automated tests)
+    {
+        return false;
+    }
+    return OpenFromBriefing();
+}
+
 bool ChangedInBriefing()
 {
     return s_changedInBriefing;

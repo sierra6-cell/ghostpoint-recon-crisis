@@ -101,6 +101,9 @@ struct Place
     int links = 0;
     float boxFront = 0; // the box's front, along `back`
     float boxLow = 0;   // and its underside
+    // its cocking handle stands upright (the MG3's, "bolt_handle_upright"): the hand that takes
+    // it turned a quarter round the upright, counterclockwise seen from above (AtHandle)
+    bool upright = false;
     Spot spot[Most + Links];
 
     // the rounds of a new belt drawn out of the box, 1 to this: the rest stick out of
@@ -364,10 +367,15 @@ inline Matrix4 AtHandle(const Place& at, const Matrix4& rest, float there, float
     }
     const Vector3 up(0, 1, 0), right = at.back.CrossProduct(up);
     const float roll = -there * 3.14159265f / 2, c = std::cos(roll), s = std::sin(roll);
+    // (an upright handle: then a quarter round the upright, the back towards the right; 12-26,
+    // the MG3's, which the belt reloads and clearing take by this, not BoltHandle::Hand)
+    const float twist = at.upright ? there * 3.14159265f / 2 : 0, tc = std::cos(twist), ts = std::sin(twist);
     const auto turn = [&](const Vector3& v)
     {
         const float x = v.DotProduct(at.back), y = v.DotProduct(up), z = v.DotProduct(right);
-        return at.back * x + up * (y * c + z * s) + right * (z * c - y * s);
+        const Vector3 r = at.back * x + up * (y * c + z * s) + right * (z * c - y * s);
+        const float rx = r.DotProduct(at.back), ry = r.DotProduct(up), rz = r.DotProduct(right);
+        return at.back * (rx * tc - rz * ts) + up * ry + right * (rz * tc + rx * ts);
     };
     const Vector3 fist = at.back * Fist - up * 0.02f;
     const Vector3 to = fist * (1 - there) + (at.tip + right * PastTip + at.back * back) * there +
@@ -437,9 +445,10 @@ inline Round RoundAt(const Place& at, int open, int n, int left, int fresh, cons
     Round round;
     if (open == Clearing && t < k.belt)
     {
-        // drawn back into the box, the one nearest it first; the rest stay in it
+        // drawn back into the box by the hand going from the tray to it: the one at the tray
+        // first, the one nearest the box last (12-24: they went the other way); the rest stay in it
         const float back = Smooth(k.lift + 0.05f, k.lifted, t) * at.Laid();
-        round.shown = n <= left && (n > at.Laid() || back < at.Laid() + 0.65f - n);
+        round.shown = n <= left && (n > at.Laid() || back < n - 0.35f);
         return round;
     }
     if (t >= k.out)

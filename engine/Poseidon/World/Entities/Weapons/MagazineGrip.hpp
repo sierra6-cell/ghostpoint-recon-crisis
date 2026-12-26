@@ -263,16 +263,24 @@ inline float Cycled(float sinceShot, float interval, float travel = Travel)
 // grip) to the handle, whose tip is at `tip`: rolled over, palm down, the fingers
 // in front of it, back with it, and down to the grip again. `back`: the model's
 // way back along the bore. (Right is told from it, not from the model's +z: the
-// engine turns some models half round.)
-inline Matrix4 Hand(const Matrix4& rest, const Vector3& tip, const Vector3& back, float since, float travel = Travel)
+// engine turns some models half round.) `rolled`: how much of the quarter turn over it
+// takes; `twisted`, of a quarter turn round the upright, counterclockwise seen from above
+// (an upright handle's, the MG3's: not rolled but twisted, the fist round it as round the
+// grip, the palm to the back and the fingers hooked round its front: 12-25).
+inline Matrix4 Hand(const Matrix4& rest, const Vector3& tip, const Vector3& back, float since, float travel = Travel,
+                    float rolled = 1, float twisted = 0)
 {
     const Vector3 up(0, 1, 0), right = back.CrossProduct(up);
     const float there = BoltCatch::Smooth(0, Grab, since) * (1 - BoltCatch::Smooth(Release, Time, since));
-    const float roll = there * 3.14159265f / 2, c = std::cos(roll), s = std::sin(roll);
+    const float roll = there * rolled * 3.14159265f / 2, c = std::cos(roll), s = std::sin(roll);
+    const float twist = there * twisted * 3.14159265f / 2, tc = std::cos(twist), ts = std::sin(twist);
     auto turn = [&](const Vector3& v)
     {
         const float x = v.DotProduct(back), y = v.DotProduct(up), z = v.DotProduct(right);
-        return back * x + up * (y * c + z * s) + right * (z * c - y * s);
+        const Vector3 r = back * x + up * (y * c + z * s) + right * (z * c - y * s);
+        // (then round the upright: the back towards the right, the right to the front)
+        const float rx = r.DotProduct(back), ry = r.DotProduct(up), rz = r.DotProduct(right);
+        return back * (rx * tc - rz * ts) + up * ry + right * (rz * tc + rx * ts);
     };
     const Vector3 fist = back * Fist;
     const Vector3 at = tip + right * PastTip + back * (travel * BoltCatch::Smooth(Pull, Back, since));

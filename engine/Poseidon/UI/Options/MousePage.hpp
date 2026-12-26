@@ -31,6 +31,17 @@ class MousePage : public ScrollListPage
     // kMouseDpiPresets.  DpiToIndex returns the nearest preset for display without
     // changing the stored value, so a hand-edited non-preset DPI survives.
     static int DpiToIndex(bool normalize, int mouseDpi);
+
+    // Aim smoothing (MouseTuning::smoothing, what is held back of a 60 Hz frame): the presets Off,
+    // Low (about 10 ms behind) and High (about 30 ms), anything else "Custom"; the slider's 0 to 100
+    // is 0 to kSmoothingMost.
+    static constexpr int kSmoothingPresetCount = 3;
+    static constexpr float kSmoothingPresets[kSmoothingPresetCount] = {0.0f, 0.4f, 0.65f};
+    static constexpr float kSmoothingMost = 0.9f;
+    static const char* const* SmoothingLabels();
+    static int SmoothingToIndex(float smoothing);
+    static int SmoothingToPercent(float smoothing);
+    static float PercentToSmoothing(int percent);
     static int IndexToDpi(int index);
 
     void Mount(OptionsShell& shell) override;
@@ -54,7 +65,9 @@ class MousePage : public ScrollListPage
             kRowSensitivityX    = 2,
             kRowSensitivityY    = 3,
             kRowMouseDpi        = 4,
-            kRowCount           = 5,
+            kRowSmoothing       = 5, // Off / Low / High / Custom
+            kRowSmoothingAmount = 6, // the slider, 0 to 90% held back a frame
+            kRowCount           = 7,
         };
 
         int RowCount() const override { return kRowCount; }
