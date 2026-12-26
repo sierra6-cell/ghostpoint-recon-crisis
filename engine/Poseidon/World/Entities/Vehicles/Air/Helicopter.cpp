@@ -57,6 +57,8 @@ namespace
 constexpr float EnginePageFailed = 0.5f, EnginePageBoth = 0.9f;
 } // namespace
 
+#include <Poseidon/World/Entities/Vehicles/Air/PanelClock.hpp>
+
 namespace Poseidon
 {
 DEFINE_CASTING(Helicopter)
@@ -85,6 +87,14 @@ Helicopter::Helicopter(VehicleType* name, Person* pilot)
     SetSimulationPrecision(1.0 / 15);
 
     _mGunClouds.Load((*Type()->_par) >> "MGunClouds");
+    if (Type()->_secondWeapon.GetLength() > 0)
+    {
+        _secondClouds.Load((*Type()->_par) >> "MGunClouds");
+        // (out of its door from the start, no man at it yet)
+        const TurretType& door = Type()->_secondTurret;
+        _secondTurret._yRot = _secondTurret._yRotWanted = std::clamp(0.0f, door._minTurn, door._maxTurn);
+        _secondTurret._xRot = _secondTurret._xRotWanted = std::clamp(0.0f, door._minElev, door._maxElev);
+    }
 
     _mGunFireFrames = 0;
     _mGunFireTime = UITIME_MIN;
@@ -110,6 +120,11 @@ void HelicopterType::Load(const ParamEntry& par)
     base::Load(par);
 
     _turret.Load(par >> "Turret");
+    if (CommanderIsGunner() && par.FindEntry("commanderWeapon") && par.FindEntry("ComTurret"))
+    {
+        _secondWeapon = par >> "commanderWeapon";
+        _secondTurret.Load(par >> "ComTurret");
+    }
     _noHud = par.FindEntry("noHud") && static_cast<int>(par >> "noHud") != 0;
     if (const ParamEntry* entry = par.FindEntry("fixedGun"))
     {
@@ -289,6 +304,19 @@ void HelicopterType::InitShape()
 
     // turret animations
     _turret.InitShape(par >> "Turret", _shape);
+    if (_secondWeapon.GetLength() > 0)
+    {
+        _secondTurret.InitShape(par >> "ComTurret", _shape);
+    }
+    _barrels[0].Init(_shape, "hlavne", nullptr);
+    _barrels[1].Init(_shape, "hlavne2", nullptr);
+    _barrelAxis[0] = _shape->MemoryPoint("osa hlavni");
+    _barrelAxis[1] = _shape->MemoryPoint("osa hlavni2");
+    _clockHands[0].Init(_shape, "gp clock hour", nullptr);
+    _clockHands[1].Init(_shape, "gp clock minute", nullptr);
+    _clockHands[2].Init(_shape, "gp clock second", nullptr);
+    _clockAt = _shape->MemoryPoint("gp clock");
+    _clockOut = (_shape->MemoryPoint("gp clock out") - _clockAt).Normalized();
 
     _gunDir = _turret._dir;
     _gunPos = _turret._pos;
@@ -1144,6 +1172,10 @@ void Helicopter::Simulate(float deltaT, SimulationImportance prec)
         ApplyForces(deltaT, force, torque, friction, torqueFriction);
 
         _turret.Stabilize(this, Type()->_turret, Transform().Orientation(), moveTrans.Orientation());
+        if (Type()->_secondWeapon.GetLength() > 0)
+        {
+            _secondTurret.Stabilize(this, Type()->_secondTurret, Transform().Orientation(), moveTrans.Orientation());
+        }
 
         if (prec <= SimulateCamera)
         {
@@ -1165,8 +1197,19 @@ void Helicopter::Simulate(float deltaT, SimulationImportance prec)
         // note: high speed during contact causes explosion
     }
 
+    for (BarrelSpin& spin : _barrelSpin)
+    {
+        spin.Simulate(deltaT);
+    }
     if (EnableVisualEffects(prec))
     {
+        if (_secondClouds.Active() || _secondFire.Active())
+        {
+            const Matrix4 toWorld = Transform() * SecondGunTransform();
+            const Vector3 muzzle(VFastTransform, toWorld, Type()->_secondTurret._pos);
+            _secondClouds.Simulate(muzzle, Speed() * 0.7 + toWorld.Rotate(Type()->_secondTurret._dir) * 5.0, 0.35, deltaT);
+            _secondFire.Simulate(muzzle, deltaT);
+        }
         if (_mGunClouds.Active() || _mGunFire.Active())
         {
             Matrix4Val toWorld = Transform() * ShootTransform();
@@ -1181,7 +1224,14 @@ void Helicopter::Simulate(float deltaT, SimulationImportance prec)
             SimulateMuzzleVents(muzzle, toWorld.Direction(), deltaT);
             for (Flame& flame : _flames)
             {
-                if (flame.flash && Glob.uiTime < flame.until)
+                if (flame.flash && Glob.uiTime < flame.until && flame.second)
+                {
+                    const Matrix4 second = Transform() * SecondGunTransform();
+                    const Vector3 dir = second.Rotate(Type()->_secondTurret._dir);
+                    flame.flash->SetPosition(second.FastTransform(Type()->_secondTurret._pos) + dir * flame.length);
+                    flame.flash->SetLean(dir);
+                }
+                else if (flame.flash && Glob.uiTime < flame.until)
                 {
                     flame.flash->SetPosition(muzzle + toWorld.Direction() * flame.length);
                     flame.flash->SetLean(toWorld.Direction());
@@ -2331,6 +2381,71 @@ Matrix4 Helicopter::GunTransform() const
     return MIdentity;
 }
 
+// Turned about the line through `at` along `along`, by `angle`: clockwise as seen from
+// where `along` points to
+static Matrix4 TurnedAbout(const Vector3& at, const Vector3& along, float angle)
+{
+    const float c = std::cos(angle), s = std::sin(angle);
+    const auto turned = [&](const Vector3& v)
+    { return v * c + along.CrossProduct(v) * s + along * (along.DotProduct(v) * (1 - c)); };
+    Matrix3 turn;
+    turn.SetDirectionAside(turned(VAside));
+    turn.SetDirectionUp(turned(VUp));
+    turn.SetDirection(turned(VForward));
+    Matrix4 about;
+    about.SetOrientation(turn);
+    about.SetPosition(at - turn * at);
+    return about;
+}
+
+Matrix4 Helicopter::SecondGunTransform() const
+{
+    const TurretType& type = Type()->_secondTurret;
+    return _secondTurret.TurretTransform(type) * _secondTurret.GunTransform(type);
+}
+
+int Helicopter::CommanderGunSlot() const
+{
+    for (int i = 0; i < NMagazineSlots(); i++)
+    {
+        if (CommandersWeapon(i))
+        {
+            return i;
+        }
+    }
+    return -1;
+}
+
+bool Helicopter::CommandersWeapon(int weapon) const
+{
+    const RStringB& name = Type()->_secondWeapon;
+    if (weapon < 0 || weapon >= NMagazineSlots() || name.GetLength() == 0)
+    {
+        return false;
+    }
+    const WeaponType* w = GetMagazineSlot(weapon)._weapon;
+    return w && stricmp(w->GetName(), name) == 0;
+}
+
+// (the player at the second gun: along it; the others' eyes as they were)
+Vector3 Helicopter::GetEyeDirection() const
+{
+    if (Type()->_secondWeapon.GetLength() > 0 && _commander && _commander == GWorld->PlayerOn())
+    {
+        return Transform().Rotate(SecondGunTransform().Rotate(Type()->_secondTurret._dir));
+    }
+    return base::GetEyeDirection();
+}
+Vector3 Helicopter::GetEyeDirectionWanted() const
+{
+    if (Type()->_secondWeapon.GetLength() > 0 && _commander && _commander == GWorld->PlayerOn())
+    {
+        const TurretType& type = Type()->_secondTurret;
+        return Transform().Rotate(_secondTurret.GetAimWanted(type) * type._dir);
+    }
+    return base::GetEyeDirectionWanted();
+}
+
 bool Helicopter::IsAnimated(int level) const
 {
     return true;
@@ -2347,6 +2462,10 @@ void Helicopter::AnimateMatrix(Matrix4& mat, int level, int selection) const
     // check which selection is the proxy in:
 
     _turret.AnimateMatrix(Type()->_turret, mat, this, level, selection);
+    if (Type()->_secondWeapon.GetLength() > 0)
+    {
+        _secondTurret.AnimateMatrix(Type()->_secondTurret, mat, this, level, selection);
+    }
 }
 
 Vector3 Helicopter::AnimatePoint(int level, int index) const
@@ -2364,6 +2483,10 @@ Vector3 Helicopter::AnimatePoint(int level, int index) const
     Vector3 pos = shape->OrigPos(index);
 
     _turret.AnimatePoint(Type()->_turret, pos, this, level, index);
+    if (Type()->_secondWeapon.GetLength() > 0)
+    {
+        _secondTurret.AnimatePoint(Type()->_secondTurret, pos, this, level, index);
+    }
 
     return pos;
 }
@@ -2621,6 +2744,35 @@ void Helicopter::Animate(int level)
     {
         _turret.Animate(Type()->_turret, this, level);
     }
+    if (Type()->_secondWeapon.GetLength() > 0)
+    {
+        _secondTurret.Animate(Type()->_secondTurret, this, level);
+    }
+    if (Type()->_clockHands[0].GetSelection(level) >= 0)
+    {
+        const std::array<float, 3> hands = PanelClockHands(Glob.clock.GetTimeOfDay());
+        for (int i = 0; i < 3; i++)
+        {
+            if (Type()->_clockHands[i].GetSelection(level) >= 0)
+            {
+                Type()->_clockHands[i].Transform(_shape, TurnedAbout(Type()->_clockAt, Type()->_clockOut, hands[i]), level);
+            }
+        }
+    }
+    // (the barrels: about their own axis, then with their gun)
+    for (int i = 0; i < 2; i++)
+    {
+        const int barrels = Type()->_barrels[i].GetSelection(level);
+        if (barrels < 0)
+        {
+            continue;
+        }
+        const Vector3 at = Type()->_barrelAxis[i], along = i ? Type()->_secondTurret._dir : Type()->_turret._dir;
+        const Matrix4 about = TurnedAbout(at, along, _barrelSpin[i].angle);
+        Matrix4 gun = MIdentity;
+        AnimateMatrix(gun, level, barrels);
+        Type()->_barrels[i].Transform(_shape, gun * about, level);
+    }
 
     DammageAnimation(level);
 
@@ -2838,6 +2990,24 @@ void Helicopter::Deanimate(int level)
     Type()->_vRotorMove.Unhide(_shape, level);
 
     _turret.Deanimate(Type()->_turret, _shape, level);
+    if (Type()->_secondWeapon.GetLength() > 0)
+    {
+        _secondTurret.Deanimate(Type()->_secondTurret, _shape, level);
+    }
+    for (const Animation& hand : Type()->_clockHands)
+    {
+        if (hand.GetSelection(level) >= 0)
+        {
+            hand.Restore(_shape, level);
+        }
+    }
+    for (const Animation& barrels : Type()->_barrels)
+    {
+        if (barrels.GetSelection(level) >= 0)
+        {
+            barrels.Restore(_shape, level);
+        }
+    }
     for (int i = 0; i < Type()->_beltRounds.Size(); i++)
     {
         Type()->_beltRounds[i].Restore(_shape, level);

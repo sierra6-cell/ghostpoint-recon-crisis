@@ -125,6 +125,13 @@ static void FormatWeapon(char* buffer, size_t bufferSize, const char* format, En
 #define CX(x) (toInt((x) * w) + 0.5)
 #define CY(y) (toInt((y) * h) + 0.5)
 
+// (two gunners, a gun in either door: commanderIsGunner)
+static bool SecondGunner(EntityAI* target)
+{
+    const Transport* transport = dyn_cast<Transport>(target);
+    return transport && transport->Type()->CommanderIsGunner();
+}
+
 RString UIAction::GetDisplayName(AIUnit* unit) const
 {
     char buffer[1024];
@@ -138,8 +145,10 @@ RString UIAction::GetDisplayName(AIUnit* unit) const
             }
             else
             {
-                snprintf(buffer, sizeof(buffer), LocalizeString(IDS_ACTION_GETIN_COMMANDER),
+                const bool second = SecondGunner(target);
+                snprintf(buffer, sizeof(buffer), LocalizeString(second ? IDS_ACTION_GETIN_GUNNER : IDS_ACTION_GETIN_COMMANDER),
                          (const char*)target->GetDisplayName());
+                strncat(buffer, second ? " (right door)" : "", sizeof(buffer) - strlen(buffer) - 1);
             }
             break;
         case ATGetInDriver:
@@ -170,6 +179,7 @@ RString UIAction::GetDisplayName(AIUnit* unit) const
             {
                 snprintf(buffer, sizeof(buffer), LocalizeString(IDS_ACTION_GETIN_GUNNER),
                          (const char*)target->GetDisplayName());
+                strncat(buffer, SecondGunner(target) ? " (left door)" : "", sizeof(buffer) - strlen(buffer) - 1);
             }
             break;
         case ATGetInCargo:

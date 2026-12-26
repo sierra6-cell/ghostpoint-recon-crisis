@@ -169,7 +169,7 @@ AIUnit* Transport::CommanderUnit() const
             return unit;
         }
     }
-    if (CommanderBrain())
+    if (CommanderBrain() && !(Type()->_commanderIsGunner && (DriverBrain() || GunnerBrain())))
     {
         return CommanderBrain();
     }
@@ -1294,7 +1294,7 @@ int Transport::InsideLOD(CameraType camType) const
         }
         if (hidden)
         {
-            if (player == Gunner())
+            if (player == Gunner() || (player == Commander() && Type()->_commanderIsGunner))
             {
                 // (a gunner standing out in the open, the HMMWVs': he sees the
                 // vehicle as it is outside, not its cab's inside: gunnerViewOutside;
@@ -1492,6 +1492,10 @@ bool Transport::AtCommanderGun(const AIUnit* unit) const
 {
     // (the man in the commander's own seat: not the gunner standing in as
     // commander with the seat empty, the station's switch left over)
+    if (Type()->_commanderIsGunner)
+    {
+        return unit && unit->GetPerson() == Commander() && CommanderGunSlot() >= 0;
+    }
     return unit && unit == CommanderUnit() && unit->GetPerson() == Commander() && CommanderGunSlot() >= 0 &&
            (!IsCommanderHidden() || CommanderGunFromInside());
 }
@@ -1949,6 +1953,11 @@ LODShapeWithShadow* Transport::GetOpticsModel(Person* person)
     }
     else if (person == _commander)
     {
+        // (a second gunner sights as the first one does: over the gun, no reticle)
+        if (Type()->_commanderIsGunner)
+        {
+            return Type()->_gunnerOpticsModel;
+        }
         // (turned out at his machine gun: aimed along it; or by eye over it, no
         // sight to put his eye to out there (config commanderGunSightOut=0, the
         // M60A1's M85, sighted from inside the cupola alone))
@@ -2127,7 +2136,8 @@ void Transport::Draw(int level, ClipFlags clipFlags, const FrameBase& pos)
             {
                 // vehicle gunner optics are a 4:3 vignette — stretch when bars off;
                 // a gun's iron sights (gunnerOpticsWide) across the whole screen
-                const bool wide = person == _gunner && Type()->_gunnerOpticsWide;
+                const bool wide = (person == _gunner || (person == _commander && Type()->_commanderIsGunner)) &&
+                                  Type()->_gunnerOpticsWide;
                 const bool preserve4x3 = !wide && AspectRatio::ArePillarboxBarsEnabled();
                 // (iron sights zoomed in: their picture, painted for the widest
                 // field, as much larger, as a rifle's; the HMMWV's and the
@@ -2388,7 +2398,18 @@ void Transport::DrawCrewMember(int level, ClipFlags clipFlags, const Matrix4& tr
             man->ShowHead(pLevel, false);
         }
         man->ShowFlag(false);
+        HandsOnControls hands;
+        const bool holds = man == _driver && !man->IsDammageDestroyed() && DriverHands(hands);
+        if (holds)
+        {
+            hands.Move(proxyTransform.InverseScaled());
+            man->HoldNext(hands);
+        }
         man->Draw(pLevel, clipFlags, pFrame);
+        if (holds)
+        {
+            man->HoldNext(HandsOnControls());
+        }
         man->ShowFlag(true);
         if (insidePlayer)
         {
@@ -2702,7 +2723,10 @@ void Transport::DrawProxies(int level, ClipFlags clipFlags, const Matrix4& trans
         DrawCrewMember(level, clipFlags, transform, invTransform, dist2, z2, lights, proxies._gunnerProxy, _gunner,
                        Type()->_hideWeaponsGunner);
     }
-    if (_commander && proxies._commanderProxy.Present() && !turretGone && !(external && IsCommanderHidden()))
+    const bool secondOwnSight = type->_commanderIsGunner && GWorld->CameraOn() == this &&
+                                GWorld->GetCameraType() == CamGunner && _commander == GWorld->PlayerOn();
+    if (_commander && proxies._commanderProxy.Present() && !turretGone && !secondOwnSight &&
+        !(external && IsCommanderHidden()))
     {
         DrawCrewMember(level, clipFlags, transform, invTransform, dist2, z2, lights, proxies._commanderProxy,
                        _commander, Type()->_hideWeaponsCommander);

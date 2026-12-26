@@ -480,7 +480,7 @@ only them, in under a minute, to look at.
 | --- | --- | --- |
 | `GR_CRRC` | the rubber boat | a driver and six men, no gun; the campaign's landings |
 | `GR_T62` | the T-62 | the stock T-55's tracks, crew places and interior; 115 mm gun |
-| `GR_MH60K` | the MH-60K | the UH-60's rotors, instruments and seats, its gunner at the left minigun; flies the team in |
+| `GR_MH60K` | the MH-60K | the UH-60's rotors, instruments and seats, a gunner at each door's minigun; flies the team in |
 | `GR_MissileShip`, `GR_Jetty` | the missile ship of a map | an object: deck to walk on, does not sail |
 | `GR_Submarine` | the submarine of a map | an object, outside only |
 
@@ -498,6 +498,19 @@ textures) and a panel after the UH-60M's with four live screens
 Cockpit controls (sticks, collectives, pedals, throttles) move with the inputs
 on every aircraft, by the engine alone: `CockpitControls.hpp` lists where they
 are in each model, by the model's name. A new cockpit needs its boxes there.
+The pilot's hands go with them, and his feet (`HandsOnControls.hpp`,
+`Man::HoldControls`): the same table says where each model's stick and
+collective, throttle or yoke are held. Feet go on the pedals where the model has
+any; in the MH-60K, AH-1, AH-64, A-10, Su-25, OH-58 and Cessna they stay where
+the pilot's animation has them and move with the pedals' input.
+
+The MH-60K has a gunner at each door gun: the left one its gunner, the right one
+its commander's seat (`commanderIsGunner=1` with `commanderWeapon` and a
+`ComTurret` class; the pilot keeps the command). Barrels that are a selection of
+their own (`hlavne`, `hlavne2`, about the lines `osa hlavni`, `osa hlavni2`) turn
+as the gun fires and slow to a stop within a second (`BarrelSpin.hpp`). The clock
+on the Black Hawks' panel shows the mission's time (`PanelClock.hpp`, selections
+`gp clock hour`, `gp clock minute`, `gp clock second`).
 
 A map's models are read with `ReadMapRooms` (a map's geometry with its rooms)
 and `ReadPobPlacements` (where each part of a `.pob` stands).

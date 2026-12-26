@@ -192,6 +192,7 @@ class Airplane: public Transport
 	SimulationImportance BestImportance() const override {return SimulateCamera;}
 
   Vector3 GetEyeDirection() const override;
+  bool DriverHands(HandsOnControls& hands) const override { return !_isDead && Type()->_controls.Hands(_shape, _controlsShown, hands); }
 
 	bool HasHUD() const override {return true;}
 

@@ -1,8 +1,11 @@
 #include <Poseidon/World/Entities/Vehicles/Air/CockpitControls.hpp>
+#include <Poseidon/World/Entities/Vehicles/Air/PanelClock.hpp>
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
+#include <cmath>
 #include <initializer_list>
+#include <string>
 
 using namespace Poseidon;
 using namespace Poseidon::CockpitControls;
@@ -111,4 +114,58 @@ TEST_CASE("Every known model's controls have a box with their pivot by it", "[co
     }
     CHECK(MayMove("uh60_knipl2.pac"));
     CHECK_FALSE(MayMove("ah-1_sedacka.pac"));
+}
+
+TEST_CASE("The pilot's hands and feet are on parts of controls that move", "[cockpit]")
+{
+    for (const Known& known : Models)
+    {
+        INFO(std::string(known.model));
+        REQUIRE(known.hands);
+        for (const Held* held : {&known.hands->right, &known.hands->left})
+        {
+            if (held->control < 0)
+            {
+                continue;
+            }
+            REQUIRE(held->control < static_cast<int>(known.controls.count));
+            const Control& control = known.controls.first[held->control];
+            const bool stick = control.kind == Kind::Stick || control.kind == Kind::Yoke;
+            CHECK((stick || (held == &known.hands->left &&
+                             (control.kind == Kind::Collective || control.kind == Kind::Throttle))));
+            for (int i = 0; i < 3; i++)
+            {
+                CHECK(held->at[i] >= control.lo[i]);
+                CHECK(held->at[i] <= control.hi[i]);
+            }
+        }
+        // (the grip ahead with the stick)
+        const auto moved = [&](const Held& held, const Inputs& in)
+        { return Placed(known.controls.first[held.control], in, VZero).FastTransform(ToModel(held.at, VZero)); };
+        CHECK(moved(known.hands->right, {1, 0, 0, 0}).Z() > moved(known.hands->right, {-1, 0, 0, 0}).Z() + 0.07f);
+
+        // the left foot to the left of the right one, each before its pedal
+        float left[3], right[3];
+        const bool pedals = OnPedal(known.controls, false, left);
+        CHECK(OnPedal(known.controls, true, right) == pedals);
+        if (pedals)
+        {
+            CHECK(left[0] > right[0] + 0.2f);
+            CHECK(left[0] < right[0] + 0.5f);
+            CHECK(std::fabs((left[0] + right[0]) / 2 - known.hands->right.at[0]) < 0.12f);
+        }
+    }
+}
+
+TEST_CASE("The panel's clock shows the time of day", "[cockpit]")
+{
+    constexpr float Turn = 6.2831853f;
+    const auto at = [](int h, int m, int s) { return PanelClockHands((h * 3600 + m * 60 + s) / 86400.0f); };
+    CHECK(at(0, 0, 0)[0] == Approx(0));
+    CHECK(at(15, 0, 0)[0] == Approx(Turn / 4));
+    CHECK(at(15, 0, 0)[1] == Approx(0).margin(1e-3));
+    CHECK(at(7, 30, 0)[0] == Approx(Turn * 7.5f / 12));
+    CHECK(at(7, 30, 0)[1] == Approx(Turn / 2));
+    CHECK(at(7, 30, 45)[2] == Approx(Turn * 0.75f));
+    CHECK(PanelClockHands(1.25f)[0] == Approx(PanelClockHands(0.25f)[0]));
 }

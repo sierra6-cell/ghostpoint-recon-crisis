@@ -36089,8 +36089,10 @@ void SetupMod(CLI::App& gr)
                         if (GUh60MgBuilt)
                         {
                             final << "\tclass UH60MG: UH60\n\t{\n\t\tmodel=\"gr_uh60mg\";\n"
-                                     // (no bars at the sides of the gunner's sight)
-                                     "\t\tgunnerOpticsWide=1;\n\t\tgunnerOpticsColor[]={1,1,1,1};\n\t};\n";
+                                     // (no bars at the sides of the gunner's sight; the gun swung by
+                                     // the mouse, not by a tank gunner's stick: Yev 12-26)
+                                     "\t\tgunnerOpticsWide=1;\n\t\tgunnerOpticsColor[]={1,1,1,1};\n"
+                                     "\t\tgunnerStickAim=0;\n\t};\n";
                         }
                         // Ghost Recon's MH-60K, the team's ride in: the UH-60 without
                         // its rocket pods (Yev 12-24)
@@ -36108,7 +36110,14 @@ void SetupMod(CLI::App& gr)
                                      // game (MfdPages.hpp), as the UH-60's)
                                      "\t\tmfdPages=1;\n\t\tpipScreen=\"gr\\v\\mfd_pages.paa\";\n\t\tpipRate=20;\n"
                                      "\t\tnoHud=1;\n"
-                                     "\t\tweapons[]={\"GR_M134\"};\n\t\tmagazines[]={\"GR_M134\"};\n"
+                                     "\t\tweapons[]={\"GR_M134\",\"GR_M134R\"};\n"
+                                     "\t\tmagazines[]={\"GR_M134\",\"GR_M134R\"};\n"
+                                     // (a second gunner at the right door's, in the commander's seat, the pilot
+                                     // in command: Helicopter, commanderIsGunner; Yev 12-26)
+                                     "\t\thasCommander=1;\n\t\tcommanderIsGunner=1;\n\t\tcommanderWeapon=\"GR_M134R\";\n"
+                                     "\t\tcommanderUsesPilotView=0;\n\t\tcommanderAction=\"ManActM113Gunner\";\n"
+                                     "\t\tcommanderInAction=\"ManActM113Gunner\";\n\t\thideWeaponsCommander=1;\n"
+                                     "\t\tcommanderOpticsModel=\"optika_empty\";\n\t\tcommanderOpticsColor[]={1,1,1,1};\n"
                                      "\t\tthreat[]={0.6,0.1,0.1};\n\t\tenableSweep=0;\n"
                                      "\t\tgunnerUsesPilotView=0;\n\t\tgunnerAction=\"ManActM113Gunner\";\n"
                                      // (a little down: the hood is high, the screens under it)
@@ -36133,6 +36142,13 @@ void SetupMod(CLI::App& gr)
                                      "\t\t\tbody=\"OtocVez\";\n\t\t\tgun=\"OtocHlaven\";\n"
                                      "\t\t\tminElev=-50;\n\t\t\tmaxElev=0;\n\t\t\tminTurn=30;\n\t\t\tmaxTurn=135;\n\t\t};\n"
                                      "\t\tclass Turret: TurretBase\n\t\t{\n\t\t};\n"
+                                     "\t\tclass ComTurret\n\t\t{\n\t\t\tgunAxis=\"OsaHlavne2\";\n\t\t\tturretAxis=\"OsaVeze2\";\n"
+                                     "\t\t\tgunBeg=\"usti hlavne2\";\n\t\t\tgunEnd=\"konec hlavne2\";\n\t\t\tsoundServo[]={};\n"
+                                     "\t\t\tbody=\"OtocVez2\";\n\t\t\tgun=\"OtocHlaven2\";\n"
+                                     "\t\t\tminElev=-50;\n\t\t\tmaxElev=0;\n\t\t\tminTurn=-135;\n\t\t\tmaxTurn=-30;\n\t\t};\n"
+                                     "\t\tclass ViewCommander\n\t\t{\n\t\t\tinitAngleY=0;\n\t\t\tminAngleY=-45;\n"
+                                     "\t\t\tmaxAngleY=60;\n\t\t\tinitAngleX=10;\n\t\t\tminAngleX=-10;\n\t\t\tmaxAngleX=50;\n"
+                                     "\t\t\tinitFov=0.7;\n\t\t\tminFov=0.42;\n\t\t\tmaxFov=0.85;\n\t\t};\n"
                                      // (from how he stands, turned to the door: as far as the gun turns; down is positive)
                                      "\t\tclass ViewGunner\n\t\t{\n\t\t\tinitAngleY=0;\n\t\t\tminAngleY=-60;\n"
                                      "\t\t\tmaxAngleY=45;\n\t\t\tinitAngleX=10;\n\t\t\tminAngleX=-10;\n\t\t\tmaxAngleX=50;\n"
@@ -36470,7 +36486,9 @@ void SetupMod(CLI::App& gr)
                               << (GHmgBursts ? "\t\tsound[]={\"\\gr\\s\\m134_burst.wav\",3.1622777,1};\n"
                                                "\t\tsoundContinuous=1;\n"
                                              : "")
-                              << "\t};\n";
+                              << "\t};\n"
+                                 // (its right door's, the second gunner's)
+                                 "\tclass GR_M134R: GR_M134\n\t{\n\t};\n";
                         final << "\tclass GP_YakB12_7: MachineGun12_7\n\t{\n\t\tdisplayName=\"12.7mm YakB\";\n"
                                  "\t\tdisplayNameMagazine=\"12.7mm YakB\";\n\t\tshortNameMagazine=\"12.7mm\";\n"
                                  "\t\tcount=1470;\n\t\treloadTime=0.014;\n\t\tinitSpeed=810;\n"

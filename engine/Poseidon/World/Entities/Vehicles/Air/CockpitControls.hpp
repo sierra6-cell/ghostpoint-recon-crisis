@@ -187,6 +187,36 @@ inline constexpr Control Cessna[] = {
     {Kind::Yoke,       {-0.52f,  0.80f, -1.625f}, {-0.06f, 1.06f, -1.54f}, {-0.283f, 0.923f, -1.60f}}};
 // clang-format on
 
+// What the pilot has in his hands: the middle of the stick's grip and of the
+// collective's or throttle's, which way each goes from there (his thumb's end),
+// and which of the model's controls they are (from 0; -1: as his animation has
+// that hand). His feet go on the first left and right pedals of the list.
+struct Held
+{
+    int control = -1;
+    float at[3] = {0, 0, 0}, along[3] = {0, 1, 0};
+};
+struct PilotHands
+{
+    Held right, left;
+};
+
+// clang-format off
+inline constexpr PilotHands Uh60Hands {{0, {-0.560f, -1.262f, -5.303f}, {0, 1, -0.10f}}, {2, {-0.305f, -1.487f, -5.085f}, {0, 0.45f, -0.89f}}};
+inline constexpr PilotHands Mh60kHands{{0, {-0.676f, -0.800f, -6.434f}, {0, 1, 0}},      {2, {-0.325f, -1.055f, -6.155f}, {0, 0.61f, -0.79f}}};
+inline constexpr PilotHands Ch47Hands {{0, {-0.691f,  0.425f, -7.752f}, {0, 1, -0.10f}}, {2, {-0.438f,  0.196f, -7.545f}, {0, 0.42f, -0.90f}}};
+inline constexpr PilotHands Oh58Hands {{0, {-0.371f, -1.235f, -3.300f}, {0, 1, -0.05f}}, {2, {-0.111f, -1.448f, -3.120f}, {0, 0.45f, -0.89f}}};
+inline constexpr PilotHands Ah1Hands  {{0, {-0.496f,  1.655f, -5.538f}, {0, 1, -0.05f}}, {1, {-0.232f,  1.600f, -5.385f}, {0, 0.43f, -0.90f}}};
+inline constexpr PilotHands Ah64Hands {{0, {-0.575f,  2.060f,  0.200f}, {0, 1, -0.08f}}, {1, {-0.291f,  2.015f,  0.165f}, {0, 0.46f, -0.89f}}};
+inline constexpr PilotHands Mi17Hands {{0, {-0.222f,  3.180f, -6.247f}, {0, 1, 0}},      {2, { 0.108f,  3.010f, -6.120f}, {0, 0.76f, -0.65f}}};
+inline constexpr PilotHands Mi24Hands {{0, {-5.790f, -2.460f, -16.570f}, {0, 1, 0.13f}}, {1, {-5.543f, -2.585f, -16.435f}, {0, 0.82f, -0.57f}}};
+inline constexpr PilotHands A10Hands  {{0, {-0.220f,  0.695f, -1.320f}, {0, 1, 0}},      {}};
+// (the left palm down on the throttle's bar)
+inline constexpr PilotHands Su25Hands {{0, { 0.005f,  1.830f, -3.368f}, {0, 1, 0.08f}},  {1, { 0.290f,  1.800f, -3.300f}, {-1, 0, 0}}};
+// (both on the horns of his yoke)
+inline constexpr PilotHands CessnaHands{{0, {0.131f,  0.940f, -1.585f}, {0, 1, -0.13f}}, {0, { 0.475f,  0.940f, -1.585f}, {0, 1, -0.13f}}};
+// clang-format on
+
 struct List
 {
     const Control* first = nullptr;
@@ -202,27 +232,58 @@ struct List
 };
 
 // Those of the model of this name (its file's, without folder or ending, lower case)
-inline List Of(std::string_view model)
+struct Known
 {
-    struct Known
-    {
-        std::string_view model;
-        List controls;
-    };
-    static constexpr Known All[] = {
-        {"uh-60", Uh60},    {"uh-60mg", Uh60},  {"gr_uh60", Uh60},  {"gr_uh60mg", Uh60},    {"gr_mh60k", Mh60k},
-        {"ch-47d", Ch47},   {"kiowa", Oh58},    {"gr_oh58", Oh58},  {"ah1_cobra", Ah1},     {"gr_ah1", Ah1},
-        {"apac", Ah64},     {"gr_ah64a", Ah64}, {"gr_ah64d", Ah64}, {"gr_ah64d_cpg", Ah64}, {"gr_ah64d_lb", Ah64},
-        {"mi17_hip", Mi17}, {"gr_mi17", Mi17},  {"gr_mi8", Mi17},   {"mi24_hind", Mi24},    {"gr_mi24p", Mi24},
-        {"gr_mi24v", Mi24}, {"a10", A10},       {"su25", Su25},     {"cessna182", Cessna}};
-    for (const Known& known : All)
+    std::string_view model;
+    List controls;
+    const PilotHands* hands;
+};
+inline constexpr Known Models[] = {
+    {"uh-60", Uh60, &Uh60Hands},        {"uh-60mg", Uh60, &Uh60Hands},     {"gr_uh60", Uh60, &Uh60Hands},
+    {"gr_uh60mg", Uh60, &Uh60Hands},    {"gr_mh60k", Mh60k, &Mh60kHands},  {"ch-47d", Ch47, &Ch47Hands},
+    {"kiowa", Oh58, &Oh58Hands},        {"gr_oh58", Oh58, &Oh58Hands},     {"ah1_cobra", Ah1, &Ah1Hands},
+    {"gr_ah1", Ah1, &Ah1Hands},         {"apac", Ah64, &Ah64Hands},        {"gr_ah64a", Ah64, &Ah64Hands},
+    {"gr_ah64d", Ah64, &Ah64Hands},     {"gr_ah64d_cpg", Ah64, &Ah64Hands}, {"gr_ah64d_lb", Ah64, &Ah64Hands},
+    {"mi17_hip", Mi17, &Mi17Hands},     {"gr_mi17", Mi17, &Mi17Hands},     {"gr_mi8", Mi17, &Mi17Hands},
+    {"mi24_hind", Mi24, &Mi24Hands},    {"gr_mi24p", Mi24, &Mi24Hands},    {"gr_mi24v", Mi24, &Mi24Hands},
+    {"a10", A10, &A10Hands},            {"su25", Su25, &Su25Hands},        {"cessna182", Cessna, &CessnaHands}};
+inline const Known* Find(std::string_view model)
+{
+    for (const Known& known : Models)
     {
         if (known.model == model)
         {
-            return known.controls;
+            return &known;
         }
     }
-    return {};
+    return nullptr;
+}
+inline List Of(std::string_view model)
+{
+    const Known* known = Find(model);
+    return known ? known->controls : List();
+}
+
+// Where the ball of the pilot's foot goes: over the middle of its pedal, his
+// sole's thickness nearer him (`at`, the file's frame), and how far in it is
+// pushed. False: that model has no pedals, `by` alone.
+constexpr float SoleThick = 0.045f, BarFeet = 0.20f;
+inline bool OnPedal(const List& controls, bool right, float (&at)[3])
+{
+    for (const Control& control : controls)
+    {
+        const bool bar = control.kind == Kind::PedalBar;
+        if (!bar && control.kind != (right ? Kind::PedalRight : Kind::PedalLeft))
+        {
+            continue;
+        }
+        const float up = bar ? 0.9f : 0.6f;
+        at[0] = (control.lo[0] + control.hi[0]) / 2 + (bar ? (right ? -BarFeet : BarFeet) : 0);
+        at[1] = control.lo[1] + (control.hi[1] - control.lo[1]) * up;
+        at[2] = (control.lo[2] + control.hi[2]) / 2 + SoleThick;
+        return true;
+    }
+    return false;
 }
 
 // Whether a face of this texture can be part of one: not the seats and boxes beside them

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <Poseidon/AI/VehicleAI.hpp>
+#include <Poseidon/World/Entities/Infantry/HandsOnControls.hpp>
 
 #include <Poseidon/Core/DynEnum.hpp>
 
@@ -109,6 +110,8 @@ class Person: public VehicleSupply
 
 	virtual void ShowHead(int level, bool show = true) {}
 	virtual void ShowWeapons(bool showPrimary = true, bool showSecondary = true) {}
+	// (his hands on these as he is drawn next, in his model's frame; none: as his animation has them)
+	virtual void HoldNext(const HandsOnControls& hands) {}
 
 	virtual EntityAI *GetFlagCarrier();
 	virtual void SetFlagCarrier(EntityAI *veh);

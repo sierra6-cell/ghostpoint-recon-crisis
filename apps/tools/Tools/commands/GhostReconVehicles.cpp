@@ -1320,6 +1320,7 @@ constexpr float PanelHalf = 0.735f, PanelTop = -0.946f, PanelBottom = -1.303f, P
 constexpr float ScreenWide = 0.226f, ScreenHigh = 0.158f, ScreenTop = 0.082f;
 constexpr float InnerScreen = 0.281f, OuterScreen = 0.575f; // (their middles)
 constexpr float SmallWide = 0.066f, SmallHigh = 0.055f, SmallTop = 0.075f;
+constexpr float ClockDown = 0.196f; // (its clock, in the middle)
 constexpr int PanelWide = 2048, PanelHigh = 512; // (its picture, pixels)
 
 std::vector<uint8_t> PaintUh60Panel(int width, int height)
@@ -1438,7 +1439,7 @@ std::vector<uint8_t> PaintUh60Panel(int width, int height)
         {
             screw(sx, SmallTop - 0.011f), screw(sx, SmallTop + SmallHigh + 0.011f);
         }
-        const float cy = 0.196f, r = 0.030f;
+        const float cy = ClockDown, r = 0.030f; // (its hands are the model's: PanelClock)
         p.Box(cx - r - 0.006f, cy - r - 0.006f, cx + r + 0.006f, cy + r + 0.006f, Seam, 0.012f);
         p.Disc(cx, cy, r + 0.003f, Bezel), p.Disc(cx, cy, r, Black);
         for (int k = 0; k < 60; k++)
@@ -1447,8 +1448,6 @@ std::vector<uint8_t> PaintUh60Panel(int width, int height)
             p.Stroke(cx + std::sin(a) * r * in, cy - std::cos(a) * r * in, cx + std::sin(a) * r * 0.97f,
                      cy - std::cos(a) * r * 0.97f, k % 5 ? 0.0005f : 0.0011f, {205, 206, 200});
         }
-        p.Stroke(cx, cy, cx + 0.013f, cy + 0.006f, 0.0022f, {215, 216, 210});
-        p.Stroke(cx, cy, cx - 0.004f, cy - 0.022f, 0.0014f, {215, 216, 210});
         p.Disc(cx, cy, 0.0028f, Key);
         const float ky = 0.291f;
         p.Disc(cx, ky, 0.016f, Seam), p.Disc(cx, ky, 0.0145f, {150, 152, 154}), p.Disc(cx, ky, 0.011f, Key);
@@ -1556,6 +1555,33 @@ void PanelScreens(const std::function<Vec3(float across, float down)>& at, const
     }
     screen(0, SmallTop, SmallWide, SmallHigh, 44 / 172.0f * PageU, 0.17f * PageV, 128 / 172.0f * PageU, 0.85f * PageV);
 }
+// The hands of its clock, at twelve, one over the other, their points in the
+// selections the engine turns to the time. `at`: that far across, down and off the panel.
+void PanelClock(const std::function<Vec3(float across, float down, float over)>& at, const Vec3& normal,
+                const std::string& texture,
+                const std::function<void(const std::string&, const std::vector<Corner>&, const char*)>& add)
+{
+    struct Hand
+    {
+        const char* name;
+        float length, tail, foot, tip; // (half as wide at its foot, at its tip)
+    };
+    constexpr Hand Hands[] = {{"gp clock hour", 0.0155f, 0.003f, 0.0016f, 0.0010f},
+                              {"gp clock minute", 0.0235f, 0.003f, 0.0011f, 0.0006f},
+                              {"gp clock second", 0.0255f, 0.007f, 0.0004f, 0.0003f}};
+    float over = 0.0010f;
+    for (const Hand& hand : Hands)
+    {
+        const float top = ClockDown - hand.length, bottom = ClockDown + hand.tail;
+        add(texture,
+            {{at(hand.tip, top, over), normal, 0.6f, 0.4f},
+             {at(-hand.tip, top, over), normal, 0.4f, 0.4f},
+             {at(-hand.foot, bottom, over), normal, 0.4f, 0.6f},
+             {at(hand.foot, bottom, over), normal, 0.6f, 0.6f}},
+            hand.name);
+        over += 0.0007f;
+    }
+}
 } // namespace
 
 bool BuildMh60k(const Context& context, const Lods& uh60)
@@ -1608,11 +1634,16 @@ bool BuildMh60k(const Context& context, const Lods& uh60)
     // reach, and 9 cm up.
     const Vec3 mountShift{-0.25f, 0.09f, 0}, mount{1.97f, -0.69f, -4.78f}, pivot = mount + mountShift;
     const Vec3 gunner{pivot.x - 0.66f, -1.14f, pivot.z}; // (his feet on the cabin's floor)
+    // The right one, in its door, a second gunner's: straight ahead as well, about
+    // its own mount, moved in and up as the left (`rightHung`: where it was).
+    const Vec3 rightShift{0.25f, 0.09f, 0}, rightHung{-1.9398f, -0.6499f, -4.7929f}, rightPivot = rightHung + rightShift;
+    const Vec3 rightGunner{rightPivot.x + 0.66f, -1.14f, rightPivot.z};
     enum : char
     {
         Hull,
         Mount,
         Gun,
+        RightMount,
         RightGun,
         Panel, // (the front of its instrument panel)
         Gone
@@ -1631,6 +1662,11 @@ bool BuildMh60k(const Context& context, const Lods& uh60)
                 hi = {std::max(hi.x, p.x), std::max(hi.y, p.y), std::max(hi.z, p.z)};
             }
         }
+        const bool right = hi.x < 0;
+        if (right)
+        {
+            std::tie(lo.x, hi.x) = std::pair{-hi.x, -lo.x};
+        }
         if (lo.x < 1.18f || hi.x > 2.7f || lo.y < -1.6f || hi.y > -0.3f || lo.z < -5.2f || hi.z > -4.5f ||
             body.faces[piece[0]].texture.find("interior") == std::string::npos)
         {
@@ -1639,8 +1675,8 @@ bool BuildMh60k(const Context& context, const Lods& uh60)
         const bool fixed = lo.x < 1.5f || lo.y < -1.25f || (lo.y < -1.0f && hi.x < 2.0f);
         for (size_t f : piece)
         {
-            kind[f] = fixed ? Mount : Gun;
-            gunFaces += !fixed;
+            kind[f] = right ? (fixed ? RightMount : RightGun) : fixed ? Mount : Gun;
+            gunFaces += !fixed && !right;
         }
     }
     if (gunFaces == 0)
@@ -1667,6 +1703,13 @@ bool BuildMh60k(const Context& context, const Lods& uh60)
         gunTexture = context.picture("mh-60k_minigun", GunTexture, GunTexture, BlackMetal(GunTexture));
         twins = LayOutAnew(body, guns, gunTexture);
     }
+    for (const auto& [f, twin] : twins)
+    {
+        if (f != twin.left)
+        {
+            kind[f] = kind[twin.left] == Gun ? RightGun : RightMount;
+        }
+    }
     auto unit = [](const Vec3& v)
     {
         const float l = Length(v);
@@ -1680,8 +1723,10 @@ bool BuildMh60k(const Context& context, const Lods& uh60)
     // The user's own minigun, if there is one: the "Minigun" in both doors, the
     // "Minigun_mount" under the left one; the right one's mount, posed another
     // way, takes its texture from it, face by face. Its middle in the file is
-    // the gun's here, it points along +X there.
-    std::vector<std::vector<Corner>> ownGun, ownMount;
+    // the gun's here, it points along +X there. (Its "Barrels", if they are an
+    // object of their own, turn as it fires.)
+    std::vector<std::vector<Corner>> ownGun, ownMount, ownBarrels;
+    Vec3 barrelsAt{0, 0, 0}; // (a point on their axis)
     Vec3 gunMiddle{0, 0, 0};
     if (const std::vector<UserFace> own = context.blend("M134_Minigun.blend"); !own.empty())
     {
@@ -1708,8 +1753,22 @@ bool BuildMh60k(const Context& context, const Lods& uh60)
                 corners.push_back(
                     {ToFile({c[0], c[1], c[2]}) + gunMiddle, NormalToFile({c[3], c[4], c[5]}), c[6], 1 - c[7]});
             }
-            (Lower(face.object).find("mount") != std::string::npos ? ownMount : ownGun).push_back(std::move(corners));
+            const std::string object = Lower(face.object);
+            (object.find("mount") != std::string::npos    ? ownMount
+             : object.find("barrel") != std::string::npos ? ownBarrels
+                                                          : ownGun)
+                .push_back(std::move(corners));
         }
+        Vec3 from{1e9f, 1e9f, 1e9f}, to{-1e9f, -1e9f, -1e9f};
+        for (const auto& face : ownBarrels)
+        {
+            for (const Corner& c : face)
+            {
+                from = {std::min(from.x, c.p.x), std::min(from.y, c.p.y), std::min(from.z, c.p.z)};
+                to = {std::max(to.x, c.p.x), std::max(to.y, c.p.y), std::max(to.z, c.p.z)};
+            }
+        }
+        barrelsAt = {(from.x + to.x) / 2, (from.y + to.y) / 2, (from.z + to.z) / 2};
     }
     if (!ownGun.empty() && !ownMount.empty())
     {
@@ -1719,7 +1778,7 @@ bool BuildMh60k(const Context& context, const Lods& uh60)
             auto& face = body.faces[f];
             const auto& left = body.faces[twin.left];
             const size_t n = left.vertices.size();
-            if (kind[twin.left] == Gun)
+            if (kind[f] == RightGun)
             {
                 kind[f] = Gone;
                 continue;
@@ -1756,12 +1815,13 @@ bool BuildMh60k(const Context& context, const Lods& uh60)
         }
         for (size_t f = 0; f < body.faces.size(); f++)
         {
-            if (kind[f] == Gun || (kind[f] == Mount && body.faces[f].texture == gunTexture))
+            if (kind[f] == Gun || kind[f] == RightGun || (kind[f] == Mount && body.faces[f].texture == gunTexture))
             {
                 kind[f] = Gone;
             }
         }
-        std::cout << "  the miniguns: the user's own, " << ownGun.size() << " and " << ownMount.size() << " faces"
+        std::cout << "  the miniguns: the user's own, " << ownGun.size() + ownBarrels.size() << " and " << ownMount.size() << " faces, "
+                  << ownBarrels.size() << " of them barrels"
                   << std::endl;
         if (missed)
         {
@@ -1770,18 +1830,19 @@ bool BuildMh60k(const Context& context, const Lods& uh60)
     }
     else
     {
-        ownGun.clear(), ownMount.clear();
+        ownGun.clear(), ownMount.clear(), ownBarrels.clear();
     }
-    for (const auto& [f, twin] : twins)
+    // (how the right gun hangs in its door, as made: from there to straight ahead)
+    auto unhang = [](const Vec3& v)
     {
-        kind[f] = kind[f] == Hull ? RightGun : kind[f];
-    }
-    // (how the right gun hangs in its door: where the straight left one's axes go)
-    const Vec3 rightMiddle{-2.1129f, -0.6972f, -4.8716f};
-    auto hang = [](const Vec3& v)
+        return Vec3{v.x * 0.3398f + v.y * 0.1599f - v.z * 0.9268f, -v.x * 0.3910f + v.y * 0.9203f + v.z * 0.0154f,
+                    v.x * 0.8554f + v.y * 0.3571f + v.z * 0.3752f};
+    };
+    const std::vector<std::string> leftGun{"otocvez", "otochlaven"}, rightGun{"otocvez2", "otochlaven2"};
+    auto with = [](std::vector<std::string> in, const char* name)
     {
-        return Vec3{v.x * 0.3398f - v.y * 0.3910f + v.z * 0.8554f, v.x * 0.1599f + v.y * 0.9203f + v.z * 0.3571f,
-                    -v.x * 0.9268f + v.y * 0.0154f + v.z * 0.3752f};
+        in.push_back(name);
+        return in;
     };
     auto addGun = [&](LodMaker& maker)
     {
@@ -1789,30 +1850,39 @@ bool BuildMh60k(const Context& context, const Lods& uh60)
         {
             maker.Face(gunTexture, face, {});
         }
-        for (const auto& face : ownGun)
+        auto both = [&](const std::vector<std::vector<Corner>>& faces, const std::vector<std::string>& left,
+                        const std::vector<std::string>& right)
         {
-            maker.Face(gunTexture, face, {"otocvez", "otochlaven"});
-            std::vector<Corner> right = face;
-            for (Corner& c : right)
+            for (const auto& face : faces)
             {
-                c.p = rightMiddle + hang(c.p - gunMiddle), c.n = hang(c.n);
+                maker.Face(gunTexture, face, left);
+                std::vector<Corner> other = face;
+                for (Corner& c : other)
+                {
+                    c.p = c.p - pivot + rightPivot;
+                }
+                maker.Face(gunTexture, other, right);
             }
-            maker.Face(gunTexture, right, {});
-        }
+        };
+        both(ownGun, leftGun, rightGun);
+        both(ownBarrels, with(leftGun, "hlavne"), with(rightGun, "hlavne2"));
         for (size_t f = 0; f < body.faces.size(); f++)
         {
-            if (kind[f] != Gun)
+            if (kind[f] != Gun && kind[f] != RightGun)
             {
                 continue;
             }
+            const bool right = kind[f] == RightGun;
             std::vector<Corner> corners;
             for (const auto& v : body.faces[f].vertices)
             {
                 const auto& p = body.points[v.point];
                 const auto& n = body.normals[v.normal];
-                corners.push_back({pivot + level(Vec3{p.x, p.y, p.z} - mount), level({n.x, n.y, n.z}), v.u, v.v});
+                const Vec3 at{p.x, p.y, p.z}, out{n.x, n.y, n.z};
+                corners.push_back(right ? Corner{rightPivot + unhang(at - rightHung), unhang(out), v.u, v.v}
+                                        : Corner{pivot + level(at - mount), level(out), v.u, v.v});
             }
-            maker.Face(body.faces[f].texture, corners, {"otocvez", "otochlaven"});
+            maker.Face(body.faces[f].texture, corners, right ? rightGun : leftGun);
         }
         // (its flash the engine's flame: CfgVehicles flameFlash)
     };
@@ -1834,6 +1904,106 @@ bool BuildMh60k(const Context& context, const Lods& uh60)
             seat.push_back(!back ? 0 : cloth ? 1 : tube ? 2 : 0);
         }
     }
+    // Its other panels, the UH-60's: the console between the pilots and the box
+    // behind it, the switches overhead, the breakers on the wall behind them
+    // (painted over Ghost Recon's faces, by their place; overhead, longer than
+    // the UH-60's, the breakers again behind the switches).
+    {
+        constexpr float Middle = -0.02f, OverRear = -5.62f, OverFront = -6.49f, Switches = 0.64f;
+        const std::string console = "data\\uh60_pilot_centrpane.pac", over = "data\\uh60_pilot_toppanel.pac",
+                          breakers = "data\\uh60_pilot_zahlpnl.pac";
+        int found[4] = {0, 0, 0, 0};
+        Vec3 overNormal{0, 0, 0}, overSide{0, 0, 0};
+        for (size_t f = 0; f < body.faces.size(); f++)
+        {
+            auto& face = body.faces[f];
+            if (kind[f] != Hull || face.texture.find("interior") == std::string::npos)
+            {
+                continue;
+            }
+            Vec3 lo{1e9f, 1e9f, 1e9f}, hi{-1e9f, -1e9f, -1e9f};
+            std::vector<Vec3> p;
+            for (const auto& v : face.vertices)
+            {
+                const auto& q = body.points[v.point];
+                p.push_back({q.x, q.y, q.z});
+                lo = {std::min(lo.x, q.x), std::min(lo.y, q.y), std::min(lo.z, q.z)};
+                hi = {std::max(hi.x, q.x), std::max(hi.y, q.y), std::max(hi.z, q.z)};
+            }
+            const Vec3 side = unit(Cross(p[1] - p[0], p[2] - p[0]));
+            auto within = [&](const Vec3& a, const Vec3& b)
+            {
+                return lo.x > a.x - 0.02f && lo.y > a.y - 0.02f && lo.z > a.z - 0.02f && hi.x < b.x + 0.02f &&
+                       hi.y < b.y + 0.02f && hi.z < b.z + 0.02f;
+            };
+            auto paint = [&](const std::string& texture, const std::function<std::pair<float, float>(const Vec3&)>& uv)
+            {
+                face.texture = texture;
+                for (size_t v = 0; v < p.size(); v++)
+                {
+                    std::tie(face.vertices[v].u, face.vertices[v].v) = uv(p[v]);
+                }
+            };
+            if (side.y < -0.9f && within({-0.30f, -1.04f, -6.76f}, {0.26f, -0.93f, -5.61f}))
+            {
+                found[0]++;
+                paint(console, [&](const Vec3& q)
+                      { return std::pair{0.5f + (q.x - Middle) / 0.57f, 1 + (-5.97f - q.z) * 1.57f}; });
+            }
+            else if (side.y < -0.9f && within({-0.18f, -0.89f, -5.97f}, {0.14f, -0.79f, -5.62f}))
+            {
+                found[1]++;
+                paint(over, [&](const Vec3& q)
+                      { return std::pair{0.502f + (q.x - Middle) * 1.12f, 0.04f + (-5.62f - q.z) * 1.55f}; });
+            }
+            else if (side.y > 0.9f && within({-0.27f, -0.13f, OverFront}, {0.24f, -0.05f, OverRear}))
+            {
+                found[2]++;
+                const auto& n = body.normals[face.vertices[0].normal];
+                overNormal = {n.x, n.y, n.z}, overSide = side;
+                kind[f] = Gone;
+            }
+            else if (side.z > 0.9f && within({-1.16f, -0.13f, OverRear}, {1.12f, 0.10f, OverRear}))
+            {
+                found[3]++;
+                paint(breakers, [&](const Vec3& q)
+                      { return std::pair{0.5f + (q.x - Middle) / 2.29f, 0.3f + (0.10f - q.y) * 3.0f}; });
+            }
+        }
+        if (found[0] != 4 || found[1] != 4 || found[2] != 4 || found[3] < 10)
+        {
+            std::cerr << "  warning: the MH-60K's other panels: " << found[0] << ", " << found[1] << ", " << found[2]
+                      << ", " << found[3] << " faces found" << std::endl;
+        }
+        // (one piece of the slope overhead, from z0 back to z1)
+        auto piece = [&](const std::string& texture, float x0, float x1, float z0, float z1, float u0, float u1,
+                         float v0, float v1)
+        {
+            auto corner = [&](float x, float z, float u, float v)
+            { return Corner{{x, -0.05f - 0.08f * (OverRear - z) / (OverRear - OverFront), z}, overNormal, u, v}; };
+            std::vector<Corner> corners{corner(x0, z0, u0, v0), corner(x1, z0, u1, v0), corner(x1, z1, u1, v1),
+                                        corner(x0, z1, u0, v1)};
+            if (Dot(Cross(corners[1].p - corners[0].p, corners[2].p - corners[0].p), overSide) < 0)
+            {
+                std::reverse(corners.begin(), corners.end());
+            }
+            AddFace(body, texture, corners);
+            kind.push_back(Hull);
+        };
+        if (found[2] > 0)
+        {
+            const float left = -0.27f, right = 0.24f, split = OverFront + Switches;
+            piece(over, left, right, OverFront, split, 0, 1, 0.999f, 0);
+            constexpr int Rows = 3;
+            for (int row = 0; row < Rows; row++)
+            {
+                const float z0 = split + (OverRear - split) * row / Rows, z1 = split + (OverRear - split) * (row + 1) / Rows;
+                piece(breakers, left, Middle, z0, z1, 0.03f, 0.29f, 0.99f, 0.66f);
+                piece(breakers, Middle, right, z0, z1, 0.71f, 0.97f, 0.99f, 0.66f);
+            }
+        }
+    }
+
     // Its instrument panel's front, the slope under the hood: the UH-60's panel on
     // it (Yev 12-26), its live screens over that, plain at its sides
     struct
@@ -1883,6 +2053,8 @@ bool BuildMh60k(const Context& context, const Lods& uh60)
     }
     const std::string panelPicture =
         context.picture("uh60m_panel", PanelWide, PanelHigh, PaintUh60Panel(PanelWide, PanelHigh));
+    const std::string hands = context.plain("clock_hands", 214);
+    Vec3 clockAt{0, 0, 0}, clockOut{0, 0, 0};
     const std::string pages = context.plain("mfd_pages", 4), plate = context.plain("uh60m_plate", 37);
     // on it, at that height
     auto onFront = [&](float x, float y)
@@ -1955,6 +2127,10 @@ bool BuildMh60k(const Context& context, const Lods& uh60)
             PanelScreens([&](float across, float down) { return at(across, down, 0.006f); }, n, pages,
                          [&](const std::string& texture, const std::vector<Corner>& corners)
                          { maker.Face(texture, corners, {}); });
+            PanelClock([&](float across, float down, float over) { return at(across, down, 0.003f + over); }, n, hands,
+                       [&](const std::string& texture, const std::vector<Corner>& corners, const char* name)
+                       { maker.Face(texture, corners, {name}); });
+            clockAt = at(0, ClockDown, 0), clockOut = at(0, ClockDown, 0.1f);
         }
     };
 
@@ -1977,8 +2153,8 @@ bool BuildMh60k(const Context& context, const Lods& uh60)
             maker.Copy(
                 body, [&](size_t f)
                 {
-                    return (kind[f] == RightGun && (near || lod.resolution < 8)) ||
-                           (kind[f] == Hull && (near || body.faces[f].texture.find("interior") == std::string::npos));
+                    return kind[f] == Hull && (near || body.faces[f].texture.find("interior") == std::string::npos &&
+                                                    body.faces[f].texture.find("uh60_pilot") == std::string::npos);
                 },
                 [](const Vec3& p, const std::vector<std::string>&) { return p; });
             if (near || lod.resolution < 8)
@@ -1986,6 +2162,9 @@ bool BuildMh60k(const Context& context, const Lods& uh60)
                 maker.Copy(
                     body, [&](size_t f) { return kind[f] == Mount; },
                     [&](const Vec3& p, const std::vector<std::string>&) { return p + mountShift; });
+                maker.Copy(
+                    body, [&](size_t f) { return kind[f] == RightMount; },
+                    [&](const Vec3& p, const std::vector<std::string>&) { return p + rightShift; });
                 addGun(maker);
             }
             auto any = [&](size_t f, const std::function<bool(const std::string&)>& name)
@@ -2027,9 +2206,10 @@ bool BuildMh60k(const Context& context, const Lods& uh60)
                 wanted);
             if (lod.resolution < 12 || inside)
             {
-                // the gunner stands at his gun, looking out; beside the pilot, in the
+                // the gunners stand at their guns, looking out; beside the pilot, in the
                 // co-pilot's seat, one more passenger
                 maker.Proxy("uh60gunner.01", gunner, 90);
+                maker.Proxy("commander.01", rightGunner, -90);
                 maker.Proxy("cargo.13", {0.54f, 0.22f, -6.02f}, 0);
             }
             if (cabinView && lod.resolution != MLOD::LodViewPilot)
@@ -2077,6 +2257,7 @@ bool BuildMh60k(const Context& context, const Lods& uh60)
                     return fit(p);
                 });
             maker.Proxy("uh60gunner.01", gunner, 90);
+            maker.Proxy("commander.01", rightGunner, -90);
             Lod made = maker.Finish();
             made.properties = lod.properties;
             out.push_back(std::move(made));
@@ -2088,15 +2269,27 @@ bool BuildMh60k(const Context& context, const Lods& uh60)
                                              : fit(p); });
         if (std::fabs(lod.resolution - MLOD::LodMemory) < 1e13f)
         {
-            // the gun's: what turns it, its mount's axes, its muzzle
-            AddPoint(lod, pivot, {"osaveze"});
-            AddPoint(lod, pivot + Vec3{0, -0.02f, 0}, {"osaveze"});
-            AddPoint(lod, pivot + Vec3{-0.05f, 0, 0}, {"otocvez", "osahlavne"});
-            AddPoint(lod, pivot + Vec3{0.05f, 0, 0}, {"otocvez", "osahlavne"});
-            AddPoint(lod, pivot + Vec3{0, 0, -muzzle}, {"otocvez", "otochlaven", "usti hlavne"});
-            AddPoint(lod, pivot + Vec3{0, 0, -0.2f}, {"otocvez", "otochlaven", "konec hlavne"});
-            AddPoint(lod, pivot + Vec3{0, 0.2f, 0.5f}, {"otocvez", "otochlaven", "gunnerview"});
+            // the guns': what turns them, their mounts' axes, their muzzles
+            for (const char* n : {"", "2"})
+            {
+                const Vec3 at = *n ? rightPivot : pivot;
+                const std::string turns = std::string("otocvez") + n, gun = std::string("otochlaven") + n;
+                AddPoint(lod, at, {std::string("osaveze") + n});
+                AddPoint(lod, at + Vec3{0, -0.02f, 0}, {std::string("osaveze") + n});
+                AddPoint(lod, at + Vec3{-0.05f, 0, 0}, {turns, std::string("osahlavne") + n});
+                AddPoint(lod, at + Vec3{0.05f, 0, 0}, {turns, std::string("osahlavne") + n});
+                AddPoint(lod, at + Vec3{0, 0, -muzzle}, {turns, gun, std::string("usti hlavne") + n});
+                AddPoint(lod, at + Vec3{0, 0, -0.2f}, {turns, gun, std::string("konec hlavne") + n});
+                AddPoint(lod, at + Vec3{0, 0.2f, 0.5f}, {turns, gun, *n ? "commanderview" : "gunnerview"});
+                if (!ownBarrels.empty())
+                {
+                    AddPoint(lod, barrelsAt - pivot + at, {std::string("osa hlavni") + n});
+                }
+            }
+            AddPoint(lod, clockAt, {"gp clock"});
+            AddPoint(lod, clockOut, {"gp clock out"});
             AddPoint(lod, {2.0f, -2.55f, -4.6f}, {"pos gunner"});
+            AddPoint(lod, {-2.0f, -2.55f, -4.6f}, {"pos commander"});
         }
         out.push_back(lod);
     }
@@ -2334,7 +2527,8 @@ bool FitUh60Screens(
         return t.find("uh60_pilot_palubka1") != std::string::npos ||
                t.find("uh60_pilot_palubka2") != std::string::npos || t.find("uh60_pilot_palubka3") != std::string::npos;
     };
-    std::string panel, pages;
+    std::string panel, pages, hands;
+    std::vector<Vec3> clock; // (its middle, and out from it)
     for (Lod& lod : lods)
     {
         const auto first = std::find_if(lod.faces.begin(), lod.faces.end(), isPanel);
@@ -2346,6 +2540,7 @@ bool FitUh60Screens(
         {
             panel = picture("uh60m_panel", PanelWide, PanelHigh, PaintUh60Panel(PanelWide, PanelHigh));
             pages = plain("mfd_pages", 4);
+            hands = plain("clock_hands", 214);
         }
         // the gauges and their needles, on and just behind the panel
         DropFaces(lod,
@@ -2388,6 +2583,40 @@ bool FitUh60Screens(
                      {0, -lean / l, down / l}, pages,
                      [&](const std::string& texture, const std::vector<Corner>& corners)
                      { AddFace(lod, texture, corners); });
+        auto off = [&](float across, float t, float over)
+        { return Vec3{-across, PanelTop + down * t, -5.737f + lean * t} + Vec3{0, lean / l * over, -down / l * over}; };
+        PanelClock(off, {0, -lean / l, down / l}, hands,
+                   [&](const std::string& texture, const std::vector<Corner>& corners, const char* name)
+                   {
+                       const size_t points = lod.points.size();
+                       AddFace(lod, texture, corners);
+                       if (std::none_of(lod.selections.begin(), lod.selections.end(),
+                                        [&](const MLOD::WriterSelection& s) { return s.name == name; }))
+                       {
+                           MLOD::WriterSelection added;
+                           added.name = name;
+                           lod.selections.push_back(std::move(added));
+                       }
+                       for (auto& s : lod.selections)
+                       {
+                           s.pointWeights.resize(lod.points.size(), 0.0f);
+                           s.faces.resize(lod.faces.size(), false);
+                           if (s.name == name)
+                           {
+                               std::fill(s.pointWeights.begin() + points, s.pointWeights.end(), 1.0f);
+                               s.faces.back() = true;
+                           }
+                       }
+                   });
+        clock = {off(0, ClockDown, 0), off(0, ClockDown, 0.1f)};
+    }
+    for (Lod& lod : lods)
+    {
+        if (!clock.empty() && std::fabs(lod.resolution - MLOD::LodMemory) < 1e13f)
+        {
+            AddPoint(lod, clock[0], {"gp clock"});
+            AddPoint(lod, clock[1], {"gp clock out"});
+        }
     }
     return !panel.empty();
 }

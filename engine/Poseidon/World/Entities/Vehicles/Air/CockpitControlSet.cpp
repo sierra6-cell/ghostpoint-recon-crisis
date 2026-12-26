@@ -44,6 +44,7 @@ void CockpitControlSet::Init(LODShape* shape)
     {
         model.resize(dot);
     }
+    _known = CockpitControls::Find(model);
     int number = 0, points = 0;
     for (const CockpitControls::Control& control : CockpitControls::Of(model))
     {
@@ -119,6 +120,39 @@ void CockpitControlSet::Animate(LODShape* shape, int level, const CockpitControl
             part.animation.Transform(shape, CockpitControls::Placed(part.control, in, shape->BoundingCenter()), level);
         }
     }
+}
+
+bool CockpitControlSet::Hands(const LODShape* shape, const CockpitControls::Inputs& in, HandsOnControls& hands) const
+{
+    if (!_known)
+    {
+        return false;
+    }
+    const auto put = [&](const CockpitControls::Held& held, HandsOnControls::Grip& grip)
+    {
+        if (held.control < 0)
+        {
+            return;
+        }
+        const Matrix4 moved = CockpitControls::Placed(_known->controls.first[held.control], in, shape->BoundingCenter());
+        grip.held = true;
+        grip.at = moved.FastTransform(CockpitControls::ToModel(held.at, shape->BoundingCenter()));
+        grip.along = moved.Rotate(CockpitControls::ToModel(held.along, VZero)).Normalized();
+        // (across it, ahead: down and ahead over a lever)
+        grip.front = (VForward - grip.along * grip.along.Z()).Normalized();
+    };
+    put(_known->hands->right, hands.right);
+    put(_known->hands->left, hands.left);
+    for (const bool right : {false, true})
+    {
+        HandsOnControls::Foot& foot = right ? hands.rightFoot : hands.leftFoot;
+        float at[3];
+        foot.moved = true;
+        foot.placed = CockpitControls::OnPedal(_known->controls, right, at);
+        foot.at = foot.placed ? CockpitControls::ToModel(at, shape->BoundingCenter()) : VZero;
+        foot.by = VForward * (in.yaw * CockpitControls::PedalTravel * (right ? 1.0f : -1.0f));
+    }
+    return true;
 }
 
 void CockpitControlSet::Restore(LODShape* shape, int level) const

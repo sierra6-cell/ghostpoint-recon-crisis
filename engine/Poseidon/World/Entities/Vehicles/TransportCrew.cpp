@@ -190,6 +190,10 @@ RString Transport::GetActionName(const UIAction& action)
         case ATMoveToGunner:
             return LocalizeString(IDS_ACTION_TO_GUNNER);
         case ATMoveToCommander:
+            if (Type()->CommanderIsGunner())
+            {
+                return LocalizeString(IDS_ACTION_TO_GUNNER) + RString(" (right door)");
+            }
             return LocalizeString(IDS_ACTION_TO_COMMANDER);
         case ATMoveToCargo:
             return LocalizeString(IDS_ACTION_TO_CARGO);
@@ -1082,7 +1086,7 @@ void Transport::GetInDriver(Person* driver, bool sound)
     }
 
     _driver = driver;
-    if (!_commander)
+    if (!_commander || Type()->_commanderIsGunner)
     {
         SetTargetSide(_driver->GetTargetSide());
     }
@@ -1094,7 +1098,7 @@ void Transport::GetInDriver(Person* driver, bool sound)
     _driverHiddenWanted = _driverHidden = Type()->_hideProxyInCombat;
     driver->SwitchVehicleAction(DriverAction());
 
-    if (!_commander && (Type()->_driverIsCommander || !_gunner))
+    if ((!_commander || Type()->_commanderIsGunner) && (Type()->_driverIsCommander || !_gunner))
     {
         _effCommander = driver;
         SetTargetSide(driver->GetTargetSide());
@@ -1222,7 +1226,7 @@ void Transport::GetInGunner(Person* soldier, bool sound)
     soldier->SwitchVehicleAction(GunnerAction());
     GWorld->VehicleSwitched(soldier, this);
 
-    if (!_commander && (!Type()->_driverIsCommander || !_driver))
+    if ((!_commander || Type()->_commanderIsGunner) && (!Type()->_driverIsCommander || !_driver))
     {
         _effCommander = soldier;
         SetTargetSide(soldier->GetTargetSide());
@@ -1266,7 +1270,11 @@ void Transport::GetInCommander(Person* soldier, bool sound)
     soldier->SwitchVehicleAction(CommanderAction());
     GWorld->VehicleSwitched(soldier, this);
 
-    _effCommander = soldier;
+    // (a second gunner in it: the pilot commands, or the other gunner)
+    if (!Type()->_commanderIsGunner || (!_driver && !_gunner))
+    {
+        _effCommander = soldier;
+    }
     SetTargetSide(soldier->GetTargetSide());
 }
 

@@ -73,7 +73,7 @@ namespace
 {
 // The point two bones share (the joint between them), from how they lie in many
 // poses: both take it to the same place. Least squares of (A - B) p = b - a.
-bool JointOf(const std::vector<std::pair<Matrix4, Matrix4>>& poses, Vector3& joint)
+bool JointOf(const std::vector<std::pair<Matrix4, Matrix4>>& poses, Vector3& joint, float within = 0.01f)
 {
     double m[3][3] = {}, r[3] = {};
     for (const auto& [a, b] : poses)
@@ -121,7 +121,7 @@ bool JointOf(const std::vector<std::pair<Matrix4, Matrix4>>& poses, Vector3& joi
     // (really shared: within a centimetre in every pose)
     for (const auto& [a, b] : poses)
     {
-        if (a.FastTransform(joint).Distance2(b.FastTransform(joint)) > 0.01f * 0.01f)
+        if (a.FastTransform(joint).Distance2(b.FastTransform(joint)) > within * within)
         {
             return false;
         }
@@ -130,6 +130,9 @@ bool JointOf(const std::vector<std::pair<Matrix4, Matrix4>>& poses, Vector3& joi
 }
 
 using GloveCuff::Swing;
+
+// (a hand's breadth of an elbow's bend left: never locked straight)
+constexpr float ReachAtMost = 0.975f;
 
 float SmoothStep(float from, float to, float t)
 {
@@ -187,6 +190,54 @@ const LeftArmRig& MovesType::SolveArm(LeftArmRig& arm, const char* bicep, const 
               bicep, arm.valid ? "found" : "not found", arm.shoulder.X(), arm.shoulder.Y(), arm.shoulder.Z(), arm.elbow.X(),
               arm.elbow.Y(), arm.elbow.Z(), arm.wrist.X(), arm.wrist.Y(), arm.wrist.Z());
     return arm;
+}
+
+const LegRig& MovesType::GetLeg(bool right) const
+{
+    LegRig& leg = right ? _rightLeg : _leftLeg;
+    Skeleton* skeleton = GetSkeleton();
+    if (leg.solved || !skeleton)
+    {
+        return leg;
+    }
+    leg.solved = true;
+    const int hips = skeleton->FindBone("SpineRoot01");
+    leg.bicep = skeleton->FindBone(right ? "RThigh" : "LThigh");
+    leg.forearm = skeleton->FindBone(right ? "RCalf" : "LCalf");
+    leg.hand = skeleton->FindBone(right ? "RFoot" : "LFoot");
+    leg.toe = skeleton->FindBone(right ? "RToe" : "LToe");
+    const int bones[5] = {hips, leg.bicep, leg.forearm, leg.hand, leg.toe};
+    if (*std::min_element(bones, bones + 5) < 0)
+    {
+        return leg;
+    }
+    // (from as many of his moves as tell: standing, kneeling, lying, seated)
+    std::vector<std::pair<Matrix4, Matrix4>> joints[4];
+    const int every = std::max(_moves.Size() / 60, 1);
+    for (int i = 0; i < _moves.Size(); i += every)
+    {
+        AnimationRT* move = _moves[i];
+        MATRIX_4_ARRAY(pose, 128);
+        if (move)
+        {
+            move->PrepareMatrices(pose, 0, 1);
+        }
+        if (pose.Size() <= *std::max_element(bones, bones + 5))
+        {
+            continue;
+        }
+        for (int k = 0; k < 4; k++)
+        {
+            joints[k].push_back({pose[bones[k]], pose[bones[k + 1]]});
+        }
+    }
+    leg.valid = JointOf(joints[0], leg.shoulder, 0.04f) && JointOf(joints[1], leg.elbow, 0.04f) && JointOf(joints[2], leg.wrist, 0.04f) &&
+                JointOf(joints[3], leg.ball, 0.04f);
+    LOG_INFO(Physics, "{} leg {} in {} moves: hip {:.3f} {:.3f} {:.3f}, ankle {:.3f} {:.3f} {:.3f}, ball {:.3f} {:.3f} {:.3f}",
+             right ? "right" : "left", leg.valid ? "found" : "not found", joints[0].size(), leg.shoulder.X(),
+             leg.shoulder.Y(), leg.shoulder.Z(), leg.wrist.X(), leg.wrist.Y(), leg.wrist.Z(), leg.ball.X(),
+             leg.ball.Y(), leg.ball.Z());
+    return leg;
 }
 
 const std::vector<ManType::CuffPoint>& ManType::CuffPoints(int level) const
@@ -1831,6 +1882,70 @@ void Man::RaiseProne(Matrix4Array& matrix) const
     ReachLeftArm(right, matrix, hands[1], 1);
 }
 
+void Man::HoldControls(Matrix4Array& matrix) const
+{
+    using namespace MagazineGripping;
+    for (const bool right : {false, true})
+    {
+        const HandsOnControls::Grip& grip = right ? _controlHands.right : _controlHands.left;
+        if (!grip.held)
+        {
+            continue;
+        }
+        const LeftArmRig& arm = right ? Type()->_moveType->GetRightArm() : Type()->_moveType->GetLeftArm();
+        if (!arm.valid || matrix.Size() <= std::max({arm.bicep, arm.forearm, arm.hand}))
+        {
+            continue;
+        }
+        const Wrist::Arm now{matrix[arm.bicep].FastTransform(arm.shoulder), matrix[arm.bicep].FastTransform(arm.elbow),
+                             arm.shoulder.Distance(arm.elbow), arm.elbow.Distance(arm.wrist)};
+        // (the palm on the grip's far side from him: the left's to his right)
+        const Vector3 palm = grip.along.CrossProduct(grip.front).Normalized() * (right ? -1.0f : 1.0f);
+        const Matrix4 hand = Foregrip::Hand(matrix[arm.hand], arm.wrist, now, grip.at, grip.along, grip.front, palm);
+        static const bool tell = std::getenv("GP_TEST_CONTROLS") != nullptr;
+        if (static int told = 0; tell && told < 4)
+        {
+            told++;
+            const Vector3 was = matrix[arm.hand].FastTransform(arm.wrist), to = hand.FastTransform(arm.wrist);
+            LOG_INFO(World, "{} hand on its control: wrist from {:.3f} {:.3f} {:.3f} to {:.3f} {:.3f} {:.3f}, {:.3f} m of {:.3f} from the shoulder",
+                     right ? "right" : "left", was.X(), was.Y(), was.Z(), to.X(), to.Y(), to.Z(),
+                     to.Distance(now.shoulder), now.upper + now.lower);
+        }
+        // (his shoulder forward after a grip farther than his arm is long)
+        const Vector3 to = hand.FastTransform(arm.wrist) - now.shoulder;
+        const float over = to.Size() - (now.upper + now.lower) * ReachAtMost;
+        if (over > 0)
+        {
+            const Vector3 lean = to.Normalized() * std::min(over, HandsOnControls::LeanMost);
+            for (const int bone : {arm.bicep, arm.forearm})
+            {
+                matrix[bone].SetPosition(matrix[bone].Position() + lean);
+            }
+        }
+        ReachLeftArm(arm, matrix, hand, 1);
+    }
+    for (const bool right : {false, true})
+    {
+        const HandsOnControls::Foot& foot = right ? _controlHands.rightFoot : _controlHands.leftFoot;
+        if (!foot.moved)
+        {
+            continue;
+        }
+        const LegRig& leg = Type()->_moveType->GetLeg(right);
+        if (!leg.valid || matrix.Size() <= std::max({leg.bicep, leg.forearm, leg.hand, leg.toe}))
+        {
+            continue;
+        }
+        // (turned as it was, the toes with it)
+        const Matrix4 was = matrix[leg.hand];
+        const Vector3 ball = was.FastTransform(leg.ball);
+        Matrix4 to = was;
+        to.SetPosition(to.Position() + (foot.placed ? foot.at - ball : VZero) + foot.by);
+        ReachLeftArm(leg, matrix, to, 1);
+        matrix[leg.toe] = matrix[leg.hand] * was.InverseGeneral() * matrix[leg.toe];
+    }
+}
+
 void Man::LowerArms(Matrix4Array& matrix) const
 {
     if (_lowering <= 0)
@@ -2348,9 +2463,6 @@ Matrix4 Man::MagazineInHand(const WeaponType* weapon) const
     }
     return MagazineFlipOffset(weapon);
 }
-
-// (a hand's breadth of an elbow's bend left: never locked straight)
-constexpr float ReachAtMost = 0.975f;
 
 Vector3 Man::LeftOut(const Matrix4Array& matrix) const
 {
