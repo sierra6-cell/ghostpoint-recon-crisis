@@ -171,6 +171,36 @@ inline Matrix4 Hand(const Arm& arm, const Place& at, const Times& when, const Ma
     return way(OnBarrel(arm, at, 0), animated, when.shut, when.done, 0.02f);
 }
 
+// Or one loaded from its muzzle (the GP-25, the owner 12-26): the round from the vest to just
+// ahead of the muzzle (`at.round` its middle there, `at.back` the bore), pushed in, and the hand
+// back. A VOG-25 goes all the way in: this far behind the muzzle at the last.
+constexpr float MuzzleAhead = 0.06f, MuzzleIn = 0.025f;
+inline Matrix4 OnMuzzle(const Arm& arm, const Place& at, float behind)
+{
+    return MagazineGripping::Grip(arm.hold, arm.wrist, at.up, at.round + at.back * behind, RoundHalf, RoundAlong,
+                                  RoundThick);
+}
+inline Matrix4 MuzzleHand(const Arm& arm, const Place& at, const Times& when, const Matrix4& animated, float t)
+{
+    using MagazineGripping::BoltCatch::Smooth;
+    const Vector3 left = at.up.CrossProduct(at.back);
+    auto way = [&](const Matrix4& a, const Matrix4& b, float from, float to, float out)
+    { return Between(a, b, arm.wrist, Smooth(from, to, t), left * out); };
+    if (t < when.out)
+    {
+        return animated;
+    }
+    if (t < when.behind)
+    {
+        return way(animated, OnMuzzle(arm, at, -MuzzleAhead), when.out, when.behind, 0.08f);
+    }
+    if (t < when.in)
+    {
+        return way(OnMuzzle(arm, at, -MuzzleAhead), OnMuzzle(arm, at, MuzzleIn), when.behind, when.in, 0);
+    }
+    return way(OnMuzzle(arm, at, MuzzleIn), animated, when.in, when.again, 0.06f);
+}
+
 // How the weapon is moved for it: lowered, and drawn back as far as the arm
 // (`reach` long, its shoulder at `shoulder`) needs to have the barrel all the
 // way forward, the stock under his right arm.

@@ -15,8 +15,10 @@ namespace Poseidon::ForearmTwist
 {
 using Foundation::Vector3;
 
-// Of the hand's turn, this much at the wrist (more and the sleeve twists like a rope).
-constexpr float Part = 0.5f;
+// Of the hand's turn, this much at the wrist (more and the sleeve twists like a rope), for a
+// hand in a glove whose cuff is over the sleeve; a bare hand or a fist more, nearly all, as a
+// real forearm does (12-26: the Russians' bare wrists, with half, still looked wrung).
+constexpr float Part = 0.5f, BarePart = 0.85f;
 // Turns past these (radians) fade out: at half round the way it turns is a toss-up.
 constexpr float FadeFrom = 2.6f, FadeTo = 3.05f;
 
@@ -48,11 +50,11 @@ inline float Turn(const Vector3& axis, const Vector3& forearm, const Vector3& ha
 }
 
 // What of a turn the forearm takes at the wrist.
-inline float AtWrist(float turn)
+inline float AtWrist(float turn, float part = Part)
 {
     const float a = std::fabs(turn);
     const float x = std::clamp((a - FadeFrom) / (FadeTo - FadeFrom), 0.0f, 1.0f);
-    return turn * Part * (1 - x * x * (3 - 2 * x));
+    return turn * part * (1 - x * x * (3 - 2 * x));
 }
 
 // `v` turned by `angle` about the unit `axis`.

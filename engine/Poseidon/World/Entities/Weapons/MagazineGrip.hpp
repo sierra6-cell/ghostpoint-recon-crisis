@@ -48,7 +48,7 @@ namespace Wrist
 {
 constexpr float Bend = 30 * 3.14159265f / 180; // the most of it, between the forearm and the fingers
 constexpr float Along = 0.12f, Thick = 0.035f; // what it is turned about, as Grip's: where the fingers close
-// or about the heel of the hand, for a hand that pushes with it (the FAL's handle, StoppageClear::SideHand)
+// or about the heel of the hand, for a hand that pushes with it
 constexpr float HeelAlong = 0.03f, HeelThick = 0.02f;
 
 // An arm as it is now: where its shoulder and elbow are, the length of its parts.

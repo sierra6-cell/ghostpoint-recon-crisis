@@ -623,7 +623,8 @@ class ManType : public EntityAIType, public MotionType
     mutable std::vector<LevelCuffs> _cuffs;
     const std::vector<CuffPoint>& CuffPoints(int level) const;
     // whether his left glove is one with a cuff (the US gloves: modelled open, the palm low)
-    bool GlovedLeft() const;
+    bool GlovedLeft() const { return Gloved(false); }
+    bool Gloved(bool right) const;
     // the points of a level that the forearms turn along their length (ForearmTwist)
     struct TwistPoint
     {
@@ -1444,7 +1445,9 @@ class Man : public Person
     void HoldNext(const HandsOnControls& hands) override { _controlHands = hands; }
     void HoldControls(Matrix4Array& matrix) const;
     HandsOnControls _controlHands;
-    bool PoseLayered() const { return ActiveGesture() || _lowering > 0 || _proneRaise > 0; }
+    // (a pistol brought down too: its proxy, and so its shots, go through the layered bones, or it
+    // stayed up over his lowered hands and fired high, the owner 12-26)
+    bool PoseLayered() const { return ActiveGesture() || _lowering > 0 || _proneRaise > 0 || _pistolAim > 0; }
     void ToggleWeaponLowered();
     void RaiseWeapon() { _weaponLowered = false; }
     bool WeaponLowered() const { return _weaponLowered || _lowering > WeaponLowering::Ready; }

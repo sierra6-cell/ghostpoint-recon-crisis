@@ -1659,6 +1659,14 @@ void WeaponType::FindPalmRest() const
     }
     const Vector3 back = _boltHandleBack, right = back.CrossProduct(VUp);
     _palmSide = mem && mem->PointIndex("usti hlavne") >= 0 ? mem->NamedPosition("usti hlavne").DotProduct(right) : 0;
+    {
+        RString model = _model->GetName();
+        model.Lower();
+        _palmLower = strstr(model, "asval") || strstr(model, "vss") ? PalmRest::SilencedLower : 0.0f;
+        const char* file = std::max(strrchr(model, '\\'), strrchr(model, '/'));
+        file = file ? file + 1 : (const char*)model;
+        _palmOut = !strncmp(file, "m4", 2) || !strncmp(file, "m16", 3) ? PalmRest::ShieldOut : 0.0f;
+    }
     // (what is not under the hand: parts it is not fitted with, magazines, bipods, sights,
     // the muzzle flash; and for the rifle's own, its launcher)
     std::vector<char> off(shape->NPos(), 0), launcher(shape->NPos(), 0);
@@ -1673,10 +1681,13 @@ void WeaponType::FindPalmRest() const
         {
             hidden = hidden || (_partHidden[p] && _parts[p].GetSelection(0) == i);
         }
+        // (a folded bipod under the fore-end is under the hand too, as a launcher is: 12-26, the M82's
+        // hand went through it; one folded out is not)
+        const bool folded = strncmp(n, "bipod", 5) == 0 && !strstr(n, "open");
         const bool skip = hidden || strncmp(n, "magazine", 8) == 0 || strncmp(n, "emergencymag", 12) == 0 ||
-                          strncmp(n, "bipod", 5) == 0 || strncmp(n, "att_optic", 9) == 0 ||
+                          (strncmp(n, "bipod", 5) == 0 && !folded) || strncmp(n, "att_optic", 9) == 0 ||
                           strncmp(n, "sight_", 6) == 0 || strstr(n, "zasleh") != nullptr;
-        const bool gl = strstr(n, "m203") || strstr(n, "ag36") || strstr(n, "gp25") || strstr(n, "launcher");
+        const bool gl = strstr(n, "m203") || strstr(n, "ag36") || strstr(n, "gp25") || strstr(n, "launcher") || folded;
         for (int v = 0; v < sel.Size(); v++)
         {
             const int at = sel[v];
@@ -1985,6 +1996,57 @@ void WeaponType::MovePump(const PartState& state) const
     }
 }
 
+// A GP-25 under it, loaded from its muzzle (the owner 12-26): the middle of the front of its tube,
+// from the points of "gp25" (as long as it is shown) at its front, under the rifle's own bore.
+void WeaponType::FindMuzzleLoader() const
+{
+    Shape* shape = _model->Level(0);
+    Shape* mem = _model->MemoryLevel();
+    const int sel = shape ? shape->FindNamedSel("gp25") : -1;
+    if (sel < 0 || !HasUnderLauncher())
+    {
+        return;
+    }
+    for (int i = 0; i < _parts.Size() && i < _partHidden.Size(); i++)
+    {
+        if (_partHidden[i] && _parts[i].GetSelection(0) == sel)
+        {
+            return;
+        }
+    }
+    const Vector3 back = _boltHandleBack;
+    const float bore = mem && mem->PointIndex("usti hlavne") >= 0 ? mem->NamedPosition("usti hlavne").Y() : 1e6f;
+    shape->SaveOriginalPos();
+    const NamedSelection& points = shape->NamedSel(sel);
+    float front = 1e6f;
+    for (int k = 0; k < points.Size(); k++)
+    {
+        const Vector3 p = shape->OrigPos(points[k]);
+        if (p.Y() < bore - 0.02f)
+        {
+            front = std::min(front, p.DotProduct(back));
+        }
+    }
+    Vector3 sum = VZero;
+    int n = 0;
+    for (int k = 0; k < points.Size(); k++)
+    {
+        const Vector3 p = shape->OrigPos(points[k]);
+        if (p.Y() < bore - 0.02f && p.DotProduct(back) < front + 0.02f)
+        {
+            sum += p;
+            n++;
+        }
+    }
+    if (n == 0)
+    {
+        return;
+    }
+    sum = sum / static_cast<float>(n);
+    _launchMuzzle = true;
+    _launchFront = sum + back * (front - sum.DotProduct(back));
+}
+
 void WeaponType::FindLauncher() const
 {
     if (_launcherFound || !_model)
@@ -2028,6 +2090,7 @@ void WeaponType::FindLauncher() const
     Vector3 low, high;
     if (!reachOf(PartLaunchBarrel, low, high))
     {
+        FindMuzzleLoader();
         return;
     }
     _hasLauncher = true;

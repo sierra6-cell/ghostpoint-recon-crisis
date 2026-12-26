@@ -34,6 +34,9 @@ TEST_CASE("ForearmTwist: the hand's turn about the arm, either way, and what the
     }
     REQUIRE(AtWrist(2.3f) == Approx(2.3f * Part));
     REQUIRE(AtWrist(-1.0f) == Approx(-Part));
+    // (a bare hand: nearly all of it in the forearm)
+    REQUIRE(AtWrist(2.3f, BarePart) == Approx(2.3f * BarePart));
+    REQUIRE(BarePart > Part);
     // (near half round, where the way it turns is a toss-up: none)
     REQUIRE(AtWrist(3.1f) == 0);
     REQUIRE(std::fabs(AtWrist(2.8f)) < 2.8f * Part);
