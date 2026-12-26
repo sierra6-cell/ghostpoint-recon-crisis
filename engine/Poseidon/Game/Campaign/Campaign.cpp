@@ -158,6 +158,7 @@ bool s_fireMortar = false;
 int s_mortarLeft = 0;
 void OpenFire(bool mortar = false);
 void UpdateFire();
+void FireRound(Pos at, Round round, bool mortar);
 void ResetContactReports();
 void DrawFire();
 // close air support: the CAS request's form, the aircraft sent this mission
@@ -409,6 +410,13 @@ bool s_hasDocuments = false, s_documentsTaken = false;
 // his HQ's strategic assets in the objective (an assault on his headquarters):
 // the command post Ural set up, the BRM-1K with its radar up
 OLink<EntityAI> s_hqPost, s_hqRecon, s_hqScud;
+// his missile ship and submarine, moored (SpawnMoorings): where they float,
+// since when each is going down, the heavy rounds that have hit the submarine
+OLink<EntityAI> s_ship, s_sub;
+Matrix4 s_shipAt, s_subAt;
+float s_shipSinking = -1, s_subSinking = -1;
+int s_subHits = 0;
+constexpr int SubHitsToSink = 3;
 // his radar BRM-1K in the area (Yev 12-08): the vehicle, its crew, where;
 // its guards are Spawned groups with unitId RadarGuards (no unit of the
 // model's: their dead are paid for, nothing else); what the team did to it;
@@ -1154,7 +1162,10 @@ void PlaceBoatLandings(std::vector<MissionOffer>& offers)
     for (MissionOffer& o : offers)
     {
         o.boat = false;
-        if (!o.landing || InsertionCost(o, o.insertion) < InsertionUnusable)
+        // (a raid on a moored ship or submarine: from the sea, if there is a beach)
+        const int kind = o.type == MissionType::Raid && o.raidAsset >= 300000 ? (o.raidAsset - 300000) % 16 : -1;
+        const bool moored = kind == int(AssetKind::MissileShip) || kind == int(AssetKind::Submarine);
+        if (!moored && (!o.landing || InsertionCost(o, o.insertion) < InsertionUnusable))
         {
             continue;
         }
@@ -1214,6 +1225,11 @@ void PlaceBoatLandings(std::vector<MissionOffer>& offers)
             o.boat = true;
             o.insertion = beach;
             o.seaward = seaward;
+            if (moored)
+            {
+                o.brief += " Rubber boats put you ashore on a beach " + std::to_string(int(Distance(beach, o.objective))) +
+                           " m from it.";
+            }
             const std::string heli = "Two Black Hawks put", down = " down short of ";
             if (o.brief.rfind(heli, 0) == 0)
             {
@@ -1224,7 +1240,7 @@ void PlaceBoatLandings(std::vector<MissionOffer>& offers)
                 o.brief.replace(at, down.size(), " ashore on a beach short of ");
             }
         }
-        else if (bestLz < 1e9f)
+        else if (!moored && bestLz < 1e9f)
         {
             o.insertion = lz;
         }
@@ -2289,12 +2305,28 @@ void MarkMission()
 
 // --- helicopters ----------------------------------------------------------------
 
+// The classes our team rides in on: Ghost Recon's MH-60K and rubber boat, or
+// (a mod made before them) the UH-60 and the Mark II.
+bool HaveVehicle(const char* cls)
+{
+    return (Pars >> "CfgVehicles").FindEntry(cls) != nullptr;
+}
+const char* LiftClass()
+{
+    return HaveVehicle("GR_MH60K") ? "GR_MH60K" : "UH60";
+}
+const char* BoatClass()
+{
+    return HaveVehicle("GR_CRRC") ? "GR_CRRC" : "BoatW";
+}
+
 // A Black Hawk with its pilot in the air at `from`, flying to land at `lz`
 // with `cargo` aboard; it leaves for `exit` once they are out. False when
 // it could not be made.
 bool SpawnLift(Pos from, Pos lz, Pos exit, const std::vector<OLink<EntityAI>>& cargo, AIGroup* cargoGroup,
-               const std::string& afterUnload, const char* heliClass = "UH60", TargetSide side = TWest)
+               const std::string& afterUnload, const char* heliClass = nullptr, TargetSide side = TWest)
 {
+    heliClass = heliClass ? heliClass : LiftClass();
     Ref<Entity> veh = NewNonAIVehicle(heliClass, nullptr);
     EntityAI* heli = dyn_cast<EntityAI>(veh.GetRef());
     AIGroup* crew = heli && GLandscape ? NewGroup(side, lz) : nullptr;
@@ -2304,7 +2336,7 @@ bool SpawnLift(Pos from, Pos lz, Pos exit, const std::vector<OLink<EntityAI>>& c
     }
     // a boat on the water (its crew a boat's: SoldierWB), else as a
     // mission's "flying" vehicle: level, rotors turning, at its height
-    const bool boat = std::string(heliClass) == "BoatW";
+    const bool boat = std::string(heliClass) == BoatClass();
     const float dir = std::atan2(lz.x - from.x, lz.z - from.z);
     Matrix3 orient;
     orient.SetUpAndDirection(VUp, Vector3(std::sin(dir), 0, std::cos(dir)));
@@ -2791,7 +2823,7 @@ InsertionPlan MissionInsertion(const MissionOffer& offer)
     return PlanInsertion(s_state, offer, TeamMen(), GroundFor(offer));
 }
 
-// A boat landing's men put aboard Mark II boats (6 each) out on the open
+// A boat landing's men put aboard rubber boats (6 each) out on the open
 // sea off the beach (s_mission.seaward), run in to the water's edge in front
 // of the insertion point, `sideways` metres along the beach. False when no
 // boat could be made.
@@ -2816,7 +2848,7 @@ bool SpawnBoats(const std::vector<OLink<EntityAI>>& men, AIGroup* group, float s
         const Pos from{s_mission.seaward.x + along.x * side, s_mission.seaward.z + along.z * side};
         const std::vector<OLink<EntityAI>> aboard(men.begin() + first, men.begin() + std::min(men.size(), first + 6));
         // (an AI squad's orders once the first boat's men are out)
-        made = SpawnLift(from, lz, from, aboard, group, "", "BoatW") || made;
+        made = SpawnLift(from, lz, from, aboard, group, "", BoatClass()) || made;
     }
     return made;
 }
@@ -5156,6 +5188,178 @@ void SpawnDefence(int& budget, bool night)
 }
 
 Entity* SpawnAsset(const char* cls, Pos p, float degrees); // (below)
+
+// A moored object with its model's middle at `p`, the height of its origin
+// `y`: exactly there (not set on the sea bed), its place given back.
+EntityAI* Moor(const char* cls, Pos p, float y, float facing, Matrix4* placed = nullptr)
+{
+    Ref<Entity> veh = GLandscape && HaveVehicle(cls) ? NewNonAIVehicle(cls, nullptr) : nullptr;
+    EntityAI* ai = dyn_cast<EntityAI>(veh.GetRef());
+    if (!ai || !ai->GetShape())
+    {
+        LOG_WARN(Mission, "Campaign: no {} to moor", cls);
+        return nullptr;
+    }
+    Matrix3 orient;
+    orient.SetUpAndDirection(VUp, Vector3(std::sin(facing), 0, std::cos(facing)));
+    Matrix4 transform;
+    transform.SetOrientation(orient);
+    transform.SetPosition(Vector3(p.x, y, p.z) + orient * ai->GetShape()->BoundingCenter());
+    veh->SetTransform(transform);
+    veh->Init(transform);
+    GWorld->AddBuilding(veh);
+    if (placed)
+    {
+        *placed = transform;
+    }
+    return ai;
+}
+
+// His missile ship and submarine where they lie, if they are in and by the
+// mission area: the ship with its jetty to the shore, sentries on its deck and
+// a missile man over them, its papers in the deckhouse. All at the sea's
+// height now (the tide's few decimetres in a mission left out).
+void SpawnMoorings()
+{
+    if (!GLandscape)
+    {
+        return;
+    }
+    const float sea = GLandscape->GetSeaLevel();
+    const auto near = [](const CampaignState::Berth& b)
+    { return Distance(b.pos, s_mission.centre) < s_mission.boundary + 1500; };
+    if (MissileShipIn(s_state) && near(s_state.shipBerth))
+    {
+        const CampaignState::Berth& berth = s_state.shipBerth;
+        s_ship = Moor(EnemyAssetClass(AssetKind::MissileShip), berth.pos, sea, berth.facing, &s_shipAt);
+        // the jetty: sections from the gangway's foot till the ground is as high as it is
+        const Pos foot = BrowFoot(berth), way = ShoreWay(berth);
+        int sections = 0;
+        for (float m = 0; s_ship && m < JettyLongest; m += 10)
+        {
+            Moor("GR_Jetty", {foot.x + way.x * (m + 4), foot.z + way.z * (m + 4)}, sea, std::atan2(way.x, way.z));
+            sections++;
+            if (GLandscape->SurfaceY(foot.x + way.x * (m + 9), foot.z + way.z * (m + 9)) >= sea + JettyTop)
+            {
+                break;
+            }
+        }
+        const Shape* memory = s_ship ? s_ship->GetShape()->MemoryLevel() : nullptr;
+        if (memory && memory->FindNamedSel("gp_papers") >= 0 && memory->FindNamedSel("gp_sam") >= 0)
+        {
+            const Vector3 papers = s_ship->GetShape()->MemoryPoint("gp_papers");
+            const Vector3 sam = s_ship->GetShape()->MemoryPoint("gp_sam");
+            if (s_mission.type == MissionType::Raid && Distance(berth.shore, s_mission.objective) < 200)
+            {
+                s_documentsAt = ToPos(s_ship->PositionModelToWorld(papers));
+                s_hasDocuments = true;
+            }
+            const struct
+            {
+                const char* type;
+                Vector3 at;
+            } watch[] = {{"SoldierEB", papers + Vector3(0, 0, -6)},
+                         {"SoldierEB", papers + Vector3(0, 0, -14)},
+                         {"SoldierEAA", sam}};
+            if (AIGroup* crew = NewGroup(TEast, berth.shore))
+            {
+                const Pos ashore = Nearest(berth.shore, 200, StandingGround);
+                std::string orders;
+                for (const auto& w : watch)
+                {
+                    ::CreateUnit(crew, w.type, ToVector(ashore), "", 0.6f, RankPrivate);
+                    const Vector3 p = s_ship->PositionModelToWorld(w.at);
+                    const std::string man = "((units gpcampgroup) select " + std::to_string(&w - watch) + ")";
+                    orders += man + " setPosASL [" + Num(p.X()) + ", " + Num(p.Z()) + ", " + Num(p.Y() + 0.1f) + "]; " + man +
+                              " disableAI \"MOVE\"; " + man + " setUnitPos \"UP\"; ";
+                }
+                Waypoints(crew, orders + "gpcampgroup setBehaviour \"SAFE\"; gpcampgroup setCombatMode \"RED\"");
+            }
+        }
+        LOG_INFO(Mission, "Campaign: his missile ship {} at {:.0f}, {:.0f}, sea {:.1f}, {} jetty sections",
+                 s_ship ? "moored" : "not made", berth.pos.x, berth.pos.z, sea, sections);
+    }
+    if (SubmarineIn(s_state) && near(s_state.subBerth))
+    {
+        const CampaignState::Berth& berth = s_state.subBerth;
+        s_sub = Moor(EnemyAssetClass(AssetKind::Submarine), berth.pos, sea, berth.facing, &s_subAt);
+        LOG_INFO(Mission, "Campaign: his submarine {} at {:.0f}, {:.0f} (grid {})", s_sub ? "moored" : "not made",
+                 berth.pos.x, berth.pos.z, GridText8(berth.pos));
+    }
+}
+
+// A heavy round (the battery's, or an A-10's bomb) landing at `p`: on the
+// submarine or close by its hull, it tells.
+void HeavyRoundAt(Pos p)
+{
+    if (!s_sub || s_subSinking >= 0)
+    {
+        return;
+    }
+    const CampaignState::Berth& b = s_state.subBerth;
+    const float dx = p.x - b.pos.x, dz = p.z - b.pos.z;
+    const float along = dx * std::sin(b.facing) + dz * std::cos(b.facing);
+    const float across = dx * std::cos(b.facing) - dz * std::sin(b.facing);
+    if (std::fabs(along) < SubHalfLength + 5 && std::fabs(across) < 14)
+    {
+        s_subHits++;
+        LOG_INFO(Mission, "Campaign: a heavy round on the submarine ({} of {})", s_subHits, SubHitsToSink);
+        if (s_subHits == SubHitsToSink)
+        {
+            GWorld->GetGameState()->VarSet("gpcampsub", GameValueExt(static_cast<Object*>(s_sub.GetLink())));
+            Exec("gpcampsub setDammage 1");
+        }
+    }
+}
+
+// The wrecks going down: a minute and a half, listing, the stern first.
+void UpdateMoorings()
+{
+    // an A-10 asked onto the submarine's grid: its bombs, as it comes over
+    for (Aircraft& air : s_aircraft)
+    {
+        if (!s_sub || s_subSinking >= 0 || s_subHits >= SubHitsToSink || air.cas != int(CasAircraft::A10) || air.lost ||
+            !air.heli || Distance(ToPos(air.heli->Position()), s_state.subBerth.pos) > 350 ||
+            std::none_of(air.askedAt.begin(), air.askedAt.end(),
+                         [](Pos p) { return Distance(p, s_state.subBerth.pos) < 200; }))
+        {
+            continue;
+        }
+        const CampaignState::Berth& b = s_state.subBerth;
+        for (const float along : {-20.f, 0.f, 20.f})
+        {
+            const Pos p{b.pos.x + std::sin(b.facing) * along, b.pos.z + std::cos(b.facing) * along};
+            FireRound(p, Round::HE, false);
+            HeavyRoundAt(p);
+        }
+        LOG_INFO(Mission, "Campaign: the A-10's bombs on the submarine");
+    }
+    const auto sink = [](const OLink<EntityAI>& ship, const Matrix4& at, float& since, float deep)
+    {
+        if (!ship || !ship->IsDammageDestroyed())
+        {
+            return;
+        }
+        if (since < 0)
+        {
+            since = s_clock;
+        }
+        const float t = std::min((s_clock - since) / 90, 1.f);
+        const float list = 0.35f * t, trim = 0.10f * t;
+        Matrix3 turn;
+        turn.SetUpAndDirection(at.DirectionUp() * std::cos(list) + at.DirectionAside() * std::sin(list),
+                               at.Direction() * std::cos(trim) + VUp * std::sin(trim));
+        Matrix4 now;
+        now.SetOrientation(turn);
+        now.SetPosition(at.Position() - VUp * (deep * t * t));
+        if (t < 1)
+        {
+            ship->Move(now);
+        }
+    };
+    sink(s_ship, s_shipAt, s_shipSinking, 7);
+    sink(s_sub, s_subAt, s_subSinking, 9);
+}
 // The objective's garrison (s_mission.siteId at s_mission.objective, the way
 // in from s_mission.insertion).
 void SpawnObjectiveGarrison(int& budget, bool night)
@@ -5170,6 +5374,16 @@ void SpawnObjectiveGarrison(int& budget, bool night)
     // reinforcements suffer for a while
     for (const Asset& a : EnemyAssetsAt(s_state, s_mission.siteId))
     {
+        if (a.kind == AssetKind::MissileShip || a.kind == AssetKind::Submarine)
+        {
+            // (moored: SpawnMoorings)
+            if (s_mission.type == MissionType::Raid && a.id == s_mission.raidAsset)
+            {
+                Marker("gpc_raid", a.pos, "Destroy", "ColorRed",
+                       a.kind == AssetKind::Submarine ? "Submarine: grid " + GridText8(a.pos) : std::string("Missile ship"));
+            }
+            continue;
+        }
         const Pos at = Nearest(a.pos, 150, [](Pos q) { return StandingGround(q) && ClearOfObjects(q, 7); });
         const Pos p = StandingGround(at) ? at : a.pos;
         const float facing = std::atan2(s_mission.insertion.x - p.x, s_mission.insertion.z - p.z) * 57.29578f;
@@ -5585,6 +5799,10 @@ void BuildMission()
     s_radarLastSeen = -1000;
     s_radarNextConverge = 0;
     s_hqScud = nullptr;
+    s_ship = nullptr;
+    s_sub = nullptr;
+    s_shipSinking = s_subSinking = -1;
+    s_subHits = 0;
     s_guba = nullptr;
     s_gubaGuards.clear();
     s_gubaTaken = s_gubaSpawned = false;
@@ -5740,6 +5958,7 @@ void BuildMission()
              s_adapt.nightOptics, s_adapt.heavyGuns, s_adapt.rpgsOnGuns, s_adapt.nightPickets, s_adapt.armour,
              s_adapt.airlift);
     SpawnObjectiveGarrison(budget, night);
+    SpawnMoorings(); // (after it: a raid's papers are the ship's, not an outpost's)
     SpawnRadar(night);
     if (s_mission.type == MissionType::Defend)
     {
@@ -8534,6 +8753,8 @@ void Finish(bool won)
     r.radarCaptured = s_radarCaptured;
     r.radarDestroyed = !s_radarCaptured && s_radar && s_radar->IsDammageDestroyed();
     r.enemyScudHit = s_hqScud && s_hqScud->IsDammageDestroyed();
+    r.enemyShipHit = s_ship && s_ship->IsDammageDestroyed();
+    r.enemySubHit = s_sub && s_sub->IsDammageDestroyed();
     r.commander = s_gubaTaken ? 1 : s_gubaSpawned && !Alive(s_guba) ? 2 : 0; // (General Guba)
     r.alerted = s_alerted;
     r.secondaryDone = s_secondaryDone;
@@ -8970,8 +9191,12 @@ void UpdateFire()
             // each round somewhere in the area, evenly
             const float a = 6.2831853f * GRandGen.RandomValue();
             const float r = f.mission.spread * std::sqrt(GRandGen.RandomValue());
-            FireRound({f.mission.target.x + r * std::cos(a), f.mission.target.z + r * std::sin(a)}, f.mission.round,
-                      f.mortar);
+            const Pos at{f.mission.target.x + r * std::cos(a), f.mission.target.z + r * std::sin(a)};
+            FireRound(at, f.mission.round, f.mortar);
+            if (f.mission.round == Round::HE && !f.mortar)
+            {
+                HeavyRoundAt(at);
+            }
             f.fired++;
             f.nextRound = s_clock + (f.mission.round == Round::Illumination ? 15.f : 2.5f);
         }
@@ -11783,6 +12008,7 @@ void UpdateRunning()
     UpdateM2AreaFire(); // (every frame: its bursts)
     UpdateFire();       // (the battery's rounds)
     UpdateCas();        // (close air support on its targets)
+    UpdateMoorings();   // (his ship and submarine, going down once hit)
     UpdateEnemyRides(); // (a counterattack's truck)
     UpdateRpgsOnGuns(); // (RPG-75s on our guns)
     UpdateNightPicket();
@@ -11986,8 +12212,9 @@ void UpdateRunning()
             if (Alive(man) && Distance(ToPos(man->Position()), s_documentsAt) < 4)
             {
                 s_documentsTaken = true;
-                Hint("Documents, maps and radio logs taken from the command post.");
-                LOG_INFO(Mission, "Campaign: command post documents taken");
+                const bool aboard = s_ship && Distance(ToPos(s_ship->Position()), s_documentsAt) < ShipHalfLength;
+                Hint(std::string("Documents, maps and radio logs taken from the ") + (aboard ? "ship." : "command post."));
+                LOG_INFO(Mission, "Campaign: {} documents taken", aboard ? "the ship's" : "command post");
                 break;
             }
         }
@@ -12148,15 +12375,18 @@ void UpdateRunning()
             hit = false;
         }
         EntityAI* target = nullptr;
-        bool commander = false;
+        bool commander = false, ship = false;
         for (const Asset& a : EnemyAssets(s_state))
         {
             if (a.id == s_mission.raidAsset)
             {
+                ship = a.kind == AssetKind::MissileShip;
                 commander = a.kind == AssetKind::Commander;
                 target = a.kind == AssetKind::CommandPost ? s_hqPost.GetLink()
                          : a.kind == AssetKind::Scud      ? s_hqScud.GetLink()
                          : commander                      ? s_guba.GetLink()
+                         : ship                           ? s_ship.GetLink()
+                         : a.kind == AssetKind::Submarine ? s_sub.GetLink()
                                                           : s_hqRecon.GetLink();
             }
         }
@@ -12207,6 +12437,14 @@ void UpdateRunning()
             hit = true;
             ObjectiveStatus(0, "DONE");
             Hint("Raid target destroyed. Get back to the insertion point.");
+            RadioHq("GP_HqGreatWork");
+        }
+        // (the ship's papers do as well as sinking it)
+        else if (!hit && ship && s_documentsTaken)
+        {
+            hit = true;
+            ObjectiveStatus(0, "DONE");
+            Hint("You have the ship's papers. Sink it with satchel charges if you can, then get back to the insertion point.");
             RadioHq("GP_HqGreatWork");
         }
         else if (hit && Distance(at, s_mission.insertion) < 75)
@@ -14932,12 +15170,71 @@ void DrawStartDate()
     }
 }
 
+// Where his missile ship and his submarine tie up: by the port if the water
+// is deep enough there, else by the town of his with the best berth; not both
+// by one site if there is another. (No model of them in the mod: none.)
+bool FindBerths()
+{
+    if (!GLandscape || !HaveVehicle("GR_MissileShip") || !HaveVehicle("GR_Jetty") || !HaveVehicle("GR_Submarine"))
+    {
+        return false;
+    }
+    const auto height = [](Pos p)
+    {
+        const float size = LandSize;
+        return p.x < 100 || p.z < 100 || p.x > size - 100 || p.z > size - 100 ? 100.f : GLandscape->SurfaceY(p.x, p.z);
+    };
+    const auto clear = [](Pos p) { return ClearOfObjects(p, 6); };
+    const auto search = [&](CampaignState::Berth& berth, const auto& find)
+    {
+        float best = 1e9f;
+        CampaignState::Berth to = berth;
+        for (const Site& s : s_state.sites)
+        {
+            if (s.owner != Side::East || s.kind == SiteKind::Hill)
+            {
+                continue;
+            }
+            if (const std::optional<CampaignState::Berth> b = find(s))
+            {
+                const float cost = Distance(b->pos, s.pos) - (s.features & FeaturePort ? 2000 : 0) +
+                                   (s.id == s_state.shipBerth.siteId ? 5000 : 0);
+                if (cost < best)
+                {
+                    best = cost;
+                    to = *b;
+                }
+            }
+        }
+        const bool found = to.siteId >= 0 && berth.siteId < 0;
+        berth = to;
+        return found;
+    };
+    bool any = false;
+    if (s_state.shipBerth.siteId < 0)
+    {
+        any = search(s_state.shipBerth, [&](const Site& s) { return FindShipBerth(s, height, clear); }) || any;
+    }
+    if (s_state.subBerth.siteId < 0)
+    {
+        any = search(s_state.subBerth, [&](const Site& s) { return FindSubBerth(s, height, clear, s_state.shipBerth); }) || any;
+    }
+    for (const CampaignState::Berth* b : {&s_state.shipBerth, &s_state.subBerth})
+    {
+        const Site* site = s_state.FindSite(b->siteId);
+        LOG_INFO(Mission, "Campaign: berth for his {}: {} at {:.0f}, {:.0f}", b == &s_state.shipBerth ? "missile ship" : "submarine",
+                 site ? site->name : std::string("none"), b->pos.x, b->pos.z);
+    }
+    return any;
+}
+
 void NewCampaign()
 {
     const std::string world = (const char*)Glob.header.worldname;
     const uint32_t seed = uint32_t(std::chrono::system_clock::now().time_since_epoch().count());
     s_state = Generate(world, ReadSites(), seed, ReadCrossroads());
     s_state.roads = ReadRoadLinks(s_state.sites);
+    FindBerths();
     SetStartDate(s_state, s_state.startYear, s_newMonth, s_newDay);
     WriteSave();
     LOG_INFO(Mission, "Campaign: new campaign on {} from {}: {} sites, {} units", world, ClockText(s_state, 0),
@@ -14963,6 +15260,11 @@ void Start()
         if (const int added = AddFeatures(s_state, ReadSites()); added > 0)
         {
             LOG_INFO(Mission, "Campaign: {} strategic points added to the campaign", added);
+            WriteSave();
+        }
+        // ... or before his missile ship and submarine
+        if (s_state.shipBerth.siteId < 0 && s_state.subBerth.siteId < 0 && FindBerths())
+        {
             WriteSave();
         }
     }

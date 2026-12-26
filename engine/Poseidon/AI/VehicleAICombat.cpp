@@ -2456,11 +2456,13 @@ bool EntityAI::FireMGun(int weapon, Vector3Par offset, Vector3Par direction, Tar
         // (an anti-aircraft gun's rounds every one a tracer, the Vulcan's and the
         // Shilka's: CfgAmmo allTracers; Yev 11-26)
         const ParamEntry* all = aInfo->_parClass ? aInfo->_parClass->FindEntry("allTracers") : nullptr;
+        const ParamEntry* every = aInfo->_parClass ? aInfo->_parClass->FindEntry("tracerEvery") : nullptr;
         bullet->SetTracer((all && static_cast<int>(*all) != 0) ||
                           EffectTuning::IsTracer(handheld,
                                                  handheld ? weaponType->_handling
                                                           : WeaponHandling::HandlingClass::MachineGun,
-                                                 handheld && weaponType->_bipod, magazine->_ammo, aInfo->_maxAmmo));
+                                                 handheld && weaponType->_bipod, magazine->_ammo, aInfo->_maxAmmo,
+                                                 every ? static_cast<int>(*every) : 0));
     }
     Vector3 wDirection(NoInit);
     DirectionModelToWorld(wDirection, direction);

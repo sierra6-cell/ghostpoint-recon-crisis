@@ -1089,14 +1089,18 @@ std::vector<MissionOffer> Offers(const CampaignState& state)
         }
         const Unit* garrison = state.GarrisonOf(site->id);
         const Intel* known = garrison ? state.FindIntel(garrison->id) : nullptr;
+        // (a moored one: the land beside it is where the team goes)
+        const Pos at = a.kind == AssetKind::MissileShip ? state.shipBerth.shore
+                       : a.kind == AssetKind::Submarine ? state.subBerth.shore
+                                                        : a.pos;
         MissionOffer o;
         o.type = MissionType::Raid;
         o.siteId = site->id;
         o.raidAsset = a.id;
         o.targetUnitId = garrison ? garrison->id : -1;
-        o.objective = a.pos;
-        const float d = Distance(from->pos, a.pos);
-        o.insertion = Towards(a.pos, from->pos, std::min(900.f, d * 0.8f));
+        o.objective = at;
+        const float d = Distance(from->pos, at);
+        o.insertion = Towards(at, from->pos, std::min(900.f, d * 0.8f));
         Finish(o, ReconMargin);
         o.title = "Raid: " + std::string(EnemyAssetName(a.kind)) + " at " + site->name;
         o.brief = "Intel puts " + std::string(EnemyAssetName(a.kind)) + " at " + site->name + ", with " +
@@ -1115,6 +1119,26 @@ std::vector<MissionOffer> Offers(const CampaignState& state)
                       " enemy round it. He will not stay long. Get in, take him alive if you can (once his guards are "
                       "down and you are on him, he gives up) or kill him, and get back to the insertion point. With "
                       "him gone the East's command is thrown into disarray for a while: a heavy blow.";
+        }
+        const std::string round = known ? RangeText(known->low, known->high) : std::string("an unknown number of");
+        if (a.kind == AssetKind::MissileShip)
+        {
+            o.brief = "His missile ship is tied up by " + site->name + ", with " + round + " enemy ashore and sentries on "
+                      "its deck. While it is there our helicopters stay " + std::to_string(int(ShipAaRange / 1000)) +
+                      " km away: no Black Hawk brings a team in and only the A-10 can support one. Go aboard by the "
+                      "jetty and the gangway. Set satchel charges on its deck to sink it, or take the papers from its "
+                      "deckhouse, which give away his garrisons near it but leave it afloat. Then get back to the "
+                      "insertion point.";
+        }
+        if (a.kind == AssetKind::Submarine)
+        {
+            o.title = "Strike the submarine at " + site->name;
+            o.brief = "Our recon found a submarine moored off " + site->name + ", with " + round + " enemy ashore. "
+                      "Satchels are no use on that hull: get to where you can see it, and call the battery's fire on it "
+                      "from the map's radio (its grid is on your map). The fire missions are given for this, you do not "
+                      "pay for them. An A-10 will do as well. Once it is sunk, get back to the insertion point.";
+            o.strikeGranted = true;
+            o.artillery = true;
         }
         offers.push_back(o);
     }
@@ -1294,15 +1318,16 @@ std::vector<MissionOffer> Offers(const CampaignState& state)
         // else half the time), or out hunting our downed crew (half the time)
         o.airAvailable = (o.type == MissionType::Assault || o.type == MissionType::Defend ||
                           o.type == MissionType::Rescue) &&
-                         !o.landing && state.westAir > 0 &&
+                         !o.landing && state.westAir > 0 && !ShipKeepsHelicoptersOut(state, o) &&
                          manpower >= o.friendlySupport / FireTeam * SupportTeamCost + AirSupportCost;
         o.airSupport = o.type == MissionType::Saboteurs ? o.airSupport
-                       : (o.type == MissionType::Hunt || o.type == MissionType::Intercept) && state.westAir > 0; // (the spotter)
+                       : (o.type == MissionType::Hunt || o.type == MissionType::Intercept) && state.westAir > 0 && // (the spotter)
+                             !ShipKeepsHelicoptersOut(state, o);
         o.casAvailable = CasAvailableFor(state, o);
         // the battery: a Sergeant's, the objective in its range, requisition for it
         {
             const std::optional<Pos> battery = BatteryAt(state);
-            o.artilleryAvailable = !o.landing && state.rank >= ArtilleryRank && battery &&
+            o.artilleryAvailable = !o.landing && !o.strikeGranted && state.rank >= ArtilleryRank && battery &&
                                    Distance(*battery, o.objective) <= ArtilleryRange &&
                                    requisition >= ArtilleryCost;
         }
@@ -2142,7 +2167,11 @@ Orders OrdersFor(const CampaignState& state, const MissionOffer& offer)
     }
     else if (offer.type == MissionType::Raid)
     {
-        orders.objectives.push_back("Destroy the enemy HQ vehicle at " + name + " (marked on your map).");
+        orders.objectives.push_back(
+            offer.strikeGranted ? "Sink the submarine by " + name + " with the battery's fire (marked on your map)."
+            : offer.raidAsset >= 300000 && (offer.raidAsset - 300000) % 16 == int(AssetKind::MissileShip)
+                ? "Sink the missile ship by " + name + " with satchel charges, or take its papers (marked on your map)."
+                : "Destroy the enemy HQ vehicle at " + name + " (marked on your map).");
         orders.objectives.push_back("Return to " + insertion + ".");
     }
     else
@@ -2366,15 +2395,21 @@ bool CasThreatened(CasAircraft a, const std::vector<AirThreat>& threats)
 uint32_t CasAvailableFor(const CampaignState& state, const MissionOffer& offer)
 {
     if (offer.landing || state.rank < ArtilleryRank ||
-        (offer.type != MissionType::Assault && offer.type != MissionType::Defend))
+        (offer.type != MissionType::Assault && offer.type != MissionType::Defend && !offer.strikeGranted))
     {
         return 0;
     }
     const bool airfield = HeldFeature(state, FeatureAirfield);
+    // (his missile ship keeps the helicopters out; and only the A-10 can sink a submarine)
+    const bool planesOnly = offer.strikeGranted || ShipKeepsHelicoptersOut(state, offer);
     uint32_t bits = 0;
     for (int a = 0; a < CasAircraftCount; a++)
     {
         const CasAircraft air = CasAircraft(a);
+        if (planesOnly && air != CasAircraft::A10)
+        {
+            continue;
+        }
         const bool needsAirfield = air == CasAircraft::AH64 || air == CasAircraft::A10;
         const int requisition = offer.allotRequisition >= 0 ? offer.allotRequisition : state.requisition;
         if ((!needsAirfield || airfield) && state.casGrounded[a] <= 0 && requisition >= CasCost(air))
@@ -2725,7 +2760,7 @@ int RequisitionFor(const MissionOffer& offer, const MissionResult& result)
     {
         points = std::max(0, points - AlertPenalty);
     }
-    if (offer.artillery && !offer.landing)
+    if (offer.artillery && !offer.landing && !offer.strikeGranted)
     {
         points -= ArtilleryCost; // the battery bought
     }
@@ -3477,6 +3512,15 @@ std::vector<std::string> Apply(CampaignState& state, const MissionOffer& offer, 
     {
         const std::vector<std::string> l = EnemyAssetDestroyed(state, AssetKind::Scud, "destroyed by the team");
         lines.insert(lines.end(), l.begin(), l.end());
+    }
+    for (const AssetKind k : {AssetKind::MissileShip, AssetKind::Submarine})
+    {
+        const bool ship = k == AssetKind::MissileShip;
+        if ((ship ? result.enemyShipHit && !state.shipBerth.sunk : result.enemySubHit && !state.subBerth.sunk))
+        {
+            const std::vector<std::string> l = EnemyAssetDestroyed(state, k, ship ? "sunk by the team" : "sunk at its moorings");
+            lines.insert(lines.end(), l.begin(), l.end());
+        }
     }
     // General Guba taken or killed: a heavy blow to the East (Yev 11-28)
     if (result.commander != 0 && state.gubaFate == 0)
@@ -4770,6 +4814,14 @@ std::vector<std::string> EnemyTurn(CampaignState& state)
     PositionMuster(state, lines);
     // (our HQ camp set up further: again a turn after it moved, longer after a hit)
     state.hqReady = state.hqReady + state.hqGain > 0.99f ? 1 : state.hqReady + state.hqGain;
+    // his missile ship in: told once
+    if (MissileShipIn(state) && !state.shipReported)
+    {
+        state.shipReported = true;
+        lines.push_back("Papa Bear: a missile ship has tied up by " + state.FindSite(state.shipBerth.siteId)->name +
+                        ". Its missiles keep our helicopters " + std::to_string(int(ShipAaRange / 1000)) +
+                        " km away until it is dealt with.");
+    }
     // his Scud on our base
     {
         const std::vector<std::string> scuds = EastLeaderless(state) ? std::vector<std::string>() : ScudStrikes(state);
@@ -5084,6 +5136,10 @@ std::function<bool(Pos)> s_woods;
 // Enemy AA within 2 km of `p`: an airfield or a military base he holds.
 bool EastAirDefence(const CampaignState& state, Pos p)
 {
+    if (ShipKeepsHelicoptersOut(state, p))
+    {
+        return true;
+    }
     for (const Site& s : state.sites)
     {
         if (s.owner == Side::East && (s.features & (FeatureAirfield | FeatureMilitaryBase)) && Distance(s.pos, p) < 2000)
@@ -5387,7 +5443,7 @@ const char* AssetName(AssetKind kind)
     static const char* const names[] = {"the ammunition truck", "the fuel truck", "the repair truck",
                                         "the ammunition crates", "the command post", "the M577 command track",
                                         "a helicopter on the ground", "the task force's officer", "a supply convoy",
-                                        "a Scud launcher", "General Guba"};
+                                        "a Scud launcher", "General Guba", "a missile ship", "a submarine"};
     return names[std::clamp(int(kind), 0, AssetKindCount - 1)];
 }
 
@@ -5395,7 +5451,7 @@ const char* AssetClass(AssetKind kind)
 {
     static const char* const classes[] = {"Truck5tReammo", "Truck5tRefuel", "Truck5tRepair", "ReammoBoxWest",
                                           "GR_Truck5tCommand", "GR_M577",       "UH60",          "OfficerW", "Truck5tOpen",
-                                          "Scud",              "GeneralE"};
+                                          "Scud",              "GeneralE",      "GR_MissileShip", "GR_Submarine"};
     return classes[std::clamp(int(kind), 0, AssetKindCount - 1)];
 }
 
@@ -5567,6 +5623,8 @@ std::vector<std::string> AssetDestroyed(CampaignState& state, const Asset& asset
             cost = "-15 manpower";
             break;
         case AssetKind::Scud:
+        case AssetKind::MissileShip:
+        case AssetKind::Submarine:
             break; // (his alone)
         case AssetKind::Convoy:
             state.manpower -= 8;
@@ -5612,6 +5670,8 @@ const char* EnemyAssetName(AssetKind kind)
     return kind == AssetKind::CommandPost ? "the command post Ural"
            : kind == AssetKind::Scud      ? "the Scud launcher"
            : kind == AssetKind::Commander ? "General Guba"
+           : kind == AssetKind::MissileShip ? "the missile ship"
+           : kind == AssetKind::Submarine ? "the submarine"
                                           : "the command BRM-1K";
 }
 
@@ -5620,7 +5680,160 @@ const char* EnemyAssetClass(AssetKind kind)
     return kind == AssetKind::CommandPost ? "GR_UralCommand"
            : kind == AssetKind::Scud      ? "Scud"
            : kind == AssetKind::Commander ? "GeneralE"
+           : kind == AssetKind::MissileShip ? "GR_MissileShip"
+           : kind == AssetKind::Submarine ? "GR_Submarine"
                                           : "GR_BRM1";
+}
+
+namespace
+{
+bool BerthIn(const CampaignState& state, const CampaignState::Berth& berth, int from)
+{
+    const Site* site = state.FindSite(berth.siteId);
+    return site && site->owner == Side::East && !berth.sunk && state.landed && state.turn >= from;
+}
+} // namespace
+
+bool MissileShipIn(const CampaignState& state)
+{
+    return BerthIn(state, state.shipBerth, ShipArriveTurn);
+}
+
+bool SubmarineIn(const CampaignState& state)
+{
+    return BerthIn(state, state.subBerth, SubArriveTurn);
+}
+
+Pos ShoreWay(const CampaignState::Berth& berth)
+{
+    // (its left side is to the shore)
+    return {-std::cos(berth.facing), std::sin(berth.facing)};
+}
+
+Pos BrowFoot(const CampaignState::Berth& berth)
+{
+    const Pos way = ShoreWay(berth);
+    return {berth.pos.x + way.x * ShipBrowOut - std::sin(berth.facing) * ShipBrowAft,
+            berth.pos.z + way.z * ShipBrowOut - std::cos(berth.facing) * ShipBrowAft};
+}
+
+namespace
+{
+// Every place within reach of `site` to lie `side`-on to the shore: `out`
+// metres from the water's edge to the hull's middle, tried in steps.
+std::optional<CampaignState::Berth> FindBerth(const Site& site, const std::function<float(Pos)>& height,
+                                              const std::function<bool(Pos)>& clear, float halfLength, float halfBeam,
+                                              float deep, float outFrom, float outTo, bool jetty,
+                                              const CampaignState::Berth* off)
+{
+    constexpr float Reach = 900, Step = 25;
+    float best = 1e9f;
+    std::optional<CampaignState::Berth> found;
+    for (float dz = -Reach; dz <= Reach; dz += Step)
+    {
+        for (float dx = -Reach; dx <= Reach; dx += Step)
+        {
+            const Pos land{site.pos.x + dx, site.pos.z + dz};
+            const float fromSite = Distance(land, site.pos);
+            const float h = height(land);
+            if (fromSite > Reach || h < JettyTop || h > 9)
+            {
+                continue;
+            }
+            for (int k = 0; k < 16; k++)
+            {
+                const float b = k * 0.39269908f;
+                const Pos sea{std::sin(b), std::cos(b)};
+                auto at = [&](float m) { return Pos{land.x + sea.x * m, land.z + sea.z * m}; };
+                for (float out = outFrom; out <= outTo; out += 15)
+                {
+                    // (the site first, then a short jetty)
+                    const float cost = fromSite * 0.2f + out;
+                    if (cost >= best)
+                    {
+                        break;
+                    }
+                    CampaignState::Berth berth;
+                    berth.siteId = site.id;
+                    berth.pos = at(out);
+                    berth.facing = b - 1.5707963f; // (the shore, behind `sea`, on its left)
+                    berth.shore = land;
+                    if (jetty)
+                    {
+                        // (the jetty runs from the gangway's foot, aft of the middle)
+                        const Pos foot = BrowFoot(berth), way = ShoreWay(berth);
+                        const float length = out - ShipBrowOut;
+                        berth.shore = {foot.x + way.x * length, foot.z + way.z * length};
+                        bool ends = false;
+                        for (float m = 0; m <= JettyLongest && !ends; m += 5)
+                        {
+                            const float g = height({foot.x + way.x * m, foot.z + way.z * m});
+                            ends = g >= JettyTop;
+                            if (ends)
+                            {
+                                berth.shore = {foot.x + way.x * m, foot.z + way.z * m};
+                            }
+                            // (a bank higher than a man can step up from the jetty)
+                            ends = ends && g < JettyTop + 1.5f;
+                            if (g >= JettyTop && !ends)
+                            {
+                                break;
+                            }
+                        }
+                        if (!ends || !clear(berth.shore))
+                        {
+                            continue;
+                        }
+                    }
+                    if (off && off->siteId >= 0 && Distance(off->pos, berth.pos) < 250)
+                    {
+                        continue;
+                    }
+                    const Pos fore{std::sin(berth.facing), std::cos(berth.facing)};
+                    bool afloat = true;
+                    for (float l = -halfLength - 6; afloat && l <= halfLength + 6; l += (halfLength + 6) / 5)
+                    {
+                        for (float w = -halfBeam; afloat && w <= halfBeam; w += halfBeam)
+                        {
+                            const Pos p{berth.pos.x + fore.x * l + sea.x * w, berth.pos.z + fore.z * l + sea.z * w};
+                            afloat = height(p) < -deep && clear(p);
+                        }
+                    }
+                    if (afloat)
+                    {
+                        best = cost;
+                        found = berth;
+                        break;
+                    }
+                }
+            }
+        }
+    }
+    return found;
+}
+} // namespace
+
+std::optional<CampaignState::Berth> FindShipBerth(const Site& site, const std::function<float(Pos)>& height,
+                                                  const std::function<bool(Pos)>& clear)
+{
+    return FindBerth(site, height, clear, ShipHalfLength, 9, 1.5f, 30, 110, true, nullptr);
+}
+
+std::optional<CampaignState::Berth> FindSubBerth(const Site& site, const std::function<float(Pos)>& height,
+                                                 const std::function<bool(Pos)>& clear,
+                                                 const CampaignState::Berth& off)
+{
+    return FindBerth(site, height, clear, SubHalfLength, 7, 2.5f, 75, 300, false, &off);
+}
+
+bool ShipKeepsHelicoptersOut(const CampaignState& state, Pos p)
+{
+    return MissileShipIn(state) && Distance(state.shipBerth.pos, p) < ShipAaRange;
+}
+
+bool ShipKeepsHelicoptersOut(const CampaignState& state, const MissionOffer& offer)
+{
+    return ShipKeepsHelicoptersOut(state, offer.objective) || ShipKeepsHelicoptersOut(state, offer.insertion);
 }
 
 std::vector<Asset> EnemyAssets(const CampaignState& state)
@@ -5684,6 +5897,17 @@ std::vector<Asset> EnemyAssets(const CampaignState& state)
         }
         add(AssetKind::Scud, rear, 1.2f);
     }
+    // his missile ship and submarine, at their moorings
+    auto moored = [&](AssetKind kind, const CampaignState::Berth& berth)
+    { assets.push_back({300000 + berth.siteId * 16 + int(kind), kind, berth.siteId, berth.pos}); };
+    if (MissileShipIn(state))
+    {
+        moored(AssetKind::MissileShip, state.shipBerth);
+    }
+    if (SubmarineIn(state))
+    {
+        moored(AssetKind::Submarine, state.subBerth);
+    }
     return assets;
 }
 
@@ -5708,6 +5932,11 @@ bool EnemyAssetKnown(const CampaignState& state, const Asset& asset)
     {
         return site && site->scoutedTurn >= 0 && state.turn - site->scoutedTurn <= GubaFreshTurns;
     }
+    // (his missile ship's radar and missiles give it away as it comes in)
+    if (asset.kind == AssetKind::MissileShip)
+    {
+        return site != nullptr;
+    }
     // (a recon of its site finds it: the garrison's strength alone tells nothing of it)
     return site && site->scoutedTurn >= 0;
 }
@@ -5721,6 +5950,16 @@ std::vector<std::string> EnemyAssetDestroyed(CampaignState& state, AssetKind kin
         state.requisition += EnemyScudReward;
         return {"Papa Bear: " + std::string(EnemyAssetName(kind)) + " " + how +
                 ". No more Scuds on our base for a while (+" + std::to_string(EnemyScudReward) + " requisition)."};
+    }
+    if (kind == AssetKind::MissileShip || kind == AssetKind::Submarine)
+    {
+        const bool ship = kind == AssetKind::MissileShip;
+        (ship ? state.shipBerth : state.subBerth).sunk = true;
+        const int reward = ship ? EnemyShipReward : EnemySubReward;
+        state.requisition += reward;
+        return {"Papa Bear: " + std::string(EnemyAssetName(kind)) + " " + how + ". " +
+                (ship ? "Our helicopters can fly along that coast again" : "He has nothing left under the sea here") +
+                " (+" + std::to_string(reward) + " requisition)."};
     }
     const bool post = kind == AssetKind::CommandPost;
     if (post)
@@ -5765,6 +6004,14 @@ bool HqFireAvailable(const CampaignState& state, const Asset& asset, std::string
     if (asset.kind == AssetKind::Commander)
     {
         return no("a raid's job: take him alive or kill him");
+    }
+    if (asset.kind == AssetKind::MissileShip)
+    {
+        return no("a raid's job: satchel charges, or its papers");
+    }
+    if (asset.kind == AssetKind::Submarine)
+    {
+        return no("the team has to see it and call the fire");
     }
     if (!EnemyAssetKnown(state, asset))
     {
@@ -7318,6 +7565,15 @@ std::string Save(const CampaignState& s)
     o << "hqassets " << s.eastRadioDownUntil << " " << s.eastReinforceSlowUntil << " " << s.westRadioDownUntil << " "
       << s.westReinforceSlowUntil << " " << s.eastHqLost << " " << s.eastReconLost << " " << s.lastHqFireTurn << "\n";
     o << "scud " << s.eastScudDownUntil << " " << s.eastScudLost << " " << s.lastScudTurn << "\n";
+    for (const auto& [key, b] : {std::pair<const char*, const CampaignState::Berth&>{"shipberth", s.shipBerth},
+                                 std::pair<const char*, const CampaignState::Berth&>{"subberth", s.subBerth}})
+    {
+        if (b.siteId >= 0)
+        {
+            o << key << " " << b.siteId << " " << b.pos.x << " " << b.pos.z << " " << b.facing << " " << b.shore.x << " "
+              << b.shore.z << " " << (b.sunk ? 1 : 0) << " " << (s.shipReported ? 1 : 0) << "\n";
+        }
+    }
     o << "air " << s.westAir << " " << s.eastAir << " " << s.eastAlertUntil << "\n";
     o << "rank " << s.rank << " " << s.rankPoints << " " << s.promotedTo << "\n";
     // (how the war ends: hard mode, and the outcome once decided; older saves have neither)
@@ -7607,6 +7863,14 @@ bool Load(const std::string& text, CampaignState& out)
         else if (key == "scud")
         {
             ls >> s.eastScudDownUntil >> s.eastScudLost >> s.lastScudTurn;
+        }
+        else if (key == "shipberth" || key == "subberth")
+        {
+            CampaignState::Berth& b = key == "shipberth" ? s.shipBerth : s.subBerth;
+            int sunk = 0, told = 0;
+            ls >> b.siteId >> b.pos.x >> b.pos.z >> b.facing >> b.shore.x >> b.shore.z >> sunk >> told;
+            b.sunk = sunk != 0;
+            s.shipReported = told != 0;
         }
         else if (key == "supportkits")
         {
@@ -8254,9 +8518,9 @@ const char* RideName(Ride ride)
         case Ride::M2A2:
             return "an M2A2";
         case Ride::Blackhawk:
-            return "a UH-60";
+            return "an MH-60K";
         case Ride::Boats:
-            return "boats";
+            return "rubber boats";
         default:
             return "foot";
     }
@@ -8275,9 +8539,9 @@ const char* RideClass(Ride ride)
         case Ride::M2A2:
             return "Bradley";
         case Ride::Blackhawk:
-            return "UH60";
+            return "GR_MH60K";
         case Ride::Boats:
-            return "BoatW";
+            return "GR_CRRC";
         default:
             return "";
     }
@@ -8327,12 +8591,17 @@ InsertionPlan PlanInsertion(const CampaignState& state, const MissionOffer& offe
         plan.why = why;
         return plan;
     };
-    // the landing: flown in, or put ashore by boats on a coast
+    // the landing: flown in, or put ashore by boats on a coast; a raid on a
+    // moored ship too, from a beach near it
+    if (offer.boat)
+    {
+        return ride(Ride::Boats);
+    }
     if (offer.landing)
     {
-        return ride(offer.boat ? Ride::Boats : Ride::Blackhawk);
+        return ride(Ride::Blackhawk);
     }
-    const bool helicopter = state.westAir > 0 && !ground.airDefence;
+    const bool helicopter = state.westAir > 0 && !ground.airDefence && !ShipKeepsHelicoptersOut(state, offer);
     // a downed crew: a Black Hawk if no AA is near, else driven or walked
     if (offer.type == MissionType::Rescue && helicopter && ground.open)
     {
@@ -8399,8 +8668,7 @@ std::string InsertionText(const InsertionPlan& plan, int men)
     }
     if (plan.ride == Ride::Boats)
     {
-        return text + "by " + std::to_string(plan.vehicles) + (plan.vehicles == 1 ? " boat" : " boats") +
-               " (no landing zone out of the enemy's hearing)";
+        return text + "by " + std::to_string(plan.vehicles) + (plan.vehicles == 1 ? " rubber boat" : " rubber boats");
     }
     if (plan.vehicles > 1)
     {

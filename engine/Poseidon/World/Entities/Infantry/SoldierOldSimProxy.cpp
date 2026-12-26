@@ -2268,6 +2268,7 @@ void Man::Animate(int level)
                                           legsRes.Size());
         }
 
+        HoldControls(matrix);
         AnimationRT::ApplyMatrices(type->GetWeights(), _shape, level, matrix);
         BendCuffs(level, matrix);
         FlutterClothes(level, matrix);

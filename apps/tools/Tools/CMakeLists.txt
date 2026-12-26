@@ -49,6 +49,8 @@ add_executable(PoseidonTools
     commands/ShadowCommand.hpp
     commands/GhostReconCommand.cpp
     commands/GhostReconCommand.hpp
+    commands/GhostReconVehicles.cpp
+    commands/GhostReconVehicles.hpp
 )
 
 find_package(SDL3 CONFIG REQUIRED)

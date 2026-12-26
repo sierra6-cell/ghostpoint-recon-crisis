@@ -98,6 +98,11 @@ bool RoundLead(const HelicopterAuto& heli, int weapon, Vector3Par at, Vector3Par
 
 bool HelicopterAuto::AimObserver(Vector3Par direction)
 {
+    if (Type()->_secondWeapon.GetLength() > 0 &&
+        _secondTurret.Aim(Type()->_secondTurret, Vector3(VMultiply, DirWorldToModel(), direction)))
+    {
+        CancelStop();
+    }
     return true;
 }
 
@@ -243,6 +248,10 @@ Vector3 HelicopterAuto::GetWeaponDirection(int weapon) const
     {
         return Direction();
     }
+    if (CommandersWeapon(weapon))
+    {
+        return Transform().Rotate(SecondGunTransform().Rotate(Type()->_secondTurret._dir));
+    }
     const WeaponModeType* mode = GetWeaponMode(weapon);
     if (!mode || !mode->_ammo)
     {
@@ -277,6 +286,11 @@ Vector3 HelicopterAuto::GetWeaponDirectionWanted(int weapon) const
     {
         return Direction();
     }
+    if (CommandersWeapon(weapon))
+    {
+        const TurretType& type = Type()->_secondTurret;
+        return Transform().Rotate(_secondTurret.GetAimWanted(type) * type._dir);
+    }
     const WeaponModeType* mode = GetWeaponMode(weapon);
     if (!mode || !mode->_ammo)
     {
@@ -307,6 +321,10 @@ Vector3 HelicopterAuto::GetWeaponPoint(int weapon) const
     if (weapon < 0 || weapon >= NMagazineSlots())
     {
         return VZero;
+    }
+    if (CommandersWeapon(weapon))
+    {
+        return SecondGunTransform().FastTransform(Type()->_secondTurret._pos);
     }
     const WeaponModeType* mode = GetWeaponMode(weapon);
     if (!mode)
@@ -345,6 +363,10 @@ Vector3 HelicopterAuto::GetWeaponPoint(int weapon) const
 
 Vector3 HelicopterAuto::GetWeaponCenter(int weapon) const
 {
+    if (CommandersWeapon(weapon))
+    {
+        return _secondTurret.GetCenter(Type()->_secondTurret);
+    }
     const WeaponModeType* mode = GetWeaponMode(weapon);
     if (!mode || !mode->_ammo)
     {
@@ -1076,7 +1098,8 @@ bool HelicopterAuto::FireWeapon(int weapon, TargetType* target)
     {
         return false;
     }
-    if (!IsFireEnabled())
+    const bool second = CommandersWeapon(weapon);
+    if (second ? !_commander || _isDead : !IsFireEnabled())
     {
         return false;
     }
@@ -1140,6 +1163,13 @@ bool HelicopterAuto::FireWeapon(int weapon, TargetType* target)
         break;
         case AmmoShotBullet:
         {
+            if (second)
+            {
+                const TurretType& gun = Type()->_secondTurret;
+                const Matrix4 turned = SecondGunTransform();
+                fired = FireMGun(weapon, turned.FastTransform(gun._pos), turned.Rotate(gun._dir), target);
+                break;
+            }
             Matrix4Val shootTrans = ShootTransform();
             fired =
                 FireMGun(weapon, shootTrans.FastTransform(Type()->_gunPos), shootTrans.Rotate(Type()->_gunDir), target);
@@ -1181,6 +1211,11 @@ void HelicopterAuto::FireWeaponEffects(int weapon, const Magazine* magazine, Ent
         return;
     }
 
+    const bool second = CommandersWeapon(weapon);
+    if (mode->_ammo->_simulation == AmmoShotBullet)
+    {
+        _barrelSpin[second ? 1 : 0].Fire();
+    }
     if (EnableVisualEffects(SimulateVisibleNear))
     {
         switch (mode->_ammo->_simulation)
@@ -1190,8 +1225,35 @@ void HelicopterAuto::FireWeaponEffects(int weapon, const Magazine* magazine, Ent
             case AmmoNone:
                 break;
             case AmmoShotBullet:
-                _mGunClouds.Start(0.1);
-                StartMuzzleVents(weapon);
+                (second ? _secondClouds : _mGunClouds).Start(0.1);
+                if (!second)
+                {
+                    StartMuzzleVents(weapon);
+                }
+                // the flame rifles and tank guns have, along the barrel: a minigun's
+                // rounds are nearer together than one flame lasts, so not every one's
+                if (Type()->_flameFlash && Glob.uiTime >= _muzzleFlashNext[second])
+                {
+                    _muzzleFlashNext[second] = Glob.uiTime + 0.03f;
+                    const Matrix4 toWorld = Transform() * (second ? SecondGunTransform() : ShootTransform());
+                    const Vector3 pos(VFastTransform, toWorld, second ? Type()->_secondTurret._pos : Type()->_gunPos),
+                        dir = toWorld.Direction();
+                    const float length = EffectTuning::MinigunFlashSize * (0.8f + 0.4f * GRandGen.RandomValue());
+                    // (kept at the muzzle as the helicopter flies on: Simulate)
+                    Cloudlet* flash = _muzzleFlash.Drop(pos + dir * length, VZero);
+                    flash->SetLean(dir);
+                    flash->SetGrowUp(0, length);
+                    flash->SetPosition(pos + dir * length);
+                    flash->SetFlipbookLoop(0, GRandGen.RandomValue());
+                    flash->SetExact(true);
+                    GLOB_WORLD->AddCloudlet(flash);
+                    _flames[_flameLast = (_flameLast + 1) % _flames.size()] = {flash, length, second, Glob.uiTime + 0.2f};
+                }
+                if (second)
+                {
+                    _secondFire.Start(0.1, 0.4, true);
+                    break;
+                }
                 _mGunFire.Start(0.1, 0.4, true);
                 _mGunFireFrames = 1;
                 _mGunFireTime = Glob.uiTime;
@@ -1488,8 +1550,91 @@ void HelicopterAuto::AIGunner(AIUnit* unit, float deltaT)
     }
 }
 
+// The AI's man at the second door gun: the nearest enemy he knows of that his gun
+// reaches out of his door and has a clear line to, in bursts, the crew in combat
+// and not holding fire. The other gunner has the crew's target.
+void HelicopterAuto::SecondGunThink(AIUnit* unit)
+{
+    constexpr float Range = 900, Seen = 8;
+    const int slot = CommanderGunSlot();
+    const AIGroup* group = unit ? unit->GetGroup() : nullptr;
+    if (slot < 0 || !group || !group->GetCenter() || unit->GetPerson()->QIsManual() || _isDead ||
+        unit->GetCombatMode() < CMCombat || unit->IsHoldingFire())
+    {
+        _secondTarget = nullptr;
+        return;
+    }
+    const TurretType& gun = Type()->_secondTurret;
+    const float now = Glob.time.toFloat();
+    const Vector3 muzzle = PositionModelToWorld(GetWeaponPoint(slot));
+    if (now >= _secondThink)
+    {
+        _secondThink = now + 0.7f;
+        static const EntityType* tank = VehicleTypes.New("Tank");
+        EntityAI* best = nullptr;
+        float nearest = Square(Range);
+        const TargetList& targets = unit->GetGroup()->GetTargetList();
+        for (int i = 0; i < targets.Size(); i++)
+        {
+            const Target* t = targets[i];
+            EntityAI* who = t && t->idExact ? t->idExact.GetLink() : nullptr;
+            if (!who || t->destroyed || who->IsDammageDestroyed() || !t->IsKnown() ||
+                !group->GetCenter()->IsEnemy(t->side) || Glob.time - t->lastSeen > Seen ||
+                (tank && who->GetType()->IsKindOf(tank)))
+            {
+                continue;
+            }
+            const Vector3 to = DirectionWorldToModel(who->AimingPosition() - muzzle);
+            const float turn = -std::atan2(to.X(), to.Z()), elevation = std::atan2(to.Y(), to.SizeXZ());
+            const float d2 = to.SquareSize();
+            if (d2 < nearest && turn > gun._minTurn && turn < gun._maxTurn && elevation > gun._minElev &&
+                elevation < gun._maxElev && GLandscape->Visible(muzzle, this, who, 0, ObjIntersectFire) > 0.5f)
+            {
+                nearest = d2;
+                best = who;
+            }
+        }
+        _secondTarget = best;
+    }
+    EntityAI* target = _secondTarget;
+    if (!target || target->IsDammageDestroyed())
+    {
+        return;
+    }
+    Vector3 lead;
+    if (!RoundLead(*this, slot, target->AimingPosition(), target->Speed(), lead))
+    {
+        return;
+    }
+    AimObserver(lead);
+    // (a second or so at a time, wide of a man by a little: swung by hand)
+    if (now >= _secondNextBurst)
+    {
+        _secondBurstUntil = now + 0.7f + GRandGen.RandomValue() * 0.9f;
+        _secondNextBurst = _secondBurstUntil + 0.6f + GRandGen.RandomValue() * 1.2f;
+    }
+    if (now < _secondBurstUntil && GetWeaponLoaded(slot) &&
+        GetWeaponDirection(slot).DotProduct(lead.Normalized()) > 0.9995f)
+    {
+        FireWeapon(slot, target);
+    }
+}
+
 void HelicopterAuto::MoveWeapons(float deltaT)
 {
+    if (Type()->_secondWeapon.GetLength() > 0)
+    {
+        if (AIUnit* second = ObserverUnit())
+        {
+            SecondGunThink(second);
+            _secondTurret._gunStabilized = true;
+            _secondTurret.MoveWeapons(Type()->_secondTurret, second, deltaT, 3.0f);
+        }
+        else
+        {
+            _secondTurret.Stop(Type()->_secondTurret);
+        }
+    }
     AIUnit* unit = GunnerUnit();
     if (!unit)
     {
@@ -2580,6 +2725,8 @@ LSError Helicopter::Serialize(ParamArchive& ar)
         SERIAL_DEF(rotorDiveWanted, 0);
 
         PARAM_CHECK(_turret.Serialize(ar))
+        PARAM_CHECK(ar.Serialize("secondYRot", _secondTurret._yRot, 1, _secondTurret._yRot))
+        PARAM_CHECK(ar.Serialize("secondXRot", _secondTurret._xRot, 1, _secondTurret._xRot))
     }
     /*
         SERIAL_DEF(gunYRot,0);SERIAL_DEF(gunYRotWanted,0);

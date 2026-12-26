@@ -5749,7 +5749,9 @@ void Transport::DrawFireControl()
     // the commander out at his machine gun, aiming along it: its collimator (not
     // a gun with sights of its own: the M1s' M2, its iron sights its optics model)
     const ParamEntry* gunSight = Type()->_par->FindEntry("commanderGunOpticsModel");
-    const bool collimator = !gunSight || stricmp(RString(*gunSight), "optika_empty") == 0;
+    // (nor a second gunner's, sighted over the gun as the first one's)
+    const bool collimator =
+        !Type()->_commanderIsGunner && (!gunSight || stricmp(RString(*gunSight), "optika_empty") == 0);
     if (collimator && GWorld->GetCameraType() == CamGunner && GWorld->CameraOn() == this && GScene && GScene->GetCamera() &&
         GWorld->FocusOn() && GWorld->FocusOn()->GetPerson() == _commander && CommanderOutAtGun())
     {

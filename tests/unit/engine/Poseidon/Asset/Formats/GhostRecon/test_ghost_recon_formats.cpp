@@ -835,3 +835,48 @@ TEST_CASE("Splitting normals at sharp edges flattens a smooth-shaded box and kee
     }
     CHECK(round.normals[round.faces[33].corner[0]].z == Approx(1)); // an end: flat
 }
+
+TEST_CASE("A POB's parts are placed by all the nodes above them", "[ghostrecon][pob]")
+{
+    Bytes b;
+    auto section = [&](uint32_t size, uint32_t id, const char* name)
+    {
+        b.U32(size);
+        b.U32(id);
+        b.Str("Version");
+        b.U32(1);
+        b.Str(name);
+    };
+    // a node: turned a quarter about Z (its X axis along Y), moved
+    auto node = [&](float x, float y, float z, uint32_t children)
+    {
+        section(100, 0, "node");
+        b.Str("");
+        for (const float f : {0.f, 1.f, 0.f, -1.f, 0.f, 0.f, 0.f, 0.f, 1.f, x, y, z})
+        {
+            b.F32(f);
+        }
+        b.U32(children);
+    };
+    b.U32(0xdeadbeef); // (what comes before the list)
+    section(0, 0, "objects");
+    b.U32(1);
+    section(0, 0, "root");
+    node(10, 0, 0, 1);
+    node(5, 0, 2, 1);
+    section(1, 0, "turret");
+    b.data.push_back(0);
+
+    const std::vector<Placement> placed = ReadPobPlacements(b.data, 4);
+    REQUIRE(placed.size() == 1);
+    CHECK(placed[0].name == "turret");
+    // the inner node 5 along the outer's X, which is the model's Y
+    CHECK(placed[0].position.x == Approx(10).margin(1e-5));
+    CHECK(placed[0].position.y == Approx(5).margin(1e-5));
+    CHECK(placed[0].position.z == Approx(2).margin(1e-5));
+    // two quarter turns: X the other way
+    CHECK(placed[0].axisX.x == Approx(-1).margin(1e-5));
+
+    std::vector<uint8_t> cut(b.data.begin(), b.data.end() - 10);
+    CHECK_THROWS(ReadPobPlacements(cut, 4));
+}

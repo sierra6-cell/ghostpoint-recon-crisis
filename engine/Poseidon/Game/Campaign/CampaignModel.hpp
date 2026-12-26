@@ -10,6 +10,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <optional>
 #include <map>
 #include <string>
 #include <vector>
@@ -277,6 +278,8 @@ struct MissionOffer
     int allotManpower = -1, allotRequisition = -1;
     // a raid's target: one of his HQ assets (Asset::id, EnemyAssets)
     int raidAsset = -1;
+    // his submarine's: the battery's fire missions given for it, not bought
+    bool strikeGranted = false;
     // a field position's recon, raid or defence (PositionMissions.hpp):
     // FieldPosition::id, no site; what the texts call it
     int positionId = -1;
@@ -400,6 +403,8 @@ struct MissionResult
     bool enemyHqHit = false;       // his HQ's command post vehicle destroyed
     bool enemyReconHit = false;    // his HQ's BRM-1K destroyed
     bool enemyScudHit = false;     // his Scud launcher destroyed
+    bool enemyShipHit = false;     // his missile ship sunk
+    bool enemySubHit = false;      // his submarine sunk
     int commander = 0;             // General Guba: 1 taken alive, 2 killed
     // his radar BRM-1K in the area (MissionOffer::radarId): its guards saw the
     // team; its logs taken (a recon); destroyed; taken intact (an assault)
@@ -680,6 +685,18 @@ struct CampaignState
     int lastHqFireTurn = -100;
     // his Scud: lost until eastScudDownUntil (then replaced), lost so far, its last strike
     int eastScudDownUntil = -1, eastScudLost = 0, lastScudTurn = -100;
+    // his missile ship and his submarine (Yev 12-24): where each ties up
+    // (found on the island by the game; no site: none), and whether it is sunk
+    struct Berth
+    {
+        int siteId = -1;  // the site it lies by: his, or it has put to sea
+        Pos pos;          // the middle of the hull
+        float facing = 0; // the bow's bearing, radians
+        Pos shore;        // on the land beside it
+        bool sunk = false;
+    };
+    Berth shipBerth, subBerth;
+    bool shipReported = false; // (its coming in told once)
     // his armour (CounterattackVehicles): what he has, what is being
     // repaired (kind, the turn it is back), what is lost for good and what
     // its crews abandoned (for the resistance, later); his vehicles lost
@@ -1003,8 +1020,10 @@ enum class AssetKind
     Convoy, // a supply convoy's route (ConvoyRoutes): siteId its far end, `from` its near one
     Scud,   // his Scud launcher (EnemyAssets only)
     Commander, // General Guba, the enemy commander, at his HQ (EnemyAssets only; to capture or kill)
+    MissileShip, // his missile ship, moored (EnemyAssets only; MissileShipIn)
+    Submarine,   // his submarine, moored (EnemyAssets only; SubmarineIn)
 };
-constexpr int AssetKindCount = 11;
+constexpr int AssetKindCount = 13;
 struct Asset
 {
     int id = 0; // site * 16 + kind
@@ -1024,6 +1043,33 @@ std::string AssetLabel(const CampaignState& state, const Asset& asset);
 // saw, and of those by a site of ours he retakes.
 std::vector<RoadLink> ConvoyRoutes(const CampaignState& state);
 std::vector<Asset> OurAssets(const CampaignState& state);
+// His missile ship: in from ShipArriveTurn, moored by a site he holds, until
+// sunk (with the site lost it puts to sea). While it is in, its missiles keep
+// our helicopters out within ShipAaRange: none flies the team in, none
+// supports it, and of the close air support only the A-10 comes. His
+// submarine: in from SubArriveTurn, found by a recon of its site.
+constexpr int ShipArriveTurn = 4, SubArriveTurn = 7;
+constexpr float ShipAaRange = 4000;
+constexpr int EnemyShipReward = 120, EnemySubReward = 150;
+bool MissileShipIn(const CampaignState& state);
+bool SubmarineIn(const CampaignState& state);
+// Where each can lie by the shore near `site` (none: no water deep enough):
+// `height` the ground's over the sea at low water (the tide comes up as much
+// as 5 m), `clear` whether nothing stands there. The ship along the shore, its
+// left side to it, a jetty's length off; the submarine further out, `off` the
+// ship's own berth.
+constexpr float ShipHalfLength = 39, ShipBrowOut = 15.5f, ShipBrowAft = 33.4f; // (the gangway's foot)
+constexpr float JettyTop = 1.6f, JettyLongest = 100, SubHalfLength = 53;
+std::optional<CampaignState::Berth> FindShipBerth(const Site& site, const std::function<float(Pos)>& height,
+                                                  const std::function<bool(Pos)>& clear);
+std::optional<CampaignState::Berth> FindSubBerth(const Site& site, const std::function<float(Pos)>& height,
+                                                 const std::function<bool(Pos)>& clear,
+                                                 const CampaignState::Berth& off);
+// The foot of the ship's gangway, and the way from it to the shore (a unit vector).
+Pos BrowFoot(const CampaignState::Berth& berth);
+Pos ShoreWay(const CampaignState::Berth& berth);
+bool ShipKeepsHelicoptersOut(const CampaignState& state, Pos p);
+bool ShipKeepsHelicoptersOut(const CampaignState& state, const MissionOffer& offer); // (its way in or its objective)
 bool AssetKnown(const CampaignState& state, const Asset& asset);
 // What an asset destroyed costs: lines for the debriefing.
 std::vector<std::string> AssetDestroyed(CampaignState& state, const Asset& asset);

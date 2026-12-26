@@ -797,6 +797,18 @@ void InGameUI::SimulateHUD(const Camera& camera, EntityAI* vehicle, CameraType c
     }
 #endif
 
+    // A second gunner (the MH-60K's right door gunner), the pilot in command: his own gun
+    if (!isCommander && transport && transport->Type()->CommanderIsGunner() && transport->AtCommanderGun(unit) &&
+        IsManual(vehicle, unit) && !GWorld->HasMap())
+    {
+        const char* testAt = std::getenv("GP_TEST_COMFIRE"); // (tests: held from then)
+        if (input.GetAction(UAFire) > 0 || input.GetFire() || input.GetMouseL() ||
+            (testAt && Glob.time.toFloat() > std::atof(testAt)))
+        {
+            transport->FireWeapon(transport->CommanderGunSlot(), _lockTarget.IdExact());
+        }
+    }
+
     // Commander
 
     if (isCommander && IsManual(vehicle, unit))

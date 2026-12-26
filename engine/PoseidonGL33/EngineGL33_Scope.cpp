@@ -1134,6 +1134,12 @@ float Hash(vec2 p)
 void main()
 {
     vec2 uv = vec2(vUV.x, 1.0 - vUV.y);
+    // (no lines at all: pages drawn for the screen, not a TV's picture)
+    if (lines < 0.5)
+    {
+        fragColor = vec4(texture(image, uv).rgb, 1.0);
+        return;
+    }
     vec3 c = texture(image, uv).rgb * 0.5 + (texture(image, uv + vec2(texel.x, 0.0)).rgb +
              texture(image, uv - vec2(texel.x, 0.0)).rgb) * 0.25;
     // (the scanlines: dark between them, soft-edged, `lines` down the picture)

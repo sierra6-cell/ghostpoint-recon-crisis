@@ -441,6 +441,14 @@ struct LeftArmRig
     Matrix4 rest; // (and as it holds the front of the rifle, aiming)
 };
 
+// A leg the same way (its `bicep` the thigh, `forearm` the calf, `hand` the foot),
+// and the ball of the foot, where the toes bend
+struct LegRig : LeftArmRig
+{
+    int toe = -1;
+    Vector3 ball;
+};
+
 class MovesType : public RefCountWithLinks
 {
     MovesTypeName _name;
@@ -448,6 +456,7 @@ class MovesType : public RefCountWithLinks
     AutoArray<MoveInfo> _moves;
     AutoArray<GestureInfo> _gestures; // indexed by ManAction, then ExtraGesture
     mutable LeftArmRig _leftArm, _rightArm;
+    mutable LegRig _leftLeg, _rightLeg;
     Ref<WeightInfo> _weights;
 
   public:
@@ -467,6 +476,7 @@ class MovesType : public RefCountWithLinks
     const GestureInfo* GetGesture(int action) const;
     const LeftArmRig& GetLeftArm() const { return SolveArm(_leftArm, "LBicep", "LForearm", "lruka"); }
     const LeftArmRig& GetRightArm() const { return SolveArm(_rightArm, "RBicep", "RForearm", "pruka"); }
+    const LegRig& GetLeg(bool right) const;
     const LeftArmRig& SolveArm(LeftArmRig& arm, const char* bicep, const char* forearm, const char* hand) const;
     void LoadMoveGestures();
 
@@ -1433,6 +1443,10 @@ class Man : public Person
     mutable float _clothTime = -1;
     // (what PrepareMoveMatrices does with the moves' own matrices)
     void LayerGesture(Matrix4Array& matrix) const;
+    // His hands round a vehicle's controls (HoldNext): the arms reach for them
+    void HoldNext(const HandsOnControls& hands) override { _controlHands = hands; }
+    void HoldControls(Matrix4Array& matrix) const;
+    HandsOnControls _controlHands;
     bool PoseLayered() const { return ActiveGesture() || _lowering > 0 || _proneRaise > 0; }
     void ToggleWeaponLowered();
     void RaiseWeapon() { _weaponLowered = false; }

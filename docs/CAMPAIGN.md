@@ -171,6 +171,31 @@ map; the STRATEGIC POINTS section lists who holds each and what it gives.
 - To come: the airfield's precision strikes and parachute insertions, fuel
   and the base's heavier armour, artillery's range from high ground.
 
+## His missile ship and submarine
+
+Needs a mod made with them (`GR_MissileShip`, `GR_Jetty`, `GR_Submarine`); a
+campaign begun before gets them when it is next opened. Neither sails.
+
+- Where: `FindShipBerth` and `FindSubBerth` look along the shore within 900 m
+  of each of his sites for water deep enough under the whole hull, the port
+  first, and not both by one site if another will do. No such water: none.
+- **The missile ship** ties up from turn 4 and is reported at once. While it is
+  in, no helicopter of ours comes within 4 km of it: no Black Hawk insertion, no
+  Cobra, no UH-60, AH-1 or AH-64 close air support. The A-10 still comes.
+  A raid goes aboard by its jetty and gangway: satchel charges on the deck sink
+  it, or its papers are taken (they pin down his garrisons near by, and leave
+  it afloat).
+- **The submarine** is in from turn 7 and has to be found by a recon of its
+  site. The team then calls the battery's fire on it (three fire missions,
+  given, not bought), or an A-10 bought for the mission. Three heavy rounds on
+  or by the hull sink it: a precision grid (8 figures) puts all four of its
+  rounds there, area fire about a third of its eight.
+- If we take the site, both put to sea; if he takes it back, they return.
+- Raids on either come in by rubber boat when there is a beach 0.7 to 2.1 km off.
+
+The ship and the jetty are placed at the sea's height as the mission starts;
+they do not follow the tide during it.
+
 ## The enemy digs in
 
 At first the East's garrisons sit in the town squares, not expecting attack.

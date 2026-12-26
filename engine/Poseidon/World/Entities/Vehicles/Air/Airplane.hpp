@@ -3,6 +3,7 @@
 #include <Poseidon/World/Entities/Vehicles/Transport.hpp>
 #include <Poseidon/World/Scene/Indicator.hpp>
 #include <Poseidon/World/Entities/Weapons/Shots.hpp>
+#include <Poseidon/World/Entities/Vehicles/Air/CockpitControlSet.hpp>
 
 
 namespace Poseidon
@@ -37,6 +38,8 @@ class AirplaneType: public TransportType
 	AnimationSection _rotorStill, _rotorMove;
 
 	AnimationWithCenter _fWheel,_rWheel,_lWheel;
+	// (its stick and throttle: CockpitControls.hpp)
+	CockpitControlSet _controls;
 
 	Indicator _altRadarIndicator;
 	Indicator _altRadarIndicator2;
@@ -106,6 +109,7 @@ class Airplane: public Transport
 	float _elevator,_elevatorWanted;
 	float _rudder,_rudderWanted;
 	float _aileron,_aileronWanted;
+	CockpitControls::Inputs _controlsShown; // (as its cockpit shows them)
 
 	float _flaps; // actual flap position
 	float _gearsUp; // actual gear position
@@ -188,6 +192,7 @@ class Airplane: public Transport
 	SimulationImportance BestImportance() const override {return SimulateCamera;}
 
   Vector3 GetEyeDirection() const override;
+  bool DriverHands(HandsOnControls& hands) const override { return !_isDead && Type()->_controls.Hands(_shape, _controlsShown, hands); }
 
 	bool HasHUD() const override {return true;}
 

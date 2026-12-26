@@ -439,6 +439,7 @@ list(APPEND POSEIDON_TEST_SOURCES
     World/Entities/Weapons/test_belt_reload.cpp
     World/Entities/Weapons/test_belt_reload_right.cpp
     World/Entities/Weapons/test_belt_reload_hk.cpp
+    World/Entities/Weapons/test_barrel_spin.cpp
     World/Entities/Weapons/test_palm_rest.cpp
     World/Entities/Weapons/test_weapon_hold.cpp
     World/Entities/Weapons/test_pump_action.cpp
@@ -462,6 +463,8 @@ list(APPEND POSEIDON_TEST_SOURCES
     World/Entities/Vehicles/test_motorcycle.cpp
     World/Entities/Vehicles/Air/test_airplane.cpp
     World/Entities/Vehicles/Air/test_helicopter.cpp
+    World/Entities/Vehicles/Air/test_cockpit_controls.cpp
+    World/Entities/Vehicles/Air/test_mfd_pages.cpp
 
     # Scene tests
     World/Scene/test_object.cpp

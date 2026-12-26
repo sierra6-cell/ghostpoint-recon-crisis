@@ -1945,6 +1945,15 @@ void TransportType::Load(const ParamEntry& par)
     GET_PAR(hasGunner);
     GET_PAR(hasCommander);
     GET_PAR(driverIsCommander);
+    if (const ParamEntry* entry = par.FindEntry("commanderIsGunner"))
+    {
+        _commanderIsGunner = static_cast<int>(*entry) != 0;
+        if (_commanderIsGunner)
+        {
+            // (a door gunner has no commander's radar, nor its box over his sights)
+            _commanderCanSee = _gunnerCanSee;
+        }
+    }
 
     _crew = par >> "crew";
     _getInAction = ManAction(int(par >> "getInAction"));

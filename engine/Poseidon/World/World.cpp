@@ -1018,6 +1018,28 @@ void World::DrawPipScreen(Object* camInsideVehicle, EntityAI* vehicle, bool pnvs
     }
 }
 
+void World::DrawMfdScreen(EntityAI* vehicle)
+{
+    Dev::Stutter::Scope timed(Dev::Stutter::Work::Screen);
+    GEngine->SetPipScreenRect(0, 0, 1, 1);
+    GEngine->SetPipKeepAlpha(false);
+    GEngine->SetPipMirror(false);
+    GEngine->SetPipScreenResolution(1280, 960);
+    GEngine->SetPipScanlines(0, 0); // (drawn, not a TV's picture: clean)
+    GEngine->SetPipMono(false);
+    GEngine->SetPipTint(1, 1, 1);
+    if (!vehicle->ScreensPowered())
+    {
+        GEngine->BlankPip();
+        return;
+    }
+    GEngine->EnableReorderQueues(false);
+    GEngine->FlushQueues();
+    vehicle->DrawMfdPages();
+    GEngine->FlushQueues();
+    GEngine->CapturePip();
+}
+
 // A sheet of the island's map, as a period paper map: the sea pale blue,
 // its coast darker, the land tinted by its height and shaded from the
 // north-west, a brown contour every 50 m (every 250 m bolder), the forests
@@ -2716,8 +2738,11 @@ void World::Simulate(float deltaT, bool& enableDraw)
                         // (and a helicopter's gunner, the AH-1's, the Mi-24's, the AH-64's,
                         // down his sight: the same stick, Yev 12-02)
                         const bool heliGunner = dyn_cast<Helicopter>(static_cast<Object*>(cameraVehicle)) != nullptr;
+                        // (not a door gun swung by hand, gunnerStickAim=0: the mouse turns it as
+                        // it does a static gun; Yev 12-25)
+                        const ParamEntry* stickAim = armour ? armour->GetType()->_par->FindEntry("gunnerStickAim") : nullptr;
                         const bool rateAim =
-                            _camType == CamGunner && armour && armour->Type()->HasDriver() && !input.IsJoystickActive() &&
+                            _camType == CamGunner && (!stickAim || static_cast<int>(*stickAim) != 0) && armour && armour->Type()->HasDriver() && !input.IsJoystickActive() &&
                             (dyn_cast<Tank>(static_cast<Object*>(cameraVehicle)) || heliGunner || (dyn_cast<Car>(static_cast<Object*>(cameraVehicle)) && armour->HasFireControl())) &&
                             FocusOn() && FocusOn()->GetPerson() == armour->Gunner();
                         if (rateAim)
@@ -3352,8 +3377,11 @@ void World::Simulate(float deltaT, bool& enableDraw)
             const ParamEntry* commanderSight = vehicle ? vehicle->GetType()->_par->FindEntry("pipCommander") : nullptr;
             const bool forViewer = !commanderSight || !static_cast<int>(*commanderSight) ||
                                    (FocusOn() && vehicle->CommanderUnit() == FocusOn());
+            // (screens with pages of their own, the MH-60K's: with the goggles on too)
+            const ParamEntry* pages = vehicle ? vehicle->GetType()->_par->FindEntry("mfdPages") : nullptr;
+            const bool mfd = pages && static_cast<int>(*pages) != 0;
             const bool show = screen && forViewer && _camType == CamInternal && !_showMap && IsDisplayEnabled() &&
-                              _scene.GetLandscape() && !_cameraEffect && !_scopePip && !_nvPip;
+                              _scene.GetLandscape() && !_cameraEffect && !_scopePip && (!_nvPip || mfd);
             if (show)
             {
                 const RString name = *screen;
@@ -3411,7 +3439,15 @@ void World::Simulate(float deltaT, bool& enableDraw)
                     DrawPipScreen(camInsideVehicle, vehicle, true);
                     GEngine->KeepPip();
                 }
-                if (!vehicle->ScreensPowered() || !vehicle->PipSightWorks() || !missileScreen)
+                if (mfd)
+                {
+                    if (now - _pipLastDrawn >= 1.0f / rate - 0.002f || now < _pipLastDrawn)
+                    {
+                        _pipLastDrawn = now;
+                        DrawMfdScreen(vehicle);
+                    }
+                }
+                else if (!vehicle->ScreensPowered() || !vehicle->PipSightWorks() || !missileScreen)
                 {
                     GEngine->BlankPip(); // (dark till its power is on; its sight shot away)
                 }
@@ -3424,7 +3460,7 @@ void World::Simulate(float deltaT, bool& enableDraw)
             GEngine->SetPipScreen(show ? _pipScreenTexture.GetRef() : nullptr);
             // a cockpit's map box (config mapScreen: the Mi-24's moving map)
             UpdateMapScreen(vehicle, _camType == CamInternal && !_showMap && IsDisplayEnabled() &&
-                                         _scene.GetLandscape() && !_cameraEffect && !_scopePip && !_nvPip);
+                                         _scene.GetLandscape() && !_cameraEffect && !_scopePip && (!_nvPip || mfd));
         }
     }
 

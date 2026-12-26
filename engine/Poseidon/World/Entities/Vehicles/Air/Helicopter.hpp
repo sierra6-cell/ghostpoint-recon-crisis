@@ -1,8 +1,11 @@
 #pragma once
 
+#include <array>
 #include <Poseidon/World/Entities/Vehicles/Transport.hpp>
 #include <Poseidon/World/Scene/Indicator.hpp>
 #include <Poseidon/World/Entities/Weapons/Shots.hpp>
+#include <Poseidon/World/Entities/Vehicles/Air/CockpitControlSet.hpp>
+#include <Poseidon/World/Entities/Weapons/BarrelSpin.hpp>
 
 #include <Poseidon/World/Entities/Infantry/Wounds.hpp>
 
@@ -60,6 +63,18 @@ class HelicopterType: public TransportType
 	};
 	std::vector<SightBox> _sightBoxes;
 	TurretType _turret;
+	// (a second door gun, the commander's seat its gunner's (commanderIsGunner,
+	// commanderWeapon, class ComTurret): the MH-60K's right one)
+	RStringB _secondWeapon;
+	TurretType _secondTurret;
+	// (a minigun's barrels, "hlavne" and "hlavne2", turned about their middle, the
+	// memory's "osa hlavni" and "osa hlavni2", as it fires)
+	Animation _barrels[2];
+	Vector3 _barrelAxis[2] = {VZero, VZero};
+	// (the hour, minute and second hands of the clock on its panel, "gp clock hour"...,
+	// about the memory's "gp clock", towards the seats at "gp clock out")
+	Animation _clockHands[3];
+	Vector3 _clockAt = VZero, _clockOut = VZero;
 
 	AnimationRotation _rotorV; // animate geometry
 	AnimationRotation _rotorH;
@@ -126,6 +141,10 @@ class HelicopterType: public TransportType
 		Vector3 lo = VZero, hi = VZero;
 	};
 	std::vector<WreckRotor> _wreckRotors;
+	// (its stick, collective and pedals: CockpitControls.hpp)
+	CockpitControlSet _controls;
+	// (flameFlash: its gun's muzzle flash the flame rifles have, not the model's own)
+	bool _flameFlash = false;
 };
 
 class Helicopter: public Transport
@@ -167,11 +186,13 @@ class Helicopter: public Transport
 	float DisplayTorque() const override { return _mainRotor * 110; }
 	protected:
 	float _cyclicForward,_cyclicForwardWanted;
+	CockpitControls::Inputs _controlsShown; // (as its cockpit shows them)
 	float _cyclicAside,_cyclicAsideWanted; // main rotor thrust direction
 
 	float _rotorDive,_rotorDiveWanted;
 
-	Turret _turret;
+	Turret _turret, _secondTurret;
+	BarrelSpin _barrelSpin[2]; // (the first gun's, the second's)
 
 	Vector3 _lastAngVelocity; // helper for prediction
 	Vector3 _turbulence;
@@ -182,6 +203,19 @@ class Helicopter: public Transport
 	Foundation::UITime _mGunFireTime;
 	int _mGunFirePhase;
 	WeaponCloudsSource _mGunClouds;
+	WeaponLightSource _secondFire;
+	WeaponCloudsSource _secondClouds;
+	CloudletSource _muzzleFlash;
+	Foundation::UITime _muzzleFlashNext[2] = {UITIME_MIN, UITIME_MIN}; // (the first gun's, the second's)
+	struct Flame
+	{
+		Ref<Cloudlet> flash;
+		float length = 0;
+		bool second = false; // (the second gun's)
+		Foundation::UITime until = UITIME_MIN;
+	};
+	std::array<Flame, 6> _flames; // (the last few of them, still burning)
+	size_t _flameLast = 0;
 
 	public:
 	Helicopter( VehicleType *name, Person *pilot );
@@ -195,6 +229,13 @@ class Helicopter: public Transport
 	Matrix4 GunTransform() const;
 	// (where the gun shoots from: the turret's, else fixedGun's none)
 	Matrix4 ShootTransform() const;
+	// (the second gun's: how it is turned; its slot, -1 none)
+	Matrix4 SecondGunTransform() const;
+	int CommanderGunSlot() const override;
+	bool CommandersWeapon(int weapon) const override;
+	Vector3 GetEyeDirection() const override;
+	bool DriverHands(HandsOnControls& hands) const override { return !_isDead && Type()->_controls.Hands(_shape, _controlsShown, hands); }
+	Vector3 GetEyeDirectionWanted() const override;
 
 	protected:
 	float GetGlassBroken() const;
@@ -342,6 +383,7 @@ protected:
 
 	LSError Serialize(ParamArchive &ar) override;
 	bool ScreensPowered() const override;
+	void DrawMfdPages() override; // (HelicopterMfd.cpp)
 	mutable float _screensOnAt = -1;
 };
 
@@ -438,7 +480,11 @@ class HelicopterAuto: public Helicopter
 	void EngineOffAction() override;
 	bool EngineIsOn() const override;
 	// (a door gunner aiming down his gun: out of the door)
-	float OpticsRestYaw(const Person* man) const override { return man && man == _gunner ? Type()->_turret._neutralYRot : 0.0f; }
+	float OpticsRestYaw(const Person* man) const override
+	{
+		return !man ? 0.0f : man == _gunner ? Type()->_turret._neutralYRot
+			: man == _commander && Type()->CommanderIsGunner() ? Type()->_secondTurret._neutralYRot : 0.0f;
+	}
 
 	void StopRotor();
 
@@ -487,6 +533,10 @@ class HelicopterAuto: public Helicopter
 	void MoveWeapons( float deltaT );
 
 	void AIGunner(AIUnit *unit, float deltaT ) override;
+	// (the AI at the second gun: an enemy of his own choice out of his door)
+	void SecondGunThink(AIUnit* unit);
+	OLink<EntityAI> _secondTarget;
+	float _secondThink = 0, _secondBurstUntil = 0, _secondNextBurst = 0;
 	void AIPilot(AIUnit *unit, float deltaT ) override;
 
 	void DrawDiags() override;

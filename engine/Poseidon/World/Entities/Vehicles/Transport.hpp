@@ -575,6 +575,9 @@ class TransportType: public VehicleType
 	bool _hasCommander;
 	// if there is no commander, commander may be driver or gunner
 	bool _driverIsCommander;
+	// (commanderIsGunner: the commander's seat a second gunner's, at a gun of his
+	// own (commanderWeapon): the MH-60K's right door gunner; he commands nothing)
+	bool _commanderIsGunner = false;
 
 	// _viewDriver is member of VehicleType
 	ViewPars _viewCargo;
@@ -686,6 +689,7 @@ public:
 	bool HasCommander() const override {return _hasCommander;}
 	bool HasCargo() const override {return _maxManCargo>0;}
 	__forceinline bool DriverIsCommander() const {return _driverIsCommander;}
+	bool CommanderIsGunner() const {return _commanderIsGunner;}
 
 	Threat GetStrategicThreat( float distance2, float visibility, float cosAngle ) const override;
 	Threat GetDammagePerMinute
@@ -895,6 +899,8 @@ protected:
 	void Animate( int level ) override;
 	void Deanimate( int level ) override;
 
+	// (what its driver's hands are on, in its model's frame: false, as his animation has them)
+	virtual bool DriverHands(HandsOnControls& hands) const { return false; }
 	virtual void AnimateManProxyMatrix
 	(
 		int level, const ManProxy &proxy, Matrix4 &proxyTransform

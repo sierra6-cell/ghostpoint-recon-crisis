@@ -1690,7 +1690,9 @@ AIUnit* AICenter::CreateUnit(const ArcadeUnitInfo& info, ArcadeTemplate& t, bool
 
         if (transport->GetType()->HasCommander() && !disableC)
         {
-            int commanderRank = info.rank + commanderOffset;
+            // (a second gunner in that seat: ranked as the other one, the pilot in command)
+            const bool secondGunner = transport->Type()->CommanderIsGunner();
+            int commanderRank = info.rank + (secondGunner ? gunnerOffset : commanderOffset);
             saturate(commanderRank, 0, NRanks - 1);
             AIUnit* commander = CreateSoldier(transport, (Rank)commanderRank, cfgSide, multiplayer);
             RString name;
@@ -1712,7 +1714,10 @@ AIUnit* AICenter::CreateUnit(const ArcadeUnitInfo& info, ArcadeTemplate& t, bool
             commander->AssignAsCommander(transport);
             commander->OrderGetIn(true);
             grp->AddUnit(commander);
-            unit = commander;
+            if (!secondGunner || !unit)
+            {
+                unit = commander;
+            }
             commander->SetAbility(info.skill);
         }
 

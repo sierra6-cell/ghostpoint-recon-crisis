@@ -1774,9 +1774,12 @@ void InGameUI::DrawHUD(const Camera& camera, EntityAI* vehicle, CameraType cam)
         const float mouseScrH = 32.0 / 600;
         const float mouseScrW = 32.0 / 800;
 
-        int weapon = vehicle->SelectedWeapon();
+        // (the second gunner's: his own gun's)
+        const bool secondGun = transport && transport->Type()->CommanderIsGunner() && transport->AtCommanderGun(unit);
+        int weapon = secondGun ? transport->CommanderGunSlot() : vehicle->SelectedWeapon();
         if (weapon >= 0 && weapon < vehicle->NMagazineSlots() && vehicle->GetMagazineSlot(weapon)._magazine &&
-            vehicle->ShowAim(weapon, type) && (vehicle->CommanderUnit() == unit || vehicle->GunnerUnit() == unit))
+            vehicle->ShowAim(weapon, type) &&
+            (vehicle->CommanderUnit() == unit || vehicle->GunnerUnit() == unit || secondGun))
         {
             if (!ModeIsStrategy(_mode) || _lockTarget != nullptr || _lockAimValidUntil >= Glob.uiTime)
             {
