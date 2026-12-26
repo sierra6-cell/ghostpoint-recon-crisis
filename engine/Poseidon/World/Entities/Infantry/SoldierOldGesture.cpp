@@ -856,7 +856,7 @@ float Man::StrikeBoltCatch(float deltaT, float speed, const ReloadPace::Pace& pa
 }
 
 Matrix4 Man::EasedHand(const LeftArmRig& arm, const Matrix4Array& matrix, const WeaponType* weapon,
-                       const Matrix4& hand, float hang, float out) const
+                       const Matrix4& hand, float hang, float out, bool heel) const
 {
     using namespace MagazineGripping;
     // (the hand's own way round an optic to the handle is left to it)
@@ -877,7 +877,8 @@ Matrix4 Man::EasedHand(const LeftArmRig& arm, const Matrix4Array& matrix, const 
         elbow = shoulder + Wrist::Hung(side, reach, LeftOut(matrix) * out, hang);
     }
     return Wrist::Eased(hand, arm.wrist,
-                        {shoulder, elbow, arm.shoulder.Distance(arm.elbow), arm.elbow.Distance(arm.wrist)}, most);
+                        {shoulder, elbow, arm.shoulder.Distance(arm.elbow), arm.elbow.Distance(arm.wrist)}, most,
+                        heel ? Wrist::HeelAlong : Wrist::Along, heel ? Wrist::HeelThick : Wrist::Thick);
 }
 
 Matrix4 Man::HandOnBoltCatch(const LeftArmRig& arm, const WeaponType* weapon, const Matrix4& grip) const
@@ -3099,8 +3100,22 @@ void Man::PoseClearing(Matrix4Array& matrix) const
                         : kind == StoppageClear::Side
                             ? StoppageClear::SideHand(restLeft, left.wrist, tip, back, since, travel)
                             : StoppageClear::LeftHand(restLeft, left.wrist, tip, back, since, travel));
-        const Matrix4 eased = EasedHand(left, matrix, weapon, hand);
+        // (the FAL's pushed with the heel of the hand: turned about that, not about the fingers 12 cm on,
+        // or the heel came off the handle and the hand stood 8 cm over the receiver, 12-26 in the game)
+        const Matrix4 eased = EasedHand(left, matrix, weapon, hand, 0, 1, kind == StoppageClear::Side);
         hands[0] = BeltReload::Between(round ? hands[0] : hand, eased, left.wrist, StoppageClear::Busy(kind, since), VZero);
+        if (static bool log = getenv("GR_HAND_LOG") != nullptr; log)
+        {
+            static int n = 0;
+            if (++n % 20 == 1)
+            {
+                const Matrix4 back_ = on.InverseGeneral();
+                const Vector3 a = back_.FastTransform(hand.FastTransform(left.wrist)),
+                              b = back_.FastTransform(eased.FastTransform(left.wrist));
+                LOG_INFO(Graphics, "clearing {}: since {:.2f} tip {:.3f} {:.3f} {:.3f} wrist {:.3f} {:.3f} {:.3f} eased {:.3f} {:.3f} {:.3f}",
+                         (int)kind, since, tip.X(), tip.Y(), tip.Z(), a.X(), a.Y(), a.Z(), b.X(), b.Y(), b.Z());
+            }
+        }
     }
     ReachLeftArm(left, matrix, hands[0], 1);
     ReachLeftArm(right, matrix, hands[1], 1);

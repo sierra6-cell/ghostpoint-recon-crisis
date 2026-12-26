@@ -48,6 +48,8 @@ namespace Wrist
 {
 constexpr float Bend = 30 * 3.14159265f / 180; // the most of it, between the forearm and the fingers
 constexpr float Along = 0.12f, Thick = 0.035f; // what it is turned about, as Grip's: where the fingers close
+// or about the heel of the hand, for a hand that pushes with it (the FAL's handle, StoppageClear::SideHand)
+constexpr float HeelAlong = 0.03f, HeelThick = 0.02f;
 
 // An arm as it is now: where its shoulder and elbow are, the length of its parts.
 struct Arm
@@ -99,11 +101,12 @@ inline Vector3 Fingers(const Matrix4& hand, const Vector3& wrist)
     return (hand.DirectionAside() * (wrist.X() < 0 ? -1.0f : 1.0f)).Normalized();
 }
 
-// `hand` turned about what it holds until its wrist (at `wrist` on it) bends no
-// more than `most`.
-inline Matrix4 Eased(const Matrix4& hand, const Vector3& wrist, const Arm& arm, float most = Bend)
+// `hand` turned about what it holds (`along` the fingers from the wrist, `thick` into the
+// palm) until its wrist (at `wrist` on it) bends no more than `most`.
+inline Matrix4 Eased(const Matrix4& hand, const Vector3& wrist, const Arm& arm, float most = Bend, float along = Along,
+                     float thick = Thick)
 {
-    const Vector3 hold = wrist + Vector3(wrist.X() < 0 ? -Along : Along, -Thick, 0);
+    const Vector3 hold = wrist + Vector3(wrist.X() < 0 ? -along : along, -thick, 0);
     const Vector3 held = hand.FastTransform(hold);
     Matrix4 eased = hand;
     // (the forearm comes round with the wrist: a few steps)
