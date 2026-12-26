@@ -856,7 +856,7 @@ void WeaponType::InitShape() const
                     }
                 }
             }
-            _hasSlide = _hasHammer = _hasSelector = _hasRifleGrenade = false;
+            _hasSlide = _hasHammer = _hasSelector = _hasRifleGrenade = _hasBarrelTilt = false;
             _boltAlone = _hasDustCover = _hasChargingHandle = false;
             _magazineWay = -VUp;
             if (Shape* mem = _model->MemoryLevel(); mem && _boltHandleBack.SquareSize() > 0.5f)
@@ -883,6 +883,11 @@ void WeaponType::InitShape() const
                 {
                     _hasHammer = true;
                     _hammerAxis = mem->NamedPosition("hammer_axis");
+                }
+                if (mem->PointIndex("barrel_pivot") >= 0)
+                {
+                    _hasBarrelTilt = true;
+                    _barrelPivot = mem->NamedPosition("barrel_pivot");
                 }
                 if (mem->PointIndex("selector_axis") >= 0)
                 {
@@ -1059,6 +1064,10 @@ void WeaponType::InitShape() const
                     else if (strcmp(s, "hammer") == 0)
                     {
                         _partKind[i] = PartHammer;
+                    }
+                    else if (strcmp(s, "pistol_barrel") == 0)
+                    {
+                        _partKind[i] = PartPistolBarrel;
                     }
                     else if (strcmp(s, "fire_selector") == 0)
                     {
@@ -2139,7 +2148,8 @@ void WeaponType::PoseAction(LODShape* shape, int level, float slide, float hamme
     for (int i = 0; i < _parts.Size(); i++)
     {
         const int kind = _partKind[i];
-        if ((kind != PartSlide && kind != PartHammer && kind != PartSelector) || _parts[i].GetSelection(level) < 0)
+        if ((kind != PartSlide && kind != PartHammer && kind != PartSelector && kind != PartPistolBarrel) ||
+            _parts[i].GetSelection(level) < 0)
         {
             continue;
         }
@@ -2156,6 +2166,10 @@ void WeaponType::PoseAction(LODShape* shape, int level, float slide, float hamme
         else if (kind == PartSelector && _hasSelector)
         {
             moved = PistolAction::Turn(_boltHandleBack, _selectorAxis, selector);
+        }
+        else if (kind == PartPistolBarrel && _hasBarrelTilt)
+        {
+            moved = PistolAction::Barrel(_boltHandleBack, _barrelPivot, slide);
         }
         _parts[i].Transform(shape, moved, level);
     }

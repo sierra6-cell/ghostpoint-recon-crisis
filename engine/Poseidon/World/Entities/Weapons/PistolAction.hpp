@@ -105,6 +105,22 @@ inline Matrix4 Turn(const Vector3& back, const Vector3& pivot, float angle)
     return turn;
 }
 
+// A tilting barrel's (a Browning-type pistol's, the Mk 23's: the part "pistol_barrel",
+// about the point "barrel_pivot" at its front): it goes back locked to the slide for
+// Locked metres, then its rear drops on the cam, the muzzle tipping up relative to it,
+// all the way over Unlock more, TiltAngle (radians) in all; it stays there while the
+// slide goes on, and locks up again on the slide's way home. `slide`: metres back.
+constexpr float Locked = 0.004f, Unlock = 0.004f, TiltAngle = 0.03f;
+inline Matrix4 Barrel(const Vector3& back, const Vector3& pivot, float slide)
+{
+    const float shift = std::clamp(slide, 0.0f, Locked);
+    const float tilt = TiltAngle * std::clamp((slide - Locked) / Unlock, 0.0f, 1.0f);
+    // (turned about its front, its rear going down: then back with the slide)
+    Matrix4 m = Turn(back, pivot, tilt);
+    m.SetPosition(m.Position() + back * shift);
+    return m;
+}
+
 // A fire selector: its places, and how fast it is turned from one to another (rad/s).
 enum Select
 {

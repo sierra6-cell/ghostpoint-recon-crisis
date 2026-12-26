@@ -1059,6 +1059,7 @@ class Man : public Person
     // starts and the first thing it meets. Seen only through night vision
     // (World::DrawWeaponLasers).
     bool LaserBeam(Vector3& from, Vector3& to) const;
+    int WeaponProxyIndex(const WeaponType* weapon) const;
     // The light he shows (Yev 12-08): the flashlight of the weapon in hand (a
     // flashlight on its rail: white, red or infrared), else his goggles' IR
     // illuminator (the player only, his weapon without a flashlight or laser),

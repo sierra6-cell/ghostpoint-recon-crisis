@@ -434,6 +434,9 @@ public:
 	// place in the model: safe, automatic, single): PistolAction
 	mutable bool _hasSlide = false, _hasHammer = false, _hasSelector = false;
 	mutable Vector3 _hammerAxis = VZero, _selectorAxis = VZero, _magazineWay = VZero;
+	// (and a barrel that tilts as the slide unlocks: "pistol_barrel", about "barrel_pivot")
+	mutable bool _hasBarrelTilt = false;
+	mutable Vector3 _barrelPivot = VZero;
 	float _slideTravel = PistolAction::Travel, _hammerAngle = 0;
 	float _selectorAngles[PistolAction::Selects] = {0, 0, 0};
 	SoundPars _selectorSound; // (a mode switch's click, with or without the part)
@@ -552,7 +555,7 @@ public:
 	// are fired; PartLinkPort the cover over their way out, "linkportcover", open)
 	// (PartFeedCover a belt gun's feed cover, "feedcover", and PartCoverSight the
 	// sights on it, "att_optic...": MoveBelt)
-	enum {PartPlain, PartFeedCover, PartCoverSight, PartBipodFolded, PartBipodOpen, PartPouch, PartAmmoBox, PartSpareMagazine, PartModeSwitch, PartMagazine, PartVenturiClosed, PartVenturiOpen, PartCasing, PartChargingForward, PartChargingRear, PartMagazineFirst, PartMagazineSecond, PartBoltHandle, PartBolt, PartBoltSlide, PartLaunchBarrel, PartLaunchSight, PartLaunchRound, PartLaunchCase, PartRifleGrenade, PartPump, PartSlide, PartHammer, PartSelector, PartDustCover, PartChargingHandle, PartLinkPort, PartChargingOpen, PartBeltTab, PartRound};
+	enum {PartPlain, PartFeedCover, PartCoverSight, PartBipodFolded, PartBipodOpen, PartPouch, PartAmmoBox, PartSpareMagazine, PartModeSwitch, PartMagazine, PartVenturiClosed, PartVenturiOpen, PartCasing, PartChargingForward, PartChargingRear, PartMagazineFirst, PartMagazineSecond, PartBoltHandle, PartBolt, PartBoltSlide, PartLaunchBarrel, PartLaunchSight, PartLaunchRound, PartLaunchCase, PartRifleGrenade, PartPump, PartSlide, PartHammer, PartSelector, PartDustCover, PartChargingHandle, PartLinkPort, PartChargingOpen, PartBeltTab, PartRound, PartPistolBarrel};
 	mutable AutoArray<int> _partKind;
 	// where a magazine is held (model space) and half its thickness there
 	struct MagazineHold {Vector3 spot = VZero; float half = 0.01f;};
