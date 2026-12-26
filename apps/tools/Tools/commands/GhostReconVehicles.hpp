@@ -6,6 +6,7 @@
 // and the submarine, as things standing in the water. Everything is read from
 // the user's own Ghost Recon and Cold War Assault.
 
+#include <array>
 #include <Poseidon/Asset/Formats/P3D/MLODWriter.hpp>
 
 #include <filesystem>
@@ -15,6 +16,14 @@
 
 namespace PoseidonTools::GhostReconVehicles
 {
+// A face of a user's Blender file: its object's name; each corner's place and
+// normal (Blender's axes), u and v (up)
+struct UserFace
+{
+    std::string object;
+    std::vector<std::array<float, 8>> corners;
+};
+
 struct Context
 {
     std::filesystem::path grDir;  // the Ghost Recon folder
@@ -29,6 +38,8 @@ struct Context
     std::function<std::string(const std::string& name, uint8_t grey)> plain;
     // A picture made here (RGBA), or the user's own of that name in its place
     std::function<std::string(const std::string& name, int width, int height, const std::vector<uint8_t>& rgba)> picture;
+    // The faces of the user's own file of that name among the edited models (none: empty)
+    std::function<std::vector<UserFace>(const std::string& blend)> blend;
 };
 
 // Each true if made: gr_crrc, gr_t62, gr_mh60k, gr_missile_ship with gr_jetty

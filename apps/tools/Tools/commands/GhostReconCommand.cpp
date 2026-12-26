@@ -15481,6 +15481,7 @@ std::string PictureTexture(const fs::path& staging, const std::string& name, int
                            const std::vector<uint8_t>& rgba)
 {
     Poseidon::Image image = Poseidon::Image::FromRGBA(width, height, rgba);
+    bool clear = false;
     if (!GTextureFolder.empty())
     {
         const fs::path shown = GTextureFolder / "default" / "vehicles" / (name + ".png");
@@ -15491,13 +15492,21 @@ std::string PictureTexture(const fs::path& staging, const std::string& name, int
             if (Poseidon::Image own = Poseidon::Image::FromFile(mine.string()).ToRGBA(); own.valid())
             {
                 std::cout << "  " << name << ": the user's own (" << mine.filename().string() << ")" << std::endl;
-                image = std::move(own);
+                // (its clear parts cut out)
+                std::vector<uint8_t> pixels = own.data();
+                for (size_t i = 3; i < pixels.size() && !clear; i += 4)
+                {
+                    clear = pixels[i] < 128;
+                }
+                MakeCutout(pixels, own.width(), own.height());
+                image = Poseidon::Image::FromRGBA(own.width(), own.height(), pixels);
             }
         }
     }
     fs::create_directories(staging / "v");
     const fs::path to = staging / "v" / (name + ".paa");
-    if (!Poseidon::PAAEncoder::WritePAA(to.string(), image, Poseidon::PixelFormat::DXT1))
+    if (!Poseidon::PAAEncoder::WritePAA(to.string(), image,
+                                        clear ? Poseidon::PixelFormat::DXT5 : Poseidon::PixelFormat::DXT1))
     {
         throw std::runtime_error("cannot write " + to.string());
     }
@@ -18237,6 +18246,82 @@ bool GCommandTentBuilt = false;
 bool GRubberBoatBuilt = false, GBoatSoundCopied = false, GT62Built = false, GMh60kBuilt = false, GMissileShipBuilt = false,
      GSubmarineBuilt = false;
 
+// Every face of the meshes of a .blend: its object, then its corners (place,
+// normal, u, v)
+const char* FacesDumpScript = R"PY(
+import bpy, sys
+out = open(sys.argv[sys.argv.index("--") + 1], "w", encoding="utf-8")
+deps = bpy.context.evaluated_depsgraph_get()
+for o in bpy.context.scene.objects:
+    if o.type != "MESH" or o.hide_render:
+        continue
+    e = o.evaluated_get(deps)
+    me = e.to_mesh()
+    if not me.uv_layers:
+        continue
+    m = o.matrix_world
+    turn = m.to_3x3().inverted_safe().transposed()
+    uv = me.uv_layers.active.data
+    for p in me.polygons:
+        row = [o.name.replace(" ", "_"), str(p.loop_total)]
+        for i in p.loop_indices:
+            v = m @ me.vertices[me.loops[i].vertex_index].co
+            n = (turn @ me.corner_normals[i].vector).normalized()
+            row += ["%.6f" % x for x in (*v, *n, *uv[i].uv)]
+        out.write(" ".join(row) + "\n")
+    e.to_mesh_clear()
+out.close()
+)PY";
+
+// The user's own `name` among the edited models; faces of more than four corners in fans
+std::vector<GhostReconVehicles::UserFace> UserBlendFaces(const std::string& name, const fs::path& work)
+{
+    std::vector<GhostReconVehicles::UserFace> faces;
+    const fs::path blend = GModelFolder.empty() ? fs::path() : GModelFolder / name;
+    if (blend.empty() || !fs::exists(blend))
+    {
+        return faces;
+    }
+    try
+    {
+        fs::create_directories(work);
+        const fs::path dump = fs::absolute(work / "faces.txt");
+        RunBlender(fs::absolute(blend), FacesDumpScript, "faces_dump.py", {dump.string()}, work);
+        std::ifstream in(dump);
+        std::string object;
+        size_t corners = 0;
+        while (in >> object >> corners)
+        {
+            std::vector<std::array<float, 8>> ring(corners);
+            for (auto& corner : ring)
+            {
+                for (float& x : corner)
+                {
+                    in >> x;
+                }
+            }
+            if (corners <= 4)
+            {
+                faces.push_back({object, std::move(ring)});
+                continue;
+            }
+            for (size_t c = 1; c + 1 < corners; c++)
+            {
+                faces.push_back({object, {ring[0], ring[c], ring[c + 1]}});
+            }
+        }
+        std::cout << "  " << name << ": the user's own, " << faces.size() << " faces" << std::endl;
+    }
+    catch (const std::exception& e)
+    {
+        std::cerr << "  warning: " << e.what() << ", " << name << " is left out" << std::endl;
+        faces.clear();
+    }
+    std::error_code ec;
+    fs::remove_all(work, ec);
+    return faces;
+}
+
 void BuildGhostReconVehicles(const fs::path& grDir, const fs::path& data3d, const fs::path& staging)
 {
     std::map<std::string, std::string> made;
@@ -18323,7 +18408,8 @@ void BuildGhostReconVehicles(const fs::path& grDir, const fs::path& data3d, cons
                                         [&](const std::string& name, uint8_t grey)
                                         { return PlainTexture(staging, name, grey); },
                                         [&](const std::string& name, int width, int height, const std::vector<uint8_t>& rgba)
-                                        { return PictureTexture(staging, name, width, height, rgba); }};
+                                        { return PictureTexture(staging, name, width, height, rgba); },
+                                        [&](const std::string& name) { return UserBlendFaces(name, staging / "blend"); }};
     std::cout << "Ghost Recon's vehicles and ships" << std::endl;
     GRubberBoatBuilt = GhostReconVehicles::BuildRubberBoat(context);
     // (its outboard: Island Thunder's own)
@@ -36019,10 +36105,9 @@ void SetupMod(CLI::App& gr)
                             final << "\tclass GR_MH60K: UH60\n\t{\n\t\tdisplayName=\"MH-60K Black Hawk\";\n"
                                      "\t\tmodel=\"gr_mh60k\";\n\t\taccuracy=1000;\n"
                                      // (its cockpit's screens: the flight and systems pages drawn by the
-                                     // game (MfdPages.hpp), the pilot's inner one the moving map)
+                                     // game (MfdPages.hpp), as the UH-60's)
                                      "\t\tmfdPages=1;\n\t\tpipScreen=\"gr\\v\\mfd_pages.paa\";\n\t\tpipRate=20;\n"
-                                     "\t\tmapScreen=\"gr\\v\\mfd_map.paa\";\n\t\tmapScreenUV[]={0,0,1,1};\n"
-                                     "\t\tmapScreenAspect=1.74;\n\t\tmapScreenHeadingUp=1;\n\t\tnoHud=1;\n"
+                                     "\t\tnoHud=1;\n"
                                      "\t\tweapons[]={\"GR_M134\"};\n\t\tmagazines[]={\"GR_M134\"};\n"
                                      "\t\tthreat[]={0.6,0.1,0.1};\n\t\tenableSweep=0;\n"
                                      "\t\tgunnerUsesPilotView=0;\n\t\tgunnerAction=\"ManActM113Gunner\";\n"

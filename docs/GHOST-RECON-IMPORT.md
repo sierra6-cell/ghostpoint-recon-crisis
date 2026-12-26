@@ -485,7 +485,11 @@ only them, in under a minute, to look at.
 | `GR_Submarine` | the submarine of a map | an object, outside only |
 
 The MH-60K's miniguns are laid out anew on a texture of their own, black until
-the user paints it: `textures/vehicles/mh-60k_minigun.png`. The UH-60s from the
+the user paints it: `textures/vehicles/mh-60k_minigun.png` (its clear parts are
+cut out). A `M134_Minigun.blend` among the edited models takes their place: its
+`Minigun` in both doors, its `Minigun_mount` under the left one; the right one's
+mount keeps Ghost Recon's shape, with the texture as on the left. The cockpit's
+own instrument panel gives way to the UH-60's, below, with the same screens. The UH-60s from the
 user's blends get a dark grey outside (`GreyUh60`: grey copies of the stock
 textures) and a panel after the UH-60M's with four live screens
 (`FitUh60Screens`, `MfdPages.hpp`; its picture can be replaced with

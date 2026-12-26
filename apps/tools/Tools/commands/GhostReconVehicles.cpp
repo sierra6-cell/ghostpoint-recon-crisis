@@ -61,6 +61,12 @@ Vec3 ToFile(const Vec3& v)
 {
     return {v.y, v.z, -v.x};
 }
+// A normal in that frame: a model file's point into the solid too (else it is
+// lit from the wrong side)
+Vec3 NormalToFile(const Vec3& v)
+{
+    return {-v.y, -v.z, v.x};
+}
 
 std::vector<uint8_t> ReadBytes(const fs::path& path)
 {
@@ -398,7 +404,7 @@ struct Vehicle
                             for (int c = 0; c < 3; c++)
                             {
                                 corners.push_back({ToFile(place.Apply(object.positions[f.position[c]])) + shift,
-                                                   ToFile(place.Turn(mesh.normals[f.corner[c]])),
+                                                   NormalToFile(place.Turn(mesh.normals[f.corner[c]])),
                                                    mesh.uvs[f.corner[c]].x, mesh.uvs[f.corner[c]].y});
                             }
                             maker.Face(texture, corners, in);
@@ -583,7 +589,8 @@ struct LevelPart
                         std::vector<Corner> corners;
                         for (int c = 0; c < 3; c++)
                         {
-                            corners.push_back({placed[c], Place(mesh.normals[f.corner[c]] + Vec3{cx, cy, 0}),
+                            const Vec3 n = Place(mesh.normals[f.corner[c]] + Vec3{cx, cy, 0});
+                            corners.push_back({placed[c], {-n.x, -n.y, -n.z},
                                                mesh.uvs[f.corner[c]].x, mesh.uvs[f.corner[c]].y});
                         }
                         maker.Face(texture, corners, {});
@@ -630,7 +637,9 @@ void Plank(LodMaker& visual, LodMaker& road, const std::string& texture, std::ar
     }
     const float l = Length(n);
     const Vec3 up{-n.x / l, -n.y / l, -n.z / l};
-    auto corner = [&](const Vec3& p, const Vec3& normal, float u, float v) { return Corner{p, normal, u, v}; };
+    // (`out`: of the solid; the normals point into it)
+    auto corner = [&](const Vec3& p, const Vec3& out, float u, float v)
+    { return Corner{p, {-out.x, -out.y, -out.z}, u, v}; };
     std::vector<Corner> top;
     for (const Vec3& p : ring)
     {
@@ -947,7 +956,19 @@ std::vector<uint8_t> BlackMetal(int size)
 // flat on it, none over another, all to one scale. The guns are alike, left and
 // right, however each is turned: the right one's faces (-X) take the places of
 // their left twins, the same in shape and in where they lay on the old texture.
-void LayOutAnew(Lod& lod, const std::vector<size_t>& guns, const std::string& texture)
+// Which is whose: a right face's corner `v` is its left one's At(v, corners).
+struct Twin
+{
+    size_t left;
+    int turn;
+    bool back;
+    size_t At(size_t v, size_t corners) const
+    {
+        const int n = static_cast<int>(corners), k = static_cast<int>(v);
+        return static_cast<size_t>((turn + (back ? -k : k) + n) % n);
+    }
+};
+std::map<size_t, Twin> LayOutAnew(Lod& lod, const std::vector<size_t>& guns, const std::string& texture)
 {
     auto at = [&](size_t f, size_t v) -> const Lod::Point& { return lod.points[lod.faces[f].vertices[v].point]; };
     auto middle = [&](size_t f)
@@ -1225,6 +1246,315 @@ void LayOutAnew(Lod& lod, const std::vector<size_t>& guns, const std::string& te
     std::cout << "  the miniguns: " << sides.size() << " pieces laid out, " << twin.size()
               << " faces of the right gun as the left's, " << std::lround(good * GunTexture) << " pixels a metre"
               << std::endl;
+    std::map<size_t, Twin> twins;
+    for (const auto& [f, m] : twin)
+    {
+        twins[f] = {m.left, m.turn, m.back};
+    }
+    return twins;
+}
+} // namespace
+
+namespace
+{
+// A picture painted: rectangles, discs, rings, figures, in metres on a panel
+struct Painting
+{
+    int width, height;
+    float perMetre;
+    std::vector<uint8_t> rgba;
+
+    Painting(int w, int h, float scale)
+        : width(w), height(h), perMetre(scale), rgba(static_cast<size_t>(w) * h * 4, 255)
+    {
+    }
+    // each point's colour by how much of it is covered (0 to 1)
+    void Fill(float x0, float y0, float x1, float y1, std::array<int, 3> color,
+              const std::function<float(float, float)>& covered)
+    {
+        for (int y = std::max(0, static_cast<int>(y0 * perMetre) - 1); y < std::min<float>(height, y1 * perMetre + 1);
+             y++)
+        {
+            for (int x = std::max(0, static_cast<int>(x0 * perMetre) - 1);
+                 x < std::min<float>(width, x1 * perMetre + 1); x++)
+            {
+                const float a = std::clamp(covered((x + 0.5f) / perMetre, (y + 0.5f) / perMetre), 0.0f, 1.0f);
+                uint8_t* p = &rgba[(static_cast<size_t>(y) * width + x) * 4];
+                for (int c = 0; c < 3; c++)
+                {
+                    p[c] = static_cast<uint8_t>(p[c] + (color[c] - p[c]) * a);
+                }
+            }
+        }
+    }
+    void Box(float x0, float y0, float x1, float y1, std::array<int, 3> color, float round = 0)
+    {
+        Fill(x0, y0, x1, y1, color,
+             [&](float x, float y)
+             {
+                 const float dx = std::max({x0 + round - x, x - x1 + round, 0.0f}),
+                             dy = std::max({y0 + round - y, y - y1 + round, 0.0f});
+                 return dx + dy <= 0 ? 1.0f : (round - std::sqrt(dx * dx + dy * dy)) * perMetre + 0.5f;
+             });
+    }
+    void Disc(float cx, float cy, float r, std::array<int, 3> color)
+    {
+        Fill(cx - r, cy - r, cx + r, cy + r, color,
+             [&](float x, float y) { return (r - std::hypot(x - cx, y - cy)) * perMetre + 0.5f; });
+    }
+    void Stroke(float ax, float ay, float bx, float by, float thick, std::array<int, 3> color)
+    {
+        Fill(std::min(ax, bx) - thick, std::min(ay, by) - thick, std::max(ax, bx) + thick, std::max(ay, by) + thick,
+             color,
+             [&](float x, float y)
+             {
+                 const float lx = bx - ax, ly = by - ay;
+                 const float t = std::clamp(((x - ax) * lx + (y - ay) * ly) / (lx * lx + ly * ly), 0.0f, 1.0f);
+                 return (thick / 2 - std::hypot(x - ax - lx * t, y - ay - ly * t)) * perMetre + 0.5f;
+             });
+    }
+};
+
+// The UH-60's panel, metres from its middle and from its top edge down
+constexpr float PanelHalf = 0.735f, PanelTop = -0.946f, PanelBottom = -1.303f, PanelSlope = 0.3735f;
+constexpr float ScreenWide = 0.226f, ScreenHigh = 0.158f, ScreenTop = 0.082f;
+constexpr float InnerScreen = 0.281f, OuterScreen = 0.575f; // (their middles)
+constexpr float SmallWide = 0.066f, SmallHigh = 0.055f, SmallTop = 0.075f;
+constexpr int PanelWide = 2048, PanelHigh = 512; // (its picture, pixels)
+
+std::vector<uint8_t> PaintUh60Panel(int width, int height)
+{
+    Painting p(width, height, width / (2 * PanelHalf));
+    using Color = std::array<int, 3>;
+    constexpr Color Grey{36, 37, 38}, Plate{29, 30, 31}, Seam{15, 16, 17}, Edge{44, 45, 46}, Black{9, 9, 10},
+        Bezel{17, 18, 19}, Key{33, 34, 35}, Mark{140, 142, 140}, Screw{60, 61, 62}, Green{38, 92, 60};
+    p.Box(0, 0, 2 * PanelHalf, PanelSlope + 0.02f, Grey);
+    // (the paint a little uneven)
+    uint32_t state = 777;
+    for (size_t i = 0; i < p.rgba.size(); i += 4)
+    {
+        state = state * 1664525 + 1013904223;
+        const int off = static_cast<int>(state >> 24) % 5 - 2;
+        for (int c = 0; c < 3; c++)
+        {
+            p.rgba[i + c] = static_cast<uint8_t>(p.rgba[i + c] + off);
+        }
+    }
+    auto screw = [&](float x, float y)
+    {
+        p.Disc(x, y, 0.0032f, Seam), p.Disc(x, y, 0.0025f, Screw);
+        p.Stroke(x - 0.0016f, y - 0.0012f, x + 0.0016f, y + 0.0012f, 0.0007f, Seam);
+    };
+    auto plate = [&](float x0, float y0, float x1, float y1)
+    {
+        p.Box(x0 - 0.0012f, y0 - 0.0012f, x1 + 0.0012f, y1 + 0.0012f, Seam, 0.004f);
+        p.Box(x0, y0, x1, y1, Edge, 0.003f), p.Box(x0 + 0.001f, y0 + 0.001f, x1, y1, Plate, 0.003f);
+    };
+    for (const float side : {-1.0f, 1.0f})
+    {
+        for (const float at : {InnerScreen, OuterScreen})
+        {
+            const float cx = PanelHalf + side * at, x0 = cx - ScreenWide / 2, x1 = cx + ScreenWide / 2;
+            const float y0 = ScreenTop, y1 = ScreenTop + ScreenHigh;
+            constexpr float Rim = 0.0175f;
+            p.Box(x0 - Rim - 0.003f, y0 - Rim - 0.003f, x1 + Rim + 0.003f, y1 + Rim + 0.003f, Seam, 0.008f);
+            p.Box(x0 - Rim, y0 - Rim, x1 + Rim, y1 + Rim, Bezel, 0.006f);
+            p.Box(x0 - 0.003f, y0 - 0.003f, x1 + 0.003f, y1 + 0.003f, Black, 0.002f);
+            // the keys round it, each with its mark
+            auto key = [&](float x, float y, bool upright)
+            {
+                const float w = upright ? 0.0035f : 0.0062f, h = upright ? 0.0062f : 0.0035f;
+                p.Box(x - w - 0.001f, y - h - 0.001f, x + w + 0.001f, y + h + 0.001f, Black, 0.002f);
+                p.Box(x - w, y - h, x + w, y + h, Key, 0.0015f);
+                p.Box(x - w * 0.5f, y - 0.0005f, x + w * 0.5f, y + 0.0005f, Mark);
+            };
+            for (int k = 0; k < 8; k++)
+            {
+                const float x = x0 + ScreenWide * (k + 0.5f) / 8;
+                key(x, y0 - Rim / 2 - 0.001f, false), key(x, y1 + Rim / 2 + 0.001f, false);
+            }
+            for (int k = 0; k < 6; k++)
+            {
+                const float y = y0 + ScreenHigh * (k + 0.5f) / 6;
+                key(x0 - Rim / 2 - 0.001f, y, true), key(x1 + Rim / 2 + 0.001f, y, true);
+            }
+            for (const float sx : {x0 - Rim + 0.004f, x1 + Rim - 0.004f})
+            {
+                screw(sx, y0 - Rim + 0.004f), screw(sx, y1 + Rim - 0.004f);
+            }
+        }
+        // under the inner screen: two rows of keys, knobs and switches; under the
+        // outer, the radio's row of green ones
+        {
+            const float cx = PanelHalf + side * InnerScreen, x0 = cx - 0.122f, x1 = cx + 0.122f, y0 = 0.270f,
+                        y1 = 0.326f;
+            plate(x0, y0, x1, y1);
+            p.Stroke(cx - 0.06f, y0 + 0.004f, cx - 0.06f, y1 - 0.004f, 0.0009f, Seam);
+            for (int k = 0; k < 8; k++)
+            {
+                const float x = cx - 0.045f + k * 0.0205f;
+                p.Box(x - 0.0085f, y0 + 0.006f, x + 0.0085f, y0 + 0.017f, Black, 0.0015f);
+                p.Box(x - 0.0065f, y0 + 0.009f, x + 0.0065f, y0 + 0.0135f, k % 3 ? Green : Mark);
+                p.Box(x - 0.0065f, y0 + 0.023f, x + 0.0065f, y0 + 0.0245f, Mark);
+                p.Disc(x, y0 + 0.036f, 0.0075f, Seam), p.Disc(x, y0 + 0.036f, 0.0062f, Black);
+                p.Stroke(x, y0 + 0.036f, x, y0 + 0.029f, 0.003f, k % 2 ? Color{190, 192, 194} : Color{120, 122, 124});
+                p.Box(x - 0.005f, y0 + 0.047f, x + 0.005f, y0 + 0.0483f, Mark);
+            }
+            for (int k = 0; k < 2; k++)
+            {
+                const float x = x0 + 0.019f + k * 0.026f;
+                for (const float y : {y0 + 0.015f, y0 + 0.040f})
+                {
+                    p.Disc(x, y, 0.0092f, Seam), p.Disc(x, y, 0.0082f, Key), p.Disc(x, y, 0.0056f, Black);
+                    p.Stroke(x, y, x + (k ? 0.004f : -0.004f), y - 0.006f, 0.0013f, Mark);
+                }
+            }
+            for (const float sx : {x0 + 0.004f, x1 - 0.004f})
+            {
+                screw(sx, y0 + 0.004f), screw(sx, y1 - 0.004f);
+            }
+        }
+        {
+            const float cx = PanelHalf + side * OuterScreen, x0 = cx - 0.105f, x1 = cx + 0.105f, y0 = 0.272f,
+                        y1 = 0.296f;
+            plate(x0, y0, x1, y1);
+            for (int k = 0; k < 6; k++)
+            {
+                const float x = cx - 0.075f + k * 0.03f;
+                p.Box(x - 0.011f, y0 + 0.006f, x + 0.011f, y1 - 0.006f, Black, 0.0015f);
+                p.Box(x - 0.007f, y0 + 0.0105f, x + 0.007f, y1 - 0.0105f, Green);
+            }
+            screw(x0 + 0.005f, (y0 + y1) / 2), screw(x1 - 0.005f, (y0 + y1) / 2);
+        }
+    }
+    // the middle: the standby attitude's frame, a clock, a selector
+    {
+        const float cx = PanelHalf;
+        p.Box(cx - 0.049f, SmallTop - 0.018f, cx + 0.049f, SmallTop + SmallHigh + 0.018f, Seam, 0.007f);
+        p.Box(cx - 0.047f, SmallTop - 0.016f, cx + 0.047f, SmallTop + SmallHigh + 0.016f, Bezel, 0.006f);
+        p.Box(cx - SmallWide / 2 - 0.002f, SmallTop - 0.002f, cx + SmallWide / 2 + 0.002f,
+              SmallTop + SmallHigh + 0.002f, Black);
+        for (const float sx : {cx - 0.042f, cx + 0.042f})
+        {
+            screw(sx, SmallTop - 0.011f), screw(sx, SmallTop + SmallHigh + 0.011f);
+        }
+        const float cy = 0.196f, r = 0.030f;
+        p.Box(cx - r - 0.006f, cy - r - 0.006f, cx + r + 0.006f, cy + r + 0.006f, Seam, 0.012f);
+        p.Disc(cx, cy, r + 0.003f, Bezel), p.Disc(cx, cy, r, Black);
+        for (int k = 0; k < 60; k++)
+        {
+            const float a = k * 0.10472f, in = k % 5 ? 0.92f : 0.80f;
+            p.Stroke(cx + std::sin(a) * r * in, cy - std::cos(a) * r * in, cx + std::sin(a) * r * 0.97f,
+                     cy - std::cos(a) * r * 0.97f, k % 5 ? 0.0005f : 0.0011f, {205, 206, 200});
+        }
+        p.Stroke(cx, cy, cx + 0.013f, cy + 0.006f, 0.0022f, {215, 216, 210});
+        p.Stroke(cx, cy, cx - 0.004f, cy - 0.022f, 0.0014f, {215, 216, 210});
+        p.Disc(cx, cy, 0.0028f, Key);
+        const float ky = 0.291f;
+        p.Disc(cx, ky, 0.016f, Seam), p.Disc(cx, ky, 0.0145f, {150, 152, 154}), p.Disc(cx, ky, 0.011f, Key);
+        p.Stroke(cx, ky, cx, ky - 0.012f, 0.0022f, {210, 212, 214});
+        for (int k = -2; k <= 2; k++)
+        {
+            const float a = k * 0.55f;
+            p.Stroke(cx + std::sin(a) * 0.019f, ky - std::cos(a) * 0.019f, cx + std::sin(a) * 0.023f,
+                     ky - std::cos(a) * 0.023f, 0.0012f, Mark);
+        }
+    }
+    // its edge's screws, the name plates over the screens
+    for (int k = 0; k <= 10; k++)
+    {
+        const float x = 0.02f + k * (2 * PanelHalf - 0.04f) / 10;
+        if (std::fabs(x - PanelHalf) < 0.25f)
+        {
+            screw(x, 0.016f);
+        }
+    }
+    for (const float side : {-1.0f, 1.0f})
+    {
+        for (const float at : {0.105f, 0.4225f})
+        {
+            screw(PanelHalf + side * (at + 0.005f), 0.060f), screw(PanelHalf + side * (at + 0.005f), 0.3f);
+        }
+        p.Box(PanelHalf + side * 0.21f - 0.045f, 0.022f, PanelHalf + side * 0.21f + 0.045f, 0.040f, Seam, 0.002f);
+        for (int row = 0; row < 2; row++)
+        {
+            p.Box(PanelHalf + side * 0.21f - 0.036f, 0.0265f + row * 0.0065f,
+                  PanelHalf + side * 0.21f + 0.036f - row * 0.014f, 0.0287f + row * 0.0065f, Mark);
+        }
+    }
+    return p.rgba;
+}
+
+// Leaves out the faces `drop` says, and adds one
+void DropFaces(Lod& lod, const std::function<bool(const MLOD::WriterFace&)>& drop)
+{
+    std::vector<char> gone;
+    for (const auto& face : lod.faces)
+    {
+        gone.push_back(drop(face));
+    }
+    auto shorten = [&](auto& list)
+    {
+        size_t to = 0;
+        for (size_t f = 0; f < list.size(); f++)
+        {
+            if (f >= gone.size() || !gone[f])
+            {
+                list[to++] = list[f];
+            }
+        }
+        list.resize(to);
+    };
+    for (auto& s : lod.selections)
+    {
+        shorten(s.faces);
+    }
+    shorten(lod.faces);
+}
+void AddFace(Lod& lod, const std::string& texture, const std::vector<Corner>& corners)
+{
+    MLOD::WriterFace face;
+    face.texture = texture;
+    for (const Corner& c : corners)
+    {
+        face.vertices.push_back({static_cast<int>(lod.points.size()), static_cast<int>(lod.normals.size()), c.u, c.v});
+        lod.points.push_back({c.p.x, c.p.y, c.p.z, 0});
+        lod.normals.push_back({c.n.x, c.n.y, c.n.z});
+        if (!lod.mass.empty())
+        {
+            lod.mass.push_back(0);
+        }
+    }
+    lod.faces.push_back(std::move(face));
+    for (auto& s : lod.selections)
+    {
+        s.pointWeights.resize(lod.points.size(), 0.0f);
+        s.faces.resize(lod.faces.size(), false);
+    }
+}
+// Its live screens: the flight page on the outer two, the systems page on the
+// inner, the flight page's attitude alone on the standby between them. `at`: the
+// place that far across (the pilots' right positive, as the picture) and down.
+void PanelScreens(const std::function<Vec3(float across, float down)>& at, const Vec3& normal,
+                  const std::string& pages,
+                  const std::function<void(const std::string&, const std::vector<Corner>&)>& add)
+{
+    auto screen = [&](float x, float top, float wide, float high, float u0, float v0, float u1, float v1)
+    {
+        const float a = x - wide / 2, b = x + wide / 2, bottom = top + high;
+        add(pages, {{at(b, top), normal, u1, v0},
+                    {at(a, top), normal, u0, v0},
+                    {at(a, bottom), normal, u0, v1},
+                    {at(b, bottom), normal, u1, v1}});
+    };
+    // (where the pages are on the screens' picture: MfdPages.hpp)
+    constexpr float PageU = 0.645f, PageV = 0.5f;
+    for (const float side : {-1.0f, 1.0f})
+    {
+        screen(side * OuterScreen, ScreenTop, ScreenWide, ScreenHigh, 0, 0, PageU, PageV);
+        screen(side * InnerScreen, ScreenTop, ScreenWide, ScreenHigh, 0, PageV, PageU, 2 * PageV);
+    }
+    screen(0, SmallTop, SmallWide, SmallHigh, 44 / 172.0f * PageU, 0.17f * PageV, 128 / 172.0f * PageU, 0.85f * PageV);
 }
 } // namespace
 
@@ -1282,7 +1612,10 @@ bool BuildMh60k(const Context& context, const Lods& uh60)
     {
         Hull,
         Mount,
-        Gun
+        Gun,
+        RightGun,
+        Panel, // (the front of its instrument panel)
+        Gone
     };
     std::vector<char> kind(body.faces.size(), Hull);
     size_t gunFaces = 0;
@@ -1317,6 +1650,8 @@ bool BuildMh60k(const Context& context, const Lods& uh60)
     // (both guns and their mounts lie on a part of the inside's texture left
     // unpainted, its filler's coloured squares, their pieces one over the other:
     // laid out anew on a texture of their own, black until the user paints it)
+    std::string gunTexture;
+    std::map<size_t, Twin> twins;
     {
         std::vector<size_t> guns;
         for (size_t f = 0; f < body.faces.size(); f++)
@@ -1329,7 +1664,8 @@ bool BuildMh60k(const Context& context, const Lods& uh60)
                 guns.push_back(f);
             }
         }
-        LayOutAnew(body, guns, context.picture("mh-60k_minigun", GunTexture, GunTexture, BlackMetal(GunTexture)));
+        gunTexture = context.picture("mh-60k_minigun", GunTexture, GunTexture, BlackMetal(GunTexture));
+        twins = LayOutAnew(body, guns, gunTexture);
     }
     auto unit = [](const Vec3& v)
     {
@@ -1340,8 +1676,129 @@ bool BuildMh60k(const Context& context, const Lods& uh60)
     // (straight ahead, -Z: its side +X, over it +Y)
     auto level = [&](const Vec3& v) { return Vec3{Dot(v, side), Dot(v, over), -Dot(v, aim)}; };
     const float muzzle = 1.13f; // (from the mount, along the barrel)
+
+    // The user's own minigun, if there is one: the "Minigun" in both doors, the
+    // "Minigun_mount" under the left one; the right one's mount, posed another
+    // way, takes its texture from it, face by face. Its middle in the file is
+    // the gun's here, it points along +X there.
+    std::vector<std::vector<Corner>> ownGun, ownMount;
+    Vec3 gunMiddle{0, 0, 0};
+    if (const std::vector<UserFace> own = context.blend("M134_Minigun.blend"); !own.empty())
+    {
+        Vec3 lo{1e9f, 1e9f, 1e9f}, hi{-1e9f, -1e9f, -1e9f};
+        for (size_t f = 0; f < body.faces.size(); f++)
+        {
+            for (const auto& v : body.faces[f].vertices)
+            {
+                if (kind[f] == Gun)
+                {
+                    const auto& q = body.points[v.point];
+                    const Vec3 p = pivot + level(Vec3{q.x, q.y, q.z} - mount);
+                    lo = {std::min(lo.x, p.x), std::min(lo.y, p.y), std::min(lo.z, p.z)};
+                    hi = {std::max(hi.x, p.x), std::max(hi.y, p.y), std::max(hi.z, p.z)};
+                }
+            }
+        }
+        gunMiddle = {(lo.x + hi.x) / 2, (lo.y + hi.y) / 2, (lo.z + hi.z) / 2};
+        for (const UserFace& face : own)
+        {
+            std::vector<Corner> corners;
+            for (const auto& c : face.corners)
+            {
+                corners.push_back(
+                    {ToFile({c[0], c[1], c[2]}) + gunMiddle, NormalToFile({c[3], c[4], c[5]}), c[6], 1 - c[7]});
+            }
+            (Lower(face.object).find("mount") != std::string::npos ? ownMount : ownGun).push_back(std::move(corners));
+        }
+    }
+    if (!ownGun.empty() && !ownMount.empty())
+    {
+        size_t missed = 0;
+        for (const auto& [f, twin] : twins)
+        {
+            auto& face = body.faces[f];
+            const auto& left = body.faces[twin.left];
+            const size_t n = left.vertices.size();
+            if (kind[twin.left] == Gun)
+            {
+                kind[f] = Gone;
+                continue;
+            }
+            auto off = [&](const std::vector<Corner>& mine, size_t turn)
+            {
+                float most = 0;
+                for (size_t v = 0; v < n; v++)
+                {
+                    const auto& p = body.points[left.vertices[v].point];
+                    most = std::max(most, Length(mine[(v + turn) % n].p - mountShift - Vec3{p.x, p.y, p.z}));
+                }
+                return most;
+            };
+            float best = 0.005f;
+            const std::vector<Corner>* mine = nullptr;
+            size_t turned = 0;
+            for (const auto& candidate : ownMount)
+            {
+                for (size_t turn = 0; candidate.size() == n && turn < n; turn++)
+                {
+                    if (const float o = off(candidate, turn); o < best)
+                    {
+                        best = o, mine = &candidate, turned = turn;
+                    }
+                }
+            }
+            missed += !mine;
+            for (size_t v = 0; mine && v < n; v++)
+            {
+                const Corner& c = (*mine)[(twin.At(v, n) + turned) % n];
+                face.vertices[v].u = c.u, face.vertices[v].v = c.v;
+            }
+        }
+        for (size_t f = 0; f < body.faces.size(); f++)
+        {
+            if (kind[f] == Gun || (kind[f] == Mount && body.faces[f].texture == gunTexture))
+            {
+                kind[f] = Gone;
+            }
+        }
+        std::cout << "  the miniguns: the user's own, " << ownGun.size() << " and " << ownMount.size() << " faces"
+                  << std::endl;
+        if (missed)
+        {
+            std::cerr << "  warning: " << missed << " faces of the right minigun's mount not on the user's" << std::endl;
+        }
+    }
+    else
+    {
+        ownGun.clear(), ownMount.clear();
+    }
+    for (const auto& [f, twin] : twins)
+    {
+        kind[f] = kind[f] == Hull ? RightGun : kind[f];
+    }
+    // (how the right gun hangs in its door: where the straight left one's axes go)
+    const Vec3 rightMiddle{-2.1129f, -0.6972f, -4.8716f};
+    auto hang = [](const Vec3& v)
+    {
+        return Vec3{v.x * 0.3398f - v.y * 0.3910f + v.z * 0.8554f, v.x * 0.1599f + v.y * 0.9203f + v.z * 0.3571f,
+                    -v.x * 0.9268f + v.y * 0.0154f + v.z * 0.3752f};
+    };
     auto addGun = [&](LodMaker& maker)
     {
+        for (const auto& face : ownMount)
+        {
+            maker.Face(gunTexture, face, {});
+        }
+        for (const auto& face : ownGun)
+        {
+            maker.Face(gunTexture, face, {"otocvez", "otochlaven"});
+            std::vector<Corner> right = face;
+            for (Corner& c : right)
+            {
+                c.p = rightMiddle + hang(c.p - gunMiddle), c.n = hang(c.n);
+            }
+            maker.Face(gunTexture, right, {});
+        }
         for (size_t f = 0; f < body.faces.size(); f++)
         {
             if (kind[f] != Gun)
@@ -1377,69 +1834,127 @@ bool BuildMh60k(const Context& context, const Lods& uh60)
             seat.push_back(!back ? 0 : cloth ? 1 : tube ? 2 : 0);
         }
     }
-    // The screens of its own instrument panel, painted on it: live ones a little
-    // over them, where the panel's texture has them (their part of it, u and v).
-    // The outer two show the flight page, the co-pilot's inner one the systems
-    // (MfdPages.hpp: the pages one over the other in a 4:3 picture), the pilot's
-    // the moving map.
-    auto onPanel = [&](float u, float v, Vec3& at)
+    // Its instrument panel's front, the slope under the hood: the UH-60's panel on
+    // it (Yev 12-26), its live screens over that, plain at its sides
+    struct
     {
-        for (const auto& face : body.faces)
+        float top = -1e9f, bottom = 1e9f, left = 1e9f, right = -1e9f; // (left, right: of its top edge)
+    } front;
+    for (size_t f = 0; f < body.faces.size(); f++)
+    {
+        const auto& face = body.faces[f];
+        std::vector<Vec3> p;
+        for (const auto& v : face.vertices)
         {
-            if (face.vertices.size() != 3 || face.texture.find("interior") == std::string::npos)
+            const auto& q = body.points[v.point];
+            p.push_back({q.x, q.y, q.z});
+        }
+        if (face.texture.find("interior") == std::string::npos ||
+            !std::all_of(p.begin(), p.end(),
+                         [](const Vec3& q)
+                         { return q.z < -6.5f && q.z > -6.8f && q.y > -0.96f && q.y < -0.55f && std::fabs(q.x) < 1.2f; }))
+        {
+            continue;
+        }
+        const Vec3 n = Cross(p[1] - p[0], p[2] - p[0]);
+        if (n.z > -0.85f * Length(n) || n.y > 0)
+        {
+            continue;
+        }
+        kind[f] = Panel;
+        for (const Vec3& q : p)
+        {
+            front.top = std::max(front.top, q.y), front.bottom = std::min(front.bottom, q.y);
+        }
+    }
+    for (size_t f = 0; f < body.faces.size(); f++)
+    {
+        for (const auto& v : body.faces[f].vertices)
+        {
+            if (const auto& q = body.points[v.point]; kind[f] == Panel && q.y > front.top - 0.01f)
             {
-                continue;
-            }
-            const auto &a = face.vertices[0], &b = face.vertices[1], &c = face.vertices[2];
-            const auto &pa = body.points[a.point], &pb = body.points[b.point], &pc = body.points[c.point];
-            const float whole = (b.u - a.u) * (c.v - a.v) - (c.u - a.u) * (b.v - a.v);
-            if (pa.z > -6.5f || pb.z > -6.5f || pc.z > -6.5f || std::fabs(whole) < 1e-7f)
-            {
-                continue;
-            }
-            const float kb = ((u - a.u) * (c.v - a.v) - (c.u - a.u) * (v - a.v)) / whole,
-                        kc = ((b.u - a.u) * (v - a.v) - (u - a.u) * (b.v - a.v)) / whole, ka = 1 - kb - kc;
-            if (ka > -1e-4f && kb > -1e-4f && kc > -1e-4f)
-            {
-                at = {ka * pa.x + kb * pb.x + kc * pc.x, ka * pa.y + kb * pb.y + kc * pc.y,
-                      ka * pa.z + kb * pb.z + kc * pc.z};
-                return true;
+                front.left = std::min(front.left, q.x), front.right = std::max(front.right, q.x);
             }
         }
-        return false;
-    };
-    const std::string pages = context.plain("mfd_pages", 4), map = context.plain("mfd_map", 4);
-    struct Screen
+    }
+    if (front.top < front.bottom)
     {
-        float u0, v0, u1, v1; // on the panel's texture
-        const std::string& shows;
-        float pu0, pv0, pu1, pv1; // of that picture
-    };
-    constexpr float PageU = 0.645f;
-    const Screen screens[] = {{0.4224f, 0.4084f, 0.4663f, 0.4304f, pages, 0, 0, PageU, 0.5f},
-                              {0.4817f, 0.4058f, 0.5261f, 0.4297f, pages, 0, 0.5f, PageU, 1},
-                              {0.5891f, 0.4065f, 0.6335f, 0.4297f, map, 0, 0, 1, 1},
-                              {0.6531f, 0.4094f, 0.6951f, 0.4321f, pages, 0, 0, PageU, 0.5f}};
-    auto addScreens = [&](LodMaker& maker)
+        std::cerr << "  warning: the front of the MH-60K's instrument panel not found" << std::endl;
+    }
+    const std::string panelPicture =
+        context.picture("uh60m_panel", PanelWide, PanelHigh, PaintUh60Panel(PanelWide, PanelHigh));
+    const std::string pages = context.plain("mfd_pages", 4), plate = context.plain("uh60m_plate", 37);
+    // on it, at that height
+    auto onFront = [&](float x, float y)
     {
-        for (const Screen& s : screens)
+        Vec3 at{x, y, -6.6f};
+        float best = -1e9f;
+        for (size_t f = 0; f < body.faces.size(); f++)
         {
-            Vec3 bl, br, tr, tl;
-            if (!onPanel(s.u0, s.v1, bl) || !onPanel(s.u1, s.v1, br) || !onPanel(s.u1, s.v0, tr) ||
-                !onPanel(s.u0, s.v0, tl))
+            if (kind[f] != Panel)
             {
-                std::cerr << "  warning: a screen of the MH-60K's panel not found" << std::endl;
                 continue;
             }
-            // (towards the pilots)
-            const Vec3 n = unit(Cross(tl - bl, br - bl));
-            const Vec3 out{n.x * 0.005f, n.y * 0.005f, n.z * 0.005f};
-            maker.Face(s.shows,
-                       {{bl + out, n, s.pu0, s.pv1},
-                        {br + out, n, s.pu1, s.pv1},
-                        {tr + out, n, s.pu1, s.pv0},
-                        {tl + out, n, s.pu0, s.pv0}},
+            const auto& face = body.faces[f];
+            const auto &a = body.points[face.vertices[0].point], &b = body.points[face.vertices[1].point],
+                       &c = body.points[face.vertices[2].point];
+            const float whole = (b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y);
+            const float kb = ((x - a.x) * (c.y - a.y) - (c.x - a.x) * (y - a.y)) / whole,
+                        kc = ((b.x - a.x) * (y - a.y) - (x - a.x) * (b.y - a.y)) / whole, ka = 1 - kb - kc;
+            if (const float in = std::min({ka, kb, kc}); in > best) // (the one it is in, or the nearest)
+            {
+                best = in;
+                at.z = ka * a.z + kb * b.z + kc * c.z;
+            }
+        }
+        return at;
+    };
+    auto addPanel = [&](LodMaker& maker, bool live)
+    {
+        for (size_t f = 0; f < body.faces.size(); f++)
+        {
+            if (kind[f] == Panel)
+            {
+                std::vector<Corner> corners;
+                for (const auto& v : body.faces[f].vertices)
+                {
+                    const auto& p = body.points[v.point];
+                    const auto& n = body.normals[v.normal];
+                    corners.push_back({{p.x, p.y, p.z}, {n.x, n.y, n.z}, 0.5f, 0.5f});
+                }
+                maker.Face(plate, corners, {});
+            }
+        }
+        if (front.top < front.bottom)
+        {
+            return;
+        }
+        const float middle = (front.left + front.right) / 2;
+        const Vec3 top = onFront(middle, front.top), bottom = onFront(middle, front.bottom);
+        const float slope = Length(bottom - top), scale = std::min(slope / PanelSlope, 1.04f);
+        const Vec3 along = unit(bottom - top), seats{0, along.z, -along.y};
+        // (`over`: the panel)
+        auto at = [&](float across, float down, float over)
+        {
+            const float t = down * scale;
+            return onFront(middle - across * scale, front.top + along.y * t) + Vec3{0, seats.y * over, seats.z * over};
+        };
+        const Vec3 n{-seats.x, -seats.y, -seats.z};
+        for (const float x : {-PanelHalf, 0.0f}) // (two halves: it is a little bent)
+        {
+            const float u0 = (x + PanelHalf) / (2 * PanelHalf);
+            maker.Face(panelPicture,
+                       {{at(x + PanelHalf, 0, 0.003f), n, u0 + 0.5f, 0},
+                        {at(x, 0, 0.003f), n, u0, 0},
+                        {at(x, PanelSlope, 0.003f), n, u0, 0.999f},
+                        {at(x + PanelHalf, PanelSlope, 0.003f), n, u0 + 0.5f, 0.999f}},
                        {});
+        }
+        if (live)
+        {
+            PanelScreens([&](float across, float down) { return at(across, down, 0.006f); }, n, pages,
+                         [&](const std::string& texture, const std::vector<Corner>& corners)
+                         { maker.Face(texture, corners, {}); });
         }
     };
 
@@ -1461,7 +1976,10 @@ bool BuildMh60k(const Context& context, const Lods& uh60)
             const bool inside = lod.resolution > 900, near = inside || lod.resolution < 4;
             maker.Copy(
                 body, [&](size_t f)
-                { return kind[f] == Hull && (near || body.faces[f].texture.find("interior") == std::string::npos); },
+                {
+                    return (kind[f] == RightGun && (near || lod.resolution < 8)) ||
+                           (kind[f] == Hull && (near || body.faces[f].texture.find("interior") == std::string::npos));
+                },
                 [](const Vec3& p, const std::vector<std::string>&) { return p; });
             if (near || lod.resolution < 8)
             {
@@ -1520,9 +2038,9 @@ bool BuildMh60k(const Context& context, const Lods& uh60)
                     *cabinView, [&](size_t f) { return seat[f] == 1 || (seat[f] == 2 && near); },
                     [&](const Vec3& p, const std::vector<std::string>&) { return p + cabin; });
             }
-            if (inside)
+            if (near)
             {
-                addScreens(maker);
+                addPanel(maker, inside);
             }
             windows(maker, inside);
             Lod made = maker.Finish();
@@ -1735,6 +2253,10 @@ bool BuildMissileShip(const Context& context)
                 {
                     std::reverse(face.begin(), face.end());
                 }
+                for (Corner& c : face)
+                {
+                    c.n = {-c.n.x, -c.n.y, -c.n.z}; // (into the pile)
+                }
                 pier.Face(pile, face, {});
             }
         }
@@ -1801,283 +2323,6 @@ bool BuildSubmarine(const Context& context)
     Write(context, "gr_submarine", lods);
     return true;
 }
-namespace
-{
-// A picture painted: rectangles, discs, rings, figures, in metres on a panel
-struct Painting
-{
-    int width, height;
-    float perMetre;
-    std::vector<uint8_t> rgba;
-
-    Painting(int w, int h, float scale)
-        : width(w), height(h), perMetre(scale), rgba(static_cast<size_t>(w) * h * 4, 255)
-    {
-    }
-    // each point's colour by how much of it is covered (0 to 1)
-    void Fill(float x0, float y0, float x1, float y1, std::array<int, 3> color,
-              const std::function<float(float, float)>& covered)
-    {
-        for (int y = std::max(0, static_cast<int>(y0 * perMetre) - 1); y < std::min<float>(height, y1 * perMetre + 1);
-             y++)
-        {
-            for (int x = std::max(0, static_cast<int>(x0 * perMetre) - 1);
-                 x < std::min<float>(width, x1 * perMetre + 1); x++)
-            {
-                const float a = std::clamp(covered((x + 0.5f) / perMetre, (y + 0.5f) / perMetre), 0.0f, 1.0f);
-                uint8_t* p = &rgba[(static_cast<size_t>(y) * width + x) * 4];
-                for (int c = 0; c < 3; c++)
-                {
-                    p[c] = static_cast<uint8_t>(p[c] + (color[c] - p[c]) * a);
-                }
-            }
-        }
-    }
-    void Box(float x0, float y0, float x1, float y1, std::array<int, 3> color, float round = 0)
-    {
-        Fill(x0, y0, x1, y1, color,
-             [&](float x, float y)
-             {
-                 const float dx = std::max({x0 + round - x, x - x1 + round, 0.0f}),
-                             dy = std::max({y0 + round - y, y - y1 + round, 0.0f});
-                 return dx + dy <= 0 ? 1.0f : (round - std::sqrt(dx * dx + dy * dy)) * perMetre + 0.5f;
-             });
-    }
-    void Disc(float cx, float cy, float r, std::array<int, 3> color)
-    {
-        Fill(cx - r, cy - r, cx + r, cy + r, color,
-             [&](float x, float y) { return (r - std::hypot(x - cx, y - cy)) * perMetre + 0.5f; });
-    }
-    void Stroke(float ax, float ay, float bx, float by, float thick, std::array<int, 3> color)
-    {
-        Fill(std::min(ax, bx) - thick, std::min(ay, by) - thick, std::max(ax, bx) + thick, std::max(ay, by) + thick,
-             color,
-             [&](float x, float y)
-             {
-                 const float lx = bx - ax, ly = by - ay;
-                 const float t = std::clamp(((x - ax) * lx + (y - ay) * ly) / (lx * lx + ly * ly), 0.0f, 1.0f);
-                 return (thick / 2 - std::hypot(x - ax - lx * t, y - ay - ly * t)) * perMetre + 0.5f;
-             });
-    }
-};
-
-// The UH-60's panel, metres from its middle and from its top edge down
-constexpr float PanelHalf = 0.735f, PanelTop = -0.946f, PanelBottom = -1.303f, PanelSlope = 0.3735f;
-constexpr float ScreenWide = 0.226f, ScreenHigh = 0.158f, ScreenTop = 0.082f;
-constexpr float InnerScreen = 0.281f, OuterScreen = 0.575f; // (their middles)
-constexpr float SmallWide = 0.066f, SmallHigh = 0.055f, SmallTop = 0.075f;
-
-std::vector<uint8_t> PaintUh60Panel(int width, int height)
-{
-    Painting p(width, height, width / (2 * PanelHalf));
-    using Color = std::array<int, 3>;
-    constexpr Color Grey{36, 37, 38}, Plate{29, 30, 31}, Seam{15, 16, 17}, Edge{44, 45, 46}, Black{9, 9, 10},
-        Bezel{17, 18, 19}, Key{33, 34, 35}, Mark{140, 142, 140}, Screw{60, 61, 62}, Green{38, 92, 60};
-    p.Box(0, 0, 2 * PanelHalf, PanelSlope + 0.02f, Grey);
-    // (the paint a little uneven)
-    uint32_t state = 777;
-    for (size_t i = 0; i < p.rgba.size(); i += 4)
-    {
-        state = state * 1664525 + 1013904223;
-        const int off = static_cast<int>(state >> 24) % 5 - 2;
-        for (int c = 0; c < 3; c++)
-        {
-            p.rgba[i + c] = static_cast<uint8_t>(p.rgba[i + c] + off);
-        }
-    }
-    auto screw = [&](float x, float y)
-    {
-        p.Disc(x, y, 0.0032f, Seam), p.Disc(x, y, 0.0025f, Screw);
-        p.Stroke(x - 0.0016f, y - 0.0012f, x + 0.0016f, y + 0.0012f, 0.0007f, Seam);
-    };
-    auto plate = [&](float x0, float y0, float x1, float y1)
-    {
-        p.Box(x0 - 0.0012f, y0 - 0.0012f, x1 + 0.0012f, y1 + 0.0012f, Seam, 0.004f);
-        p.Box(x0, y0, x1, y1, Edge, 0.003f), p.Box(x0 + 0.001f, y0 + 0.001f, x1, y1, Plate, 0.003f);
-    };
-    for (const float side : {-1.0f, 1.0f})
-    {
-        for (const float at : {InnerScreen, OuterScreen})
-        {
-            const float cx = PanelHalf + side * at, x0 = cx - ScreenWide / 2, x1 = cx + ScreenWide / 2;
-            const float y0 = ScreenTop, y1 = ScreenTop + ScreenHigh;
-            constexpr float Rim = 0.0175f;
-            p.Box(x0 - Rim - 0.003f, y0 - Rim - 0.003f, x1 + Rim + 0.003f, y1 + Rim + 0.003f, Seam, 0.008f);
-            p.Box(x0 - Rim, y0 - Rim, x1 + Rim, y1 + Rim, Bezel, 0.006f);
-            p.Box(x0 - 0.003f, y0 - 0.003f, x1 + 0.003f, y1 + 0.003f, Black, 0.002f);
-            // the keys round it, each with its mark
-            auto key = [&](float x, float y, bool upright)
-            {
-                const float w = upright ? 0.0035f : 0.0062f, h = upright ? 0.0062f : 0.0035f;
-                p.Box(x - w - 0.001f, y - h - 0.001f, x + w + 0.001f, y + h + 0.001f, Black, 0.002f);
-                p.Box(x - w, y - h, x + w, y + h, Key, 0.0015f);
-                p.Box(x - w * 0.5f, y - 0.0005f, x + w * 0.5f, y + 0.0005f, Mark);
-            };
-            for (int k = 0; k < 8; k++)
-            {
-                const float x = x0 + ScreenWide * (k + 0.5f) / 8;
-                key(x, y0 - Rim / 2 - 0.001f, false), key(x, y1 + Rim / 2 + 0.001f, false);
-            }
-            for (int k = 0; k < 6; k++)
-            {
-                const float y = y0 + ScreenHigh * (k + 0.5f) / 6;
-                key(x0 - Rim / 2 - 0.001f, y, true), key(x1 + Rim / 2 + 0.001f, y, true);
-            }
-            for (const float sx : {x0 - Rim + 0.004f, x1 + Rim - 0.004f})
-            {
-                screw(sx, y0 - Rim + 0.004f), screw(sx, y1 + Rim - 0.004f);
-            }
-        }
-        // under the inner screen: two rows of keys, knobs and switches; under the
-        // outer, the radio's row of green ones
-        {
-            const float cx = PanelHalf + side * InnerScreen, x0 = cx - 0.122f, x1 = cx + 0.122f, y0 = 0.270f,
-                        y1 = 0.326f;
-            plate(x0, y0, x1, y1);
-            p.Stroke(cx - 0.06f, y0 + 0.004f, cx - 0.06f, y1 - 0.004f, 0.0009f, Seam);
-            for (int k = 0; k < 8; k++)
-            {
-                const float x = cx - 0.045f + k * 0.0205f;
-                p.Box(x - 0.0085f, y0 + 0.006f, x + 0.0085f, y0 + 0.017f, Black, 0.0015f);
-                p.Box(x - 0.0065f, y0 + 0.009f, x + 0.0065f, y0 + 0.0135f, k % 3 ? Green : Mark);
-                p.Box(x - 0.0065f, y0 + 0.023f, x + 0.0065f, y0 + 0.0245f, Mark);
-                p.Disc(x, y0 + 0.036f, 0.0075f, Seam), p.Disc(x, y0 + 0.036f, 0.0062f, Black);
-                p.Stroke(x, y0 + 0.036f, x, y0 + 0.029f, 0.003f, k % 2 ? Color{190, 192, 194} : Color{120, 122, 124});
-                p.Box(x - 0.005f, y0 + 0.047f, x + 0.005f, y0 + 0.0483f, Mark);
-            }
-            for (int k = 0; k < 2; k++)
-            {
-                const float x = x0 + 0.019f + k * 0.026f;
-                for (const float y : {y0 + 0.015f, y0 + 0.040f})
-                {
-                    p.Disc(x, y, 0.0092f, Seam), p.Disc(x, y, 0.0082f, Key), p.Disc(x, y, 0.0056f, Black);
-                    p.Stroke(x, y, x + (k ? 0.004f : -0.004f), y - 0.006f, 0.0013f, Mark);
-                }
-            }
-            for (const float sx : {x0 + 0.004f, x1 - 0.004f})
-            {
-                screw(sx, y0 + 0.004f), screw(sx, y1 - 0.004f);
-            }
-        }
-        {
-            const float cx = PanelHalf + side * OuterScreen, x0 = cx - 0.105f, x1 = cx + 0.105f, y0 = 0.272f,
-                        y1 = 0.296f;
-            plate(x0, y0, x1, y1);
-            for (int k = 0; k < 6; k++)
-            {
-                const float x = cx - 0.075f + k * 0.03f;
-                p.Box(x - 0.011f, y0 + 0.006f, x + 0.011f, y1 - 0.006f, Black, 0.0015f);
-                p.Box(x - 0.007f, y0 + 0.0105f, x + 0.007f, y1 - 0.0105f, Green);
-            }
-            screw(x0 + 0.005f, (y0 + y1) / 2), screw(x1 - 0.005f, (y0 + y1) / 2);
-        }
-    }
-    // the middle: the standby attitude's frame, a clock, a selector
-    {
-        const float cx = PanelHalf;
-        p.Box(cx - 0.049f, SmallTop - 0.018f, cx + 0.049f, SmallTop + SmallHigh + 0.018f, Seam, 0.007f);
-        p.Box(cx - 0.047f, SmallTop - 0.016f, cx + 0.047f, SmallTop + SmallHigh + 0.016f, Bezel, 0.006f);
-        p.Box(cx - SmallWide / 2 - 0.002f, SmallTop - 0.002f, cx + SmallWide / 2 + 0.002f,
-              SmallTop + SmallHigh + 0.002f, Black);
-        for (const float sx : {cx - 0.042f, cx + 0.042f})
-        {
-            screw(sx, SmallTop - 0.011f), screw(sx, SmallTop + SmallHigh + 0.011f);
-        }
-        const float cy = 0.196f, r = 0.030f;
-        p.Box(cx - r - 0.006f, cy - r - 0.006f, cx + r + 0.006f, cy + r + 0.006f, Seam, 0.012f);
-        p.Disc(cx, cy, r + 0.003f, Bezel), p.Disc(cx, cy, r, Black);
-        for (int k = 0; k < 60; k++)
-        {
-            const float a = k * 0.10472f, in = k % 5 ? 0.92f : 0.80f;
-            p.Stroke(cx + std::sin(a) * r * in, cy - std::cos(a) * r * in, cx + std::sin(a) * r * 0.97f,
-                     cy - std::cos(a) * r * 0.97f, k % 5 ? 0.0005f : 0.0011f, {205, 206, 200});
-        }
-        p.Stroke(cx, cy, cx + 0.013f, cy + 0.006f, 0.0022f, {215, 216, 210});
-        p.Stroke(cx, cy, cx - 0.004f, cy - 0.022f, 0.0014f, {215, 216, 210});
-        p.Disc(cx, cy, 0.0028f, Key);
-        const float ky = 0.291f;
-        p.Disc(cx, ky, 0.016f, Seam), p.Disc(cx, ky, 0.0145f, {150, 152, 154}), p.Disc(cx, ky, 0.011f, Key);
-        p.Stroke(cx, ky, cx, ky - 0.012f, 0.0022f, {210, 212, 214});
-        for (int k = -2; k <= 2; k++)
-        {
-            const float a = k * 0.55f;
-            p.Stroke(cx + std::sin(a) * 0.019f, ky - std::cos(a) * 0.019f, cx + std::sin(a) * 0.023f,
-                     ky - std::cos(a) * 0.023f, 0.0012f, Mark);
-        }
-    }
-    // its edge's screws, the name plates over the screens
-    for (int k = 0; k <= 10; k++)
-    {
-        const float x = 0.02f + k * (2 * PanelHalf - 0.04f) / 10;
-        if (std::fabs(x - PanelHalf) < 0.25f)
-        {
-            screw(x, 0.016f);
-        }
-    }
-    for (const float side : {-1.0f, 1.0f})
-    {
-        for (const float at : {0.105f, 0.4225f})
-        {
-            screw(PanelHalf + side * (at + 0.005f), 0.060f), screw(PanelHalf + side * (at + 0.005f), 0.3f);
-        }
-        p.Box(PanelHalf + side * 0.21f - 0.045f, 0.022f, PanelHalf + side * 0.21f + 0.045f, 0.040f, Seam, 0.002f);
-        for (int row = 0; row < 2; row++)
-        {
-            p.Box(PanelHalf + side * 0.21f - 0.036f, 0.0265f + row * 0.0065f,
-                  PanelHalf + side * 0.21f + 0.036f - row * 0.014f, 0.0287f + row * 0.0065f, Mark);
-        }
-    }
-    return p.rgba;
-}
-
-// Leaves out the faces `drop` says, and adds one
-void DropFaces(Lod& lod, const std::function<bool(const MLOD::WriterFace&)>& drop)
-{
-    std::vector<char> gone;
-    for (const auto& face : lod.faces)
-    {
-        gone.push_back(drop(face));
-    }
-    auto shorten = [&](auto& list)
-    {
-        size_t to = 0;
-        for (size_t f = 0; f < list.size(); f++)
-        {
-            if (f >= gone.size() || !gone[f])
-            {
-                list[to++] = list[f];
-            }
-        }
-        list.resize(to);
-    };
-    for (auto& s : lod.selections)
-    {
-        shorten(s.faces);
-    }
-    shorten(lod.faces);
-}
-void AddFace(Lod& lod, const std::string& texture, const std::vector<Corner>& corners)
-{
-    MLOD::WriterFace face;
-    face.texture = texture;
-    for (const Corner& c : corners)
-    {
-        face.vertices.push_back({static_cast<int>(lod.points.size()), static_cast<int>(lod.normals.size()), c.u, c.v});
-        lod.points.push_back({c.p.x, c.p.y, c.p.z, 0});
-        lod.normals.push_back({c.n.x, c.n.y, c.n.z});
-        if (!lod.mass.empty())
-        {
-            lod.mass.push_back(0);
-        }
-    }
-    lod.faces.push_back(std::move(face));
-    for (auto& s : lod.selections)
-    {
-        s.pointWeights.resize(lod.points.size(), 0.0f);
-        s.faces.resize(lod.faces.size(), false);
-    }
-}
-} // namespace
 
 bool FitUh60Screens(
     Lods& lods, const std::function<std::string(const std::string&, int, int, const std::vector<uint8_t>&)>& picture,
@@ -2099,8 +2344,7 @@ bool FitUh60Screens(
         }
         if (panel.empty())
         {
-            constexpr int Wide = 2048, High = 512;
-            panel = picture("uh60m_panel", Wide, High, PaintUh60Panel(Wide, High));
+            panel = picture("uh60m_panel", PanelWide, PanelHigh, PaintUh60Panel(PanelWide, PanelHigh));
             pages = plain("mfd_pages", 4);
         }
         // the gauges and their needles, on and just behind the panel
@@ -2136,32 +2380,14 @@ bool FitUh60Screens(
                 }
             }
         }
-        // (`x`: of its middle, the pilots' right positive, as the picture)
-        auto screen = [&](float x, float top, float wide, float high, float u0, float v0, float u1, float v1)
-        {
-            const Vec3 n{0, -lean, down * -1}; // (out of the panel, towards the seats)
-            const float l = Length(n);
-            const Vec3 out{0, -n.y / l * 0.003f, n.z / l * 0.003f};
-            auto at = [&](float across, float t)
-            { return Vec3{-across, PanelTop + down * t, -5.737f + lean * t} + out; };
-            const Vec3 normal{0, n.y / l, -n.z / l};
-            const float a = x - wide / 2, b = x + wide / 2, bottom = top + high;
-            AddFace(lod, pages,
-                    {{at(b, top), normal, u1, v0},
-                     {at(a, top), normal, u0, v0},
-                     {at(a, bottom), normal, u0, v1},
-                     {at(b, bottom), normal, u1, v1}});
-        };
-        // (where the pages are on the screens' picture: MfdPages.hpp)
-        constexpr float PageU = 0.645f, PageV = 0.5f;
-        for (const float side : {-1.0f, 1.0f})
-        {
-            screen(side * OuterScreen, ScreenTop, ScreenWide, ScreenHigh, 0, 0, PageU, PageV);
-            screen(side * InnerScreen, ScreenTop, ScreenWide, ScreenHigh, 0, PageV, PageU, 2 * PageV);
-        }
-        // the standby: the flight page's attitude alone
-        screen(0, SmallTop, SmallWide, SmallHigh, 44 / 172.0f * PageU, 0.17f * PageV, 128 / 172.0f * PageU,
-               0.85f * PageV);
+        // (the pilots' right positive, as the picture)
+        const float l = std::hypot(lean, down);
+        const Vec3 out{0, lean / l * 0.003f, -down / l * 0.003f}; // (towards the seats)
+        PanelScreens([&](float across, float t)
+                     { return Vec3{-across, PanelTop + down * t, -5.737f + lean * t} + out; },
+                     {0, -lean / l, down / l}, pages,
+                     [&](const std::string& texture, const std::vector<Corner>& corners)
+                     { AddFace(lod, texture, corners); });
     }
     return !panel.empty();
 }
