@@ -3178,27 +3178,89 @@ void Man::PosePistolClearing(Matrix4Array& matrix) const
     {
         return;
     }
+    // (the pistol where it is drawn: its proxy's bones and the aim, as AnimateMatrix has them)
     const ProxyObject& proxy = _shape->MemoryLevel()->Proxy(Type()->_handGunIndex);
-    Matrix4 on = proxy.obj->Transform();
+    const AnimationRTWeight& weights = GetSelWeights(_shape->FindMemoryLevel(), proxy.selection);
+    Matrix4 base = proxy.obj->Transform();
+    base.SetPosition(base.FastTransform(proxy.obj->GetShape()->BoundingCenter()));
+    Matrix4 tail = HandForward(weapon->_model);
     if (weapon->_model->Remarks() & REM_REVERSED)
     {
-        on = on * Matrix4(MScale, -1, +1, -1);
+        tail = Matrix4(MScale, -1, +1, -1) * tail;
     }
+    float aimingFactor = 0;
+    if (!_gunTransIdent && weights.Size() > 0)
+    {
+        BLEND_ANIM(aiming);
+        const BlendAnimSelections& aimingRes = GetAiming(aiming);
+        for (int bi = 0; bi < aimingRes.Size(); bi++)
+        {
+            aimingFactor = aimingRes[bi].matrixIndex == weights[0].GetSel() ? aimingRes[bi].factor : aimingFactor;
+        }
+    }
+    const auto drawn = [&]()
+    {
+        Matrix4 res = MZero;
+        for (int i = 0; i < weights.Size(); i++)
+        {
+            const int bone = weights[i].GetSel();
+            res += (bone < matrix.Size() ? matrix[bone] * base : base) * weights[i].GetWeight();
+        }
+        res.Orthogonalize();
+        if (aimingFactor > 0)
+        {
+            BlendMatrix(res, _gunTrans, aimingFactor);
+        }
+        return res * tail;
+    };
     const Vector3 back = weapon->_boltHandleBack;
     const float travel = ClearTravel(weapon), since = _gestureElapsed - StoppageClear::Lead;
-    const Matrix4 was = matrix[right.hand] * on, toGun = was.InverseGeneral();
-    const Matrix4 restLeft = toGun * matrix[left.hand];
-    // (the right hand's push: its share of the slide's travel, forward along the bore)
+    const Matrix4 was = drawn();
+    const Matrix4 restLeft = was.InverseGeneral() * matrix[left.hand];
+
+    // the pistol brought down out of his eyes, canted to the left and its muzzle a little up (the
+    // owner 12-26), and pushed forward by the right hand its share of the slide's travel
+    using StoppageClear::Smooth;
+    const float down = Smooth(-StoppageClear::Lead, 0.2f, since) * (1 - Smooth(StoppageClear::Release + 0.05f, StoppageClear::Home, since));
     const float pulled = StoppageClear::Pulled(StoppageClear::Slide, since, travel);
     Vector3 ahead = -was.Rotate(back);
-    ahead = ahead.SquareSize() > 1e-6f ? ahead.Normalized() : VZero;
-    Matrix4 hand = matrix[right.hand];
-    hand.SetPosition(hand.Position() + ahead * (pulled * StoppageClear::SlidePush));
-    ReachLeftArm(right, matrix, hand, 1);
-    const Matrix4 gun = matrix[right.hand] * on;
+    ahead = ahead.SquareSize() > 1e-6f ? ahead.Normalized() : Vector3(0, 0, 1);
+    Vector3 level = Vector3(ahead.X(), 0, ahead.Z());
+    level = level.SquareSize() > 1e-6f ? level.Normalized() : Vector3(0, 0, 1);
+    const Vector3 across = Vector3(0, 1, 0).CrossProduct(level).Normalized();
+    const Vector3 at = was.Position();
+    const Matrix4 move = Matrix4(MTranslation, Vector3(0, -StoppageClear::PistolDown * down, 0) +
+                                                   across * (StoppageClear::PistolIn * down) +
+                                                   ahead * (pulled * StoppageClear::SlidePush)) *
+                         StoppageClear::Turned(at, across, -StoppageClear::PistolUp * down) *
+                         StoppageClear::Turned(at, ahead, StoppageClear::PistolCant * down);
+    // (his right arm with it, and the bones it hangs on)
+    ReachLeftArm(right, matrix, move * matrix[right.hand], 1);
+    for (int i = 0; i < weights.Size(); i++)
+    {
+        const int bone = weights[i].GetSel();
+        if (bone >= 0 && bone < matrix.Size() && bone != right.hand && bone != right.forearm && bone != right.bicep)
+        {
+            matrix[bone] = move * matrix[bone];
+        }
+    }
+    const Matrix4 gun = drawn();
+    // the left hand: as the pistol has it, to its slide
+    ReachLeftArm(left, matrix, gun * restLeft, 1);
     if (since > 0)
     {
-        ReachLeftArm(left, matrix, gun * StoppageClear::SlideHand(restLeft, left.wrist, weapon->SlideGrip(), back, since, travel), 1);
+        const Matrix4 hand = gun * StoppageClear::SlideHand(restLeft, left.wrist, weapon->SlideGrip(), back, since, travel);
+        ReachLeftArm(left, matrix, hand, 1);
+        if (static bool log = getenv("GR_HAND_LOG") != nullptr; log)
+        {
+            static int n = 0;
+            if (++n % 20 == 1)
+            {
+                const Vector3 g = weapon->SlideGrip(), w = drawn().InverseGeneral().FastTransform(matrix[left.hand].FastTransform(left.wrist));
+                LOG_INFO(Graphics, "pistol clearing: since {:.2f} grip {:.3f} {:.3f} {:.3f} wrist {:.3f} {:.3f} {:.3f} pulled {:.3f} bones {}",
+                         since, g.X(), g.Y(), g.Z(), w.X(), w.Y(), w.Z(), pulled, weights.Size() > 0 ? weights[0].GetSel() : -1);
+            }
+        }
     }
 }
 

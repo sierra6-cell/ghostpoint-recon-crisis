@@ -2626,6 +2626,10 @@ void Man::PrepareMoveMatrices(Matrix4Array& matrix) const
     LayerGesture(matrix);
     LowerArms(matrix);
     AimPistol(matrix);
+    if (ClearingStoppage() && ClearKind(_clearedWeapon) == StoppageClear::Slide)
+    {
+        PosePistolClearing(matrix);
+    }
 }
 
 void Man::LayerGesture(Matrix4Array& matrix) const
@@ -2657,9 +2661,9 @@ void Man::LayerGesture(Matrix4Array& matrix) const
     }
     if (ClearingStoppage())
     {
+        // (a pistol's: last, over the arms as AimPistol has them)
         if (ClearKind(_clearedWeapon) == StoppageClear::Slide)
         {
-            PosePistolClearing(matrix);
             return;
         }
         LeftArmShortFront(matrix);

@@ -29,8 +29,24 @@ enum Kind
                // right hand pushes the pistol forward the rest of the way (12-26)
 };
 
-// Of a pistol's slide's travel, what the right hand's push does (the left hand's pull the rest).
-constexpr float SlidePush = 0.6f;
+// Of a pistol's slide's travel, what the right hand's push does (the left hand's pull the rest);
+// and the pistol as it is cleared, out of the eye line: lowered, in towards his middle, canted
+// to the left about its bore and its muzzle a little up (the owner 12-26)
+constexpr float SlidePush = 0.6f, PistolDown = 0.08f, PistolIn = 0.03f, PistolCant = 0.55f, PistolUp = 0.12f;
+
+// A turn by `angle` about `axis` (a unit one) through `point`.
+inline Matrix4 Turned(const Vector3& point, const Vector3& axis, float angle)
+{
+    const float c = std::cos(angle), s = std::sin(angle);
+    const auto turn = [&](const Vector3& v)
+    { return v * c + axis.CrossProduct(v) * s + axis * (axis.DotProduct(v) * (1 - c)); };
+    Matrix4 m = MIdentity;
+    m.SetDirectionAside(turn(Vector3(1, 0, 0)));
+    m.SetDirectionUp(turn(Vector3(0, 1, 0)));
+    m.SetDirection(turn(Vector3(0, 0, 1)));
+    m.SetPosition(point - turn(point));
+    return m;
+}
 
 constexpr float Lead = 0.18f;                 // s the cant has before the hand sets off
 constexpr float Cant = 0.75f, Canted = 0.30f; // radians, its top to the left; s it takes
@@ -74,8 +90,9 @@ inline float Pulled(Kind kind, float since, float travel)
     {
         return MagazineGripping::OverTop::Pulled(since, true, travel);
     }
-    return since < Release ? travel * Smooth(Pull, Back, since)
-                           : travel * std::clamp(1 - (since - Release) / MagazineGripping::BoltHandle::Home, 0.0f, 1.0f);
+    // (a pistol's slide snaps forward)
+    const float home = kind == Slide ? 0.04f : MagazineGripping::BoltHandle::Home;
+    return since < Release ? travel * Smooth(Pull, Back, since) : travel * std::clamp(1 - (since - Release) / home, 0.0f, 1.0f);
 }
 
 // When the pull is heard, and when the handle is let go.
@@ -168,7 +185,9 @@ inline Matrix4 SideHand(const Matrix4& rest, const Vector3& wrist, const Vector3
 inline Matrix4 SlideHand(const Matrix4& rest, const Vector3& wrist, const Vector3& grip, const Vector3& back, float since,
                          float travel)
 {
-    constexpr float Along = 0.075f, Thick = 0.028f, Lift = 0.04f, Out = 0.12f;
+    // (Left: the hand moved off the top to the slide's left, so that the thumb and index finger
+    // pinch it, not the palm over it, the owner 12-26)
+    constexpr float Along = 0.075f, Thick = 0.028f, Lift = 0.04f, Out = 0.12f, Left = 0.025f;
     const Vector3 up(0, 1, 0), right = back.CrossProduct(up);
     const float go = Smooth(0, Grab, since) * (1 - Smooth(Release, Home, since));
     const Vector3 fingers = (right * 0.70f - up * 0.62f - back * 0.20f).Normalized();
@@ -183,7 +202,7 @@ inline Matrix4 SlideHand(const Matrix4& rest, const Vector3& wrist, const Vector
     // (down onto it from above and behind, and up off it once it is let go)
     const float lift = since < Release ? 1 - Smooth(0.6f * Grab, Grab, since) : Smooth(Release, Release + 0.12f, since);
     const Vector3 at = grip + back * Pulled(Slide, since, travel) + (up + back * 0.5f) * (Lift * lift);
-    const Vector3 there = at - fingers * Along - palm * Thick;
+    const Vector3 there = at - fingers * Along - palm * Thick - right * Left - up * (0.3f * Left);
     const Vector3 to = rest.FastTransform(wrist) * (1 - go) + there * go + up * (Out * go * (1 - go));
     Matrix4 hand = rest;
     hand.SetDirectionAside(aside1);

@@ -2071,6 +2071,7 @@ Vector3 WeaponType::SlideGrip() const
         _slideGrip = sum + back * (rear - 0.012f - sum.DotProduct(back));
         _slideGrip[1] = top;
     }
+
     return _slideGrip;
 }
 
