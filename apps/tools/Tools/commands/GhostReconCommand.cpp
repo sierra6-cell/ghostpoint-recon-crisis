@@ -6000,7 +6000,7 @@ const BoltHandlePlace BoltHandles[] = {{"ak47", {-0.004f, 0.308f, 0.086f}, {0.02
 const std::set<std::string> ClearedByHand = {"m4",   "m16", "sr25", "ak47", "ak74", "aks74u", "9a91", "vss",
                                              "svd",  "m14", "m82",  "sa80", "c7",   "c7a1",   "c8",   "c8a1",
                                              "rpk74", "bizon", "uzi", "uzisd", "mp5", "aug", "l1a1", "l2a1",
-                                             "g3",    "psg1",  "g36"};
+                                             "g3",    "psg1",  "g36",   "hk53",   "hk51"};
 // Rounds each weapon fires on average between stoppages, clean and cool (the engine's
 // StoppageChance wears it down): from trials' figures where known (the M4's 3,600 mean
 // rounds between stoppages, the M249's and M60's poor field records, the M240's and
@@ -6016,7 +6016,9 @@ const std::map<std::string, int> StoppageRounds = {
     // (the roller-delayed HKs' good name; the G36's trials, before its barrels' heat troubles)
     {"g3", 6000},     {"psg1", 6000},  {"hk21", 4000},  {"g36", 5000},
     // (the MG3's long service record: 12-25)
-    {"mg3", 6000}};
+    {"mg3", 6000},
+    // (the HK53 and HK51: the same action, its short barrel's harder cycling)
+    {"hk53", 4000},   {"hk51", 3500}};
 // How quickly each weapon heats and fouls, against the rest's 1 (12-25): the M249's open bolt
 // and quick-change barrel slower; the closed-bolt support weapons' (the HK21, RPK-74, L2A1, and
 // the SA80's LSW barrel: its option's config) faster, the round in the chamber in a hot barrel.
@@ -6261,7 +6263,9 @@ const ActionPlace Actions[] = {{"m92fs", 0.048f, 40, 0, 0, 0},  {"m92fssd", 0.04
                                {"l1a1", 0, 0, 60, 0, 0},        {"l2a1", 0, 0, 60, -60, 0},
                                // (the G3's, PSG-1's and HK21's lever the MP5's: the same receiver)
                                {"g3", 0, 0, -45, 45, 0},        {"psg1", 0, 0, -45, 45, 0},
-                               {"hk21", 0, 0, -45, 45, 0}};
+                               {"hk21", 0, 0, -45, 45, 0},
+                               // (the HK53's and HK51's: the MP5's lower)
+                               {"hk53", 0, 0, -45, 45, 0},      {"hk51", 0, 0, -45, 45, 0}};
 
 // A pistol's magazine's way out of its grip: the middles of its top and of its foot.
 void AddPistolPoints(GR::Model& model)
@@ -6645,6 +6649,16 @@ const WeaponPlan WeaponPlans[] = {
     // the G36 (the user's g36.blend of 12-24, the stock ArmA G36 with his parts): on the M16's
     // data, 30-round magazines at 920 m/s, single shots or full auto; its own 3x sight
     {"m16.GUN", "GR_G36", "M16", "G36", true, GR::SightKind::G36, nullptr, nullptr, nullptr, 30, 920},
+    // the HK53 and HK51 (the user's HK-53.blend and HK-51.blend of 12-26, made on his MP-5.blend,
+    // so on Ghost Recon's MP5 model for its points): the HK53 a 5.56 mm carbine on the M4's data
+    // (its report), its own 30-round magazines at 750 m/s from its 211 mm barrel; the HK51 the
+    // G3 cut down, on the FAL's (a 7.62 mm NATO report), the G3's 20-round magazines at 700 m/s.
+    // Both very loud for their short barrels, the HK51 louder; both kick hard, the HK51 harder
+    // and hard to hold down on full auto (the owner 12-26)
+    {"m4.GUN", "GR_HK53", "M4", "HK53", true, GR::SightKind::MP5, "iw_smg_mp5.qob", nullptr,
+     "\t\thandheldRecoilCoef=1.3;\n\t\trecoilAutoCoef=1.25;\n", 30, 750},
+    {"fn-fal.gun", "GR_HK51", "AK47", "HK51", true, GR::SightKind::MP5, "iw_smg_mp5.qob", nullptr,
+     "\t\thandheldRecoilCoef=1.5;\n\t\trecoilAutoCoef=1.6;\n", 20, 700},
     // the Canadian C7 and C8 (the user's C7, C7A1, C8 and C8A1 .blends, made from his
     // M16 and M4): the C7 and C8 with their carry handles, the A1s flat-topped with the
     // ELCAN C79; on the M16's and the M4's data
@@ -7478,14 +7492,16 @@ const WeaponPool WeaponPools[] = {
     // (the Black Ops: the suppressed MP5 first, any of its combinations theirs; and
     // all their side's weapons, the machine guns and sniper rifles too)
     // (the SA80 the British special forces' only)
-    {"West", "BlackOps", R"("GR_MP5_s","GR_Uzi","GR_M4","GR_M4_c","GR_M16","GR_SR25","GR_M16_igl","GR_MP5","GR_MP5SD","GR_AUG",)"
+    // (the HK53 the British and German special forces', the HK51 the Germans' and the Black Ops',
+    // 12-26: a pick of the player's, no soldier's own)
+    {"West", "BlackOps", R"("GR_MP5_s","GR_Uzi","GR_M4","GR_M4_c","GR_M16","GR_SR25","GR_M16_igl","GR_MP5","GR_MP5SD","GR_AUG","GR_HK51",)"
      R"("GR_M249","GR_M240","GR_M240NV","GR_M60","GR_M24","GR_M14","GR_M82")", GR_SF_PISTOLS,
      GR_WEST_LAUNCHERS},
     // (the British special forces: the SA80, the C7s and C8s, the Minimi and the GPMG)
-    {"West", "UKSF", R"("GR_SA80","GR_C8A1","GR_C8","GR_C7A1","GR_C7","GR_Minimi","GR_GPMG","GR_AUG","GR_L1A1","GR_L2A1","GR_L96","GR_MP5","GR_MP5SD")", GR_SF_PISTOLS,
+    {"West", "UKSF", R"("GR_SA80","GR_C8A1","GR_C8","GR_C7A1","GR_C7","GR_Minimi","GR_GPMG","GR_AUG","GR_L1A1","GR_L2A1","GR_L96","GR_MP5","GR_MP5SD","GR_HK53")", GR_SF_PISTOLS,
      GR_WEST_LAUNCHERS},
     // (the German special forces: the G36, the G3, PSG-1 and HK21, the MP5)
-    {"West", "KSK", R"("GR_G36","GR_G36_g","GR_G3","GR_G3_z","GR_PSG1","GR_HK21","GR_MG3","GR_MP5","GR_MP5SD")", GR_SF_PISTOLS,
+    {"West", "KSK", R"("GR_G36","GR_G36_g","GR_G3","GR_G3_z","GR_PSG1","GR_HK21","GR_MG3","GR_MP5","GR_MP5SD","GR_HK53","GR_HK51")", GR_SF_PISTOLS,
      GR_WEST_LAUNCHERS},
     {"East", "Rifleman", R"("GR_AK74","GR_AK47","GR_AKS74U","GR_AK74_ig","GR_9A91")",
      GR_EAST_PISTOLS, ""},
@@ -7527,7 +7543,7 @@ const std::vector<std::vector<const char*>> MagazineFamilies = {
     {"GR_ASVal", "GR_VSS"},                                  // 9x39 mm, the AS Val's and VSS's
     {"GR_SVD", "SVDDragunov"},                    // 7.62x54R, SVD box
     {"GR_L1A1", "GR_L2A1"},                       // 7.62 mm NATO, the FAL's 20 and 30
-    {"GR_G3", "GR_PSG1"},                         // 7.62 mm NATO, the G3's 20 and the PSG-1's 5
+    {"GR_G3", "GR_PSG1", "GR_HK51"},              // 7.62 mm NATO, the G3's 20 and the PSG-1's 5
     {"GR_G36", "GR_G36BetaC"},                    // 5.56 mm, the G36's own and its 100-round Beta C
 };
 
@@ -7552,14 +7568,14 @@ struct Calibre
 const std::vector<Calibre> Calibres = {
     // 5.56x45 M855: 948 m/s, 543 m/s at 500 m
     {M855Drag, {"GR_M16", "GR_M4", "GR_SA80", "GR_AUG", "GR_M249", "GR_C7", "GR_C7A1", "GR_C8", "GR_C8A1", "GR_Minimi", "M16", "M4",
-                "GR_G36", "GR_G36BetaC"}, 4.5f},
+                "GR_G36", "GR_G36BetaC", "GR_HK53"}, 4.5f},
     // 5.45x39 7N6: 880 m/s, 520 m/s
     {-0.00105f, {"GR_AK74", "GR_AKS74U", "GR_RPK74", "AK74", "AK74SU"}, 4.5f},
     // 7.62x39 M43: 715 m/s, 340 m/s
     {-0.00149f, {"GR_AK47", "AK47", "AK47CZ"}, 6.0f},
     // 7.62x51 M80 ball: 853 m/s, 540 m/s
     {-0.00091f, {"GR_M240", "GR_M240NV", "GR_M60", "GR_GPMG", "M60", "GR_HK21", "GR_MG3"}, 9.0f},
-    {-0.00091f, {"GR_G3"}, 9.0f, 0.5f},
+    {-0.00091f, {"GR_G3", "GR_HK51"}, 9.0f, 0.5f},
     {-0.00091f, {"GR_M14", "GR_L1A1", "GR_L2A1"}, 9.0f, 0.5f},
     // 7.62x51 M118 match (the sniper rifles): 790 m/s, 560 m/s
     {-0.00069f, {"GR_M24", "GR_SR25", "M21", "GR_L96", "GR_PSG1"}, 9.0f, 0.35f},
@@ -7738,11 +7754,11 @@ std::string MagazineLabel(const std::string& weapon, const std::string& rounds)
     };
     static const std::vector<Feed> calibres = {
         {"5.56", {"GR_M16", "GR_M4", "GR_M4CCO", "GR_SA80", "GR_AUG", "GR_M249", "GR_C7", "GR_C7A1", "GR_C8", "GR_C8A1", "GR_Minimi",
-                  "GR_G36", "GR_G36BetaC"}},
+                  "GR_G36", "GR_G36BetaC", "GR_HK53"}},
         {"5.45", {"GR_AK74", "GR_AKS74U", "GR_RPK74"}},
         {"7.62x39", {"GR_AK47"}},
         {"7.62", {"GR_M240", "GR_M240NV", "GR_M60", "GR_GPMG", "GR_M24", "GR_L96", "GR_M14", "GR_SR25", "GR_L1A1", "GR_L2A1",
-                  "GR_G3", "GR_PSG1", "GR_HK21", "GR_MG3"}},
+                  "GR_G3", "GR_PSG1", "GR_HK21", "GR_MG3", "GR_HK51"}},
         {"7.62x54R", {"GR_PKM", "GR_SVD"}},
         {"9x39", {"GR_9A91", "GR_ASVal", "GR_VSS"}},
         {".50 BMG", {"GR_M82"}},
@@ -7797,6 +7813,7 @@ const std::map<std::string, std::vector<std::pair<const char*, const char*>>> Ma
     {"GR_L1A1", {{"magazine", "GR_L1A1"}, {"magazine_l2a1", "GR_L2A1"}}},
     {"GR_L2A1", {{"magazine_l2a1", "GR_L2A1"}, {"magazine", "GR_L1A1"}}},
     {"GR_G3", {{"magazine", "GR_G3"}, {"magazine", "GR_PSG1"}}},
+    {"GR_HK51", {{"magazine", "GR_HK51"}, {"magazine", "GR_G3"}, {"magazine", "GR_PSG1"}}},
     {"GR_PSG1", {{"magazine", "GR_PSG1"}, {"magazine_20", "GR_G3"}}},
     {"GR_G36", {{"magazine", "GR_G36"}, {"magazine_betac", "GR_G36BetaC"}}},
 };
@@ -7959,6 +7976,8 @@ SightMarks SightMarksFor(GR::SightKind kind, const std::string& weapon)
         {"g3", 800, -0.00091f, {"GR_G3", "GR_HK21"}},
         {"psg1", 868, -0.00069f, {"GR_PSG1"}},
         {"g36", 920, M855Drag, {"GR_G36"}},
+        {"hk53", 750, M855Drag, {"GR_HK53"}},
+        {"hk51", 700, -0.00091f, {"GR_HK51"}},
         {"m118", 804, -0.00069f, {"GR_M24", "GR_SR25"}},
         {"l96", 840, -0.00069f, {"GR_L96"}},
         {"50", 860.8f, -0.00051f, {"GR_M82"}},
@@ -8057,6 +8076,8 @@ float WeaponGroupMoa(const std::string& className)
         {"GR_AK74", 3.5f},   // AK-74, 5.45x39
         {"GR_AKS74U", 6.0f}, // short-barrelled AKS-74U
         {"GR_MP5", 3.5f},    // MP5A3 at short range
+        {"GR_HK53", 4.0f},   // HK53, its 211 mm barrel
+        {"GR_HK51", 4.5f},   // HK51, a G3 cut to 211 mm
         {"GR_MP5SD", 4.5f},  // integral suppressor, subsonic ammunition
         {"GR_M24", 0.75f},   // M24 SWS, M118 match
         {"GR_L96", 0.75f},   // L96A1, match ammunition
@@ -22087,11 +22108,36 @@ const std::vector<AttachmentSlot> G36Slots = {
       {"t", "Beta C", {"magazine", "magazine_betac"}, "\t\tmagazines[]={\"GR_G36BetaC\",\"GR_G36\"};\n"}}}};
 const std::vector<std::pair<const char*, std::pair<GR::SightKind, const char*>>> G36Optic = {
     {"n", {GR::SightKind::NSA80, "nsa80"}}};
+// The HK53 and HK51 (the user's HK-53.blend and HK-51.blend of 12-26, on his MP5): the MP5's
+// drum sights (100 to 400 m), the M4's CCO, ACOG and AN/PVS-4 on the claw rail; the HK53's
+// suppressor (its rounds stay supersonic); the MP5's IR laser and flashlights.
+std::vector<AttachmentSlot> ShortHkSlots(bool hk53)
+{
+    std::vector<AttachmentSlot> slots = {
+        {"Optic",
+         {{"", "Iron sights", {}, G3Drum},
+          {"c", "CCO", {"att_optic_cco"}, NoSightRange},
+          {"a", "ACOG", {"att_optic_acog"}, NoSightRange},
+          {"n", "AN/PVS-4", {"att_optic_anpvs4"}, NoSightRange}}}};
+    if (hk53)
+    {
+        slots.push_back({"Muzzle", {{"", "None", {}}, {"s", "Suppressor", {"att_muzzle_sd"}}}});
+    }
+    slots.push_back({"Rail",
+                     {{"", "None", {}},
+                      {"l", "IR laser", {"laser"}, nullptr, "BlackOps"},
+                      {"w", "Flashlight", {"att_leftbarrel_flashlight"}, "\t\tflashlight=1;\n"},
+                      {"e", "Flashlight (red)", {"att_leftbarrel_flashlight"}, "\t\tflashlight=2;\n"},
+                      {"j", "Flashlight (IR)", {"att_leftbarrel_flashlight"}, "\t\tflashlight=3;\n"}}});
+    return slots;
+}
 AttachmentFamily AttachmentFamilies[] = { // (OfferDoubleMagazine adds to them)
     {"GR_G3", "i", "receiver", HkSlots("GR_G3"), {}, {}, true, "M16GrenadeLauncher", "M203Muzzle", HkOptic},
     {"GR_PSG1", "p", "receiver", HkSlots("GR_PSG1"), {}, {}, false, "M16GrenadeLauncher", "M203Muzzle", HkOptic},
     {"GR_HK21", "i", "receiver", HkSlots("GR_HK21"), {}, {}, false, "M16GrenadeLauncher", "M203Muzzle", HkOptic},
     {"GR_G36", "", "rifle", G36Slots, {}, {}, true, "M16GrenadeLauncher", "M203Muzzle", G36Optic},
+    {"GR_HK53", "", "hkm5_sd6_proxy_lod5_1100m", ShortHkSlots(true), {}, {}, true, "M16GrenadeLauncher", "M203Muzzle", {}, true},
+    {"GR_HK51", "", "hkm5_sd6_proxy_lod5_1100m", ShortHkSlots(false), {}, {}, true},
     {"GR_L1A1", "i", "rifle", FalSlots(false), {}, {}, true, "M16GrenadeLauncher", "M203Muzzle", SuitOptic},
     {"GR_L2A1", "i", "rifle", FalSlots(true), {}, {}, true, "M16GrenadeLauncher", "M203Muzzle", SuitOptic},
     {"GR_M4", "i", "m4_rifle_body", RifleSlots, {{"GR_M4CCO", "c"}}},     // (Island Thunder's Aimpoint M4)
@@ -22714,6 +22760,8 @@ float BareWeight(const std::string& weapon)
         {"GR_C7", 3.9f},        {"GR_C7A1", 3.8f},    {"GR_C8", 3.2f},      {"GR_C8A1", 3.1f},
         {"GR_Minimi", 9.4f},    {"GR_GPMG", 15.2f},   {"GR_L1A1", 5.0f},    {"GR_L2A1", 7.35f},
         {"GR_G3", 4.9f},        {"GR_PSG1", 7.4f},    {"GR_HK21", 9.5f},    {"GR_G36", 3.95f}, {"GR_MG3", 14.0f},
+        // (the HK53 3.05 kg empty, the HK51 about 3.6, each with a full magazine)
+        {"GR_HK53", 3.5f},      {"GR_HK51", 4.4f},
         {"GR_AK47", 3.9f},      {"GR_AK74", 3.6f},    {"GR_AK74GL", 5.3f},  {"GR_AKS74U", 3.0f},  {"GR_RPK74", 5.5f},
         {"GR_MP5", 3.3f},       {"GR_MP5SD", 3.7f},   {"GR_Uzi", 4.1f},     {"GR_UziSD", 4.7f},   {"GR_9A91", 2.6f},   {"GR_Bizon", 3.3f},
         {"GR_ASVal", 3.0f},     {"GR_VSS", 2.9f},     {"GR_M14", 5.0f},     {"GR_M24", 5.1f},     {"GR_L96", 5.8f},     {"GR_SR25", 5.6f},
@@ -22787,7 +22835,8 @@ float BareBalance(const std::string& weapon)
         {"GR_M240NV", 0.16f}, {"GR_M60", 0.20f},  {"GR_PKM", 0.18f},
         {"GR_C7", 0.17f},    {"GR_C7A1", 0.17f},  {"GR_C8", 0.13f},    {"GR_C8A1", 0.13f},  {"GR_Minimi", 0.15f},
         {"GR_GPMG", 0.17f},  {"GR_L1A1", 0.18f},  {"GR_L2A1", 0.23f},
-        {"GR_G3", 0.17f},    {"GR_PSG1", 0.21f},  {"GR_HK21", 0.21f},  {"GR_G36", 0.12f}, {"GR_MG3", 0.19f}};
+        {"GR_G3", 0.17f},    {"GR_PSG1", 0.21f},  {"GR_HK21", 0.21f},  {"GR_G36", 0.12f}, {"GR_MG3", 0.19f},
+        {"GR_HK53", 0.09f},  {"GR_HK51", 0.08f}};
     const auto found = ahead.find(weapon);
     return found != ahead.end() ? found->second : 0.15f;
 }
@@ -24740,7 +24789,7 @@ std::string BuildAttachmentFamilies(const fs::path& staging, const std::vector<s
             else if (code == "c")
             {
                 // (the MP5, the M249 and the M14 have a front sight of their own behind it)
-                static const std::set<std::string> otherPost = {"GR_MP5", "GR_M249", "GR_M14", "GR_Minimi"};
+                static const std::set<std::string> otherPost = {"GR_MP5", "GR_M249", "GR_M14", "GR_Minimi", "GR_HK53", "GR_HK51"};
                 constexpr const char* Other = "mp5m249m14_cco_sight";
                 if (otherPost.count(weapon) && !GSightFolder.empty() && fs::exists(EditedSight(Other)))
                 {
@@ -29859,8 +29908,8 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
                                       [](const FireOption& f) { return f.rounds > 1 && !f.fullAuto; }),
                        fire.end());
         }
-        // (the G3: single shots or full auto, no burst)
-        if (firing == "GR_G3" && fire.size() > 1)
+        // (the G3 and HK51: single shots or full auto, no burst)
+        if ((firing == "GR_G3" || firing == "GR_HK51") && fire.size() > 1)
         {
             fire.erase(std::remove_if(fire.begin(), fire.end(),
                                       [](const FireOption& f) { return f.rounds > 1 && !f.fullAuto; }),
@@ -29880,7 +29929,7 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
         }
         // the C7s and the AUG, made on the M16A2's file (single shots and bursts): single
         // shots and full auto, as theirs are, the burst made full auto with the M4's report
-        if (firing.rfind("GR_C7", 0) == 0 || firing == "GR_AUG" || firing == "GR_G36")
+        if (firing.rfind("GR_C7", 0) == 0 || firing == "GR_AUG" || firing == "GR_G36" || firing == "GR_HK53")
         {
             for (FireOption& f : fire)
             {
@@ -29896,6 +29945,20 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
                                    static_cast<std::streamsize>(sound.size()));
                         f.sound = "{\"\\gr\\s\\w_m4_sf.wav\",1,1}";
                     }
+                }
+            }
+        }
+
+        // (the HK53 and HK51, the owner 12-26: very loud for their short barrels, the HK51 louder)
+        if (const float louder = firing == "GR_HK53" ? 1.6f : firing == "GR_HK51" ? 2.0f : 1.0f; louder != 1)
+        {
+            for (FireOption& f : fire)
+            {
+                if (const size_t at = f.sound.rfind(",1,1}"); at != std::string::npos)
+                {
+                    std::ostringstream v;
+                    v << louder;
+                    f.sound = f.sound.substr(0, at) + "," + v.str() + ",1}";
                 }
             }
         }
@@ -29930,7 +29993,7 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
                                 cls == "GR_C7" || cls == "GR_C8" ? "sight_m16"
                                 : cls == "GR_L1A1" || cls == "GR_L2A1" ? "sight_fal"
                                 // (the G3's the MP5's, the user's picture; the HK21's his own, 12-24)
-                                : cls == "GR_G3"                ? "mp5_sight"
+                                : cls == "GR_G3" || cls == "GR_HK53" || cls == "GR_HK51" ? "mp5_sight"
                                 : cls == "GR_HK21"              ? "sight_hk21"
                                 : cls == "GR_Minimi"            ? "m249_sight"
                                 : cls == "GR_GPMG"              ? "m240_sight"
