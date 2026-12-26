@@ -2751,7 +2751,7 @@ StoppageClear::Kind Man::ClearKind(const WeaponType* weapon) const
     {
         return !weapon->_boltHandleOver ? Right : weapon->_opticFitted ? OverOptic : Over;
     }
-    return weapon->_hasChargingHandle ? Rear : weapon->_hasCocking ? Tube : None;
+    return weapon->_hasChargingHandle ? (weapon->_chargingSide ? Side : Rear) : weapon->_hasCocking ? Tube : None;
 }
 
 bool Man::CanClearStoppage() const
@@ -2876,7 +2876,9 @@ void Man::PoseClearing(Matrix4Array& matrix) const
     const int stance = std::clamp(_gestureStance, 0, 2);
     const bool rested = BipodOpen(weapon);
     const float by = StoppageClear::Canting(kind, _gestureElapsed);
-    const float cant = (kind == StoppageClear::OverOptic ? OverTop::Round::Cant : StoppageClear::Cant) *
+    const float cant = (kind == StoppageClear::OverOptic ? OverTop::Round::Cant
+                        : kind == StoppageClear::Side    ? StoppageClear::SideCant
+                                                         : StoppageClear::Cant) *
                        (rested ? StoppageClear::Rested : 1.0f);
     const StoppageClear::Away away = StoppageClear::AwayOf(kind, stance, rested);
     Vector3 ahead = -was.Rotate(back);
@@ -2912,7 +2914,9 @@ void Man::PoseClearing(Matrix4Array& matrix) const
         const Matrix4 hand =
             on * (round ? OverTop::HandRound(restLeft, left.wrist, VUp, restLeft, tip, back,
                                              std::min(since, OverTop::Round::Time), travel)
-                        : StoppageClear::LeftHand(restLeft, left.wrist, tip, back, since, travel));
+                        : kind == StoppageClear::Side
+                            ? StoppageClear::SideHand(restLeft, left.wrist, tip, back, since, travel)
+                            : StoppageClear::LeftHand(restLeft, left.wrist, tip, back, since, travel));
         const Matrix4 eased = EasedHand(left, matrix, weapon, hand);
         hands[0] = BeltReload::Between(round ? hands[0] : hand, eased, left.wrist, StoppageClear::Busy(kind, since), VZero);
     }
