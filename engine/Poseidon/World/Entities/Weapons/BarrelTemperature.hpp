@@ -3,7 +3,7 @@
 #include <algorithm>
 #include <cmath>
 
-// A gun barrel's temperature (Yev 12-19, for the heat haze over it): each
+// A gun barrel's temperature (the owner 12-19, for the heat haze over it): each
 // round warms it by its calibre and how heavy the barrel is; it cools toward
 // the air's temperature, faster in rain or snow. Each weapon its own: the one
 // that fired stays hot when he changes to his pistol. Pure: unit-tested.
@@ -34,7 +34,7 @@ inline float PerRound(float hit, Barrel barrel)
         case Barrel::TankGun:
             return std::clamp(0.05f * hit, 10.0f, 30.0f);
         case Barrel::Launcher:
-            return 260.0f; // (one round: shimmering in full, Yev 12-19)
+            return 260.0f; // (one round: shimmering in full, the owner 12-19)
     }
     return 0;
 }

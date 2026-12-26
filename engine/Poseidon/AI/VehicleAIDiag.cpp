@@ -771,7 +771,7 @@ void EntityAI::WarmBarrel(const WeaponType* weapon, const AmmoType* ammo, int ro
         {
             return;
         }
-        barrel = BT::Barrel::Launcher; // (the hot gas still in his tube, Yev 12-19)
+        barrel = BT::Barrel::Launcher; // (the hot gas still in his tube, the owner 12-19)
     }
     else if (ammo->_simulation == AmmoShotShell)
     {

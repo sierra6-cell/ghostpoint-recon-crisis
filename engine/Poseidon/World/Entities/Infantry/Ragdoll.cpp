@@ -161,7 +161,7 @@ struct Ragdoll::Joints
     // (a bone of the skeleton the ragdoll has no frame of (a Ghost Recon
     // skeleton's own pelvis, hips, twist and helper bones): the mapped bone
     // whose points lie nearest its own, so its skin goes with that part, not
-    // the chest; Yev 12-10, pelvises popping out and sinking)
+    // the chest; the owner 12-10, pelvises popping out and sinking)
     std::vector<int> follow;
     std::string unmapped; // (for the log)
 };
@@ -170,7 +170,7 @@ namespace
 {
 // (by the model's address and name: a model freed with a mission leaves its
 // address to another, which then took the first's joints, rods it fought
-// against: one body somersaulted for seconds, Yev 12-10)
+// against: one body somersaulted for seconds, the owner 12-10)
 std::map<std::pair<const void*, std::string>, Ragdoll::Joints> s_joints;
 std::string s_lastFailure;
 
@@ -562,7 +562,7 @@ const Ragdoll::Joints& FindJoints(const Skeleton* skeleton, LODShape* lShape, co
         // left-to-right crossed with up. A model whose 'left' bones are on his
         // right (the stock civilian's, turned about in its file) got its knees
         // and hips limited backwards: the legs kicked up over him and he lay
-        // arched, Yev 12-10. His feet say which way he faces; where they
+        // arched, the owner 12-10. His feet say which way he faces; where they
         // disagree, his sides swap)
         const Vector3 up(0, 1, 0);
         Vector3 hipFwd = (j.pos[JHipR] - j.pos[JHipL]).CrossProduct(up);
@@ -648,7 +648,7 @@ std::shared_ptr<Ragdoll> Ragdoll::Create(const Skeleton* skeleton, LODShape* sha
         // (the hips' backward limit from how his model stands: the stock
         // civilian's waist sits behind his hips, so his thighs stood past the
         // 10 degree limit already, and falling on his back the limit threw
-        // both legs up over him, Yev 12-10)
+        // both legs up over him, the owner 12-10)
         const Vector3 hipMid = (j.pos[JHipL] + j.pos[JHipR]) * 0.5f;
         const Vector3 up = j.pos[JWaist] - hipMid;
         const Vector3 side = j.pos[JHipR] - j.pos[JHipL];
@@ -798,7 +798,7 @@ std::shared_ptr<Ragdoll> Ragdoll::Create(const Skeleton* skeleton, LODShape* sha
     // (an upper arm or a thigh also turned about itself as its elbow or knee
     // bends, the forearm or shin then bending in its own plane: swung only, a
     // leg turned out bent its shin sideways off a thigh facing forwards, the
-    // knee and elbow twisted, Yev 12-10)
+    // knee and elbow twisted, the owner 12-10)
     auto twisted = [&](int f, int c, int s0, int s1)
     {
         if (f >= 0)
@@ -934,7 +934,7 @@ void Ragdoll::Solve()
         _x[r.a] += corr * wa;
         _x[r.b] -= corr * wb;
     }
-    // (the limits below absorb what pushes into them, Yev 12-09: a limit's push
+    // (the limits below absorb what pushes into them, the owner 12-09: a limit's push
     // moved the joint and so, Verlet's speed being its travel, gave it speed
     // back out of the limit: the body sprang off its own limits. Now the step
     // before moves with it, so the push stops the limb dead; and each limit is
@@ -1110,7 +1110,7 @@ void Ragdoll::Solve()
             }
         }
     }
-    // the ankles (Yev 12-10: the feet bent too far): the foot from the shin
+    // the ankles (the owner 12-10: the feet bent too far): the foot from the shin
     // between pointed (about 50 degrees past square) and pulled up (about 20),
     // and turned in or out about 20; the toe moves, the ankle a little
     {
@@ -1164,7 +1164,7 @@ void Ragdoll::Solve()
 
 // (the rifle out of his hand and lying, not stood on an end: the body isn't
 // settled before it; frozen with him, it stood up out of him as a post)
-// (his limbs kept out of his own body and out of each other, Yev 12-09: arms
+// (his limbs kept out of his own body and out of each other, the owner 12-09: arms
 // sank into the chest and legs through each other; only bones joined to each
 // other were kept apart before. The torso is two capsules, pelvis to chest and
 // chest to neck, the head a ball; points along the arms and legs are pushed
@@ -1215,7 +1215,7 @@ void Ragdoll::SelfCollide()
     const Vector3 pelvis = Mid(-1);
     // (the pair's reach: on the first call, no more than the distance it
     // starts at (Troska's stock civilian started with limbs inside his body
-    // and kicked them up over him, Yev 12-10), later as recorded)
+    // and kicked them up over him, the owner 12-10), later as recorded)
     int pairIdx = 0;
     auto reach = [&](float r, float l)
     {
@@ -1307,7 +1307,7 @@ void Ragdoll::SelfCollide()
         }
     }
     // (a leg out of the body the leg moves alone: pushing his hips back drove
-    // the pelvis down through the ground under a leg, Yev 12-10)
+    // the pelvis down through the ground under a leg, the owner 12-10)
     for (const LimbPt& p : legs)
     {
         torsoPush(p, torso[0], -0.04f, 0.0f);
@@ -1424,7 +1424,7 @@ void Ragdoll::SolveRifle()
                 const Vector3 push = flat.Normalized() * ((r - l) * 0.5f);
                 // (the rifle moves, the body hardly)
                 // (absorbed: pushed out from under him, it doesn't fly off; it
-                // bounced about, Yev 12-09)
+                // bounced about, the owner 12-09)
                 _rifleG += push * (1 - t);
                 _rifleGp += push * (1 - t) * 0.9f;
                 _rifleM += push * t;
@@ -1443,7 +1443,7 @@ void Ragdoll::SolveRifle()
                 x[1] = g;
             }
             // (no bounce up off it, and it grips: it doesn't skid or spin on
-            // the ground, Yev 12-09)
+            // the ground, the owner 12-09)
             if (xp.Y() < x.Y())
             {
                 xp[1] = x.Y();
@@ -1457,7 +1457,7 @@ void Ragdoll::SolveRifle()
     {
         ground(_rifleG, _rifleGp, _rifleGroundG);
         // (its middle too: over a hump or a log's ridge it lies across it,
-        // not through it, Yev 12-09; lifted at both ends, no bounce)
+        // not through it, the owner 12-09; lifted at both ends, no bounce)
         const float gMid = _rifleGroundMid + 0.03f;
         const float mid = (_rifleG.Y() + _rifleM.Y()) * 0.5f;
         if (mid < gMid)
@@ -1492,7 +1492,7 @@ void Ragdoll::SolveRifle()
 void Ragdoll::Collide(float h)
 {
     (void)h;
-    // (the ground's grip, Yev 12-09 twice: limbs still slid along it. Now it
+    // (the ground's grip, the owner 12-09 twice: limbs still slid along it. Now it
     // also holds a part resting on it, not only one pushed into it this pass,
     // a slow slide stops dead, and a fast one keeps a tenth of its speed.
     // GHOSTPOINT_RAGDOLL_SLIDE = the share kept, 0..1)
@@ -1540,7 +1540,7 @@ void Ragdoll::Step(float deltaT, const Matrix4& toWorld, const Matrix4Array* tar
             GLandscape ? GLandscape->RoadSurfaceY((_rifleG + _rifleM) * 0.5f + Vector3(0, 0.6f, 0)) : -1e9f;
         // (let go: once he is down and the hand is at the ground, or soon after)
         // (or as soon as its muzzle digs into the ground as he falls: held
-        // stiffly in his hand it was levered out and flew off, Yev 12-10)
+        // stiffly in his hand it was levered out and flew off, the owner 12-10)
         const bool dug = _age > 0.15f && _rifleM.Y() < _rifleGroundM + 0.03f;
         if (_rifleHeld && (dug || (_age > 0.6f && (_x[JHaR].Y() < _ground[JHaR] + _radius[JHaR] + 0.06f || _age > 1.2f))))
         {
@@ -1590,7 +1590,7 @@ void Ragdoll::Step(float deltaT, const Matrix4& toWorld, const Matrix4Array* tar
             // (once his body is on the ground the legs are no longer pulled
             // along: the stock civilian's death on his back throws both legs
             // straight up, and pulled along it the ragdoll did too, Troska,
-            // Yev 12-10)
+            // The owner 12-10)
             const bool bodyDown = _x[JWaist].Y() < _ground[JWaist] + _radius[JWaist] + 0.15f ||
                                   Mid(-1).Y() < std::min(_ground[JHipL], _ground[JHipR]) + _radius[JHipL] + 0.15f;
             for (int i = 0; i < NJoints; i++)
@@ -1601,7 +1601,7 @@ void Ragdoll::Step(float deltaT, const Matrix4& toWorld, const Matrix4Array* tar
                 }
                 // (pulled along kinematically: being pulled gives him no speed of
                 // its own; he takes the animation's own speed, in proportion.
-                // Held longer (Yev 12-06), the pull against the ground built up
+                // Held longer (the owner 12-06), the pull against the ground built up
                 // speed and threw a shot man 2 m up when it let go)
                 const Vector3 corr = (t[i] - _x[i]) * k;
                 _x[i] += corr;
@@ -1643,7 +1643,7 @@ void Ragdoll::Step(float deltaT, const Matrix4& toWorld, const Matrix4Array* tar
             // (nor while his body tips past about 45 degrees: held to the
             // pelvis, the legs swung up with it as he went over backwards, and
             // a man falling on his back threw both legs straight up, Troska,
-            // Yev 12-10)
+            // The owner 12-10)
             Vector3 pelvisUp = _x[JWaist] - Mid(-1);
             const float pl = pelvisUp.Size();
             const float upright = pl > 1e-4f ? pelvisUp.Y() / pl : 1.0f;
@@ -1684,7 +1684,7 @@ void Ragdoll::Step(float deltaT, const Matrix4& toWorld, const Matrix4Array* tar
         // (Verlet: the travel of the step before, rescaled to this step's length)
         // (once it has fallen, more and more drag: the small rolls a body
         // makes on the ground die out within a second or two)
-        const float drag = _age < 0.8f ? 0.99f : _age < 2.5f ? 0.98f : 0.97f; // (calmer, Yev 12-06)
+        const float drag = _age < 0.8f ? 0.99f : _age < 2.5f ? 0.98f : 0.97f; // (calmer, the owner 12-06)
         const float scale = h / _hPrev * drag;
         for (int i = 0; i < NJoints; i++)
         {
@@ -1698,12 +1698,12 @@ void Ragdoll::Step(float deltaT, const Matrix4& toWorld, const Matrix4Array* tar
             _rifleGp = _rifleG;
             _rifleMp = _rifleM;
             // (a heavy thing: it falls, it doesn't flutter; pushes barely turn it)
-            // (let go, its spin dies fast: it tumbled end over end, Yev 12-09.
+            // (let go, its spin dies fast: it tumbled end over end, the owner 12-09.
             // The ends' speeds pulled towards their mean, the turn damped)
             Vector3 g = vg * 0.99f, m = vm * 0.99f;
             // (only in the air: on the ground the same damping held a rifle
             // stood on end from toppling, and it froze upright by his head,
-            // Yev 12-09)
+            // The owner 12-09)
             const bool airborne = _rifleG.Y() > _rifleGroundG + 0.1f && _rifleM.Y() > _rifleGroundM + 0.1f;
             if (!_rifleHeld && airborne)
             {
@@ -1721,7 +1721,7 @@ void Ragdoll::Step(float deltaT, const Matrix4& toWorld, const Matrix4Array* tar
         {
             static const float limbDamp = std::getenv("GHOSTPOINT_RAGDOLL_DAMP")
                                               ? float(atof(std::getenv("GHOSTPOINT_RAGDOLL_DAMP")))
-                                              : 0.12f; // (less flop, Yev 12-06)
+                                              : 0.12f; // (less flop, the owner 12-06)
             const Vector3 hipV = ((_x[JHipL] - _xp[JHipL]) + (_x[JHipR] - _xp[JHipR])) * 0.5f;
             const Vector3 chestV = ((_x[JShL] - _xp[JShL]) + (_x[JShR] - _xp[JShR]) + (_x[JChest] - _xp[JChest])) *
                                    (1.0f / 3);
@@ -1732,7 +1732,7 @@ void Ragdoll::Step(float deltaT, const Matrix4& toWorld, const Matrix4Array* tar
             }
             // (and no leg flung upwards faster than 1.5 m/s past his hips: a
             // man falling on his back threw both legs straight up, Troska,
-            // Yev 12-10. GHOSTPOINT_RAGDOLL_KICK=<m/s>, 0 off)
+            // The owner 12-10. GHOSTPOINT_RAGDOLL_KICK=<m/s>, 0 off)
             static const float kick = std::getenv("GHOSTPOINT_RAGDOLL_KICK")
                                           ? float(atof(std::getenv("GHOSTPOINT_RAGDOLL_KICK")))
                                           : 1.5f;
@@ -1753,7 +1753,7 @@ void Ragdoll::Step(float deltaT, const Matrix4& toWorld, const Matrix4Array* tar
                 _x[i] -= rel * limbDamp;
             }
         }
-        // (spin capped, Yev 12-10: limbs whipped round and some bodies
+        // (spin capped, the owner 12-10: limbs whipped round and some bodies
         // somersaulted for seconds. Each bone turns about the joint before it
         // at most 14 rad/s, and once he has fallen the whole body at most
         // 6 rad/s about its middle; falling and sliding speed untouched.
@@ -1814,7 +1814,7 @@ void Ragdoll::Step(float deltaT, const Matrix4& toWorld, const Matrix4Array* tar
         }
         // (once he is down and let go, his knees and hips ease open: a body
         // left kneeling folded over its knees, the knees held at the death
-        // pose's right angle, stayed so, rump up; Yev 12-10. Each ankle is
+        // pose's right angle, stayed so, rump up; the owner 12-10. Each ankle is
         // eased away from its hip, the hip a little towards it, while the
         // leg is folded, gently enough for the ground to stop it)
         if (drive <= 0 && _age > 1.8f)
@@ -1865,7 +1865,7 @@ void Ragdoll::Step(float deltaT, const Matrix4& toWorld, const Matrix4Array* tar
         }
     }
     // (let go and still stood on an end after a while (propped by him, or
-    // balanced): laid over, away from him, kinematically, Yev 12-10)
+    // balanced): laid over, away from him, kinematically, the owner 12-10)
     if (_rifle && !_rifleHeld && _age > 2.0f && !RifleDown())
     {
         const bool muzzleUp = _rifleM.Y() > _rifleG.Y();
@@ -1894,7 +1894,7 @@ void Ragdoll::Step(float deltaT, const Matrix4& toWorld, const Matrix4Array* tar
         }
     }
     // (let go, it rolls onto its side as it comes to rest on the ground, the
-    // way a rifle lies, not on its magazine or its sight, Yev 12-09.
+    // way a rifle lies, not on its magazine or its sight, the owner 12-09.
     // GHOSTPOINT_RIFLE_NO_SIDE=1 off)
     static const bool noSide = std::getenv("GHOSTPOINT_RIFLE_NO_SIDE") != nullptr;
     if (_rifle && !_rifleHeld && _rifleUp.SquareSize() > 1e-8f)
@@ -2075,7 +2075,7 @@ void Ragdoll::Pose(Matrix4Array& matrix, const Matrix4& toModel) const
                 {
                     // (let go: swung onto the rod as before, then only turned
                     // about the rod by its own roll, not the hand's; built
-                    // whole from its axes it stood every rifle up, Yev 12-10)
+                    // whole from its axes it stood every rifle up, the owner 12-10)
                     const Vector3 vn = v.Normalized();
                     Vector3 cur = rr * up0;
                     cur = cur - vn * vn.DotProduct(cur);
@@ -2096,7 +2096,7 @@ void Ragdoll::Pose(Matrix4Array& matrix, const Matrix4& toModel) const
             if (done[b] < 0)
             {
                 // (slung on his back: with his chest, not his hand; taken by the
-                // hand it hung in the air where his back had been, Yev 12-12)
+                // hand it hung in the air where his back had been, the owner 12-12)
                 done[b] = _rifleOnBack && _chestFrame >= 0 ? _chestFrame : _handFrame;
             }
         }
@@ -2156,7 +2156,7 @@ const char* Ragdoll::LastFailure()
 // Where lying and kneeling dirties a man (Shape::_snowBody): round his knees
 // (their fronts), his elbows, and the front of his hips and belly, from where
 // his skeleton's bones meet on the model as made; his face, chest and
-// shoulders never (Yev 12-01). Each graphic LOD by its own weights.
+// shoulders never (the owner 12-01). Each graphic LOD by its own weights.
 void ComputeSnowBody(LODShape* lShape, const Skeleton* skeleton, const WeightInfo& weights)
 {
     if (!lShape || !skeleton)
@@ -2305,7 +2305,7 @@ void ComputeSnowBody(LODShape* lShape, const Skeleton* skeleton, const WeightInf
                 const float back = smooth(0.25f, 0.75f, -front) * smooth(hipY + 0.15f, hipY + 0.35f, p.Y()) * (1 - head) * (arm > 0.5f ? 0.0f : 1.0f);
                 // (his whole head and neck, ears and the back of it too, clean
                 // (5), only the top of his helmet or cap as the rest; fading over
-                // the neck, so no hard edge where a face meets the rest; Yev 12-02)
+                // the neck, so no hard edge where a face meets the rest; the owner 12-02)
                 const float restUp = shape->_snowRest[static_cast<size_t>(i) * 4 + 1];
                 const float headK = smooth(0.25f, 0.6f, head) * (1 - smooth(0.45f, 0.75f, restUp));
                 flag = 1.0f + back + (5.0f - (1.0f + back)) * headK;

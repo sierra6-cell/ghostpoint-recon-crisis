@@ -3034,7 +3034,7 @@ bool EntityAI::FireWeapon(int weapon, TargetType* target)
     {
         // a soldier's rocket launcher: the hot gas shimmering at its muzzle for
         // a few seconds (World::AddHotBarrels), the backblast's behind him,
-        // left where it blew (Yev 12-19)
+        // left where it blew (the owner 12-19)
         WarmBarrel(slot._weapon, mode->_ammo, 1, 0);
         if (Poseidon::HeatHaze::Enabled())
         {

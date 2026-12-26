@@ -701,7 +701,7 @@ namespace Poseidon
 // The cover map on units 14 and 15: for the drops and flakes, with the men and
 // vehicles in it (none falls inside a cab); for the lit shaders while snow lies,
 // what stands still only, so the snow's shelter doesn't go about under them
-// (Yev 11-30). The rain and screen rain bind it for the drops, then back.
+// (the owner 11-30). The rain and screen rain bind it for the drops, then back.
 void GpBindRainCover(bool drops)
 {
     if (!s_rainTex)
@@ -851,7 +851,7 @@ void EngineGL33::RenderRainCover(const ShadowCasterSet& casters, const ShadowCas
     // (while snow lies and none falls as rain: the trees' and fences' cut-outs
     // left out, their lacy shelter in the snow looked wrong (snow falls from
     // every side) and cost the most; only what is solid overhead keeps it
-    // off, softly; Yev 12-02)
+    // off, softly; the owner 12-02)
     const bool snowCover = Poseidon::SnowCoverFixed() && !std::getenv("GHOSTPOINT_SNOW_LEAF_COVER");
     if (haveAlpha && !noAlpha && !snowCover)
     {

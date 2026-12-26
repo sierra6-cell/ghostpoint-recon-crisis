@@ -1969,7 +1969,7 @@ void Tank::Simulate(float deltaT, SimulationImportance prec)
                 Color color = GroundDustColor(lPos) * dustColor + Color(0.5f, 0.5f, 0.5f) * (1 - dustColor);
                 _leftDust.SetColor(color);
                 _rightDust.SetColor(color);
-                // (in the snow: little dust, powder and clumps behind the tracks; Yev 12-02)
+                // (in the snow: little dust, powder and clumps behind the tracks; the owner 12-02)
                 const float snowK = EffectTuning::VehicleSnowGround();
                 lDensity *= 1.0f - snowK; // (no dust from snow)
                 rDensity *= 1.0f - snowK; // (no dust from snow)

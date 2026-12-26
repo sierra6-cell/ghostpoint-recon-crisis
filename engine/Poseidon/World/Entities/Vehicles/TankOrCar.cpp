@@ -413,7 +413,7 @@ void TankOrCar::ShedWreckParts()
         // (some of them burning a while where they come down: the turret more
         // often than not, a wheel or a track now and then)
         const bool turretPart = part.kind == TankOrCarType::WreckKind::Turret;
-        // (more of them, and longer, Yev 12-19)
+        // (more of them, and longer, the owner 12-19)
         if (GRandGen.RandomValue() < (turretPart ? 0.8f : 0.5f))
         {
             const float start = Glob.time.toFloat() + GRandGen.Gauss(1.2f, 2.0f, 3.5f);
@@ -440,7 +440,7 @@ void TankOrCar::SteadyFlameAt(Vector3Par pos, Vector3Par vel, float size, float 
     Cloudlet* flame = flames->Drop(pos, vel);
     flame->SetSideSpeed(0, 0, 0, 0); // (no wander: it stays where it is put)
     // (every one kept, not thinned to one in four, or a lone fire has gaps
-    // between its flames and pops in and out, Yev 12-19; the size the thinning
+    // between its flames and pops in and out, the owner 12-19; the size the thinning
     // would have given it)
     flame->SetExact(true);
     flame->SetClimbRate(0, 0, 0);

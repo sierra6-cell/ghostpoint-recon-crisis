@@ -436,7 +436,7 @@ class SmokeSource: public CloudletSource
 	float _drag = 0;
 	// (flames burning in `n` places that stay put, every place fed at each
 	// tick, instead of one flame at a time anywhere over the source: a
-	// wreck's fires, Yev 12-19; 0 as it was). The places are picked at the
+	// wreck's fires, the owner 12-19; 0 as it was). The places are picked at the
 	// first tick, within the source's size.
 	void SetFixedSpots(int n) {_fixedSpots = n; _spotOffsets.clear(); _spotScales.clear();}
 	int _fixedSpots = 0;

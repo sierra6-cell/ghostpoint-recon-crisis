@@ -10,13 +10,13 @@
 #include <algorithm>
 #include <cmath>
 
-// Heat haze (Yev 12-18): over each hot place (a fire, a blast, a hot barrel:
+// Heat haze (the owner 12-18): over each hot place (a fire, a blast, a hot barrel:
 // HeatHaze.hpp) a soft sheet facing the camera, standing up from it as the hot
 // air rises, through which the world drawn so far (copied first) is seen bent
 // by rising, rippling noise. Depth-tested against the world, so what stands in
 // front of the heat is not bent; drawn before the cockpit pass, so the player's
 // own gun and the cab are not either (the air over his hot barrel bends what
-// lies behind it). A big blast's shockwave (Yev 12-19): a disc at its sphere's
+// lies behind it). A big blast's shockwave (the owner 12-19): a disc at its sphere's
 // front, a faint whitish halo on the front, the view bent a little there and
 // softened inside. None in a thermal sight. GHOSTPOINT_NO_HEAT_HAZE turns it off.
 
@@ -82,7 +82,7 @@ void main() {
     vec3 at = c - e * min(r * 0.6, max(dist - 0.12, 0.0));
     vec3 p = at + side * (r * corner.x) + up * (r * corner.y);
     vLocal = corner;
-    // (Yev 12-19: the ripples fine and many, about one every 20-40 cm over a
+    // (the owner 12-19: the ripples fine and many, about one every 20-40 cm over a
     // fire, three across a barrel's; never finer than a few pixels; the bend
     // kept small)
     float px = rScreen * uTarget.y;
@@ -117,7 +117,7 @@ vec3 soft(vec2 uv, float px) {
     return (texture(scene, uv).rgb * 2.0 + texture(scene, uv + vec2(s.x, 0.0)).rgb + texture(scene, uv - vec2(s.x, 0.0)).rgb +
             texture(scene, uv + vec2(0.0, s.y)).rgb + texture(scene, uv - vec2(0.0, s.y)).rgb) / 6.0;
 }
-// (a rocket's exhaust, Yev 12-19: wider, smoother; two rings of taps, `px`
+// (a rocket's exhaust, the owner 12-19: wider, smoother; two rings of taps, `px`
 // at 1080 lines, scaled to the picture's height)
 vec3 softWide(vec2 uv, float px) {
     vec2 s = vec2(px * uTarget.y / 1080.0) / uTarget;
@@ -132,7 +132,7 @@ vec3 softWide(vec2 uv, float px) {
 void main() {
     vec2 uv = gl_FragCoord.xy / uTarget;
     if (uShock >= 0.0) {
-        // the shockwave (Yev 12-19): a thin front bending the view a little
+        // the shockwave (the owner 12-19): a thin front bending the view a little
         // outward, a faint whitish halo on it, the view softened inside it;
         // all fading as it spreads
         float age = uShock;
@@ -149,8 +149,8 @@ void main() {
         bend.x *= uTarget.y / uTarget.x;
         float b = inside * fade;
         vec3 c = b > 0.02 ? soft(uv - bend, 1.0 + 2.5 * b) : texture(scene, uv - bend).rgb;
-        // (Yev 12-19: soft and whitish, seen well at first, fading as it spreads)
-        // (barely there at first, as seen now by half its way out, Yev 12-20)
+        // (the owner 12-19: soft and whitish, seen well at first, fading as it spreads)
+        // (barely there at first, as seen now by half its way out, the owner 12-20)
         float travelled = 1.0 - pow(1.0 - age, 2.2);
         float grow = mix(0.08, 1.0, smoothstep(0.0, 0.5, travelled));
         float halo = (ring * 0.22 + inside * 0.025) * fade * grow * uShape.x;
@@ -176,7 +176,7 @@ void main() {
     vec2 bend = (n1 * 1.3 + n2 * 0.9) * vAmp * mask;
     bend.x *= uTarget.y / uTarget.x; // (screen heights to the picture's own)
     // (blended in by the same mask: sheets that overlap keep each other's bend)
-    // (a fire's: softest at its foot, Yev 12-20; flames rise 2, a rocket's
+    // (a fire's: softest at its foot, the owner 12-20; flames rise 2, a rocket's
     // exhaust 1.2 keeps its blur throughout)
     float foot = uShape.y > 1.6 ? 1.0 - 0.65 * smoothstep(-0.3, rise * 0.6, vLocal.y) : 1.0;
     vec3 c = uBlur > 0.0 ? softWide(uv + bend, 1.0 + 8.0 * uBlur * mask * foot) : texture(scene, uv + bend).rgb;

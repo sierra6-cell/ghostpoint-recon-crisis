@@ -351,7 +351,7 @@ void World::DrawWeaponLasers()
     GEngine->ResetLine3DWidth();
 }
 
-// The air over hot gun barrels shimmering (HeatHaze.hpp; Yev 12-18/19): each
+// The air over hot gun barrels shimmering (HeatHaze.hpp; the owner 12-18/19): each
 // gun's barrel as hot as the rounds it fired left it, cooling toward the air
 // (EntityAI::BarrelShimmerOf, BarrelTemperature.hpp), so a pistol drawn after
 // a long burst is cool and the machine gun stays hot. Along the barrel, from
@@ -402,7 +402,7 @@ void World::AddHotBarrels()
             if (mode && mode->_ammo && mode->_ammo->_simulation == AmmoShotMissile)
             {
                 // (a rocket launcher just fired: the hot gas at its muzzle, and
-                // at the back of the tube, Yev 12-19)
+                // at the back of the tube, the owner 12-19)
                 add(muzzle + dir * 0.05f, 0.17f, shimmer, 3.5f);
                 add(muzzle - dir * 0.95f, 0.2f, shimmer * 0.8f, 3.0f);
                 continue;

@@ -171,7 +171,7 @@ void Man::SimulateRagdoll(float deltaT, SimulationImportance prec)
             const Matrix4 m = AnimateProxyMatrix(_shape->FindMemoryLevel(), proxy);
             // (the barrel as the weapon's own muzzle points give it, not the
             // proxy's forward: models made from stock ones may lie across it,
-            // and their rifles fell standing on end, Yev 12-10)
+            // and their rifles fell standing on end, the owner 12-10)
             Vector3 barrel = VForward;
             for (int i = 0; i < NMagazineSlots(); i++)
             {
@@ -186,7 +186,7 @@ void Man::SimulateRagdoll(float deltaT, SimulationImportance prec)
             const Vector3 dir = DirectionModelToWorld(m.Rotate(barrel));
             // (the rifle slung on his back, a pistol or nothing in his hand:
             // it stays on his back; let fall from his hand it floated where his
-            // back had been, Yev 12-12)
+            // back had been, the owner 12-12)
             {
                 Vector3 g, mz;
                 bool held = false;
@@ -248,7 +248,7 @@ void Man::SimulateRagdoll(float deltaT, SimulationImportance prec)
     static const float toneScale = std::getenv("GHOSTPOINT_RAGDOLL_TONE") ? float(atof(std::getenv("GHOSTPOINT_RAGDOLL_TONE"))) : 1.0f;
     const float age = _ragdoll->Age();
     // (the death animation plays before he goes limp for as long as it is,
-    // Yev 12-06: followed fully for 70% of its length (0.3 to 1.6 s), let go
+    // The owner 12-06: followed fully for 70% of its length (0.3 to 1.6 s), let go
     // over 0.4 s after; GHOSTPOINT_RAGDOLL_HOLD=<fraction> sets the 70%)
     static const float holdK = std::getenv("GHOSTPOINT_RAGDOLL_HOLD") ? float(atof(std::getenv("GHOSTPOINT_RAGDOLL_HOLD"))) : 0.7f;
     float animLen = 0.9f;
@@ -288,7 +288,7 @@ void Man::SimulateRagdoll(float deltaT, SimulationImportance prec)
     }
     // (once down it calms: after the fall no part flails faster than 2.5 m/s,
     // easing to 0.8 over a second and a half; some bodies tumbled for seconds,
-    // Yev 12-10; a blast's throw first runs its course)
+    // The owner 12-10; a blast's throw first runs its course)
     {
         const float calmAt = _blasted ? release + 2.5f : release + 0.6f;
         const float a = _ragdoll->Age() - calmAt;

@@ -146,7 +146,7 @@ void main() {
     vec4 gd = gridAt(base);
     float noise = patchNoise(base);
     // thinning out gradually over the far part of its reach, to nothing at
-    // the edge, rather than stopping at a line (Yev 12-19)
+    // the edge, rather than stopping at a line (the owner 12-19)
     float thin = 1.0 - 0.97 * smoothstep(range * 0.4, range, dist);
     float cover = gd.y * (0.65 + 0.55 * noise) * thin;
     // (the season: thinner and shorter in the fall, none in winter)
@@ -155,7 +155,7 @@ void main() {
     if (u16hi(hk) >= cover) { hide(); return; }
     // grown out of the ground towards the far edge, not popped in
     // (lower and narrower over the whole far half, as the D: drive build
-    // had it, Yev 12-20; to nothing over the last tenth)
+    // had it, the owner 12-20; to nothing over the last tenth)
     float grow = (1.0 - 0.8 * smoothstep(range * 0.5, range, dist)) * (1.0 - smoothstep(range * 0.9, range, dist));
     float height = gd.z * (0.75 + 0.5 * noise) * grow * (0.55 + 0.45 * seasonGrass);
     if (height < 0.02) { hide(); return; }
@@ -167,7 +167,7 @@ void main() {
     float ang = a1 * 6.2831853;
     // (the clumps' size going smoothly with the distance, the same either side
     // of a ring's edge, not stepping up where one ring hands over to the next;
-    // Yev 12-19)
+    // The owner 12-19)
     float clumpScale = mix(1.0, 2.0, smoothstep(range * 0.15, range * 0.85, dist));
     float rr = 0.13 * clumpScale * sqrt(a2);
     vec2 rootW = base + vec2(cos(ang), sin(ang)) * rr;

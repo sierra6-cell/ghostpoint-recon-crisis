@@ -93,7 +93,7 @@ float SnowSettledOn(const Poseidon::Object* obj, const Poseidon::SeasonState& se
 // a man's dirt from lying and kneeling (Engine::SetDrawSeason2): on his knees
 // and elbows (and less his hips and belly) lying, his right knee kneeling,
 // snow on snow, mud on wet ground (in the spring's thaw, in the rain); it falls
-// off as he stands and faster as he runs, the mud more slowly (Yev 12-01).
+// off as he stands and faster as he runs, the mud more slowly (the owner 12-01).
 // {snow lying, snow kneeling, mud lying, mud kneeling}
 void StanceDirtOn(const Poseidon::Man* man, const Poseidon::SeasonState& season, float out[4])
 {
@@ -167,7 +167,7 @@ void StanceDirtOn(const Poseidon::Man* man, const Poseidon::SeasonState& season,
 // running gear and lower hull muddied in wet weather and the spring's thaw
 // (a civilian car keeps to the roads: clean), its wheels' and tracks' snow
 // turning to slush as the spring goes on; set as the mission starts, not
-// changing after (Yev 12-01). {mud, slush, 0, 0}
+// changing after (the owner 12-01). {mud, slush, 0, 0}
 void VehicleDirtOn(const Poseidon::Object* obj, const Poseidon::SeasonState& season, float out[4])
 {
     using namespace Poseidon;
@@ -246,7 +246,7 @@ int SeasonKindOf(const Poseidon::LODShape* lod)
             kind = 3;
         }
         // (the flowering cherry: pink in its picture, green but for its
-        // blossom in the spring; Yev 12-02)
+        // blossom in the spring; the owner 12-02)
         else if (has({"sakura"}))
         {
             kind = 7;
@@ -266,7 +266,7 @@ int SeasonKindOf(const Poseidon::LODShape* lod)
         }
     }
     // (a tall, narrow crown (a poplar, or a fir the names above miss): it holds
-    // its snow in the winter instead of going bare, Yev 12-10)
+    // its snow in the winter instead of going bare, the owner 12-10)
     if (kind == 2 || kind == 5)
     {
         const Vector3 lo = lod->Min(), hi = lod->Max();
@@ -459,7 +459,7 @@ void Shape::Draw(class IAnimator* matSource, const LightList& lights, ClipFlags 
                     const float bottom = obj->Position().Y() + lod->Min().Y();
                     // (the snow it had at the mission's start, for the whole
                     // mission; more settling on its top only while it stands
-                    // still in falling snow; Yev 11-30)
+                    // still in falling snow; the owner 11-30)
                     const SeasonState& season = Season();
                     const float settled = SnowSettledOn(obj, season);
                     engine->SetDrawSeason(man ? -1.0f : 0.0f, bottom, season.snowStart, 0.45f * settled);

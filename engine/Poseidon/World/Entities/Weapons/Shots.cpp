@@ -1988,7 +1988,7 @@ void Missile::AddExhaustHaze(Vector3Par backPos, float deltaT)
 {
     const float now = Glob.time.toFloat();
     const float at[3] = {backPos.X(), backPos.Y(), backPos.Z()};
-    // (more of it, Yev 12-19: a wider softer core, a thicker trail that
+    // (more of it, the owner 12-19: a wider softer core, a thicker trail that
     // lasts longer)
     Poseidon::HeatHaze::AddBlast(at, 0.55f, 1.0f, 0.15f, now, 1.0f, 1.2f);
     _hazeTravel += Speed().Size() * deltaT;

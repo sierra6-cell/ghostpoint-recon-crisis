@@ -1512,7 +1512,7 @@ void Car::Simulate(float deltaT, SimulationImportance prec)
                         {
                             float n = GetMass() * 40.0f * contactCoef * under;
                             // (a wreck on its side, roof or belly: the body's contact a
-                            // stiff spring with no damper bounced it for seconds (Yev
+                            // stiff spring with no damper bounced it for seconds (the owner
                             // 12-19); crushed metal doesn't spring back: a damper both
                             // ways, harder on the rebound, the spring left alone so it
                             // doesn't tremble at rest)
@@ -1819,7 +1819,7 @@ void Car::Simulate(float deltaT, SimulationImportance prec)
                 // color.SetA(0.3);
                 _leftDust.SetColor(color);
                 _rightDust.SetColor(color);
-                // (in the snow: little dust, powder and clumps behind the wheels; Yev 12-02)
+                // (in the snow: little dust, powder and clumps behind the wheels; the owner 12-02)
                 const float snowK = EffectTuning::VehicleSnowGround();
                 density *= 1.0f - snowK; // (no dust from snow)
                 _leftDust.Simulate(lPos + _speed * 0.2f, _speed * 0.5f, density, deltaT);

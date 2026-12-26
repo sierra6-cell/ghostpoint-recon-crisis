@@ -312,7 +312,7 @@ void DrawForScene(const Landscape& land, Scene& scene)
                 continue; // (up on something, or in the air)
             const bool soldier = bs < 1.6f;
             // a man parts the blades round his feet standing, a little wider
-            // crouching, his whole body's width lying (Yev 11-30: smaller standing)
+            // crouching, his whole body's width lying (the owner 11-30: smaller standing)
             float manR = 0.45f;
             if (const Man* m = soldier ? dyn_cast<const Man>(o) : nullptr)
             {

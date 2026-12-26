@@ -165,7 +165,7 @@ float MetalForTexture(std::string_view textureName, bool hasAlpha)
     {
         return 0;
     }
-    // (rifle and scope covers are cloth, not metal, Yev 12-12)
+    // (rifle and scope covers are cloth, not metal, the owner 12-12)
     if (HasAny(name, {"cover", "ghillie", "cloth", "fabric", "latka", "wrap", "_camo"}) && !HasAny(name, {"dustcover", "dust_cover"}))
     {
         return 0;
@@ -183,7 +183,7 @@ float MetalForTexture(std::string_view textureName, bool hasAlpha)
                                "m9", "svd", "pkm", "pk_", "rpk", "rpg", "law_", "m72", "carl", "bizon", "mp5", "g36",
                                "sa80", "glock", "beretta", "tokarev", "uzi", "nsv", "m2_", "dshk", "kord", "m203", "gp25",
                                "xm177", "fal", "psg", "m98", "groza", "an94", "vss", "val_", "pso",
-                               // (newer weapons' textures start with the model's name, Yev 12-12)
+                               // (newer weapons' textures start with the model's name, the owner 12-12)
                                "m14_", "m82_", "cz75", "tt33", "makarov", "huntingrifle", "remington"})
     {
         gun = gun || name.rfind(prefix, 0) == 0;
@@ -192,13 +192,13 @@ float MetalForTexture(std::string_view textureName, bool hasAlpha)
     {
         return 0;
     }
-    // (Yev: the M60 machine gun shines more, the other Western guns less)
+    // (the owner: the M60 machine gun shines more, the other Western guns less)
     if (HasAny(name, {"m60_m60_mg"}))
     {
         return kMetalM60;
     }
     // (the SR-25 and 9A-91 as bright as the AKs: they looked dull beside the
-    // others, Yev 12-12)
+    // others, the owner 12-12)
     if (HasAny(name, {"sr25", "sr-25", "sr_25", "9a91", "9a-91"}))
     {
         return 1.0f;

@@ -899,7 +899,7 @@ void Tank::SimulateComponents(float deltaT)
                 }
             }
             // (and where its engine, fuel and ammunition were: up to three fires
-            // of their own on the hull, each going out at its own time, Yev 12-19)
+            // of their own on the hull, each going out at its own time, the owner 12-19)
             int fires = 0;
             for (size_t k = 0; k < type->_components.size() && fires < 3; k++)
             {
@@ -1039,7 +1039,7 @@ void Tank::SimulateComponents(float deltaT)
         for (_fireNext -= deltaT; _fireNext <= 0; _fireNext += 0.09f)
         {
             // (in three places over its footprint that stay put, fed in turn,
-            // standing on the deck; not anywhere at random, Yev 12-19)
+            // standing on the deck; not anywhere at random, the owner 12-19)
             static const float across[3][2] = {{0.0f, 0.0f}, {0.6f, -0.45f}, {-0.55f, 0.5f}};
             const int k = static_cast<int>(_fireLeft / 0.09f) % 3;
             const Vector3 spot = _fireAt + Vector3(_fireSpread.X() * (across[k][0] + (GRandGen.RandomValue() - 0.5f) * 0.1f),

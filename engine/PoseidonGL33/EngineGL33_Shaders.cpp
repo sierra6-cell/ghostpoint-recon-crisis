@@ -443,7 +443,7 @@ vec3 GpReliefDbg(vec3 c, int cls, bool detail) {
 }
 // how much rain reaches p (camera-relative): 1 in the open, 0 under a roof
 // (the snow's: much softer, its sheltered patches only a gentle thinning round
-// what stands over them; Yev 12-02)
+// what stands over them; the owner 12-02)
 float gpCoverSoft = 1.0;
 float GpRainExposure(vec3 p, bool soft, out float occ) {
     occ = 0.0;
@@ -763,7 +763,7 @@ vec3 GpWet(vec3 c, vec3 p, vec3 nGeo, vec3 nFace, vec3 nrm, float sunVis, int cl
     // (a thin film keeps the ground's relief, so wet stones and ruts catch the light
     // unevenly; only standing water lies flat)
     // (standing water lies level, whatever the slope under it: straight up, only
-    // its ripples on it; Yev 11-30)
+    // its ripples on it; the owner 11-30)
     float level = smoothstep(0.0, 0.35, puddle);
     vec3 nW = normalize(mix(nrm, normalize(mix(nGeo, vec3(0.0, 1.0, 0.0), level)), min(0.15 * wet + 0.95 * puddle, 1.0)));
     vec2 rg = vec2(0.0);
@@ -835,7 +835,7 @@ bool GpSeasonFoliage(inout vec3 c, vec2 uv, int cls) {
     float own = seasonObj.y;
     // (the flowering cherry (7): its picture pink all over; its leaves green
     // but in its blossom (seasonObj.x's fraction), mid April to early May,
-    // when its leaves aren't out yet; Yev 12-02)
+    // when its leaves aren't out yet; the owner 12-02)
     if (kind == 7) {
         float blossom = clamp((seasonObj.x - 7.0) / 0.45, 0.0, 1.0);
         float pink = smoothstep(0.015, 0.08, 0.5 * (c.r + c.b) - c.g);
@@ -849,7 +849,7 @@ bool GpSeasonFoliage(inout vec3 c, vec2 uv, int cls) {
     // falling: the trees bare at their own pace, each leaf in turn
     float loss = clamp(skySeason.y * 1.2 - 0.1 + (own - 0.5) * 0.3, 0.0, 1.0);
     // (a tall, narrow crown (poplars, firs the names miss): at most half its
-    // leaves fall, the rest dull brown; with snow lying, snow-laden, Yev 12-10)
+    // leaves fall, the rest dull brown; with snow lying, snow-laden, the owner 12-10)
     bool tall = kind == 8;
     float snowy = tall ? smoothstep(0.03, 0.35, skySeason.z) * (1.0 - 0.7 * skySeason2.z) : 0.0;
     float fineV = gpHash(floor(uv * 256.0) + 0.37);
@@ -873,7 +873,7 @@ bool GpSeasonFoliage(inout vec3 c, vec2 uv, int cls) {
     }
     if (tall && loss > 0.0) {
         // (the whole crown alike, by the texture itself, not by leaf cells or
-        // cards: those came out patchy, card by card, Yev 12-10)
+        // cards: those came out patchy, card by card, the owner 12-10)
         float lumC = dot(c, vec3(0.30, 0.59, 0.11));
         c = mix(c, GpRetint(c, vec3(0.24, 0.25, 0.16)) * 0.85, clamp(loss * 1.5, 0.0, 1.0));
         if (snowy > 0.0) {
@@ -902,24 +902,24 @@ vec3 GpSeasonGrass(vec3 c, int cls) {
 // thinner under trees; not on men or vehicles (seasonObj.z), nor glass or sea
 // (how much of a man's or vehicle's snow here is what is caked low on it, set by
 // GpSnowCover for GpSnowColour: only that turns to slush and mud in the spring,
-// mud doesn't fall from the sky; Yev 12-02)
+// mud doesn't fall from the sky; the owner 12-02)
 float gpSnowLow = 0.0;
 float GpSnowCover(vec3 p, vec3 nGeo, vec3 nrm, int cls, bool ground, float lum, vec2 uv, vec3 nFace) {
     // (men and vehicles (seasonObj.w < 0.5): the snow they had at the mission's
     // start (seasonObj.z), not the weather's now; what has settled on them since
     // while they stood still in falling snow (seasonObj.w / 0.45) on top only;
-    // Yev 11-30)
+    // The owner 11-30)
     bool moving = seasonObj.w < 0.5;
     float S = moving ? seasonObj.z : skySeason.z;
     float accum = moving ? seasonObj.w / 0.45 : 0.0;
     // (men and vehicles late in the winter: what is caked low on them slush then
-    // mud, kept through March after the snow has gone; Yev 12-01)
+    // mud, kept through March after the snow has gone; the owner 12-01)
     float Slow = moving ? max(S, 0.45 * skySeason3.z) : S;
-    float snowK = moving ? (seasonObj.x < -0.5 ? mix(0.45, 1.0, clamp(S + accum, 0.0, 1.0)) : 1.0) : seasonObj.z; // (a man: more the deeper it lies; Yev 12-01)
+    float snowK = moving ? (seasonObj.x < -0.5 ? mix(0.45, 1.0, clamp(S + accum, 0.0, 1.0)) : 1.0) : seasonObj.z; // (a man: more the deeper it lies; the owner 12-01)
     if (skySeason2.w < 0.5 || max(S, Slow) + accum <= 0.002 || thermal.y > 0.5 || bumpCtl.z > 2.5 || snowK <= 0.0) return 0.0;
     // (men and vehicles: the snow's data from the model as made (vSnowRest: 1,
     // facing up, height above its bottom, inside), so it stays on the same
-    // parts however it is posed or tilts; Yev 11-30)
+    // parts however it is posed or tilts; the owner 11-30)
     bool rest = vSnowRest.x > 0.5;
     float inside = rest ? clamp(vSnowRest.w, 0.0, 1.0) : 0.0;
     if (inside > 0.99) return 0.0;
@@ -939,7 +939,7 @@ float GpSnowCover(vec3 p, vec3 nGeo, vec3 nrm, int cls, bool ground, float lum, 
     float up = mix(nGeo.y, nrm.y, 0.4);
     // (needles and leaves: clumps on the branches' tops)
     // (any tree's or bush's leaves, whatever its texture is called: a flat card of
-    // them facing up took a whole sheet of snow; Yev 12-02)
+    // them facing up took a whole sheet of snow; the owner 12-02)
     if (cls == 5 || (plant && cls != 6)) {
         if (plant && int(seasonObj.x + 0.5) == 8) return 0.0; // (a tall narrow crown: its snow its own, GpSeasonFoliage)
         float clump = smoothstep(0.35, 0.75, gpNoise(plant ? q * 0.7 : wp.xz * 6.0 + wp.y * 3.0));
@@ -954,16 +954,16 @@ float GpSnowCover(vec3 p, vec3 nGeo, vec3 nrm, int cls, bool ground, float lum, 
     // stood still on what faces up now)
     // (the snow settling since, while it stood still in the falling snow: on
     // what faces up on the model as made too, adding to the start's, so it
-    // doesn't shift as a man changes his stance; Yev 12-01)
+    // doesn't shift as a man changes his stance; the owner 12-01)
     // (a man: from a wider set of angles, his thighs, the back of his vest,
-    // his pack's top, not only his head and arms; Yev 12-01)
+    // his pack's top, not only his head and arms; the owner 12-01)
     // (a man's: by how much each part faces up, thin on what slopes, so not one
     // even white; a little more on his upper back and pack; his arms (made held
     // out, so their faces up on the model are no guide) a little, by which way
     // they face now; his face and what he holds clean, unless the mission began
-    // in a snowstorm, and then less; Yev 12-01)
+    // in a snowstorm, and then less; the owner 12-01)
     // (the tops' snow gone late in the winter, as the snowstorms turn to rain:
-    // skySeason3.x; Yev 12-01)
+    // skySeason3.x; the owner 12-01)
     if (moving && rest) {
         bool manR = seasonObj.x < -0.5;
         float St = S * (1.0 - skySeason3.x);
@@ -975,7 +975,7 @@ float GpSnowCover(vec3 p, vec3 nGeo, vec3 nrm, int cls, bool ground, float lum, 
             float flag = vSnowRest.x;
             bool held = vSnowRest.z > 9.5;
             // (his head, 5 (faded over his neck, so no edge), and what he
-            // holds: clean; in a snowstorm's start a little; Yev 12-02)
+            // holds: clean; in a snowstorm's start a little; the owner 12-02)
             float headK = smoothstep(2.1, 4.9, flag);
             if (held) headK = 1.0;
             if (headK > 0.0) {
@@ -1000,18 +1000,18 @@ float GpSnowCover(vec3 p, vec3 nGeo, vec3 nrm, int cls, bool ground, float lum, 
     // the hull's skirts; a man's boots), seasonObj.y its bottom's height)
     // (a wheel turns: all of it caked, whichever way its faces point now, in a
     // pattern that goes round with it (its texture's), up to above the wheels'
-    // tops, then thinning up the hull; Yev 11-30)
+    // tops, then thinning up the hull; the owner 11-30)
     if (moving) {
         bool man = seasonObj.x < -0.5;
         // (patchy, the paint and rubber through it: splashes, not a skirt;
-        // Yev 11-30: up to the door handles was too much)
+        // The owner 11-30: up to the door handles was too much)
         // (more on the dark rubber of tyres and tracks, what meets the snow;
-        // little on a wheel's lighter hub and the paint; Yev 11-30; the rubber's
+        // little on a wheel's lighter hub and the paint; the owner 11-30; the rubber's
         // band reaching over a big wheel's top, so none of it slides as it turns)
         float rubber = 1.0 - smoothstep(0.12, 0.35, lum);
         // (a wheel's hub, nearer its middle, cleaner: the paint caked only low
         // down; a wheel found on the model (vSnowRest.w < 0: how far out from
-        // its middle) by that: the tyre caked, the hub hardly; Yev 12-01)
+        // its middle) by that: the tyre caked, the hub hardly; the owner 12-01)
         float wheelR = rest && !man && vSnowBody.w > 4.5 ? min(length(vSnowBody.xy), 1.0) : -1.0;
         if (wheelR >= 0.0) rubber = smoothstep(0.62, 0.92, wheelR + (nz - 0.5) * 0.14); // (a ragged edge)
         float top = man ? 0.06 + 0.12 * min(1.0, Slow + accum) : mix(0.28, 1.15, rubber); // (a man's boots: to the ankles, higher when deep)
@@ -1019,7 +1019,7 @@ float GpSnowCover(vec3 p, vec3 nGeo, vec3 nrm, int cls, bool ground, float lum, 
         float low = wheelR >= 0.0 ? mix(0.45, 1.0, rubber) : 1.0 - smoothstep(top, top + (man ? 0.15 : 0.35), above); // (the hub: a little spatter)
         float fine = gpNoise(uv * 41.0 + 5.0);
         float caked = man ? low * smoothstep(0.3, 0.65, nz * 0.6 + fine * 0.4 + Slow * 0.25) * mix(0.75, 1.0, Slow) / max(snowK, 0.45)
-                          : low * smoothstep(0.5, 0.8, nz * 0.6 + fine * 0.4 + Slow * 0.15 + rubber * 0.3) * mix(wheelR >= 0.0 ? 0.35 : 0.2, 0.8, rubber); // (hubs: between clean and caked; Yev 12-02)
+                          : low * smoothstep(0.5, 0.8, nz * 0.6 + fine * 0.4 + Slow * 0.15 + rubber * 0.3) * mix(wheelR >= 0.0 ? 0.35 : 0.2, 0.8, rubber); // (hubs: between clean and caked; the owner 12-02)
         gpSnowLow = caked * low / max(caked * low + slope * (1.0 - low), 1e-4);
         slope = mix(slope, caked, low); // (by the wheel's own pattern only: nothing by which way it faces)
     }
@@ -1043,7 +1043,7 @@ float GpSnowCover(vec3 p, vec3 nGeo, vec3 nrm, int cls, bool ground, float lum, 
     if (skySeason2.z > 0.0 && !moving) cov *= 1.0 - skySeason2.z * smoothstep(0.55, 0.85, nz + 0.3 * (1.0 - S));
     // (the spring thaw (skySeason2.w: 1 + it): the thin snow goes first, the
     // thick clumps (drifts, hollows, a few metres across) last, through March;
-    // Yev 12-01)
+    // The owner 12-01)
     float thaw = clamp(skySeason2.w - 1.0, 0.0, 1.0);
     if (thaw > 0.0 && !moving) {
         float cn = gpNoise(wp.xz * 0.11 + 11.0) * 0.6 + gpNoise(wp.xz * 0.55 + 5.0) * 0.3 + nz * 0.1;
@@ -1054,10 +1054,10 @@ float GpSnowCover(vec3 p, vec3 nGeo, vec3 nrm, int cls, bool ground, float lum, 
 }
 // the snow's own colour (a cold white; greyer and wetter as it melts), with the
 // texture's grain faintly through it
-// (a vehicle's, through the spring: slush, grey-brown and wet; Yev 12-01)
+// (a vehicle's, through the spring: slush, grey-brown and wet; the owner 12-01)
 vec3 GpSnowColour(vec3 tex, vec3 p) {
     vec3 sn = vec3(0.90, 0.92, 0.96) * (0.93 + 0.14 * dot(tex, vec3(0.30, 0.59, 0.11)));
-    // (men and vehicles late in the winter: slush, then mud; Yev 12-01)
+    // (men and vehicles late in the winter: slush, then mud; the owner 12-01)
     if (seasonObj.w < 0.5 && skySeason3.y + skySeason3.z > 0.0 && gpSnowLow > 0.0) {
         float g = dot(tex, vec3(0.30, 0.59, 0.11));
         vec3 top = mix(sn, sn * vec3(0.80, 0.81, 0.82), clamp(skySeason3.y * 1.6, 0.0, 1.0)); // (on top: wet snow, still white)
@@ -1077,7 +1077,7 @@ vec3 GpMudColour(vec3 tex, vec2 uv) {
 // shoulders), his right knee from kneeling, in snow or mud (ComputeSnowBody,
 // StanceDirtOn); a military vehicle's running gear and low down muddied
 // (VehicleDirtOn); patchy, the core first, its edges going first as it falls
-// off (Yev 12-01)
+// off (the owner 12-01)
 vec3 GpBodyDirt(vec2 uv, float lum) {
     if (skySeason2.w < 0.5 || thermal.y > 0.5 || bumpCtl.z > 2.5 || seasonObj.w > 0.5 || vSnowRest.x < 0.5) return vec3(0.0);
     if (vSnowRest.w > 0.99) return vec3(0.0); // (a vehicle's insides)
@@ -1092,15 +1092,15 @@ vec3 GpBodyDirt(vec2 uv, float lum) {
         float v = r * 0.65 + nz * 0.45;
         vec2 amt = vec2(max(seasonObj2.x * lyingR, seasonObj2.y * kneelR) / max(r, 0.02),
                         max(seasonObj2.z * lyingR, seasonObj2.w * kneelR) / max(r, 0.02));
-        // (subtler, Yev 12-05: smaller patches with softer edges, and see-through,
+        // (subtler, the owner 12-05: smaller patches with softer edges, and see-through,
         // never a solid white or brown pad)
         vec2 cov = vec2(smoothstep(1.05 - amt.x * 0.6, 1.3 - amt.x * 0.6, v) * step(0.01, amt.x),
                         smoothstep(1.05 - amt.y * 0.6, 1.3 - amt.y * 0.6, v) * step(0.01, amt.y));
-        cov.x *= 1.0 - 0.5 * max(skySeason3.y, skySeason3.z); // (thaw slush on the white: half again, Yev 12-06)
+        cov.x *= 1.0 - 0.5 * max(skySeason3.y, skySeason3.z); // (thaw slush on the white: half again, the owner 12-06)
         return vec3(cov * smoothstep(0.08, 0.4, r) * 0.6, 0.0);
     }
     // (a wheel found on the model: wet round its rim, as the thaw goes and in
-    // the mud; Yev 12-01)
+    // the mud; the owner 12-01)
     float wheelR = vSnowBody.w > 4.5 ? min(length(vSnowBody.xy), 1.0) : -1.0;
     float ring = wheelR >= 0.0 ? smoothstep(0.5, 0.62, wheelR) * (1.0 - smoothstep(0.74, 0.86, wheelR)) : 0.0;
     float thawWet = max(skySeason3.y, skySeason3.z);
@@ -1109,13 +1109,13 @@ vec3 GpBodyDirt(vec2 uv, float lum) {
     // its paint to the skirts, splashed)
     float rubber = wheelR >= 0.0 ? smoothstep(0.62, 0.92, wheelR + (nz - 0.5) * 0.14) : 1.0 - smoothstep(0.12, 0.35, lum);
     // (the tyres' outsides as before; the hubs, nearer the middle, cleaner: the
-    // paint muddied only low down; wet round the mud; Yev 12-01)
+    // paint muddied only low down; wet round the mud; the owner 12-01)
     float top = mix(0.28, 1.2, rubber);
     float low = wheelR >= 0.0 ? mix(0.45, 1.0, rubber) : 1.0 - smoothstep(top, top + 0.4, vSnowRest.z); // (the hub: a little spatter)
     float fine = gpNoise(uv * 41.0 + 9.0);
     float m = low * smoothstep(0.45, 0.75, nz * 0.6 + fine * 0.4 + seasonObj2.x * 0.25 + rubber * 0.2) * mix(wheelR >= 0.0 ? 0.35 : 0.2, 0.9, rubber);
     // (not on its tops above the running gear: mud is thrown up, it doesn't
-    // fall; Yev 12-02)
+    // fall; the owner 12-02)
     if (wheelR < 0.0) m *= 1.0 - smoothstep(0.55, 0.85, vSnowRest.y) * smoothstep(0.5, 0.9, vSnowRest.z);
     m = clamp(m * min(1.0, seasonObj2.x * 1.4), 0.0, 1.0);
     float wet = wheelR >= 0.0 ? max(ring * min(1.0, seasonObj2.x * 1.4), ring * thawWet) * 0.8
@@ -1125,7 +1125,7 @@ vec3 GpBodyDirt(vec2 uv, float lum) {
 // snow's own light: the sun through its grains (lighting it softer and wider
 // round than paint, a little blue in the shade, glowing faintly at its edges
 // against the light) and the sparkle of its crystals in the sun, close by
-// (Yev 12-01)
+// (the owner 12-01)
 vec3 GpSnowLit(vec3 lit, vec3 nrm, vec3 p, float sunVis, vec3 toSun, vec3 sunCol, bool still) {
     if (dot(sunCol, sunCol) <= 0.0 || dot(toSun, toSun) <= 0.0) return lit * vec3(0.95, 0.98, 1.05);
     vec3 L = normalize(toSun);
@@ -1867,7 +1867,7 @@ vec3 LocalLighting(vec3 p, vec3 n) {
             float inside = -dot(toLight, ll.localLightDir[i].xyz);
             if (inside <= 0.0) continue;
             float cos2 = (inside * inside) / size2;
-            // (its own cone (the goggles' illuminator): wide and soft; Yev 12-09)
+            // (its own cone (the goggles' illuminator): wide and soft; the owner 12-09)
             float outer2 = lw > 2.5 ? lw - 3.0 : MIN_INSIDE2;
             float inner2 = lw > 2.5 ? ll.lightDiffuse[i].w : MAX_INSIDE2;
             if (cos2 < outer2) continue;
@@ -1887,7 +1887,7 @@ vec3 LocalLighting(vec3 p, vec3 n) {
         atten *= clamp(1.0 - size2 / (startAtten2 * 25.0), 0.0, 1.0);
         // (a light of its own cone a short one: gone by 2.5 times its
         // full-strength distance, fading from 1.5 times it; the goggles'
-        // illuminator, Yev 12-09)
+        // illuminator, the owner 12-09)
         if (lw > 2.5) atten *= 1.0 - smoothstep(2.25 * startAtten2, 6.25 * startAtten2, size2);
         float cosFi = max(0.0, dot(toLight, n)) * inversesqrt(max(size2, 1e-6));
         float glow = ((lw > 0.5 && lw < 1.5) || lw > 2.5) ? 1.0 : 0.3; // spots keep theirs
@@ -1900,14 +1900,14 @@ out vec4 fragColor;
 
 )" GP_SKY_GLSL GP_WET_GLSL R"(
 // Raindrops on a surface seen from outside (glass, and a vehicle's steep
-// sides: Yev 12-21), laid out in metres on it by its texture's own mapping,
+// sides: the owner 12-21), laid out in metres on it by its texture's own mapping,
 // so they sit on it however the vehicle moves; from the cockpit
 // ApplyScreenRain's drops are on the glass instead. gloss: 1 glass, less on
 // paint. Returns the colour with the drops on it.
 vec4 GpSurfaceDrops(vec4 r0, vec3 nrm, vec3 viewDir, vec3 sunL, float sunVis, float gloss) {
     float gDist = length(vWorldRel);
     float gAmt = clamp(max(skyRain.z, skyRain.x * 0.6), 0.0, 1.0);
-    // (none while it snows, nor while snow lies and no rain falls; Yev 11-30)
+    // (none while it snows, nor while snow lies and no rain falls; the owner 11-30)
     if (skySeason2.w > 0.5 && (skySeason.w > 0.01 || (skySeason.z > 0.05 && skyRain.z < 0.02))) gAmt = 0.0;
     vec3 gdp = dFdx(vWorldRel), gdq = dFdy(vWorldRel);
     vec2 gux = dFdx(vUV0), guy = dFdy(vUV0);
@@ -2054,7 +2054,7 @@ void main() {
         vec2 g = vec2(hu - h0, hv - h0);               // per mip texel
         vec2 dxM = dxT / mipTexel, dyM = dyT / mipTexel; // mip texels per pixel
         // metres a mip texel: the smaller of the two screen directions' (a face
-        // whose picture barely changes along one blew up there: dark bars, Yev 12-19)
+        // whose picture barely changes along one blew up there: dark bars, the owner 12-19)
         float texelW = min(length(bumpSx) / max(length(dxM), 1e-4), length(bumpSy) / max(length(dyM), 1e-4));
         float k = bumpK * texelW;
         float dBs = dot(g, dxM) * k, dBt = dot(g, dyM) * k;
@@ -2091,7 +2091,7 @@ void main() {
                               dot(t0s.rgb, vec3(0.30, 0.59, 0.11)), vUV0, gpSnowFace);
         // (as see-through as the picture: a camo net's thin, half-clear threads
         // took as much snow as its solid parts, a white film over its holes;
-        // Yev 12-19. Solid pictures (alpha 1) as they were)
+        // The owner 12-19. Solid pictures (alpha 1) as they were)
         snowCov *= smoothstep(0.2, 0.8, t0s.a);
         if (snowCov > 0.0) nrm = normalize(mix(nrm, normalize(vNormal), snowCov * 0.75));
     }
@@ -2129,7 +2129,7 @@ void main() {
     if ((GP_WETCUT & 33554432) != 0 && thermal.y < 0.5 && bumpCtl.z < 2.5)
         r0.rgb = GpReliefDbg(r0.rgb, GpCls(), false);
     // a vehicle's steep and upright sides (not men; not glass, which has its
-    // own above): drops on the paint too, a little less glossy (Yev 12-21)
+    // own above): drops on the paint too, a little less glossy (the owner 12-21)
     if (seasonObj.w < 0.5 && seasonObj.x > -0.5 && bumpCtl.z < 2.5 && thermal.y < 0.5 &&
         dot(vWorldRel, vWorldRel) > 0.0 && dot(vNormal, vNormal) > 0.0 && abs(normalize(vNormal).y) < 0.75) {
         vec3 vdV = normalize(-vWorldRel);
@@ -2187,7 +2187,7 @@ void main() {
     } else if (r0.a - alphaRef.x * alphaRef.y < 0.0) discard;
 
     // (a cockpit screen's picture: lit from within, as bright as by day, not
-    // by the cockpit's light; Yev 11-22)
+    // by the cockpit's light; the owner 11-22)
     bool screenPx = false;
     if (screenLit.x > 0.5) {
         vec4 ra = screenRectA, rb = screenRectB;
@@ -2300,7 +2300,7 @@ vec3 LocalLighting(vec3 p, vec3 n) {
             float inside = -dot(toLight, ll.localLightDir[i].xyz);
             if (inside <= 0.0) continue;
             float cos2 = (inside * inside) / size2;
-            // (its own cone (the goggles' illuminator): wide and soft; Yev 12-09)
+            // (its own cone (the goggles' illuminator): wide and soft; the owner 12-09)
             float outer2 = lw > 2.5 ? lw - 3.0 : MIN_INSIDE2;
             float inner2 = lw > 2.5 ? ll.lightDiffuse[i].w : MAX_INSIDE2;
             if (cos2 < outer2) continue;
@@ -2320,7 +2320,7 @@ vec3 LocalLighting(vec3 p, vec3 n) {
         atten *= clamp(1.0 - size2 / (startAtten2 * 25.0), 0.0, 1.0);
         // (a light of its own cone a short one: gone by 2.5 times its
         // full-strength distance, fading from 1.5 times it; the goggles'
-        // illuminator, Yev 12-09)
+        // illuminator, the owner 12-09)
         if (lw > 2.5) atten *= 1.0 - smoothstep(2.25 * startAtten2, 6.25 * startAtten2, size2);
         float cosFi = max(0.0, dot(toLight, n)) * inversesqrt(max(size2, 1e-6));
         float glow = ((lw > 0.5 && lw < 1.5) || lw > 2.5) ? 1.0 : 0.3; // spots keep theirs
@@ -2440,7 +2440,7 @@ void main() {
         vec2 g = vec2(hu - h0, hv - h0);               // per mip texel
         vec2 dxM = dxT / mipTexel, dyM = dyT / mipTexel; // mip texels per pixel
         // metres a mip texel: the smaller of the two screen directions' (a face
-        // whose picture barely changes along one blew up there: dark bars, Yev 12-19)
+        // whose picture barely changes along one blew up there: dark bars, the owner 12-19)
         float texelW = min(length(bumpSx) / max(length(dxM), 1e-4), length(bumpSy) / max(length(dyM), 1e-4));
         float k = bumpK * texelW;
         float dBs = dot(g, dxM) * k, dBt = dot(g, dyM) * k;
@@ -2546,7 +2546,7 @@ void main() {
     } else if (r0.a - alphaRef.x * alphaRef.y < 0.0) discard;
 
     // (a cockpit screen's picture: lit from within, as bright as by day, not
-    // by the cockpit's light; Yev 11-22)
+    // by the cockpit's light; the owner 11-22)
     bool screenPx = false;
     if (screenLit.x > 0.5) {
         vec4 ra = screenRectA, rb = screenRectB;
@@ -2653,7 +2653,7 @@ vec3 LocalLighting(vec3 p, vec3 n) {
             float inside = -dot(toLight, ll.localLightDir[i].xyz);
             if (inside <= 0.0) continue;
             float cos2 = (inside * inside) / size2;
-            // (its own cone (the goggles' illuminator): wide and soft; Yev 12-09)
+            // (its own cone (the goggles' illuminator): wide and soft; the owner 12-09)
             float outer2 = lw > 2.5 ? lw - 3.0 : MIN_INSIDE2;
             float inner2 = lw > 2.5 ? ll.lightDiffuse[i].w : MAX_INSIDE2;
             if (cos2 < outer2) continue;
@@ -2673,7 +2673,7 @@ vec3 LocalLighting(vec3 p, vec3 n) {
         atten *= clamp(1.0 - size2 / (startAtten2 * 25.0), 0.0, 1.0);
         // (a light of its own cone a short one: gone by 2.5 times its
         // full-strength distance, fading from 1.5 times it; the goggles'
-        // illuminator, Yev 12-09)
+        // illuminator, the owner 12-09)
         if (lw > 2.5) atten *= 1.0 - smoothstep(2.25 * startAtten2, 6.25 * startAtten2, size2);
         float cosFi = max(0.0, dot(toLight, n)) * inversesqrt(max(size2, 1e-6));
         float glow = ((lw > 0.5 && lw < 1.5) || lw > 2.5) ? 1.0 : 0.3; // spots keep theirs
@@ -3153,7 +3153,7 @@ void GpUpdateWetness(float rain, float sunNow, float gameTime)
     const Poseidon::SeasonState& season = Poseidon::Season();
     // (the season's wet spells keep the puddles; melting snow fills them)
     const float hold = 1.0f - 0.97f * season.persistPuddles;
-    // (and the spring thaw's by the calendar: wetter, the puddles growing as it goes; Yev 12-01)
+    // (and the spring thaw's by the calendar: wetter, the puddles growing as it goes; the owner 12-01)
     const float meltWater = std::max(season.melt * std::min(1.0f, season.snow * 2.0f + 0.3f), season.meltWet * 0.85f);
     static const bool off = std::getenv("GHOSTPOINT_NO_WET") != nullptr;
     static float forceWet = -1, forcePuddles = -1;
@@ -3245,7 +3245,7 @@ void GpRainFallDirection(float out3[3])
 {
     // (the drops' own fall: EngineGL33_Rain's uFall)
     // (while snow lies, straight down: the shelter it leaves under roofs and
-    // trees stays put as the wind turns, set for the mission; Yev 11-30)
+    // trees stays put as the wind turns, set for the mission; the owner 11-30)
     if (SnowCoverFixed())
     {
         out3[0] = 0, out3[1] = -1, out3[2] = 0;
@@ -3856,7 +3856,7 @@ void EngineGL33::UploadVSMaterialConstants(const TLMaterial& mat, bool sunEnable
     float diffuse[4] = {dif.R(), dif.G(), dif.B(), dif.A()};
     // (the inside the camera is in, lit evenly at night: SetInteriorGlow)
     // (its own glow, a shining face's, put out: the interior lit by the glow
-    // alone, evenly; Yev 11-22, parts of the M1s' insides stayed lit white)
+    // alone, evenly; the owner 11-22, parts of the M1s' insides stayed lit white)
     const bool glowOn = _interiorGlow[0] + _interiorGlow[1] + _interiorGlow[2] > 0;
     float emissive[4] = {glowOn ? _interiorGlow[0] : mat.emmisive.R(), glowOn ? _interiorGlow[1] : mat.emmisive.G(),
                          glowOn ? _interiorGlow[2] : mat.emmisive.B(), mat.emmisive.A()};
@@ -3934,7 +3934,7 @@ void EngineGL33::UploadVSLights(const LightList& lights, const TLMaterial& mat, 
             dir[2] = beam.Z();
             // (w: 0 a point light, 1 a stock spotlight, 2 a street lamp's
             // downward cone, 3 + its own cone's outer cos^2 (the inner in
-            // the diffuse's w): the goggles' illuminator; Yev 12-09)
+            // the diffuse's w): the goggles' illuminator; the owner 12-09)
             const bool ownCone = isSpot && desc.coneOuter > 0;
             dir[3] = !isSpot ? 0.0f : ownCone ? 3.0f + Square(std::cos(desc.coneOuter)) : 1.0f;
             if (isSpot)
@@ -4819,7 +4819,7 @@ uniform vec4 uCloud; // (unused: the drift is skyCloud's)
 in vec3 vRay;
 out vec4 fragColor;
 )" GP_SKY_GLSL R"(
-// Painted rather than photographed, but alive (Yev 12-21): thin high streaks
+// Painted rather than photographed, but alive (the owner 12-21): thin high streaks
 // combed out by the wind; heaped clouds 1.3 km up, lit from the sun's side
 // and flat grey beneath, with a bright rim towards the sun; a closed sky one
 // soft ceiling with slow darker bellies and torn scraps under it. The heaps
@@ -6102,7 +6102,7 @@ void EngineGL33::ApplySceneGrade()
             shaft = (1.0f - night) * std::clamp(1.8f - off, 0.0f, 1.0f) * std::clamp(z * 2.0f, 0.0f, 1.0f) *
                     std::clamp(toSun.Y() * 15.0f + 0.5f, 0.0f, 1.0f);
             sunCol = sun->SunColor();
-            // (a closed sky lets no rays through: Yev 12-21, the gaps do)
+            // (a closed sky lets no rays through: the owner 12-21, the gaps do)
             if (GLandscape)
             {
                 const float ov = std::clamp(1.0f - GLandscape->SkyThrough(), 0.0f, 1.0f);
@@ -6171,7 +6171,7 @@ void EngineGL33::ApplySceneGrade()
     glViewport(0, 0, w, h);
     glUseProgram(_gradeProg[2]);
     // (saturation: a touch up in dull light, down a little in bright sun, where
-    // the sunlit greens and the tone curve already read strong; Yev 11-30)
+    // the sunlit greens and the tone curve already read strong; the owner 11-30)
     float sunny = 0.0f;
     if (GScene && GScene->MainLight() && GLandscape)
     {
@@ -6180,7 +6180,7 @@ void EngineGL33::ApplySceneGrade()
     }
     static const float satTune = std::getenv("GHOSTPOINT_SATURATION") ? static_cast<float>(std::atof(std::getenv("GHOSTPOINT_SATURATION"))) : -1.0f;
     // (under cloud and in the rain: duller and flatter, as an overcast day is;
-    // the boost for dull light was for dusk, not for grey weather; Yev 12-02)
+    // the boost for dull light was for dusk, not for grey weather; the owner 12-02)
     const float cloud = GLandscape ? (1.0f - night) * (1.0f - std::clamp(GLandscape->SkyThrough(), 0.0f, 1.0f)) : 0.0f;
     const float sat = satTune >= 0 ? satTune : 1.06f - 0.16f * sunny - 0.24f * cloud;
     glUniform4f(_gradeLocGrade, 0.20f - 0.12f * cloud, sat, glow, 0.0f);

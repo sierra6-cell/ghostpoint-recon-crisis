@@ -1,6 +1,6 @@
 #pragma once
 
-// Vehicles in the snow (Yev 12-02): instead of the summer's dust, a low spray
+// Vehicles in the snow (the owner 12-02): instead of the summer's dust, a low spray
 // of powder that doesn't go far, settles quickly and still drifts with the
 // wind, and clumps thrown up just behind the wheels and tracks, falling back
 // at once. The dust itself is toned down while snow lies.

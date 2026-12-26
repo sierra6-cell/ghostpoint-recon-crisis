@@ -1348,7 +1348,7 @@ void ParamClass::Add(const RStringB& name, float val)
 {
     // (this class's own entry only: one a class inherits is its base's, and
     // setting it here changed the base class itself; the winter officer's
-    // subclass rewrote OfficerW's model, Yev 12-02)
+    // subclass rewrote OfficerW's model, the owner 12-02)
     ParamEntry* entry = FindEntryNoInheritance(name, DefaultAccess);
     if (!entry)
     {
@@ -1364,7 +1364,7 @@ void ParamClass::Add(const RStringB& name, int val)
 {
     // (this class's own entry only: one a class inherits is its base's, and
     // setting it here changed the base class itself; the winter officer's
-    // subclass rewrote OfficerW's model, Yev 12-02)
+    // subclass rewrote OfficerW's model, the owner 12-02)
     ParamEntry* entry = FindEntryNoInheritance(name, DefaultAccess);
     if (!entry)
     {
@@ -1416,7 +1416,7 @@ void ParamClass::Add(const RStringB& name, const RStringB& val)
     }
     // (this class's own entry only: one a class inherits is its base's, and
     // setting it here changed the base class itself; the winter officer's
-    // subclass rewrote OfficerW's model, Yev 12-02)
+    // subclass rewrote OfficerW's model, the owner 12-02)
     ParamEntry* entry = FindEntryNoInheritance(name, DefaultAccess);
     if (!entry)
     {
@@ -1473,7 +1473,7 @@ ParamEntry* ParamClass::AddArray(const RStringB& name)
     }
     // (this class's own entry only: one a class inherits is its base's, and
     // setting it here changed the base class itself; the winter officer's
-    // subclass rewrote OfficerW's model, Yev 12-02)
+    // subclass rewrote OfficerW's model, the owner 12-02)
     ParamEntry* entry = FindEntryNoInheritance(name, DefaultAccess);
     if (!entry)
     {

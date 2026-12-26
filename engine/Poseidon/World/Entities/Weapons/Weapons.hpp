@@ -507,7 +507,7 @@ public:
 	mutable bool _takesMagazines = false; // (another weapon's too: PartSpareMagazine)
 	SoundPars _beltCockSound, _coverOpenSound, _coverShutSound, _beltBoxSound, _beltLinkSound;
 	void FindFeedCover() const;
-	// a heat shield over its barrel, fitted (Yev 12-18: less heat haze over
+	// a heat shield over its barrel, fitted (the owner 12-18: less heat haze over
 	// it): a shown part named "...heatshield..." (the M249's BarrelHeatShield),
 	// or the M60's standard barrel, whose shield is part of it
 	mutable int _heatShieldFound = -1;

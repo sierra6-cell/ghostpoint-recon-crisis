@@ -4,7 +4,7 @@
 #include <cmath>
 #include <vector>
 
-// Heat haze (Yev 12-18): the air over fires, blasts and hot gun barrels
+// Heat haze (the owner 12-18): the air over fires, blasts and hot gun barrels
 // shimmering, the view behind it bent. The game says where the heat is each
 // frame; the renderer bends the finished picture over each place, before the
 // cockpit pass (EngineGL33::DrawHeatHaze).
@@ -28,7 +28,7 @@ struct Source
     float shock = -1;         // a blast's shockwave: how far through its run 0..1 (-1: hot air)
 };
 
-// A big blast's shockwave (Yev 12-19): its sphere's radius `age` 0..1 of the
+// A big blast's shockwave (the owner 12-19): its sphere's radius `age` 0..1 of the
 // way through its run, out to `maxRadius`: fast at first, slowing.
 inline float ShockRadius(float maxRadius, float age)
 {
@@ -52,7 +52,7 @@ inline std::vector<Source> Select(std::vector<Source> in, const float cam[3], in
         }
         const float dx = s.pos[0] - cam[0], dy = s.pos[1] - cam[1], dz = s.pos[2] - cam[2];
         // (a shockwave seen from much farther: artillery bursts are rarely
-        // within the hot air's range, Yev 12-19)
+        // within the hot air's range, the owner 12-19)
         const float range = s.shock >= 0 ? std::max(maxRange, kShockRange) : maxRange;
         if (dx * dx + dy * dy + dz * dz > range * range)
         {
@@ -107,7 +107,7 @@ inline std::vector<Source> Select(std::vector<Source> in, const float cam[3], in
 
 // How much the air over a stretch of barrel shimmers: `shimmer` 0..1 the
 // barrel's (EntityAI::BarrelShimmerOf: its temperature); under a heat shield
-// the hot air is held off the sight line (Yev 12-18). The muzzle end, in
+// the hot air is held off the sight line (the owner 12-18). The muzzle end, in
 // front of the shield, is never covered.
 inline float BarrelShimmer(float shimmer, bool shielded, bool muzzleEnd)
 {

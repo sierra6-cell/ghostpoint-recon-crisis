@@ -128,12 +128,12 @@ class TankOrCar: public Transport
 		float start, end, size, next;
 	};
 	std::vector<DebrisFire> _debrisFires;
-	// (those fires burning: a car's as a tank's, Yev 12-19)
+	// (those fires burning: a car's as a tank's, the owner 12-19)
 	void SimulateDebrisFires(float deltaT);
 	// A flame burning where it is (a fire on the hull, a wreck's, a part's):
 	// the flame sheet standing on the spot, its own flicker its only motion;
 	// living `life` s at the least, so a wreck simulated seldom keeps burning
-	// between its steps rather than going out and flaring up again (Yev 12-19)
+	// between its steps rather than going out and flaring up again (the owner 12-19)
 	static void SteadyFlameAt(Vector3Par pos, Vector3Par vel, float size, float life);
 	// (how long a flame dropped in a step of `deltaT` s must live to last to
 	// the next one)

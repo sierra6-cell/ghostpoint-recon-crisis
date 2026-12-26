@@ -546,12 +546,12 @@ bool SmokeSource::Simulate(Vector3Par pos, Vector3Par speed, float deltaT, Simul
             if (_fixedSpots > 0)
             {
                 // (fires that stay where they burn: each place fed a flame,
-                // only a little jitter, Yev 12-19; fed as often far off too,
+                // only a little jitter, the owner 12-19; fed as often far off too,
                 // or its flames stop overlapping and it flickers out)
                 _nextTime = std::min(_nextTime, _interval * 1.2f);
                 // (one batch a step, each flame living past the step, so a
                 // wreck simulated only now and then keeps burning instead of
-                // its batch going out all at once: the popping, Yev 12-19)
+                // its batch going out all at once: the popping, the owner 12-19)
                 const float keepDuration = GetDuration();
                 CloudletSource::SetTimes(std::max(keepDuration, deltaT * 1.6f), GetAnimPeriod());
                 if (_spotOffsets.empty())
@@ -576,7 +576,7 @@ bool SmokeSource::Simulate(Vector3Par pos, Vector3Par speed, float deltaT, Simul
                     Cloudlet* flame = Drop(pos + _spotOffsets[k] + jitter, lick);
                     // (every one kept: thinned to one in four, one count shared
                     // by every fire, a spot could go without for a second and
-                    // pop, Yev 12-19; the size the thinning would have given it)
+                    // pop, the owner 12-19; the size the thinning would have given it)
                     flame->SetExact(true);
                     flame->SetSpeed(VZero);
                     flame->SetClimbRate(0, 0, 0);
@@ -703,8 +703,8 @@ SmokeSourceVehicle::SmokeSourceVehicle(LODShapeWithShadow* shape, float density,
     _embers.SetFades(0.2f, 0.05f, 0.4f);
     _embers.SetClimbRate(0.0f, 0.0f, 0.0f); // (standing where they burn, not drifting up)
     // (in one to three places that stay put, not flaring up anywhere over the
-    // wreck and going out again, Yev 12-19)
-    _embers.SetFixedSpots(2 + (GRandGen.RandomValue() < 0.5f ? 1 : 0)); // (several fires on the wreck, Yev 12-19)
+    // wreck and going out again, the owner 12-19)
+    _embers.SetFixedSpots(2 + (GRandGen.RandomValue() < 0.5f ? 1 : 0)); // (several fires on the wreck, the owner 12-19)
 }
 
 void SmokeSourceVehicle::Sound(bool inside, float deltaT) {}
@@ -827,7 +827,7 @@ void SmokeSourceVehicle::SimulateExplosion()
             }
             SetSimulationPrecision(0.03f);
             // the vehicle blowing up: its shockwave spreading out, its halo with it
-            // (HeatHaze: graphics' own, not BlastHalo; Yev 12-19)
+            // (HeatHaze: graphics' own, not BlastHalo; the owner 12-19)
             {
                 const Vector3 at = Position() + VUp * 1.0f;
                 const float p[3] = {at.X(), at.Y(), at.Z()};
@@ -895,7 +895,7 @@ void SmokeSourceVehicle::SimulateExplosion()
         else if (GetObject())
         {
             // (a wreck with little in it to blow up: a smaller shockwave all
-            // the same, so every vehicle that blows has one, Yev 12-19)
+            // the same, so every vehicle that blows has one, the owner 12-19)
             const Vector3 at = Position() + VUp * 1.0f;
             const float p[3] = {at.X(), at.Y(), at.Z()};
             Poseidon::HeatHaze::AddShock(p, 12.0f, 0.7f, Glob.time.toFloat(), 0.8f);
@@ -2895,7 +2895,7 @@ void Explosion::Simulate(float deltaT, SimulationImportance prec)
             if (_big) // (a heavy shell's)
             {
                 // its shockwave spreading out, its halo with it (HeatHaze: graphics'
-                // own, not BlastHalo; Yev 12-19)
+                // own, not BlastHalo; the owner 12-19)
                 const float at[3] = {pos.X(), pos.Y(), pos.Z()};
                 Poseidon::HeatHaze::AddShock(at, 18.0f + 14.0f * floatMin(_exSize, 1.5f), 0.85f, Glob.time.toFloat());
                 // (its fire and smoke standing on the ground where it burst, or up where it did)
@@ -2912,7 +2912,7 @@ void Explosion::Simulate(float deltaT, SimulationImportance prec)
         }
         else if (_big)
         {
-            // (far off: no fire or smoke, but its shockwave still seen, Yev 12-19)
+            // (far off: no fire or smoke, but its shockwave still seen, the owner 12-19)
             const float at[3] = {pos.X(), pos.Y(), pos.Z()};
             Poseidon::HeatHaze::AddShock(at, 18.0f + 14.0f * floatMin(_exSize, 1.5f), 0.85f, Glob.time.toFloat());
         }

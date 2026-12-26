@@ -202,7 +202,7 @@ struct Params
     float slope = 1.0f;      // target 98th-percentile surface slope at strength 1
     float maskMarkings = -1; // <0: auto (hulls only)
     // areas kept flat whatever is painted there (scope lenses' painted
-    // reflections, Yev 12-21): centre u, v and radius, in 0..1 of the texture
+    // reflections, the owner 12-21): centre u, v and radius, in 0..1 of the texture
     std::vector<std::array<float, 3>> flatDiscs;
 };
 

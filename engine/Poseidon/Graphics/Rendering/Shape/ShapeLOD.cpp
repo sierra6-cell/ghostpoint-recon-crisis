@@ -2125,9 +2125,9 @@ float WindingAgreement(const Shape* shape)
 // The first-person view LODs of a model turned round by name: in each, the
 // faces whose normals run against their winding the same way as the outside
 // LOD's (the same reversed export: the TOW's, NSV's, M198's and D-30's gunner
-// views, lit from behind and all sky sheen, Yev 12-19) are turned, the rest
+// views, lit from behind and all sky sheen, the owner 12-19) are turned, the rest
 // left (the HMMWV TOW's gunner view, already right; the BRDM-2's and M1's
-// stock interiors beside Yev's own reversed parts). Decided per vertex, by
+// stock interiors beside the owner's own reversed parts). Decided per vertex, by
 // the faces using it.
 int TurnMatchingViewLODsRound(LODShape* lShape)
 {
@@ -2188,11 +2188,11 @@ int TurnMatchingViewLODsRound(LODShape* lShape)
     }
     return turned;
 }
-// by name: the Nogova conifers; Yev's LAW and Carl Gustaf exports (thin
+// by name: the Nogova conifers; the owner's LAW and Carl Gustaf exports (thin
 // tubes the outward test reads as correct)
 bool KnownReversed(const char* name)
 {
-    // (and the campaign's: Yev's vehicles, their wrecks' pieces and the crew-served
+    // (and the campaign's: the owner's vehicles, their wrecks' pieces and the crew-served
     // guns, built from his blends, every face's normal against its winding;
     // box-shaped, the outward test reads them 50-63%, and vehicles aren't
     // tested at all. The handheld M60 and the GR sniper read under 60% too)
@@ -2459,7 +2459,7 @@ void ComputeSnowInside(LODShape* lShape)
                 // (looked from a little way out from its face, 15 cm: an
                 // upright wall's own higher points no longer stand over it, so
                 // a side below its top isn't taken for an inside; a real roof
-                // or overhang above still covers it. Yev 12-22: the HMMWV's
+                // or overhang above still covers it. the owner 12-22: the HMMWV's
                 // rear doors had mud only on their upper band)
                 // (not in the crew's views (900-1300): open shells with no
                 // closed hull, where moving in towards the crew takes a point
@@ -2482,7 +2482,7 @@ void ComputeSnowInside(LODShape* lShape)
         // middle. Each point gets where it is from that middle across the
         // wheel (y, z over its radius: Shape::_snowBody {y, z, 0, 5}), so the
         // pixels between know how far out they are, on a disc made of its rim's
-        // points alone too: the tyre caked, the hub cleaner; Yev 12-01)
+        // points alone too: the tyre caked, the hub cleaner; the owner 12-01)
         {
             std::vector<int> parent(n);
             for (int i = 0; i < n; i++)
@@ -2750,7 +2750,7 @@ void FixReversedNormals(LODShape* lShape, const char* what)
     // nearly every normal along its face's winding, 97-100% on every carried
     // Ghost Recon gun; the outward test misread some bulky or splayed ones,
     // the PKM, M82A1 and M14, which were then lit from behind, pale and
-    // bluish with the sky's sheen, Yev 12-22. GPDBG_NO_WINDING_FLIP: the
+    // bluish with the sky's sheen, the owner 12-22. GPDBG_NO_WINDING_FLIP: the
     // outward test alone, to compare)
     static const bool noWinding = std::getenv("GPDBG_NO_WINDING_FLIP") != nullptr;
     int along = 0, wound = 0;

@@ -725,7 +725,7 @@ class EntityAI: public Entity
 	float _stoppageShotAt = -1;
 	mutable float _engineHeat = 0.4f, _engineHeatAt = -1;
 	float BarrelHeat() const;
-	// (heat haze, Yev 12-19) each of its guns' barrel temperature (C): warmed by
+	// (heat haze, the owner 12-19) each of its guns' barrel temperature (C): warmed by
 	// the rounds it fires, by calibre and barrel (BarrelTemperature.hpp), cooling
 	// toward the air's; the gun that fired keeps it
 	struct BarrelTemp

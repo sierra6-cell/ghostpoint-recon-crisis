@@ -1615,7 +1615,7 @@ void Landscape::DrawRect(Scene& scene, const LandBegEnd& bigRect)
     // the sea after the opaque objects: what stands in it is drawn first, so
     // its parts under the surface are in the sea's refraction copy (seen
     // through the water, tinted and bent) instead of hidden behind the sea's
-    // depth (Yev 12-22: men, objects and vehicles in water lost all below it)
+    // depth (the owner 12-22: men, objects and vehicles in water lost all below it)
 #if _ENABLE_CHEATS
     if (!CHECK_DIAG(DETransparent) || !CHECK_DIAG(DEForce))
 #endif

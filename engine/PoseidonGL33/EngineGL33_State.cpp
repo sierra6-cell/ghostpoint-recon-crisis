@@ -799,8 +799,8 @@ void EngineGL33::SetTexture(const TextureGL33* tex, const Poseidon::render::Lega
                     tex->_bumpMap = GlobLoadTexture(RStringB(mapName.c_str()));
                 }
             }
-            // (Yev's own height maps for the Resistance's camo, deeper: they
-            // read too subtle at the usual strength, Yev 12-09. Their bodies:
+            // (the owner's own height maps for the Resistance's camo, deeper: they
+            // read too subtle at the usual strength, the owner 12-09. Their bodies:
             // GHOSTPOINT_RES_RELIEF
             // = the factor, default 2)
             static const float resRelief =
@@ -810,7 +810,7 @@ void EngineGL33::SetTexture(const TextureGL33* tex, const Poseidon::render::Lega
             {
                 c = char(std::tolower(static_cast<unsigned char>(c)));
             }
-            // (only the textures Yev made height maps for, not generated ones)
+            // (only the textures the owner made height maps for, not generated ones)
             static const char* const yevRes[] = {"sp_astra_galinsky_body", "sp_guram_osadze_body",
                                                  "rb_geo_body_1ver",       "rb_geo_body_2ver",
                                                  "rb_geo_body_4ver",       "rb_geo_body_5ver",
