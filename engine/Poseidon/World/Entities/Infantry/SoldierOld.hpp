@@ -1347,6 +1347,7 @@ class Man : public Person
     float ClearPulled(const WeaponType* weapon) const;
     void SimulateClearing(float deltaT);
     void PoseClearing(Matrix4Array& matrix) const;
+    void PosePistolClearing(Matrix4Array& matrix) const;
     // (a gesture that gives way to any other)
     bool GestureGivesWay() const { return _gestureAction < 0 || _gestureAction == GestureMagFlip || ClearingStoppage(); }
     Matrix4 MagazineFlipOffset(const WeaponType* weapon) const;

@@ -2066,6 +2066,52 @@ bool WeaponType::FindUnderLauncher() const
 
 // A GP-25 under it, loaded from its muzzle (the owner 12-26): the middle of the front of its tube,
 // from the points of "gp25" (as long as it is shown) at its front, under the rifle's own bore.
+Vector3 WeaponType::SlideGrip() const
+{
+    if (_slideGripFound || !_model)
+    {
+        return _slideGrip;
+    }
+    _slideGripFound = true;
+    Shape* shape = _model->Level(0);
+    int sel = -1;
+    for (int i = 0; i < _parts.Size() && i < _partKind.Size(); i++)
+    {
+        sel = _partKind[i] == PartSlide ? _parts[i].GetSelection(0) : sel;
+    }
+    if (!shape || sel < 0)
+    {
+        return _slideGrip;
+    }
+    const Vector3 back = _boltHandleBack;
+    shape->SaveOriginalPos();
+    const NamedSelection& points = shape->NamedSel(sel);
+    float rear = -1e6f, top = -1e6f;
+    for (int k = 0; k < points.Size(); k++)
+    {
+        rear = std::max(rear, shape->OrigPos(points[k]).DotProduct(back));
+    }
+    Vector3 sum = VZero;
+    int n = 0;
+    for (int k = 0; k < points.Size(); k++)
+    {
+        const Vector3 p = shape->OrigPos(points[k]);
+        if (p.DotProduct(back) > rear - 0.025f)
+        {
+            sum += p, n++, top = std::max(top, p.Y());
+        }
+    }
+    if (n > 0)
+    {
+        sum = sum / static_cast<float>(n);
+        // (1.2 cm in from its back, at its top)
+        _slideGrip = sum + back * (rear - 0.012f - sum.DotProduct(back));
+        _slideGrip[1] = top;
+    }
+
+    return _slideGrip;
+}
+
 void WeaponType::FindMuzzleLoader() const
 {
     Shape* shape = _model->Level(0);

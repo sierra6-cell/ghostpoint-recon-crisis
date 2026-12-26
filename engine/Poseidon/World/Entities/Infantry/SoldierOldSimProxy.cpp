@@ -773,8 +773,15 @@ void Man::PoseWeapon(const WeaponType* weapon, LODShapeWithShadow* pshape, int p
                                   GetMagazineSlot(_currentWeapon)._weapon == weapon &&
                                   GetMagazineSlot(_currentWeapon)._magazine &&
                                   GetMagazineSlot(_currentWeapon)._magazine->_uncycled;
-            const float slide = uncycled ? 0.0f : held > 0 && held < 1 ? held : PistolAction::Slide(sinceShot, held > 0);
-            const float cocked = uncycled ? 0.0f : PistolAction::Hammer(sinceShot);
+            float slide = uncycled ? 0.0f : held > 0 && held < 1 ? held : PistolAction::Slide(sinceShot, held > 0);
+            float cocked = uncycled ? 0.0f : PistolAction::Hammer(sinceShot);
+            // (its stoppage being cleared: the slide where the hands have it, the hammer cocked by it)
+            if (ClearingStoppage() && weapon == _clearedWeapon && weapon->_slideTravel > 0)
+            {
+                const float back = std::clamp(ClearPulled(weapon) / weapon->_slideTravel, 0.0f, 1.0f);
+                slide = std::max(slide, back);
+                cocked = std::max(cocked, std::min(1.0f, back * 2));
+            }
             weapon->PoseAction(pshape, pLevel, weapon->_slideTravel * slide, weapon->_hammerAngle * cocked,
                                SelectorAngle(weapon));
         }
@@ -2671,6 +2678,10 @@ void Man::PrepareMoveMatrices(Matrix4Array& matrix) const
     LayerGesture(matrix);
     LowerArms(matrix);
     AimPistol(matrix);
+    if (ClearingStoppage() && ClearKind(_clearedWeapon) == StoppageClear::Slide)
+    {
+        PosePistolClearing(matrix);
+    }
 }
 
 void Man::LayerGesture(Matrix4Array& matrix) const
@@ -2702,6 +2713,11 @@ void Man::LayerGesture(Matrix4Array& matrix) const
     }
     if (ClearingStoppage())
     {
+        // (a pistol's: last, over the arms as AimPistol has them)
+        if (ClearKind(_clearedWeapon) == StoppageClear::Slide)
+        {
+            return;
+        }
         LeftArmShortFront(matrix);
         PoseClearing(matrix);
         return;

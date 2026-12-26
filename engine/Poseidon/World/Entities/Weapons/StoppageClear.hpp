@@ -25,7 +25,28 @@ enum Kind
     Tube,      // a cocking handle on a tube over the barrel (the MP5's): the left hand
     Side,      // out of the receiver's left side at the bore's height (the FAL's): the left hand
                // hooked over it, the weapon canted to the left as the others
+    Slide,     // a pistol's slide: the left hand pinches its rear and pulls it back a little, the
+               // right hand pushes the pistol forward the rest of the way (12-26)
 };
+
+// Of a pistol's slide's travel, what the right hand's push does (the left hand's pull the rest);
+// and the pistol as it is cleared, out of the eye line: lowered, in towards his middle, canted
+// to the left about its bore and its muzzle a little up (the owner 12-26)
+constexpr float SlidePush = 0.6f, PistolDown = 0.08f, PistolIn = 0.03f, PistolCant = 0.55f, PistolUp = 0.12f;
+
+// A turn by `angle` about `axis` (a unit one) through `point`.
+inline Matrix4 Turned(const Vector3& point, const Vector3& axis, float angle)
+{
+    const float c = std::cos(angle), s = std::sin(angle);
+    const auto turn = [&](const Vector3& v)
+    { return v * c + axis.CrossProduct(v) * s + axis * (axis.DotProduct(v) * (1 - c)); };
+    Matrix4 m = MIdentity;
+    m.SetDirectionAside(turn(Vector3(1, 0, 0)));
+    m.SetDirectionUp(turn(Vector3(0, 1, 0)));
+    m.SetDirection(turn(Vector3(0, 0, 1)));
+    m.SetPosition(point - turn(point));
+    return m;
+}
 
 constexpr float Lead = 0.18f;                 // s the cant has before the hand sets off
 constexpr float Cant = 0.75f, Canted = 0.30f; // radians, its top to the left; s it takes
@@ -69,8 +90,9 @@ inline float Pulled(Kind kind, float since, float travel)
     {
         return MagazineGripping::OverTop::Pulled(since, true, travel);
     }
-    return since < Release ? travel * Smooth(Pull, Back, since)
-                           : travel * std::clamp(1 - (since - Release) / MagazineGripping::BoltHandle::Home, 0.0f, 1.0f);
+    // (a pistol's slide snaps forward)
+    const float home = kind == Slide ? 0.04f : MagazineGripping::BoltHandle::Home;
+    return since < Release ? travel * Smooth(Pull, Back, since) : travel * std::clamp(1 - (since - Release) / home, 0.0f, 1.0f);
 }
 
 // When the pull is heard, and when the handle is let go.
@@ -128,7 +150,9 @@ inline Away AwayOf(Kind kind, int stance, bool rested)
 inline Matrix4 SideHand(const Matrix4& rest, const Vector3& wrist, const Vector3& tip, const Vector3& back, float since,
                         float travel)
 {
-    constexpr float Along = 0.12f, Thick = 0.032f, Lift = 0.05f, Out = 0.30f;
+    // (Index: the hand moved across its width so that the index finger, not the little finger,
+    // is the one on the knob, the owner 12-26; seen from above in the game)
+    constexpr float Along = 0.12f, Thick = 0.032f, Lift = 0.05f, Out = 0.30f, Index = -0.045f;
     const Vector3 up(0, 1, 0), right = back.CrossProduct(up);
     const float go = Smooth(0, Grab, since) * (1 - Smooth(Release, Home, since));
     const Vector3 fingers = (right * 0.50f - up * 0.78f - back * 0.30f).Normalized();
@@ -143,8 +167,43 @@ inline Matrix4 SideHand(const Matrix4& rest, const Vector3& wrist, const Vector3
     // (in from above and outside it, and up and out again once it is let go)
     const float lift = since < Release ? 1 - Smooth(0.6f * Grab, Grab, since) : Smooth(Release, Release + 0.12f, since);
     const Vector3 at = tip + back * (travel * Smooth(Pull, Back, since)) + (up - right) * (Lift * lift);
-    const Vector3 there = at - fingers * Along - palm * Thick;
+    const Vector3 there = at - fingers * Along - palm * Thick + fingers.CrossProduct(palm) * Index;
     const Vector3 to = rest.FastTransform(wrist) * (1 - go) + there * go - right * (Out * go * (1 - go));
+    Matrix4 hand = rest;
+    hand.SetDirectionAside(aside1);
+    hand.SetDirectionUp(up1);
+    hand.SetDirection(aside1.CrossProduct(up1) * way);
+    hand.SetPosition(Vector3(0, 0, 0));
+    hand.SetPosition(to - hand.Rotate(wrist));
+    return hand;
+}
+
+// A pistol's slide (Slide), the left hand from `rest` to it and back, in the pistol model's frame:
+// over its top from behind, the palm down, the fingers down its right side and the thumb its
+// left, pinching it at its rear (`grip`: the middle of its top there) and moving with it as it
+// goes back.
+inline Matrix4 SlideHand(const Matrix4& rest, const Vector3& wrist, const Vector3& grip, const Vector3& back, float since,
+                         float travel)
+{
+    // (Left: the hand moved off the top to the slide's left, so that the thumb and index finger
+    // pinch it, not the palm over it, the owner 12-26)
+    constexpr float Along = 0.075f, Thick = 0.028f, Lift = 0.04f, Out = 0.12f, Left = 0.025f;
+    const Vector3 up(0, 1, 0), right = back.CrossProduct(up);
+    const float go = Smooth(0, Grab, since) * (1 - Smooth(Release, Home, since));
+    const Vector3 fingers = (right * 0.70f - up * 0.62f - back * 0.20f).Normalized();
+    Vector3 palm = -up;
+    palm = (palm - fingers * palm.DotProduct(fingers)).Normalized();
+    const float out = wrist.X() < 0 ? -1.0f : 1.0f;
+    const float way = rest.DirectionAside().DotProduct(rest.DirectionUp().CrossProduct(rest.Direction())) < 0 ? -1.0f : 1.0f;
+    const auto blend = [go](const Vector3& a, const Vector3& b) { return a * (1 - go) + b * go; };
+    const Vector3 up1 = blend(rest.DirectionUp(), -palm).Normalized();
+    Vector3 aside1 = blend(rest.DirectionAside(), fingers * out);
+    aside1 = (aside1 - up1 * aside1.DotProduct(up1)).Normalized();
+    // (down onto it from above and behind, and up off it once it is let go)
+    const float lift = since < Release ? 1 - Smooth(0.6f * Grab, Grab, since) : Smooth(Release, Release + 0.12f, since);
+    const Vector3 at = grip + back * Pulled(Slide, since, travel) + (up + back * 0.5f) * (Lift * lift);
+    const Vector3 there = at - fingers * Along - palm * Thick - right * Left - up * (0.3f * Left);
+    const Vector3 to = rest.FastTransform(wrist) * (1 - go) + there * go + up * (Out * go * (1 - go));
     Matrix4 hand = rest;
     hand.SetDirectionAside(aside1);
     hand.SetDirectionUp(up1);

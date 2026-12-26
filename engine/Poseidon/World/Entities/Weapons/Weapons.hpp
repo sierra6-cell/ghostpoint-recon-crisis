@@ -524,6 +524,11 @@ public:
 	bool HasLauncher() const {FindLauncher(); return _hasLauncher;}
 	bool HasMuzzleLoader() const {FindLauncher(); return _launchMuzzle;}
 	void FindMuzzleLoader() const;
+	// A pistol's slide's rear, the middle of its top there (where the left hand pinches it to clear
+	// a stoppage), found once from its part.
+	Vector3 SlideGrip() const;
+	mutable Vector3 _slideGrip = VZero;
+	mutable bool _slideGripFound = false;
 	// a grenade launcher fitted under it, its second muzzle (M203Muzzle: the M203s, AG36; or one
 	// of the GrenadeLauncher class, the GP-25s' GrenadesMuzzle, which was missed, and the
 	// Russians' hands never went to its grip, the owner 12-26; not a rifle grenade's)
