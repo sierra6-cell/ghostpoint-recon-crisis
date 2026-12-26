@@ -417,10 +417,10 @@ public:
 };
 
 // The target markers out now (red smoke, IR strobes; SmokeShell::IsMarker),
-// for the aircraft's eyes (EntityAI::TrackTargets; Yev 12-02).
+// for the aircraft's eyes (EntityAI::TrackTargets; the owner 12-02).
 void ActiveMarkers(std::vector<const SmokeShell*>& out);
 // How much the flares burning now light the ground at `at` (0 .. 1): men
-// made out there as if it were less dark (EntityAI::TrackTargets; Yev 12-02).
+// made out there as if it were less dark (EntityAI::TrackTargets; the owner 12-02).
 float FlareLightAt(Vector3Par at);
 Shot *NewShot( EntityAI *parent, const AmmoType *type, Object *target );
 // sparks off metal where a round struck

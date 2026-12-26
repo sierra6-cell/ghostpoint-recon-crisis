@@ -1362,7 +1362,7 @@ void Object::DrawDecal(int forceLOD, ClipFlags clipFlags, const FrameBase& pos)
             colorI.SetA(1 - (1 - fog) * colorI.A());
         }
         // FLIR: a sprite as bright as it is hot. Smoke and dust let the long
-        // waves through, but not all: a third as thick as by eye (Yev 11-22:
+        // waves through, but not all: a third as thick as by eye (the owner 11-22:
         // they had all but vanished); a flame is opaque, white, flaring round it
         bool flare = false;
         if (GEngine->ThermalScene())
@@ -1448,7 +1448,7 @@ void Object::DrawDecal(int forceLOD, ClipFlags clipFlags, const FrameBase& pos)
             // (a flame leaning its way, a muzzle's jet: turned on the screen as
             // its lean shows from here, and tilted with it: as short as the lean
             // is end-on to the eye, seen down the barrel a burst, not a tall
-            // flame standing on the screen; Yev 12-03)
+            // flame standing on the screen; the owner 12-03)
             float foreshorten = 1.0f;
             if (Vector3 lean; (book.upright || StandsStill()) && FlameLean(lean))
             {

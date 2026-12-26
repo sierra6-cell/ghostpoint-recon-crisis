@@ -50,7 +50,7 @@ namespace
 // shell's default) slowing them and adding to their drop, and the aircraft's
 // own velocity carried by them; the gunners' old lead took neither, so at a
 // kilometre its rounds fell metres short and a helicopter flying across the
-// target threw them its own speed times their flight to the side (Yev 12-01)
+// target threw them its own speed times their flight to the side (the owner 12-01)
 bool RoundLead(const HelicopterAuto& heli, int weapon, Vector3Par at, Vector3Par velocity, Vector3& dir, float* time = nullptr)
 {
     if (weapon < 0 || weapon >= heli.NMagazineSlots())
@@ -117,7 +117,7 @@ bool HelicopterAuto::AimWeapon(int weapon, Vector3Par direction)
         weapon = 0;
     }
     // (the player flying it, his gunner the AI: the weapon he chose stays chosen,
-    // the gunner aiming without changing it; Yev 11-22: the Mi-24's missiles were
+    // the gunner aiming without changing it; the owner 11-22: the Mi-24's missiles were
     // put away as the gunner turned to the target he had locked, so no tone)
     if (!(Driver() && Driver()->QIsManual() && (!Gunner() || !Gunner()->QIsManual())))
     {
@@ -260,7 +260,7 @@ Vector3 HelicopterAuto::GetWeaponDirection(int weapon) const
     if (mode->_ammo->_simulation == AmmoShotMissile)
     {
         // (unguided rockets: their pods angled down, config rocketPitch, degrees;
-        // the AH-1's, Yev 11-22: they came down above its HUD)
+        // the AH-1's, the owner 11-22: they came down above its HUD)
         const AmmoType& ammo = *mode->_ammo;
         const bool guided = ammo.manualControl || ammo.irLock || ammo.laserLock || ammo.maxControlRange > 0;
         if (const ParamEntry* pitch = Type()->_par->FindEntry("rocketPitch"); pitch && !guided)
@@ -473,7 +473,7 @@ float HelicopterAuto::GetAimed(int weapon, Target* target) const
             // (on within the target's size and the round's burst, and the turret's own
             // tracking, a few tenths of a degree as the aircraft moves: held to the
             // target's size alone the gunner, a fraction of a metre out at 400 m,
-            // never fired; Yev 12-01)
+            // never fired; the owner 12-01)
             const float maxError = tgtSize * 0.7f + mode->_ammo->indirectHitRange * 0.7f +
                                    dist * (mode->_dispersion * GetMagazineSlot(weapon)._muzzle->_aiDispersionCoefX + 0.004f);
             if (std::getenv("GPDBG_AIFIRE"))
@@ -1462,7 +1462,7 @@ void HelicopterAuto::AIGunner(AIUnit* unit, float deltaT)
     }
 
     // men: the gun, not the rockets (hovering off them with its nose level,
-    // the rockets never came to bear and the gunner sat on them; Yev 12-02)
+    // the rockets never came to bear and the gunner sat on them; the owner 12-02)
     if (EntityAI* prey = GetFireTarget()->idExact; !Squad::StockSenses() && prey && prey->GetType()->IsKindOf(GWorld->Preloaded(VTypeMan)) &&
                                                    _currentWeapon >= 0 && _currentWeapon < NMagazineSlots())
     {
@@ -1518,7 +1518,7 @@ void HelicopterAuto::AIGunner(AIUnit* unit, float deltaT)
     // the gun on an enemy, the crew free to fire (combat, not holding fire): he
     // fires as it bears, not waiting for the pilot's word; the pilot's own
     // target choosing kept him "preparing" on infantry he had dead in his
-    // sights, and the order to fire seldom came while the gun was on (Yev 12-01)
+    // sights, and the order to fire seldom came while the gun was on (the owner 12-01)
     bool gunFree = false;
     if (_fire._firePrepareOnly && !Squad::StockSenses()) // (a stock mission's gunner waits for the word)
     {
@@ -1645,7 +1645,7 @@ void HelicopterAuto::MoveWeapons(float deltaT)
         _turret._gunStabilized = true;
         // (its gun turret slewed three times a tank turret's rate: the M230's and the
         // nose guns' turrets turn at tens of degrees a second, and kept their
-        // gunners several degrees off the lead as the aircraft manoeuvred; Yev 12-01)
+        // gunners several degrees off the lead as the aircraft manoeuvred; the owner 12-01)
         _turret.MoveWeapons(Type()->_turret, unit, deltaT, 3.0f);
     }
 }
@@ -1962,7 +1962,7 @@ bool HelicopterAuto::StandOff(AIUnit* unit)
         LOG_INFO(AI, "{}: damaged, leaves the fight", (const char*)GetDebugName());
     }
     // what it knows of that can hurt it: armour fought from beyond its guns'
-    // reach, air defence flown past evasively rather than fled (Yev 11-29)
+    // reach, air defence flown past evasively rather than fled (the owner 11-29)
     if (now >= _breakOffUntil && now >= _airDefenceCheck && unit->GetGroup() && unit->GetGroup()->GetCenter())
     {
         _airDefenceCheck = now + 1;
@@ -2119,7 +2119,7 @@ bool HelicopterAuto::StandOff(AIUnit* unit)
             // what its gunner is on with the gun or rockets that cannot hurt it
             // from where it is (men, a truck, a gun nest): held at the gun's
             // range with its nose on it, backed out if it has come too close,
-            // not flown at and over (Yev 12-02: the AH-64 flew straight over the
+            // not flown at and over (the owner 12-02: the AH-64 flew straight over the
             // men its gunner was firing on, then away with them beyond his gun's
             // traverse)
             constexpr float GunHoldOuter = 800.0f; // m: no nearer than this to start holding
@@ -2298,7 +2298,7 @@ void HelicopterAuto::AIPilot(AIUnit* unit, float deltaT)
     // through a stand-off, the helicopter carried on into the guns' reach)
     _forceDive = 1;
     _forceBank = 1;
-    // (not in a stock mission: its helicopters fly as the stock game's; Yev 12-05)
+    // (not in a stock mission: its helicopters fly as the stock game's; the owner 12-05)
     if (!Squad::StockSenses() && StandOff(unit))
     {
         return;

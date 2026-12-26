@@ -2314,7 +2314,7 @@ float EntityAI::VisibleMovement() const
 
     saturateMax(vis, _shootVisible); // firing target is better visible
     // moving any way, crossing the view included
-    // (a stock mission: forward and back only, as the stock game's; Yev 12-06)
+    // (a stock mission: forward and back only, as the stock game's; the owner 12-06)
     float rSpeed = Squad::StockSenses() ? fabs(ModelSpeed().Z()) * 3
                                         : std::sqrt(Square(ModelSpeed().X()) + Square(ModelSpeed().Z())) * 3;
     if (rSpeed > vis * GetRadius())

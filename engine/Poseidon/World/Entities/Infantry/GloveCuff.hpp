@@ -1,6 +1,6 @@
 #pragma once
 
-// A glove's cuff going with the forearm (Yev 12-14): the models have the whole
+// A glove's cuff going with the forearm (the owner 12-14): the models have the whole
 // glove on the hand's bone, its flared end, 5 cm up the forearm, swung about
 // with every bend of the wrist.
 //
@@ -60,7 +60,7 @@ inline Matrix4 Bone(const Matrix4& hand, const Matrix4& forearm, const Vector3& 
     return Swing(hand, at, at, was.Normalized(), is.Normalized());
 }
 
-// The cuff kept over the sleeve (Yev 12-15): its end rounded out a little past
+// The cuff kept over the sleeve (the owner 12-15): its end rounded out a little past
 // the sleeve's girth, and the sleeve's end drawn in under it, so that however
 // the wrist turns the sleeve comes out from inside the glove. A glove that ends
 // inside the sleeve is kept in there instead. Offsets for the points as modelled

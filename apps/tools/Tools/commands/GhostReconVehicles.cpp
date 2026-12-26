@@ -2005,7 +2005,7 @@ bool BuildMh60k(const Context& context, const Lods& uh60)
     }
 
     // Its instrument panel's front, the slope under the hood: the UH-60's panel on
-    // it (Yev 12-26), its live screens over that, plain at its sides
+    // it (the owner 12-26), its live screens over that, plain at its sides
     struct
     {
         float top = -1e9f, bottom = 1e9f, left = 1e9f, right = -1e9f; // (left, right: of its top edge)

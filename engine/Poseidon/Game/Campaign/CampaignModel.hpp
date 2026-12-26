@@ -519,7 +519,7 @@ struct RoadLink
     float length = 0;
 };
 
-// The campaign's cutscenes (Yev 11-28): what happened between missions that
+// The campaign's cutscenes (the owner 11-28): what happened between missions that
 // is worth seeing, queued as it happens (CampaignState::cutscenes) and played
 // before the next campaign screen opens, each with its music and radio:
 // - Beachhead: the landing's site taken: a time-lapse of Chinooks bringing in
@@ -555,7 +555,7 @@ struct Cutscene
     Pos at; // a second place: (Counterattack) our site it is seen from
 };
 
-// One of his radar BRM-1Ks (Yev 12-08), out in the woods watching our lines:
+// One of his radar BRM-1Ks (the owner 12-08), out in the woods watching our lines:
 // where; the turn it moves on (its radar off till quietUntil, then up again
 // somewhere else); our recon reported it where it is now (the battery can fire
 // on it, an assault in its area takes it as a secondary objective)
@@ -637,7 +637,7 @@ struct CampaignState
     // enemy knows where it is (-1: the base); his Scuds aimed where he last
     // knew it to be (-1: nowhere yet)
     int hqSiteId = -1, scudAim = -1;
-    // (Yev 12-08) the HQ camp out in the field (HqPos): where, and how many
+    // (the owner 12-08) the HQ camp out in the field (HqPos): where, and how many
     // times it has moved (its assets' ids change with it: what he knew of
     // them is of no use after); his Scud's aim there (scudAimSet)
     bool hqField = false;
@@ -645,7 +645,7 @@ struct CampaignState
     int hqMoves = 0;
     // our HQ camp and the vehicle pool with it: how far set up, and what it
     // gains a turn: 0.5 the turn it moved, from HqStruckReady up over
-    // HqStruckTurns after a Scud hit it (Yev 2026-12-13); till then no attack
+    // HqStruckTurns after a Scud hit it (the owner 2026-12-13); till then no attack
     // on two fronts of ours, and after a hit fewer replacements
     float hqReady = 1, hqGain = 0.5f;
     bool scudAimSet = false;
@@ -685,7 +685,7 @@ struct CampaignState
     int lastHqFireTurn = -100;
     // his Scud: lost until eastScudDownUntil (then replaced), lost so far, its last strike
     int eastScudDownUntil = -1, eastScudLost = 0, lastScudTurn = -100;
-    // his missile ship and his submarine (Yev 12-24): where each ties up
+    // his missile ship and his submarine (the owner 12-24): where each ties up
     // (found on the island by the game; no site: none), and whether it is sunk
     struct Berth
     {
@@ -1102,7 +1102,7 @@ constexpr int EnemyHqReward = 80, EnemyReconReward = 40;
 // there only by a recon of it in the last GubaFreshTurns turns (he moves
 // about: older intel is no use); then a raid can take him alive (he gives up
 // once his guards are down and the team is on him) or kill him; taken alive
-// is worth more. Either is a heavy blow to the East (Yev 11-28), not the
+// is worth more. Either is a heavy blow to the East (the owner 11-28), not the
 // war won: for GubaLeaderlessTurns no counterattacks, no multi-prong attack,
 // no saboteurs or Scud strikes (those forming up go home, his reserves are
 // cut by GubaReserveCut, and new ones too meanwhile); his reinforcements
@@ -1123,7 +1123,7 @@ constexpr int ScudCooldown = 3, ScudReplaceTurns = 6, EnemyScudReward = 100;
 constexpr int ScudStrikeManpower = 8, ScudStrikeRequisition = 40;
 std::vector<std::string> ScudStrikes(CampaignState& state);
 // The HQ camp (its command post, officer, M577, ammo crates, helicopter;
-// Yev 12-08): at the base at first, then out in the field: on level, open
+// the owner 12-08): at the base at first, then out in the field: on level, open
 // ground by woods in the area we hold (nearer one of our sites than any of
 // his), away from the front and never at a site (HqClearOfSites); it moves,
 // all of it, after a Scud hits it or once the enemy knows where it is.
@@ -1169,7 +1169,7 @@ std::vector<std::string> EnemyAssetDestroyed(CampaignState& state, AssetKind kin
 bool HqFireAvailable(const CampaignState& state, const Asset& asset, std::string* why);
 std::vector<std::string> HqFireMission(CampaignState& state, int assetId);
 
-// His radar BRM-1Ks (Yev 12-08): RadarCount of them, each deployed in the
+// His radar BRM-1Ks (the owner 12-08): RadarCount of them, each deployed in the
 // woods behind his lines watching ours (RadarRange). While its radar is up
 // it feeds him: our sites in range, by chance each turn, and our HQ camp. It
 // stays put RadarStayMin..Max turns, then moves (radar off RadarQuietMin..Max
@@ -1190,7 +1190,7 @@ constexpr int RadarStayMin = 3, RadarStayMax = 5;
 constexpr int RadarQuietMin = 2, RadarQuietMax = 3;
 constexpr int RadarReplaceTurns = 4;
 constexpr float RadarRange = 4000;
-constexpr float RadarNearObjective = 2000; // a mission takes in a radar this near its objective (Yev 12-10)
+constexpr float RadarNearObjective = 2000; // a mission takes in a radar this near its objective (the owner 12-10)
 constexpr float RadarReportFind = 150; // an armour line this near it reports it
 constexpr int RadarReportReward = 120, RadarIntelReward = 80, RadarDestroyReward = 150, RadarAlertDeduction = 50,
               RadarCaptureReward = 250;
@@ -1321,7 +1321,7 @@ constexpr int ReinforceCap = 10;             // (assaults are only offered on wh
 constexpr float RearDistance = 4000;         // a garrison this far from any site of ours is in the rear
 constexpr int GiveUpMax = 6;                 // only a garrison this weak gives up its town
 constexpr int Rearguard = 2;
-// What he gives up on (Yev 12-07): a site of ours after ScoutGiveUp of his
+// What he gives up on (the owner 12-07): a site of ours after ScoutGiveUp of his
 // recon patrols going to it were stopped (no more sent there), one of our
 // assets after SaboteurGiveUp of his saboteur teams going for it were, and
 // retaking a site of ours once RetakeGiveUp of his counterattacks on it were
@@ -1341,7 +1341,7 @@ constexpr int DefendReward = 100;            // requisition for holding a site
 const Unit* PendingCounterattack(const CampaignState& state);
 std::vector<std::string> EnemyTurn(CampaignState& state);
 
-// How the war ends (Yev 11-28). Won: the capital taken, or no site left to
+// How the war ends (the owner 11-28). Won: the capital taken, or no site left to
 // the East. Lost: the landing's base retaken, or no team left to field (the
 // roster empty, and no manpower or requisition to recruit one). Hard mode
 // (chosen at the start): after HardModeOperations operations, scored by the
@@ -1403,7 +1403,7 @@ bool Unlock(CampaignState& state, const std::string& id);
 // a soldier class (kit).
 bool WeaponAllowed(const CampaignState& state, const std::string& weaponClass);
 // A saved loadout's weapon as the mod has it now: itself, or what replaced a
-// weapon taken out of it (Yev 12-12).
+// weapon taken out of it (the owner 12-12).
 std::string CurrentWeaponClass(const std::string& weaponClass);
 // (for a soldier of class `kit`; "": every class's items needed)
 bool OptionAllowed(const CampaignState& state, const std::string& label, const std::string& kit = "");

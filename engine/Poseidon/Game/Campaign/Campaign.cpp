@@ -375,7 +375,7 @@ bool s_radioOffered = false; // the call to send them in is on the radio
 // back from the objective; the team reaching it ends the mission, failed
 bool s_fallBackOffered = false;
 bool s_fallingBack = false;
-// a recon withdrawing to our lines instead of the insertion point (Yev 12-08:
+// a recon withdrawing to our lines instead of the insertion point (the owner 12-08:
 // the enemy may overrun it): offered, under way, to which site of ours
 bool s_withdrawOffered = false, s_withdrawing = false;
 int s_withdrawSite = -1;
@@ -397,7 +397,7 @@ constexpr float DefendQuiet = 180;    // s, with no attacker near
 float s_radioStartAt = -1;
 bool s_radioHoldSent = false, s_warnedOut = false, s_radioAloneSent = false;
 float s_nextChatter = 0;
-// Ghost Recon's mission opening after HQ's radio (Yev 12-07): two men of the
+// Ghost Recon's mission opening after HQ's radio (the owner 12-07): two men of the
 // team, one saying a Ghost Recon mission's start line and another its answer
 // (<voice>_start<N>-1, -2); when the next is due (-1: none), which pair, the
 // next part, and who said the first (the answer from another voice)
@@ -417,7 +417,7 @@ Matrix4 s_shipAt, s_subAt;
 float s_shipSinking = -1, s_subSinking = -1;
 int s_subHits = 0;
 constexpr int SubHitsToSink = 3;
-// his radar BRM-1K in the area (Yev 12-08): the vehicle, its crew, where;
+// his radar BRM-1K in the area (the owner 12-08): the vehicle, its crew, where;
 // its guards are Spawned groups with unitId RadarGuards (no unit of the
 // model's: their dead are paid for, nothing else); what the team did to it;
 // a long fight there (nearby groups close in, he calls in a helicopter and a
@@ -498,7 +498,7 @@ struct MannedPosition
     std::vector<OLink<EntityAI>> men;
 };
 std::vector<MannedPosition> s_positions;
-// The men of a position at their posts and off duty (Yev 2026-12-13): they
+// The men of a position at their posts and off duty (the owner 2026-12-13): they
 // change over every ShiftMin to ShiftMax s; at the first sign of the enemy
 // those sitting get up and take posts.
 struct CampMan
@@ -565,7 +565,7 @@ float GameSeconds()
     return GWorld && GWorld->GetGameState() ? float(GWorld->GetGameState()->Evaluate("time")) : 0.f;
 }
 
-constexpr int MaxPhysicalEnemy = 64; // (48 before the area's towns and patrols, Yev 12-10)
+constexpr int MaxPhysicalEnemy = 64; // (48 before the area's towns and patrols, the owner 12-10)
 constexpr int MaxGroupSize = 8;
 constexpr float OutsideFail = 200; // metres past the boundary that fail the mission
 
@@ -1952,7 +1952,7 @@ bool ClearOfObjects(Pos p, float radius)
 
 // No building, wall or tree of the map reaching within `radius` of `p`
 // (by its size, not only where it stands: a camo net beside a house in a
-// town went into its walls, Yev 12-07).
+// town went into its walls, the owner 12-07).
 bool ClearOfBuildings(Pos p, float radius)
 {
     if (!GLandscape)
@@ -2108,7 +2108,7 @@ std::vector<Post> BuildOutpost(Pos at, Pos threat)
     return posts;
 }
 
-// Our HQ camp in the field (Yev 12-08): tents round the command post, the
+// Our HQ camp in the field (the owner 12-08): tents round the command post, the
 // aid tent, sandbags at the ends, barrels; the M577, officer and crates are
 // the assets themselves. A piece whose spot is not clear is left out.
 // (the simple one, where the main camp has no room)
@@ -2429,7 +2429,7 @@ bool TeamInConvoy();
 // A helicopter's (or boat's) pilot free to go: its landing over and no one
 // listed as getting in or out (the script's land "NONE" puts the pilot back
 // into Stopping, and a man still listed held him there: the Black Hawks that
-// sat on their LZ until they were removed, Yev 12-07).
+// sat on their LZ until they were removed, the owner 12-07).
 void ReleasePilot(EntityAI* veh)
 {
     Transport* t = dyn_cast<Transport>(veh);
@@ -3439,7 +3439,7 @@ Treeline TreelineNear(Pos want, Pos town)
 }
 
 // Where the task force's base of operations stands by the landing's site
-// (Yev 12-07: hidden at the edge of the woods near it, on level ground, not
+// (the owner 12-07: hidden at the edge of the woods near it, on level ground, not
 // on the hill: the beachhead's Chinooks set down on a slope and blew up):
 // a level, open 50 m square beside woods, the nearest to the site within
 // 800 m, its treeline `edge` (the camp's tents and sandbags) looking out
@@ -3709,7 +3709,7 @@ void SpawnOurPresence()
         s_spawned.push_back(std::move(patrol));
         patrols++;
         // a town of ours on its supply road: an ammo crate in it, with
-        // launchers (Yev 12-07), on open ground clear of the houses
+        // launchers (the owner 12-07), on open ground clear of the houses
         if (Supplied(s_state, site.id))
         {
             Pos box = Nearest(Away(site.pos, s_mission.objective, 25), 60, StandingGround);
@@ -3789,7 +3789,7 @@ class IslandGround : public Ground
 };
 
 // How far out the pair walking round an objective goes: on the landing, close in
-// (further out it walked through the woods the fire teams came by; Yev 12-14).
+// (further out it walked through the woods the fire teams came by; the owner 12-14).
 float SentryRound()
 {
     return s_mission.landing ? 90.f : 150.f;
@@ -4299,7 +4299,7 @@ void ManPosition(const FieldPosition& field, const Position& position, const std
     s_positions.push_back(std::move(manned));
 }
 
-// Our HQ camp in the field (Yev 2026-12-13): the main camp and the vehicle pool
+// Our HQ camp in the field (the owner 2026-12-13): the main camp and the vehicle pool
 // by it, each with its men. `slots`: where our assets stand in it, left for the
 // caller to put there (a saboteurs' mission); none: all of it is put there.
 using HqSlots = std::map<AssetKind, PlacedPiece>;
@@ -4419,7 +4419,7 @@ void SpawnPositions(int& budget, bool night)
             continue;
         }
         // (our patrol camps: the M577's tent, its table, radio and chairs in it, in
-        // place of the net and what is under it; Yev 2026-12-13)
+        // place of the net and what is under it; the owner 2026-12-13)
         const bool tent = west && p->kind == PositionKind::PatrolCamp && (Pars >> "CfgVehicles").FindEntry("GR_CommandTent");
         for (const PlacedPiece& piece : position->pieces)
         {
@@ -5467,7 +5467,7 @@ void SpawnObjectiveGarrison(int& budget, bool night)
         // (half the time, the same for a town on the same turn) when there is
         // one, 3 of the garrison prone behind sandbags watching the way in;
         // if they make the team out, the garrison is warned
-        // (not on the landing: fewer of his out in the woods and hills; Yev 12-14)
+        // (not on the landing: fewer of his out in the woods and hills; the owner 12-14)
         if (site && site->kind != SiteKind::Hill && !s_mission.landing)
         {
             const Pos* hill = nullptr;
@@ -5563,7 +5563,7 @@ void SpawnObjectiveGarrison(int& budget, bool night)
     }
 }
 
-// His radar BRM-1K in the mission area (MissionOffer::radarId; Yev 12-08):
+// His radar BRM-1K in the mission area (MissionOffer::radarId; the owner 12-08):
 // deployed in a clearing in the woods where it is, its radar up, its lights
 // out; a close guard of six of his better men walking in and out round it,
 // a second patrol of four further out, and now and then an NSV dug in
@@ -5658,7 +5658,7 @@ void SpawnRadar(bool night)
              s_radar ? "placed" : "failed", p.x, p.z, Distance(p, radar->pos), radar->id % 2 == 1 ? ", an NSV" : "");
 }
 
-// The rest of the mission area lived in (Yev 12-10: "populate the enemy units
+// The rest of the mission area lived in (the owner 12-10: "populate the enemy units
 // in nearby towns, add patrols"): each town of his in it without a garrison
 // of the campaign's held by a few men, a patrol walking round it; and patrols
 // of their own walking the area's woods and fields, away from where the team
@@ -6011,7 +6011,7 @@ void BuildMission()
         {
             continue;
         }
-        // the landing (Yev 12-14): one other post of his at most, of LandingOutlyers
+        // the landing (the owner 12-14): one other post of his at most, of LandingOutlyers
         // men, and none dug in at a treeline; any in the woods stands in the open
         // ground by them, where it can be seen
         if (s_mission.landing && !road)
@@ -6062,7 +6062,7 @@ void BuildMission()
     {
         SpawnPositions(budget, night);
     }
-    // his towns and patrols in the rest of the area (Yev 12-10)
+    // his towns and patrols in the rest of the area (the owner 12-10)
     if (s_mission.type != MissionType::Defend && !s_mission.landing)
     {
         SpawnAreaPopulation(budget, night);
@@ -6286,7 +6286,7 @@ int RadioStartCalls()
     return calls;
 }
 
-// Ghost Recon's mission openings (<voice>_start<N>-1 and -2, Yev 12-07), by
+// Ghost Recon's mission openings (<voice>_start<N>-1 and -2, the owner 12-07), by
 // what they say (transcribed: "Radio and voice lines.txt", part 2) matched to
 // the mission's moment:
 //  1 "Seems quiet enough." / "Too quiet."                       any
@@ -7630,7 +7630,7 @@ void UpdateWalkers()
         }
         // (still riding in: a counterattack's truck, a helicopter. Ordered on
         // foot and out of the get-in, its men jumped out of the moving
-        // truck, and died of it: Yev 12-07's counterattack that never came)
+        // truck, and died of it: the owner 12-07's counterattack that never came)
         if (std::any_of(w.soldiers.begin(), w.soldiers.end(), [](const OLink<EntityAI>& man) { return Aboard(man); }))
         {
             continue;
@@ -10014,7 +10014,7 @@ Pos RallyPoint(Pos team)
     return best;
 }
 
-// A recon's way home on foot (Yev 12-08): rather than the insertion point
+// A recon's way home on foot (the owner 12-08): rather than the insertion point
 // (the enemy may be all over it), the team withdraws to the nearest site of
 // ours, on the map's radio (Foxtrot) or the action menu. The mission area no
 // longer holds it; within WithdrawReach of that site it is home (done if the
@@ -10234,7 +10234,7 @@ void UpdateDefend(float now)
             LOG_INFO(Mission, "Campaign: the counterattack is here ({} of {} left)", alive, s_defendStart);
         }
     }
-    // none of them ever near, a long while, with many still up (Yev 12-07: once
+    // none of them ever near, a long while, with many still up (the owner 12-07: once
     // they never came, and the defence was won): those left sent on again, each
     // group straight at the site, twice before it counts as broken. (An attack
     // that came and was beaten off ends as before.)
@@ -10409,7 +10409,7 @@ void UpdateAir()
     const bool assault = s_mission.type == MissionType::Assault;
     if (s_mission.airSupport && !s_ourAirSent && s_ourAirAt < 0 && s_onGround && (!assault || s_assaulting))
     {
-        // (the saboteurs': our rear's helicopter already up, Yev 12-10)
+        // (the saboteurs': our rear's helicopter already up, the owner 12-10)
         s_ourAirAt = s_clock + (assault ? 45 : s_mission.type == MissionType::Saboteurs ? 10 : 60);
     }
     if (s_ourAirAt >= 0 && s_clock >= s_ourAirAt && !s_ourAirSent)
@@ -10594,7 +10594,7 @@ void BuildIntercept()
 {
     const Unit* scout = s_state.FindUnit(s_mission.targetUnitId);
     const int men = scout ? std::max(1, scout->strength) : 3;
-    // (Yev 12-07: seen by the helicopter, it goes slowly, by the woods: not
+    // (the owner 12-07: seen by the helicopter, it goes slowly, by the woods: not
     // far on from where it was seen, 400 m at most, on its way to its lines.
     // It was put where the campaign had it, up to 1.5 km on, outside the
     // mission area: it "got away" the moment the mission began)
@@ -10812,7 +10812,7 @@ void UpdateHunt(Pos at)
                 {
                     s_crewState[i] = CrewState::GaveUp;
                     GWorld->GetGameState()->VarSet("gpcampman", GameValueExt(static_cast<Object*>(man)));
-                    // (hands up, held: FXStandSur, looped in CfgMovesGR, Yev 12-08)
+                    // (hands up, held: FXStandSur, looped in CfgMovesGR, the owner 12-08)
                     Exec("gpcampman setCaptive true; removeAllWeapons gpcampman; gpcampman stop true; "
                          "gpcampman setUnitPos \"UP\"; gpcampman switchMove \"FXStandSur\"");
                     Hint(s_mission.type == MissionType::Intercept ? "One of the patrol gives up." : "One of the crew gives up.");
@@ -10875,7 +10875,7 @@ SupplyConvoy s_supply;
 int s_sabTarget = -1; // in s_assets
 Pos s_sabStaging, s_sabHide, s_sabLz;
 float s_sabSince = 0, s_sabLastSeen = -1000, s_nextSabCall = 0;
-float s_sabNextUpdate = 0; // the helicopter's next report on them (Yev 12-10)
+float s_sabNextUpdate = 0; // the helicopter's next report on them (the owner 12-10)
 constexpr float SabUpdateEvery = 150; // seconds between its reports
 constexpr float SabUpdateSlack = 450; // m: how far off its "suspected" grid may be, not seen
 constexpr float SabUpdateSeenSlack = 150; // ... and seen in the open lately
@@ -11366,7 +11366,7 @@ void UpdateSaboteurs(Pos at)
     }
     // our helicopter's reports, every few minutes while it is up: where they
     // may be (a 6-figure grid, a few hundred metres off unless it saw them in
-    // the open lately) and what of ours they could be going for (Yev 12-10)
+    // the open lately) and what of ours they could be going for (the owner 12-10)
     if (s_clock >= s_sabNextUpdate && !free.empty())
     {
         s_sabNextUpdate = s_clock + SabUpdateEvery;
@@ -11558,7 +11558,7 @@ void UpdateSaboteurs(Pos at)
             {
                 s_crewState[i] = CrewState::GaveUp;
                 GWorld->GetGameState()->VarSet("gpcampman", GameValueExt(static_cast<Object*>(man)));
-                // (hands up, held: FXStandSur, looped in CfgMovesGR, Yev 12-08)
+                // (hands up, held: FXStandSur, looped in CfgMovesGR, the owner 12-08)
                 Exec("gpcampman setCaptive true; removeAllWeapons gpcampman; gpcampman stop true; gpcampman setUnitPos \"UP\"; "
                      "gpcampman switchMove \"FXStandSur\"");
                 Hint("One of the saboteurs gives up.");
@@ -11795,7 +11795,7 @@ void UpdateOffensive()
     }
 }
 
-// His radar BRM-1K each second (Yev 12-08): its lights kept out; its guards
+// His radar BRM-1K each second (the owner 12-08): its lights kept out; its guards
 // (or crew) seeing the team (on a recon it moves once we are gone); a long
 // fight there (90 s of it): his groups within 1.5 km close in on where the
 // team was last seen, and once he calls in a helicopter (if he has one) and
@@ -12821,7 +12821,7 @@ void DrawMap(const MapView& v, const MissionOffer* offer)
     }
     // the grid: a line every kilometre, numbered along the top and the left
     // edge as the reports' grids count them (easting, then northing: 6-figure
-    // 053 128 is 300 m into square 05, 800 m into 12); Yev 12-10
+    // 053 128 is 300 m into square 05, 800 m into 12); the owner 12-10
     for (float km = 1000; km < v.world; km += 1000)
     {
         d->AddLine(v.To({km, 0}), v.To({km, v.world}), IM_COL32(0, 0, 0, 110));
@@ -13332,7 +13332,7 @@ void SyncSquad()
             it = s_soldierUnit.erase(it);
         }
     }
-    // numbered by fire team (Yev 12-07): after the leader Alpha-1's men, then
+    // numbered by fire team (the owner 12-07): after the leader Alpha-1's men, then
     // Alpha-2's, then Alpha-3's; the squad made again when its numbers are not so
     std::vector<const RosterEntry*> order;
     for (int team = 1; team <= 3; team++)
@@ -13430,7 +13430,7 @@ void SyncSquad()
         }
         man->GetInfo()._name = r.name.c_str();
         // (his own face, where one has been made for him: CfgGRCharacters >>
-        // faces[], pairs of a soldier's name and his CfgFaces class; Yev 12-02)
+        // faces[], pairs of a soldier's name and his CfgFaces class; the owner 12-02)
         if (const ParamEntry* chars = Pars.FindEntry("CfgGRCharacters"))
         {
             if (const ParamEntry* faces = chars->FindEntry("faces"); faces && faces->IsArray())
@@ -14690,7 +14690,7 @@ titleText [gpcutepilogue, "PLAIN DOWN"]
 )" << CutsceneClose;
 }
 
-// The cutscene cameras (Yev 11-28: the camera never clipping, what it films
+// The cutscene cameras (the owner 11-28: the camera never clipping, what it films
 // never blocked).
 //
 // Whether a camera at `p`, `camY` (above sea level), is clear: no object
@@ -15033,7 +15033,7 @@ void UpdateCutscene()
     // a shot following something moving (gpcuttrack: the Chinook flying in,
     // Guba walked out): four times a second, the line from the camera to it
     // as it is now checked (CameraClear); blocked, the camera cuts to a clear
-    // place round it, or higher (Yev 11-28: what is filmed never blocked)
+    // place round it, or higher (the owner 11-28: what is filmed never blocked)
     static float nextLook = 0;
     if (s_clock < nextLook || !GLandscape || !EvalBool("!isNull gpcuttrack && !isNull gpcutcam"))
     {
@@ -15137,11 +15137,11 @@ void CloseScreen(bool intoMission = false)
     }
 }
 
-// the date a new campaign starts on, picked as it is begun (Yev 12-12)
+// the date a new campaign starts on, picked as it is begun (the owner 12-12)
 int s_newMonth = CampaignState().startMonth, s_newDay = CampaignState().startDay;
 
 // Day and month (the year always 1999, though the war can run on into the
-// next: Yev 12-12); what the seasons are like follows from the date
+// next: the owner 12-12); what the seasons are like follows from the date
 // (GWorld's, set at each mission's start).
 void DrawStartDate()
 {
@@ -15799,7 +15799,7 @@ void Draw()
                                                                       "a TOW: anti-tank, overlooking the objective"};
                     ImGui::SameLine();
                     ImGui::SetNextItemWidth(260);
-                    // (all of them Delta's from the start; Yev 12-07: only the
+                    // (all of them Delta's from the start; the owner 12-07: only the
                     // player's own team buys the mortar and the TOW)
                     if (ImGui::BeginCombo("##deltakind", kinds[std::clamp(s_offers[i].deltaKind, 0, DeltaKindCount - 1)]))
                     {

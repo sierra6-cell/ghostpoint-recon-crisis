@@ -296,7 +296,7 @@ class AnimationRT: public RefCount, public CLDLink
 	void Prepare(LODShape *lShape, Skeleton *skelet, WeightInfo &weights, bool looped);
 	void RemoveLoopFrame();
 	// (a pose held a few frames, then the next: the frames between blended,
-	// not stepped; Ghost Recon's blast deaths, keyed at 7.5 a second; Yev 12-02)
+	// not stepped; Ghost Recon's blast deaths, keyed at 7.5 a second; the owner 12-02)
 	void SmoothHeldFrames();
 	void ForceMatrixOrientation(int matIndex, const Matrix3 &orient, float factor);
 	void IntroduceStep();

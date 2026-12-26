@@ -659,7 +659,7 @@ static void setupSoundLipCheck(CLI::App& sound)
 }
 
 // sound towav: any sound the engine plays (WAV, WSS, OGG) written out as a plain
-// PCM WAV, to listen to or edit (the radio's lines; Yev 12-03)
+// PCM WAV, to listen to or edit (the radio's lines; the owner 12-03)
 static void setupSoundToWav(CLI::App& sound)
 {
     auto* cmd = sound.add_subcommand("towav", "Decode an audio file (WAV/WSS/OGG) to a PCM WAV");

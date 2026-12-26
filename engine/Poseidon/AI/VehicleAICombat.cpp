@@ -424,7 +424,7 @@ TargetSide EntityAI::KillSide() const
 void EntityAI::Destroy(EntityAI* killer, float overkill, float minExp, float maxExp)
 {
     // (counted once: a wreck shot again, or blowing up after it was knocked
-    // out, is no fresh kill, least of all a civilian's; Yev 11-29)
+    // out, is no fresh kill, least of all a civilian's; the owner 11-29)
     const bool counted = _killCounted;
     _killCounted = true;
     if (IsLocal())
@@ -599,7 +599,7 @@ bool EntityAI::DoubleMagFlipNext(int s) const
     {
         return false;
     }
-    // (the weapon's own magazines: never its underbarrel launcher's; Yev 12-12)
+    // (the weapon's own magazines: never its underbarrel launcher's; the owner 12-12)
     const MagazineSlot& slot = GetMagazineSlot(s);
     const WeaponType* weapon = slot._weapon;
     return weapon && weapon->_doubleMagazine && !_doubleMagFlipped && weapon->_muzzles.Size() > 0 &&
@@ -2454,7 +2454,7 @@ bool EntityAI::FireMGun(int weapon, Vector3Par offset, Vector3Par direction, Tar
         const WeaponType* weaponType = slot._weapon;
         const bool handheld = weaponType && weaponType->_handheld;
         // (an anti-aircraft gun's rounds every one a tracer, the Vulcan's and the
-        // Shilka's: CfgAmmo allTracers; Yev 11-26)
+        // Shilka's: CfgAmmo allTracers; the owner 11-26)
         const ParamEntry* all = aInfo->_parClass ? aInfo->_parClass->FindEntry("allTracers") : nullptr;
         const ParamEntry* every = aInfo->_parClass ? aInfo->_parClass->FindEntry("tracerEvery") : nullptr;
         bullet->SetTracer((all && static_cast<int>(*all) != 0) ||
@@ -2907,7 +2907,7 @@ void EntityAI::FireWeaponEffects(int weapon, const Magazine* magazine, EntityAI*
         }
         // a soldier's shots: heard as far as EffectTuning::Heard* (the ear's
         // reach goes as the square root: a range r takes (r / 36)^2)
-        // (a stock mission's: as far as they were, Yev 12-05)
+        // (a stock mission's: as far as they were, the owner 12-05)
         if (dyn_cast<Man>(this) && !Squad::StockSenses())
         {
             using namespace EffectTuning;

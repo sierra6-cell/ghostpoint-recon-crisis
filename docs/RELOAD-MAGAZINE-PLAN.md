@@ -1,6 +1,6 @@
 # The magazine in the left hand during a reload (12 Dec 2026)
 
-Yev's idea: the magazine stays on the gun until the left hand reaches it, then
+the owner's idea: the magazine stays on the gun until the left hand reaches it, then
 it moves with the hand; a new one comes back in the hand, and goes onto the gun.
 Built 12 Dec 2026, checked in rendered pictures, not yet seen in the game. It
 needs the exe only.

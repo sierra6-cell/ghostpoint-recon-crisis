@@ -1,6 +1,6 @@
 # Medic system: plan (for later, 12 Dec 2026)
 
-From Yev's description of 12 Dec 2026. Nothing here is built yet. Medical
+From the owner's description of 12 Dec 2026. Nothing here is built yet. Medical
 numbers below are game values to tune; they follow the real order of urgency, not
 exact physiology.
 
@@ -85,12 +85,12 @@ item. An AED and oxygen belong in the ambulance, not the bag.
 3. AI aid: the player's squad, then the other teams.
 4. Evacuation and the radio form.
 5. The campaign: hospital time, men returning, hospitals held.
-6. The medic class and bag (once Yev's backpack model is there).
+6. The medic class and bag (once the owner's backpack model is there).
 
 Each step can be played on its own. Steps 1 and 2 are the biggest; 3 is the
 riskiest, since AI leaving its position to help can lose a fight.
 
-## Decided (Yev, 12 Dec 2026)
+## Decided (the owner, 12 Dec 2026)
 
 - Enemies: not incapacitated for now; they die as today.
 - The player: when he goes down he switches to another man, as he does now, and

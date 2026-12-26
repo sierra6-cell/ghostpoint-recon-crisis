@@ -1,6 +1,6 @@
 #pragma once
 
-// The weapon held low, the muzzle to the ground before him (double Ctrl; Yev 12-14).
+// The weapon held low, the muzzle to the ground before him (double Ctrl; the owner 12-14).
 
 #include <Poseidon/Foundation/Math/Math3D.hpp>
 #include <algorithm>

@@ -585,7 +585,7 @@ void EntityAIType::Load(const ParamEntry& par)
 
     // (an addon's class may give it by name, its #define not seen when it was
     // binarized: the AH-64 addon's type="VAir" read as 0, soft, so nothing
-    // took it for an aircraft; Yev 11-27, the NSVs never aimed at an Apache)
+    // took it for an aircraft; the owner 11-27, the NSVs never aimed at an Apache)
     {
         const ParamEntry& type = par >> "type";
         _kind = (VehicleKind)type.GetInt();
@@ -1030,7 +1030,7 @@ float EntityAIType::GetIRScanRange() const
     float irRange = eyeRange * _irScanToEyeFactor;
     saturate(irRange, _irScanRangeMin, _irScanRangeMax);
     // (a stock mission's: no farther than the view distance it was made
-    // for, its enemy vehicles not firing on what is out of sight; Yev 12-05)
+    // for, its enemy vehicles not firing on what is out of sight; the owner 12-05)
     if (Squad::StockSightLimit() > 0)
     {
         saturateMin(irRange, AI_SIGHT_RANGE);

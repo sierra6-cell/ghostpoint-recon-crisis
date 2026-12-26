@@ -61,7 +61,7 @@ class Smoke: public Vehicle
 	bool FlipbookLoops() const override {return _loopPeriod > 0;}
 	void SetFlipbookLoop(float period, float offset) {_loopPeriod = period; _loopOffset = offset; _loopHeld = period <= 0;}
 	// (its flipbook played this many times faster than over its whole life,
-	// holding the last frame as it fades: a slow puff still churning; Yev 12-09)
+	// holding the last frame as it fades: a slow puff still churning; the owner 12-09)
 	void SetFlipbookRate(float rate) {_flipRate = rate;}
 	float _flipRate = 1;
 	void Simulate( float deltaT, SimulationImportance prec ) override;
@@ -140,7 +140,7 @@ class Cloudlet: public Smoke
 	}
 	// (its sideways speed drawn toward (x0, z0), the wind it drifts with, by
 	// `drag` of the difference a second: the burst it was born with dying away;
-	// Yev 12-09)
+	// the owner 12-09)
 	void SetDrag( float drag, float x0, float z0 ) {_drag=drag; _dragX=x0; _dragZ=z0;}
 	float _drag = 0, _dragX = 0, _dragZ = 0;
 	void SetSideSpeed( float xS0, float zS0, float xF, float zF )
@@ -333,7 +333,7 @@ class DustSource: public CloudletSource
 
 	void SetWindCoef(float coef) {_windCoef = coef;}
 	// (its puffs' random burst, 1 as it was, and their drag into the wind's
-	// drift, 1/s, in place of the stock side friction: an exhaust's; Yev 12-09)
+	// drift, 1/s, in place of the stock side friction: an exhaust's; the owner 12-09)
 	void SetScatter(float scatter) {_scatter = scatter;}
 	void SetDrag(float drag) {_drag = drag;}
 	float _scatter = 1, _drag = 0;
@@ -386,7 +386,7 @@ class WeaponCloudsSource: public DustSource
 	void Start( float time );
 	bool Active() const {return _timeToLive>=0;}
 	// (its flames along the barrel, not standing up: a gun's muzzle flash
-	// drawn from the fire set; Yev 12-02)
+	// drawn from the fire set; the owner 12-02)
 	void SetLean(Vector3Par lean) {_lean = lean;}
 	// (its puffs thrown out at this many m/s per metre off its middle, 4 stock)
 	void SetBurst(float burst) {_burst = burst;}

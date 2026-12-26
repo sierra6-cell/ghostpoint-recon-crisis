@@ -1855,7 +1855,7 @@ void ApplySquadWeaponLooks(AIGroup* grp)
                 continue;
             }
             // the squad leader's at night: with a flashlight, an infrared one
-            // if he has goggles (Yev 12-08; on and off as Man::ShownLight has it)
+            // if he has goggles (the owner 12-08; on and off as Man::ShownLight has it)
             if (unit == grp->Leader() && night)
             {
                 const ParamEntry* lit = entry->FindEntry(man->IsNVEnabled() ? "irLooks" : "lightLooks");

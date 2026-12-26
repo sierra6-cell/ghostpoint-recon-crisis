@@ -83,7 +83,7 @@ struct Entry
     int markersHad[4] = {0, 0, 0, 0}; // (what he had as the screen opened)
 };
 
-// Target markers a soldier may carry for aircraft (Yev 12-02): red smoke
+// Target markers a soldier may carry for aircraft (the owner 12-02): red smoke
 // (either side's), the IR strobe (the US's), at most MaxMarkers of each.
 struct MarkerKind
 {
@@ -137,7 +137,7 @@ OptionFilter s_options = nullptr;
 // the soldier classes he may be changed to (null: his own only), and the
 // side's pools they come from
 KitFilter s_kits = nullptr;
-// (a stock mission: the player's own class may be changed, nobody else's; Yev 12-04)
+// (a stock mission: the player's own class may be changed, nobody else's; the owner 12-04)
 bool s_kitsPlayerOnly = false;
 // (an item bought on the screen: it opens again, offering it)
 bool s_armoryBought = false;
@@ -960,7 +960,7 @@ bool Open(AIGroup* group, bool fromBriefing);
 // Begin's once a mission (MissionLoaded, or the mission's clock gone back,
 // forgets it): the player's group looked at again later in the mission (it
 // was gone a moment, or a new one) opened the screen a second time over the
-// briefing's picks (Revenge; Yev 12-05).
+// briefing's picks (Revenge; the owner 12-05).
 bool s_begun = false;
 float s_begunAt = 0;
 
@@ -1161,7 +1161,7 @@ bool Open(AIGroup* group, bool fromBriefing)
         return false;
     }
     // a stock campaign's mission: what its requisition has bought, as the
-    // dynamic campaign's armory (StockRequisition; Yev 12-04)
+    // dynamic campaign's armory (StockRequisition; the owner 12-04)
     const bool stockArmory = !s_allowed && !s_options && !s_kits && StockRequisition::Active();
     const bool dynamicCampaign = s_allowed != nullptr && !s_crate; // (OpenFor: the dynamic campaign's armory)
     if (stockArmory)
@@ -1216,7 +1216,7 @@ bool Open(AIGroup* group, bool fromBriefing)
             }
             const bool otherKit = entry.kit != entry.ownKit;
             // (the dynamic campaign: the squad leader may take the Specialist's
-            // launchers too, whatever his class; Yev 12-07)
+            // launchers too, whatever his class; the owner 12-07)
             const bool leaderAT = dynamicCampaign && unit == group->Leader();
             for (int k = 0; k < KindCount; k++)
             {
@@ -1304,7 +1304,7 @@ bool Open(AIGroup* group, bool fromBriefing)
     s_side = side;
     s_sidePools = sidePools;
     // a stock mission's (single or campaign): the player picks his own class
-    // too, any of his side's kits (Yev 12-04)
+    // too, any of his side's kits (the owner 12-04)
     if (!s_kits && Squad::IsStockMission())
     {
         s_kits = AnyKit;
@@ -1329,7 +1329,7 @@ bool IsOpen()
 
 namespace
 {
-// An ammo crate's stock contents as the mod's weapons (Yev 11-30): a class
+// An ammo crate's stock contents as the mod's weapons (the owner 11-30): a class
 // (or one it derives from, nearest first) and what it stands for. A Ghost
 // Recon weapon stands for its own family. A magazine stands for what fires it
 // (the stock magazines are named after their weapons).
@@ -1491,7 +1491,7 @@ CrateGear GearOf(const EntityAI* crate)
 }
 
 // The crate's attachment options: never the AN/PVS-4; suppressors and night
-// sights only in a special forces crate (Yev 11-30)
+// sights only in a special forces crate (the owner 11-30)
 bool s_crateSpecial = false;
 bool CrateOption(const char* /*kit*/, const char* label)
 {
@@ -1556,7 +1556,7 @@ bool OpenCrate(EntityAI* player, EntityAI* crate)
     }
     // the weapon in his hands resupplied at once: magazines for it (the
     // muzzle he has up: his rifle's, or his grenade launcher's rounds) as
-    // many as he can carry (Yev 12-05)
+    // many as he can carry (the owner 12-05)
     if (const int held = person->SelectedWeapon(); held >= 0 && held < person->NMagazineSlots())
     {
         const MagazineSlot& slot = person->GetMagazineSlot(held);
@@ -1784,7 +1784,7 @@ void Draw()
     // the squad
     // (the scrollbars always there: one showing only once the list was long
     // enough narrowed the tiles, which shortened the list and took it away
-    // again, flickering on the edge; Yev 12-05)
+    // again, flickering on the edge; the owner 12-05)
     ImGui::BeginChild("squad", ImVec2(listW, bodyH), ImGuiChildFlags_None,
                       ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_AlwaysVerticalScrollbar);
     {
@@ -1943,7 +1943,7 @@ void Draw()
                           entry.kit.c_str());
             ImGui::Dummy(ImVec2(0, 4));
         }
-        // a stock campaign's requisition: its points and armory (Yev 12-04)
+        // a stock campaign's requisition: its points and armory (the owner 12-04)
         if (!s_rosterList && s_allowed == StockRequisition::WeaponAllowed && StockRequisition::DrawArmory())
         {
             s_armoryBought = true;
@@ -2261,7 +2261,7 @@ void Draw()
             }
         }
 
-        // target markers for aircraft (Yev 12-02): red smoke, and the US's IR
+        // target markers for aircraft (the owner 12-02): red smoke, and the US's IR
         // strobe; aircraft make out every unit within 50 m of one (100 m
         // with a FLIR). Thrown (the grenade key); the M203's red smoke is
         // with its rounds above.
@@ -2445,7 +2445,7 @@ void Draw()
             const float aspect = icon.width > 0 ? float(icon.height) / icon.width : 0.35f;
             float picH = picW * aspect;
             // (a pistol's picture is nearly square: at the window's width it
-            // was taller than the screen, Yev 12-11; no taller than 40% of it)
+            // was taller than the screen, the owner 12-11; no taller than 40% of it)
             if (const float maxPicH = io.DisplaySize.y * 0.4f; picH > maxPicH)
             {
                 picH = maxPicH;

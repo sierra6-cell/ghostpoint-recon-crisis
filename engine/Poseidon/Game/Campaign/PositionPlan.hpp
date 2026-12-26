@@ -5,14 +5,14 @@
 #include <string>
 #include <vector>
 
-// Which field positions each side has, where, and when they move (Yev
+// Which field positions each side has, where, and when they move (the owner
 // 2026-12-13): they differ from campaign to campaign (its seed) and follow
 // the war. Asked every turn what the war calls for:
 // - an overlook by a town near the front (its holder's; now and then the
 //   other side's, watching it);
 // - an outpost on a hill that commands the ground where the two sides meet:
 //   which hills those are goes by who holds the sites round them, the best of
-//   them 1 to 2 km from the front; it follows the front (Yev 12-13);
+//   them 1 to 2 km from the front; it follows the front (the owner 12-13);
 // - a forward command post behind the front, out of the towns;
 // - patrol camps on the line between the two sides, even a little forward of
 //   it, in the gaps between the sites and away from the main roads and the
@@ -36,7 +36,7 @@ constexpr float ReplacedReady = 0.25f;   // ... one in the place of one destroye
 constexpr int ReplacedTurns = 3, ReplacedTurnsBig = 5; // ... and the turns to full (a command post, a battery, a main camp, a vehicle pool)
 constexpr int PatrolCampTurns = 4;       // a patrol camp moves on after these, attacked or not
 
-// How threatened the East feels, 0 to 1 (Yev 2026-12-13): its posture
+// How threatened the East feels, 0 to 1 (the owner 2026-12-13): its posture
 // (EnemyPosture), the men its garrisons have lost, how near our sites are to
 // its strategic ones, our attacks and what we are massing for one, our patrols
 // seen. The more, the denser its positions: more of them and likelier
@@ -53,7 +53,7 @@ int PositionCost(PositionKind kind);
 int PositionRequisition(PositionKind kind);
 int PositionMen(const CampaignState& state, Side side, PositionKind kind); // ... as things stand
 
-// Heavy weapons (Yev 2026-12-13): the launchers a position wants where the other
+// Heavy weapons (the owner 2026-12-13): the launchers a position wants where the other
 // side's armour is expected, a mortar where it feels pressed and the front is
 // in reach. A position gets them once set up, as its side can pay: ours
 // HeavyCost requisition each, never the last of it; the East as many as its men
@@ -66,7 +66,7 @@ int MortarsWanted(const CampaignState& state, const FieldPosition& position);
 // Whether it is near the front (its guns and sandbags hidden among bushes).
 bool PositionAtFront(const CampaignState& state, const FieldPosition& position);
 
-// Its men (Yev 2026-12-13: not riflemen alone): what each does, his class, and
+// Its men (the owner 2026-12-13: not riflemen alone): what each does, his class, and
 // the weapon he has in place of the class's own ("": that).
 enum class Duty
 {
@@ -85,7 +85,7 @@ struct GarrisonMan
 // other side's is about (an anti-tank team in place of riflemen).
 std::vector<GarrisonMan> PositionGarrison(Side side, int men, int guns, int walls, bool armour);
 
-// What its men are at (Yev 2026-12-13), by how near the front it is and how
+// What its men are at (the owner 2026-12-13), by how near the front it is and how
 // long ago it was last attacked:
 // - Rest: half of them off duty, more at night, sitting and talking; ours only
 //   in a main camp, the East's at any position far from the front, by a fire;

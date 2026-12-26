@@ -625,14 +625,14 @@ class World
     bool IhadssPilot() const { return _ihadssPilot; }
     void TogglePnvs()
     {
-        // (the symbology on with it: Yev 11-22)
+        // (the symbology on with it: the owner 11-22)
         _pnvs = !_pnvs;
         _ihadss = _ihadss || _pnvs;
     }
     bool PnvsOn() const { return _pnvs && _ihadssPilot; }
     // The goggles put on or taken off behind a short fade to black and back,
     // the switch made in the dark (the picture flashed bright for a frame or
-    // two as the eye's gain changed; Yev 11-28): StartNvSwitch begins it,
+    // two as the eye's gain changed; the owner 11-28): StartNvSwitch begins it,
     // UpdateNvSwitch makes the switch, NvSwitchDarkness how dark it is now.
     float _nvSwitchAt = -1;
     bool _nvSwitchTo = false, _nvSwitchMade = false;

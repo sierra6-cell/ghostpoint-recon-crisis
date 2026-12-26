@@ -198,7 +198,7 @@ void UnbindKey(InputProfile& profile, UserAction action, SDL_Scancode key)
         profile.Bind(action, b);
 }
 
-// On foot (Yev 12-07): C and X no longer turn (the mouse does), C kneels
+// On foot (the owner 12-07): C and X no longer turn (the mouse does), C kneels
 // (MoveUp's stance change) in place of Q, and Q and E are freed from slow
 // forward and sprint (sprint is W with Shift) for leaning.
 void ApplyInfantryKeyDefaults(InputProfile& profile)
@@ -216,7 +216,7 @@ void ApplyInfantryKeyDefaults(InputProfile& profile)
     profile.Bind(UALeanRight, InputCode::Key(SDL_SCANCODE_E));
 }
 
-// The weapon lowered and raised: Ctrl pressed twice (Yev 12-14). (A saved file
+// The weapon lowered and raised: Ctrl pressed twice (the owner 12-14). (A saved file
 // without the action gets it as a default.)
 void ApplyLowerWeaponDefault(InputProfile& profile)
 {

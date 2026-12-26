@@ -1391,7 +1391,7 @@ public:
 	}
 	virtual TargetSide GetTargetSide() const;
 	//! The side its destruction counts against: its own, or its type's once it is civilian
-	//! only by being abandoned or wrecked (an empty enemy tank is no civilian; Yev 11-29)
+	//! only by being abandoned or wrecked (an empty enemy tank is no civilian; the owner 11-29)
 	TargetSide KillSide() const;
 
 	__forceinline RString GetDisplayName() const override {return GetType()->GetDisplayName();}

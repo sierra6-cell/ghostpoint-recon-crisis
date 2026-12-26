@@ -1,6 +1,6 @@
 #pragma once
 
-// Requisition in the stock campaigns (Yev 12-04): the dynamic campaign's
+// Requisition in the stock campaigns (the owner 12-04): the dynamic campaign's
 // armory (CampaignModel's Armory(): optics, suppressors, the M240, snipers,
 // the Carl Gustaf ...) bought with points the player earns in each stock
 // campaign mission:

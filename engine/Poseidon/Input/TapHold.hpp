@@ -2,7 +2,7 @@
 
 // One button, two uses: a short press does one thing (on release), held it does
 // another. On foot the zoom button: tapped, the sights up or down; held, the
-// zoom, whichever view he is in (Yev 12-14).
+// zoom, whichever view he is in (the owner 12-14).
 namespace Poseidon
 {
 class TapHold

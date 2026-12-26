@@ -2836,7 +2836,7 @@ TEST_CASE("Radar BRM-1Ks: signals on a bearing, quiet while moving, reported, de
         const std::string& line = *std::find_if(lines.begin(), lines.end(), [](const std::string& l)
                                                 { return l.find("radar signal") != std::string::npos; });
         const size_t g = line.find("grid ") + 5;
-        // (6 figures, Yev 12-10: the observer at the middle of its square)
+        // (6 figures, the owner 12-10: the observer at the middle of its square)
         const std::string six = line.substr(g, 6);
         REQUIRE(std::all_of(six.begin(), six.end(), [](char c) { return c >= '0' && c <= '9'; }));
         const Pos at{std::stoi(six.substr(0, 3)) * 100.f + 50, std::stoi(six.substr(3, 3)) * 100.f + 50};

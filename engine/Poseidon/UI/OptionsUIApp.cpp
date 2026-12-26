@@ -971,7 +971,7 @@ void DisplayMain::OnChildDestroyed(int idd, int exit)
             else
             {
                 _end = GWorld->GetEndMode();
-                // a stock campaign's mission: its requisition points kept (Yev 12-04)
+                // a stock campaign's mission: its requisition points kept (the owner 12-04)
                 StockRequisition::MissionEnded(_end >= EMEnd1);
                 ParamEntry* entry = ExtParsMission.FindEntry("debriefing");
                 if (entry && !(bool)(*entry))

@@ -1187,7 +1187,7 @@ void InGameUI::DrawHUD(const Camera& camera, EntityAI* vehicle, CameraType cam)
                 hints[n++] = {action, what, key};
             }
         };
-        // only what is particular to where he is and what he holds (Yev 11-22):
+        // only what is particular to where he is and what he holds (the owner 11-22):
         // on foot nothing but his weapon's IR laser; in a vehicle that seat's,
         // that sight's, that aircraft's own keys
         if (onFoot)
@@ -1210,7 +1210,7 @@ void InGameUI::DrawHUD(const Camera& camera, EntityAI* vehicle, CameraType cam)
                 add(UAHeadlights, "Goggles' IR illuminator");
             }
             // (in his sights their zoom; his pistol, if he has one; leading a
-            // squad, its teams' orders: Yev 11-22)
+            // squad, its teams' orders: the owner 11-22)
             if (cam == CamGunner)
             {
                 add(UALockTarget, "Zoom (hold)");
@@ -1395,7 +1395,7 @@ void InGameUI::DrawHUD(const Camera& camera, EntityAI* vehicle, CameraType cam)
             canSee = transport->Type()->_gunnerCanSee;
         }
         // (the box only where there is a radar to show it: the Longbow's FCR, the
-        // Shilka's; Yev 12-02)
+        // Shilka's; the owner 12-02)
         canSeeTD = (canSee & CanSeeRadar) != 0 && (transport->GetType()->HasRadar() || Squad::StockSenses());
         canSeeCompass = (canSee & CanSeeCompass) != 0;
     }

@@ -71,7 +71,7 @@ float FlightTime(float range, float speed, float drag)
 }
 
 // (the Soviet sights' engraved figures: round, as their reticles' are, not a
-// display's segments; set while one of those sights draws, Yev 11-22)
+// display's segments; set while one of those sights draws, the owner 11-22)
 bool GRoundDigits = false;
 
 // a round figure (0-9, '-'): strokes and arcs in its box, `w` wide, `h` high,
@@ -526,7 +526,7 @@ void Transport::DrawStingerMarks(float w, float h, float mil, PackedColor color,
     // up among the trees and sky its black was lost against)
     const float lx = cx - std::strlen(text) * lw * 0.72f, ly = russian ? cy + h * 0.2f : cy - h * 0.36f;
     // (the Strela's lit amber: a dark edge under it, read against light sky
-    // and dark trees alike; Yev 11-26)
+    // and dark trees alike; the owner 11-26)
     if (russian)
     {
         const PackedColor shadow(Color(0, 0, 0, 0.75f));
@@ -535,7 +535,7 @@ void Transport::DrawStingerMarks(float w, float h, float mil, PackedColor color,
     DrawLabel(lx, ly, lw, lh, text, color);
 }
 
-// The 9P31's sight (BRDM-2 Strela-1, fireControl 15; Yev 11-25): an optical
+// The 9P31's sight (BRDM-2 Strela-1, fireControl 15; the owner 11-25): an optical
 // sight's fine cross across the field, broken at the middle, a ring of the
 // seeker's field (the dashed circle, DrawStingerMarks) with its mark on the
 // aircraft it tracks, the lock box, and the state and the missiles ready
@@ -543,7 +543,7 @@ void Transport::DrawStingerMarks(float w, float h, float mil, PackedColor color,
 void Transport::DrawStrelaSight(float w, float h, float mil)
 {
     const float cx = w * 0.5f, cy = h * 0.5f;
-    // (lit, amber, as the Fagot's 9Sh119; Yev 11-26)
+    // (lit, amber, as the Fagot's 9Sh119; the owner 11-26)
     const PackedColor ink(Color(1.0f, 0.42f, 0.08f, 1));
     auto line = [&](float x0, float y0, float x1, float y1)
     {
@@ -945,7 +945,7 @@ void Transport::DrawTPDK1Sight(float w, float h, float perRad)
             GEngine->Draw2D(mip, black, Rect2DAbs(cx + half, y, w - cx - half, band));
         }
         // (the day sight's top, above the scale: clear glass; lit red when the
-        // laser is ready, below, Yev 11-22)
+        // laser is ready, below, the owner 11-22)
     }
     // (by day black, etched; in the dark its lamp lights it, a dull orange)
     const PackedColor ink(night ? Color(0.85f, 1.0f, 0.8f, 1) : LampInk());
@@ -1153,7 +1153,7 @@ void Transport::DrawTPDK1Sight(float w, float h, float perRad)
         // inside it, concentric, the laser's red ready ring (out after each
         // lasing until the laser can fire again); the READY lamp, the lead
         {
-            // (etched black on clear glass, as the rest of the reticle, Yev
+            // (etched black on clear glass, as the rest of the reticle, the owner
             // 11-22: no longer light on a dark band)
             const PackedColor lit = ink;
             const float bandY = cy - R * 0.80f, spacing = 6.0f * sm;
@@ -1266,7 +1266,7 @@ void Transport::DrawTPDK1Sight(float w, float h, float perRad)
             {
                 char text[12];
                 snprintf(text, sizeof(text), "%s%.1f", _fcLeadMils >= 0 ? "" : "-", std::fabs(_fcLeadMils));
-                // (in the field's bottom right corner, clear of the scale's numbers: Yev 11-22)
+                // (in the field's bottom right corner, clear of the scale's numbers: the owner 11-22)
                 label(cx + R * 0.6f, cy + R * 0.62f, text, ink, 2.0f);
             }
             // (the round: its letter on the left)
@@ -1339,7 +1339,7 @@ void Transport::DrawTPDK1Sight(float w, float h, float perRad)
 
 // The T-55's sight's aiming mark (fire control 14, DrawTSh2Sight): the plate
 // lowered by the loaded round's drop at the range set; the round fired so as
-// to come down where the lowered chevron looks at that range (Yev 11-22: it
+// to come down where the lowered chevron looks at that range (the owner 11-22: it
 // struck off the mark)
 bool Transport::PlateSight(float& range, float& drop) const
 {
@@ -1369,7 +1369,7 @@ bool Transport::PlateSight(float& range, float& drop) const
     return true;
 }
 
-// The T-55's TSh2B-32P (fireControl 14), after the reference Yev gave: black
+// The T-55's TSh2B-32P (fireControl 14), after the reference the owner gave: black
 // lines on the light field. A horizontal line across the field just above
 // the middle, and standing on it four range scales, each its rounds' (БР the
 // AP, БК the HEAT, ОФ the HE, ПТ the coaxial gun), hundreds of metres numbered
@@ -1467,7 +1467,7 @@ void Transport::DrawTSh2Sight(float w, float h, float perRad)
             ap = ap < 0 ? i : ap;
         }
     }
-    // The TSh2B-32P as it works (btvt.narod.ru, Yev 11-22): the horizontal
+    // The TSh2B-32P as it works (btvt.narod.ru, the owner 11-22): the horizontal
     // line across the field the only fixed thing in it; the whole reticle
     // plate (the range scales, the aiming chevron and its lead row, the
     // stadia) one piece, moved down as the range is set, until the range on
@@ -1477,7 +1477,7 @@ void Transport::DrawTSh2Sight(float w, float h, float perRad)
     // marks spaced by each round's true drop, so their ranges on the line
     // differ as their rounds fly.
     // (the chevron, at the range set to 0, on the sight's axis, the screen's middle:
-    // it had stood 0.12 R above it, the rounds striking under it; Yev 11-22)
+    // it had stood 0.12 R above it, the rounds striking under it; the owner 11-22)
     const float lineY = cy - 0.1f * R;
     {
         const float half = std::sqrt(std::max(R * R - Square(0.1f * R), 0.0f));
@@ -2620,7 +2620,7 @@ void Transport::ReleaseSight(const char* why)
     _sightTrack = false;
     _sightTarget = nullptr;
     // (a missile the aircraft's sight guides, the Su-25's: its target lost with
-    // the lock, flying on unguided; config missileNeedsLock, Yev 11-24)
+    // the lock, flying on unguided; config missileNeedsLock, the owner 11-24)
     if (const ParamEntry* needs = Type()->_par->FindEntry("missileNeedsLock"); needs && static_cast<int>(*needs))
     {
         if (Missile* missile = dyn_cast<Missile>(_guidedShot.GetLink()))
@@ -2651,7 +2651,7 @@ bool Transport::SightLockAt(Vector3Par eye, Vector3Par dir)
     const float cone = Type()->_par->FindEntry("pilotSightLock") ? 2.5f : EffectTuning::SightLockCone;
     float bestCos = std::cos(cone * 0.0174533f);
     // (the gun selected: men too, tracked as they move, not the ground where
-    // they stood; Yev 11-26, the AH-64's gun lock on infantry was off them)
+    // they stood; the owner 11-26, the AH-64's gun lock on infantry was off them)
     bool gun = false;
     if (const int w = SelectedWeapon(); w >= 0 && w < NMagazineSlots())
     {
@@ -2660,7 +2660,7 @@ bool Transport::SightLockAt(Vector3Par eye, Vector3Par dir)
     }
     // (the Mi-24's sight, fire control 12: it holds its point on the ground
     // against the helicopter's own movement, and tracks nothing that moves;
-    // Yev 12-02)
+    // the owner 12-02)
     const bool pointOnly = Type()->_fireControl == 12 && !Type()->_par->FindEntry("pilotSightLock"); // (not the Ka-50's Shkval)
     if (group && !pointOnly)
     {
@@ -3576,7 +3576,7 @@ void Transport::NoteShot(Object* shot, const AmmoType* ammo)
         _seekerRefSet = false; // (a launch: the seeker back to its rest)
         // (the missile its own seeker, the A-10A's Maverick: the sight let go at
         // once, the missile left to guide itself; config seekerUnlockOnLaunch,
-        // Yev 11-24)
+        // the owner 11-24)
         if (const ParamEntry* unlock = Type()->_par->FindEntry("seekerUnlockOnLaunch");
             unlock && static_cast<int>(*unlock) && _sightTrack && (ammo->irLock || ammo->laserLock))
         {
@@ -4236,21 +4236,21 @@ bool Transport::SeekerDirection(Vector3& dir) const
     const float az = std::atan2(m.X(), m.Z()), el = std::atan2(m.Y(), std::hypot(m.X(), m.Z()));
     // (turned as far as his head has turned since it last rested, after a lock
     // let go or a launch: from where his head was then, so it always starts
-    // from the same spot; Yev 11-22, after a launch it had been far off)
+    // from the same spot; the owner 11-22, after a launch it had been far off)
     if (!_seekerRefSet)
     {
         _seekerRefAz = az, _seekerRefEl = el;
         _seekerRefSet = true;
     }
     // (its rest some degrees under the aircraft's axis, where a dive puts the
-    // target: pilotSightLockDown, 6 by default; Yev 11-22, it looked too high)
+    // target: pilotSightLockDown, 6 by default; the owner 11-22, it looked too high)
     float down = 6;
     if (const ParamEntry* entry = Type()->_par->FindEntry("pilotSightLockDown"))
     {
         down = *entry;
     }
     // (boresighted: fixed on the head-up display, the aircraft pointed at the
-    // target, not the pilot's head; Yev 11-26, it wandered over the HUD as he
+    // target, not the pilot's head; the owner 11-26, it wandered over the HUD as he
     // looked about)
     (void)az, (void)el;
     const float laz = 0, lel = -down * (H_PI / 180);
@@ -4605,7 +4605,7 @@ void Transport::DrawAH1Hud(const Camera& cam, float w, float h, float mil, ToScr
         }
     }
     // the target locked (the gunner's sight held on it): a diamond over it,
-    // stopped at the glass's edge under the X (Yev 11-22)
+    // stopped at the glass's edge under the X (the owner 11-22)
     const Target* fireTarget = GetFireTarget();
     if (_sightTrack || (towMode && fireTarget && fireTarget->idExact))
     {
@@ -4865,7 +4865,7 @@ void Transport::DrawPilotSight()
             rockets = i;
         }
         // (the gunner's guided missile: wire or radio beam, the Shturm's (maxControlRange, not
-        // manualControl: Yev 11-22, no tone), not a seeker's)
+        // manualControl: the owner 11-22, no tone), not a seeker's)
         if (mode->_ammo->_simulation == AmmoShotMissile && !mode->_ammo->irLock &&
             (mode->_ammo->manualControl || mode->_ammo->maxControlRange > 0) && missiles < 0)
         {
@@ -4929,7 +4929,7 @@ void Transport::DrawPilotSight()
         }
     }
     // (no gunner, a seeker's missile chosen, the Su-25's: the cross on the
-    // target locked, its sight held on a point the cross there; Yev 11-24)
+    // target locked, its sight held on a point the cross there; the owner 11-24)
     if (!_gunner && missiles < 0)
     {
         const int selected = SelectedWeapon();
@@ -4960,7 +4960,7 @@ void Transport::DrawPilotSight()
         // else his target, else where his sight (the turret's gun) looks
         Vector3 aim, from, sight;
         const Target* target = GetFireTarget();
-        // (first the target locked: the cross on it, not on the nose; Yev 11-22,
+        // (first the target locked: the cross on it, not on the nose; the owner 11-22,
         // it stayed in the middle when the pilot flew the missile)
         if (_sightTrack)
         {
@@ -5151,7 +5151,7 @@ bool Transport::LaseRange()
     {
         // (the Shilka's, radarTrack: locked on what is in the sight's circle and
         // tracking it, the turret laid after it, ranged and led all the time;
-        // again, let go; Yev 11-26)
+        // again, let go; the owner 11-26)
         if (Type()->_par->FindEntry("radarTrack"))
         {
             if (_sightTrack)
@@ -5331,7 +5331,7 @@ void Transport::DrawIhadss()
     const float cx = 0.5f * w, cy = 0.5f * h, u = h / 600.0f; // (u: a pixel at 600 lines)
 
     // the helmet display's field (its sight's, the PNVS's: 40 by 30 degrees): its
-    // symbology kept in it, as the real IHADSS's is (Yev 11-22)
+    // symbology kept in it, as the real IHADSS's is (the owner 11-22)
     Poseidon::AspectSettings aspect;
     GEngine->GetAspectSettings(aspect);
     const float capture = std::min(w, h * 4.0f / 3.0f) / w;
@@ -5343,7 +5343,7 @@ void Transport::DrawIhadss()
     // box over his view, see-through, its corners rounded; the A's analogue
     // 4:3, the D's 640x480 stretched to 16:9
     // (the PNVS's picture kept apart, the screen's texture drawing it here only:
-    // the cockpit screen meanwhile the TADS's; Yev 11-26, 11-27)
+    // the cockpit screen meanwhile the TADS's; the owner 11-26, 11-27)
     Texture* picture = GWorld->PnvsOn() ? GWorld->PipTexture() : nullptr;
     if (picture)
     {
@@ -5476,7 +5476,7 @@ void Transport::DrawIhadss()
         const float a = 40 * u * side, b = 140 * u * side;
         line(cx + a * ca, hy + a * sa, cx + b * ca, hy + b * sa);
     }
-    // (more of the real IHADSS's, TM 1-1520-238-10 table 4-1, Yev 11-22)
+    // (more of the real IHADSS's, TM 1-1520-238-10 table 4-1, the owner 11-22)
     const float perRadY = 0.5f * h * cam.InvTop();
     const Matrix4 toCam = cam.GetInvTransform();
     auto project = [&](Vector3Par world, float& sx, float& sy)
@@ -5603,7 +5603,7 @@ void Transport::DrawIhadss()
         const AmmoType* ammo = mode ? mode->_ammo : nullptr;
         const Magazine* magazine = slot >= 0 && slot < NMagazineSlots() ? GetMagazineSlot(slot)._magazine.GetRef() : nullptr;
         const char* weapon = "PGUN";
-        // (rockets load as unguided missiles: Yev 11-22, the Hydras showed no pip)
+        // (rockets load as unguided missiles: the owner 11-22, the Hydras showed no pip)
         const bool guided = ammo && (ammo->manualControl || ammo->irLock || ammo->laserLock || ammo->maxControlRange > 0);
         const bool rockets = ammo && (ammo->_simulation == AmmoShotRocket || (ammo->_simulation == AmmoShotMissile && !guided));
         // (a pip: a small circle with a dot, where the round will come down)
@@ -5826,7 +5826,7 @@ void Transport::DrawFireControl()
     // FLIR picture is made and coloured by it, black again over it, its rim
     // soft as the eyepiece's)
     // (not the AH-64's TADS, fire control 11, nor the TOW's ITAS, 6: their
-    // pictures square, as by day; Yev 11-25)
+    // pictures square, as by day; the owner 11-25)
     if (GEngine->GetThermal() && !BackupSight(_gunner) && Type()->_fireControl != 11 && Type()->_fireControl != 6)
     {
         DrawThermalSurround(w, h);

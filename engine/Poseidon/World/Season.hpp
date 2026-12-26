@@ -29,9 +29,9 @@ struct SeasonState
     bool snowPrecip = false;  // it is cold enough that what falls is snow
     float melt = 0;           // the snow melting now 0..1 (slush, water running)
     float thaw = 0;           // the spring thaw by the calendar 0..1 (mid February to early April): the thin
-                              // snow goes first, the thick clumps last (Yev 12-01)
+                              // snow goes first, the thick clumps last (the owner 12-01)
     float meltWet = 0;        // the ground wet from the thaw's water by the calendar 0..1, puddles growing
-    // men and vehicles at the end of winter, as the snowstorms turn to rain (Yev 12-01):
+    // men and vehicles at the end of winter, as the snowstorms turn to rain (the owner 12-01):
     float topGone = 0;        // the snow on their tops gone 0..1 (late February to the second week of March)
     float slush = 0;          // what is caked low on them (wheels, boots, knees) turned to slush 0..1
     float mud = 0;            // and then to mud 0..1 (through mid March; drying off in late April)

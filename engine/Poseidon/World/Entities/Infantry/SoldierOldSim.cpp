@@ -1322,7 +1322,7 @@ void Man::SetFace(RString name, const PlayerIdentityKey& player)
     // (a Ghost Recon head: his identity's face where CfgFaces has one for it,
     // plain, camouflage-painted or with a helmet's chin strap by his class's
     // grFaceKind (grHelmet=1: "strap"); a class with neither keeps its model's
-    // own face or its grFaces[]; Yev 12-02, 12-04)
+    // own face or its grFaces[]; the owner 12-02, 12-04)
     const ParamEntry* par = Type()->_par;
     const ParamEntry* kindEntry = par ? par->FindEntry("grFaceKind") : nullptr;
     const ParamEntry* helmet = par ? par->FindEntry("grHelmet") : nullptr;

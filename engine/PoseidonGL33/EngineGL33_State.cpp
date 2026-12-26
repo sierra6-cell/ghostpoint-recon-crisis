@@ -653,7 +653,7 @@ void EngineGL33::EndWorldViewport()
     glDisable(GL_SCISSOR_TEST);
 }
 
-// The winter camo of a texture, when one was made (Yev's own winter
+// The winter camo of a texture, when one was made (the owner's own winter
 // repaints, converted next to the texture as <name>_winter.paa) and the
 // ground was snowy when the mission began; else null. Found once per texture.
 const TextureGL33* EngineGL33::WinterVariant(const TextureGL33* tex)
@@ -691,7 +691,7 @@ const TextureGL33* EngineGL33::WinterVariant(const TextureGL33* tex)
     const float snow = season.missionStart >= 0 ? season.snowStart : season.snow;
     if (!(force && force[0] == '1') && snow < 0.25f)
         return nullptr;
-    // (from 15 March everyone's back in summer camo, whatever snow is left; Yev 12-02)
+    // (from 15 March everyone's back in summer camo, whatever snow is left; the owner 12-02)
     if (!(force && force[0] == '1') && season.day >= 73.0f && season.day < 274.0f)
         return nullptr;
     TextureGL33* winter = static_cast<TextureGL33*>(tex->_winterTex.GetRef());
@@ -737,7 +737,7 @@ void EngineGL33::SetTexture(const TextureGL33* tex, const Poseidon::render::Lega
         const bool map = tex && _mapScreen && tex == _mapScreen && _mapOutTex;
         const float none[4] = {2, 2, 2, 2};
         // (a screen's own picture, a texture named lit_...: all of it lit, the
-        // AH-64D gunner's engine page; Yev 12-01, dark at night)
+        // AH-64D gunner's engine page; the owner 12-01, dark at night)
         const char* texName = tex ? tex->Name() : nullptr;
         const bool ownScreen = texName && (strncmp(texName, "lit_", 4) == 0 || strstr(texName, "\\lit_") != nullptr);
         const float all[4] = {0, 0, 1, 1};

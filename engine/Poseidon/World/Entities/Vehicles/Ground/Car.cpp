@@ -926,7 +926,7 @@ void Car::Simulate(float deltaT, SimulationImportance prec)
             Vector3 dir = toWorld.Direction();
             Vector3 gunPos(VFastTransform, toWorld, Type()->_turret._pos);
             // (at the muzzle as the gun turns and elevates, its own memory point
-            // animated: the HMMWV M2's smoke had stayed put, Yev 11-22)
+            // animated: the HMMWV M2's smoke had stayed put, the owner 11-22)
             if (HasTurret())
             {
                 const int memory = GetShape()->FindMemoryLevel();
@@ -2779,7 +2779,7 @@ Matrix4 Car::InsideCamera(CameraType camType) const
     }
     // (the standing gunner aiming down his gun's sights, the HMMWV M2's: the
     // view the gun's, up and down as well as round, not his seat's, which
-    // only turns; Yev 11-23, its aim had stayed level)
+    // only turns; the owner 11-23, its aim had stayed level)
     if (camType == CamGunner && gunnerViewing && GunnerViewOutside() && GetOpticsCamera(transf, CamGunner))
     {
         if (NMagazineSlots() > 0)
@@ -2795,7 +2795,7 @@ Matrix4 Car::InsideCamera(CameraType camType) const
         return transf;
     }
     // (a gunner standing out in the open, the HMMWVs': his eye where the outside
-    // model has it, behind his gun: gunnerViewOutside; Yev 11-22)
+    // model has it, behind his gun: gunnerViewOutside; the owner 11-22)
     if (camType != CamGunner && gunnerViewing && GunnerViewOutside() && GetOpticsCamera(transf, CamGunner))
     {
         // (his eye a little over and behind the grips: his head as the standing
@@ -2922,7 +2922,7 @@ void Car::Draw(int level, ClipFlags clipFlags, const FrameBase& pos)
 bool Car::HidesSelfInOptics() const
 {
     // (the standing gunner aiming down his gun's sights, the HMMWV M2's: the
-    // sights' picture all he sees of it, as the static M2s'; Yev 11-24, its
+    // sights' picture all he sees of it, as the static M2s'; the owner 11-24, its
     // receiver had filled the lower half of the view)
     if (HasTurret() && GunnerViewOutside())
     {
@@ -3034,7 +3034,7 @@ void Car::GetActions(UIActions& actions, AIUnit* unit, bool now)
 bool Car::IsContinuous(CameraType camType) const
 {
     // (a turret's sight, the BRDMs': the zoom keys setting its field, kept when
-    // let go; Yev 11-26)
+    // let go; the owner 11-26)
     return camType == CamGunner && HasTurret() && HasFireControl();
 }
 

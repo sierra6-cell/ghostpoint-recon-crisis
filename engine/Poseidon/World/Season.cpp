@@ -69,7 +69,7 @@ float CalendarSnow(float d)
     }
     // (the thaw from mid February: deep through it, the thin snow going first
     // (GpSnowCover, by thaw) and the clumps through March; gone in the first
-    // days of April; Yev 12-01)
+    // days of April; the owner 12-01)
     return 0.85f * (1 - 0.35f * Ramp(d, 44, 80)) * (1 - Ramp(d, 82, 93));
 }
 } // namespace
@@ -107,7 +107,7 @@ void UpdateSeason(float precipitation, float sunNow, float overcast, float gameT
     // grass: browning through the fall, dormant in winter, green again in May
     s.grassDry = secondHalf ? Ramp(d, 245, 300) : 1 - Ramp(d, 78, 122);
     const float dormant = secondHalf ? Ramp(d, 318, 340) : 1 - Ramp(d, 66, 98);
-    // the spring thaw (Yev 12-01: sooner): the thin snow going from mid
+    // the spring thaw (the owner 12-01: sooner): the thin snow going from mid
     // February, the clumps through March, all gone in the first days of April;
     // its water wetting the ground and filling the puddles as it goes
     s.thaw = secondHalf ? 0.0f : Ramp(d, 40, 90);
@@ -130,7 +130,7 @@ void UpdateSeason(float precipitation, float sunNow, float overcast, float gameT
     s_lastTime = gameTime;
     // (a new mission also when the date jumps: the menu's world ran first and
     // the mission's clock didn't go back, so a December mission kept the
-    // menu's bare ground, autumn-looking, until restarted, Yev 12-09)
+    // menu's bare ground, autumn-looking, until restarted, the owner 12-09)
     {
         static float lastDay = -1000;
         float jump = std::fabs(d - lastDay);

@@ -22,7 +22,7 @@ using Foundation::Vector3;
 // Which way the fingers point is taken from the wrist, out along the arm from
 // the body's middle, never from the model's +x: the engine turns animations half
 // round as it loads them, and +x is then back up the arm. (The hand was put as
-// far ahead of the magazine as it should have been behind: Yev, 12-12.)
+// far ahead of the magazine as it should have been behind: the owner, 12-12.)
 // (`along`, `thick`: what of the hand is at `magazine`, from the wrist out along
 // the fingers and down out of the palm: where they close on a magazine)
 inline Matrix4 Grip(const Matrix4& hold, const Vector3& wrist, const Vector3& up, const Vector3& magazine, float half,
@@ -42,7 +42,7 @@ inline Matrix4 Grip(const Matrix4& hold, const Vector3& wrist, const Vector3& up
     return hand;
 }
 
-// A wrist bends only so far (Yev 12-14: the hands lay flat across a forearm that
+// A wrist bends only so far (the owner 12-14: the hands lay flat across a forearm that
 // came straight up, now that the weapon is kept up in a reload).
 namespace Wrist
 {
@@ -130,7 +130,7 @@ inline Matrix4 Eased(const Matrix4& hand, const Vector3& wrist, const Arm& arm, 
 }
 } // namespace Wrist
 
-// The bolt let go with the bolt catch after an empty magazine's change (Yev
+// The bolt let go with the bolt catch after an empty magazine's change (the owner
 // 12-12): seconds from the new magazine's being in until his hand is beside the
 // catch, has struck it, and goes back to the rifle.
 namespace BoltCatch
@@ -161,7 +161,7 @@ inline Matrix4 Hand(const Matrix4& hold, const Vector3& wrist, const Vector3& up
 }
 } // namespace BoltCatch
 
-// The MP5's cocking handle, its magazine empty (Yev 12-13): before the old one
+// The MP5's cocking handle, its magazine empty (the owner 12-13): before the old one
 // comes out the left hand draws the handle back and turns it up into its notch;
 // the new one in, it slaps it down out of there and the bolt goes home (the HK
 // slap, in BoltCatch's time). Seconds from the reload's start until the hand has
@@ -215,7 +215,7 @@ inline Matrix4 Slap(const Matrix4& hold, const Vector3& wrist, const Vector3& up
 }
 } // namespace CockingHandle
 
-// The bolt racked by its handle after an empty magazine's change (Yev 12-12: the
+// The bolt racked by its handle after an empty magazine's change (the owner 12-12: the
 // Kalashnikovs', SVD's, VSS's, M82's and M14's): seconds from the new magazine's
 // being in until the right hand has the handle, begins to pull, has it back, lets
 // it go, is off, and has the pistol grip again.
@@ -294,7 +294,7 @@ inline Matrix4 Hand(const Matrix4& rest, const Vector3& tip, const Vector3& back
 }
 } // namespace BoltHandle
 
-// A handle pulled over the top of the weapon by the left hand (Yev 12-13: the
+// A handle pulled over the top of the weapon by the left hand (the owner 12-13: the
 // Uzi's and the 9A-91's), from the new magazine's being in, as the bolt catch's
 // slap: up over the weapon, palm down, the fingers across it and round the
 // handle, back with it, and let go.
@@ -306,11 +306,11 @@ constexpr float Travel = 0.07f;
 constexpr float Along = 0.120f, Thick = 0.032f; // the fingers' hold of it, as Grip's
 constexpr float Over = 0.07f, Out = 0.30f;      // metres above it on the way; how far out round the weapon
 
-// the weapon canted to the left for it, its top to the hand (Yev 12-13;
+// the weapon canted to the left for it, its top to the hand (the owner 12-13;
 // radians), by Canted, and back as the hand goes home
 constexpr float Cant = 0.30f, Canted = 0.30f;
 
-// With an optic over the handle (Yev 12-13, the 9A-91's): the weapon canted 75
+// With an optic over the handle (the owner 12-13, the 9A-91's): the weapon canted 75
 // degrees, the hand goes up round the optic and takes the handle from the right
 // side, now the top one (HandRound); it takes longer, and is back round the
 // optic before it goes to the weapon.
@@ -473,7 +473,7 @@ inline Vector3 Aside(const Vector3& back)
 }
 } // namespace BeltFront
 
-// A vertical foregrip under the fore-end (Yev 12-14): the left hand round it as
+// A vertical foregrip under the fore-end (the owner 12-14): the left hand round it as
 // a fist round a post, the palm against its left side, the thumb up, the fingers
 // ahead of it and closing on its right; in line with the forearm, as far as it
 // may lean on the grip.

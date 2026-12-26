@@ -1,6 +1,6 @@
 #pragma once
 
-// A belt-fed gun reloaded by hand, with a feed cover of its own (Yev 12-15, the
+// A belt-fed gun reloaded by hand, with a feed cover of its own (the owner 12-15, the
 // M240, as it is taught). Empty or nearly: the right hand draws the cocking
 // handle back and pushes it forward again (it has no spring), the left one opens
 // the feed cover, takes the box off, sweeps the tray, puts a new box on, lays its

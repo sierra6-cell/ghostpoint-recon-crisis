@@ -699,7 +699,7 @@ void Fagot(Picture& p, const IronSightOptions& o)
     // aiming mark a small cross in a circle at its middle (held on the target's
     // middle till the missile strikes), and the range finder's marks below it on
     // the right: a tank 2.3 m tall between the line and the mark at 500, 1000,
-    // 1500, 2000 m (as published: no drawing of the real one; Yev 11-25)
+    // 1500, 2000 m (as published: no drawing of the real one; the owner 11-25)
     const float t = 0.08f;
     std::vector<Sdf> r = {Line(-60, 0, -3.2f, 0, t), Line(3.2f, 0, 60, 0, t), Line(0, -60, 0, -3.2f, t),
                           Line(0, 3.2f, 0, 60, t),   Ring(0, 0, 2.6f, 0.12f),   Line(-1.2f, 0, 1.2f, 0, t),
@@ -711,7 +711,7 @@ void Fagot(Picture& p, const IronSightOptions& o)
         r.push_back(Line(x - 0.6f, -h, x + 0.6f, -h, t));
         r.push_back(Text(Hundreds(range), x - 1.0f, -h - 2.4f, 1.8f, 0.22f));
     }
-    // (lit, amber: Yev 11-26)
+    // (lit, amber: the owner 11-26)
     p.Add(Union(r), Tritium);
     ScopeField(p, o);
 }

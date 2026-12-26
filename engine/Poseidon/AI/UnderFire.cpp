@@ -69,7 +69,7 @@ Vector3 OnGround(Vector3 p, float above = 0)
 // (in a stock mission only in COMBAT: out of it its AI groups are the stock
 // game's, Squad::StockAI; in it they suppress, return fire and take the fire
 // to heart, but go nowhere their scripts did not send them: Steer, and the
-// group's retreat and contact drill, stay off; Yev 12-06)
+// group's retreat and contact drill, stay off; the owner 12-06)
 // An AI soldier on foot, alive, in an AI group: he reacts.
 bool Eligible(const AIUnit* unit)
 {
@@ -550,7 +550,7 @@ namespace
 {
 // A stock mission's AI soldier (Squad::StockAI): the stock game's own, but in
 // COMBAT and free to fire he keeps up fire on enemy lately seen where they
-// went to ground (covering fire: suppressing them), as ours do (Yev 12-06).
+// went to ground (covering fire: suppressing them), as ours do (the owner 12-06).
 void StockThink(AIUnit* unit, UnitState& st)
 {
     const float now = Now();
@@ -865,7 +865,7 @@ bool Steer(AIUnit* unit, Vector3& pos, Vector3& watch, float& precision)
 {
     if (Squad::StockSenses())
     {
-        return false; // (a stock mission's soldiers go where its scripts send them; Yev 12-05)
+        return false; // (a stock mission's soldiers go where its scripts send them; the owner 12-05)
     }
     if (!unit)
     {
@@ -1389,7 +1389,7 @@ bool LaserSeen(AIGroup* group, const std::vector<AIUnit*>& men, Vector3& at)
             {
                 continue;
             }
-            // his laser (through goggles), or his light (Yev 12-08): a white or
+            // his laser (through goggles), or his light (the owner 12-08): a white or
             // red one seen by anyone, an infrared one through goggles; each as
             // far as it shows
             Vector3 from, to;
@@ -1979,10 +1979,10 @@ bool GroupThink(AIGroup* group, bool wouldFlee)
 {
     if (Squad::StockAI(group))
     {
-        StockGroupThink(group); // (the stock game's, with its flares at night in COMBAT; Yev 12-06)
+        StockGroupThink(group); // (the stock game's, with its flares at night in COMBAT; the owner 12-06)
         return false;
     }
-    if (!group || group->IsAnyPlayerGroup() || Squad::StockSenses()) // (a stock mission's groups: their scripts' moves only; Yev 12-05)
+    if (!group || group->IsAnyPlayerGroup() || Squad::StockSenses()) // (a stock mission's groups: their scripts' moves only; the owner 12-05)
     {
         return false;
     }

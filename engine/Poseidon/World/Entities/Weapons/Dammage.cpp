@@ -608,7 +608,7 @@ void Object::Destroy(EntityAI* owner, float overkill, float minExp, float maxExp
                 smoke->SetPosition(PositionModelToWorld(com));
                 smoke->SetTimes(0.5, 3);
                 smoke->SetFades(5, 0.5, 3);
-                EffectTuning::TuneSmokeColumn(*smoke, EffectTuning::WreckSmoke); // (Yev 12-09)
+                EffectTuning::TuneSmokeColumn(*smoke, EffectTuning::WreckSmoke); // (the owner 12-09)
                 GLOB_WORLD->AddAnimal(smoke);
                 SetSmoke(smoke);
                 GetNetworkManager().CreateVehicle(smoke, VLTAnimal, "", -1);

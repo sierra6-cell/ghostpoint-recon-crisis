@@ -6,7 +6,7 @@
 #include <string>
 #include <vector>
 
-// What each field position does for the side that holds it (Yev 2026-12-13),
+// What each field position does for the side that holds it (the owner 2026-12-13),
 // both sides alike, all of it scaled by how far it is set up
 // (FieldPosition::ready: a replacement for one destroyed starts at a quarter and
 // takes turns over it, the big ones longer; one that moved, one turn at half):

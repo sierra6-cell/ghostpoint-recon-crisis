@@ -57,7 +57,7 @@ const SentenceLines Table[] = {
     {"SentSupportReady", {"orders_generic"}},
     // (a man with an enemy in his sights, waiting for the word to fire: said
     // as he sees one, so the enemy report's lines, not "Orders received";
-    // Yev 12-10)
+    // the owner 12-10)
     {"SentFireReady", {"detect_generic"}},
 };
 
@@ -77,7 +77,7 @@ const SentenceLines CommanderTable[] = {
     {"SentOpenFireInCombat", {"roe_suppress"}},
     {"SentEngageNoTarget", {"rock_and_roll", "lock_and_load"}},
     // (the campaign's scripted calls, GP_*, keep their Cold War Assault
-    // recordings: the blue radio lines in ArmA voices; Yev 12-07)
+    // recordings: the blue radio lines in ArmA voices; the owner 12-07)
 };
 
 bool StartsWith(const char* text, const char* prefix)
@@ -323,7 +323,7 @@ void SquadDetected(const AIGroup* group, Vector3Par where)
 
 bool IsSilent(const AIUnit* sender)
 {
-    // (the player's own orders are spoken too now, as Yev asked: with no Ghost
+    // (the player's own orders are spoken too now, as the owner asked: with no Ghost
     // Recon line for them, the stock radio voice says them)
     return false;
 }

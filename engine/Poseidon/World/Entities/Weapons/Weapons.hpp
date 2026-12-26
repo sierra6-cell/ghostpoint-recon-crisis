@@ -477,7 +477,7 @@ public:
 	SoundPars _boltOpenSound, _boltCloseSound, _boltRoundSound;
 	// (`slid`: the bolt's end cap's, along with it but not turned: "bolt_slide")
 	void TurnBolt(LODShape* shape, int level, const Matrix4& moved, const Matrix4& slid) const;
-	// or a grenade launcher under it, loaded by hand (LauncherReload.hpp; Yev
+	// or a grenade launcher under it, loaded by hand (LauncherReload.hpp; the owner
 	// 12-13, the M203): its barrel slides forward ("...m203_barrel"), its leaf
 	// sight stands up while it is the one to fire ("...leafsight", else folded
 	// back), and the round and the spent case in its breech ("m203_round",
@@ -493,7 +493,7 @@ public:
 	// pistol's; the ammunition is shared with rifles)
 	mutable Ref<VehicleType> _cartridgeType;
 	void FindLauncher() const;
-	// or a belt gun with a feed cover that opens (BeltReload.hpp; Yev 12-15, the
+	// or a belt gun with a feed cover that opens (BeltReload.hpp; the owner 12-15, the
 	// M240): the part "feedcover" about the memory point "feedcover_hinge", its
 	// sight ("att_optic...") with it, its box ("ammo_pouch...") and rounds in his
 	// hand; and the sounds of it
@@ -560,7 +560,8 @@ public:
 	// are fired; PartLinkPort the cover over their way out, "linkportcover", open)
 	// (PartFeedCover a belt gun's feed cover, "feedcover", and PartCoverSight the
 	// sights on it, "att_optic...": MoveBelt)
-	enum {PartPlain, PartFeedCover, PartCoverSight, PartBipodFolded, PartBipodOpen, PartPouch, PartAmmoBox, PartSpareMagazine, PartModeSwitch, PartMagazine, PartVenturiClosed, PartVenturiOpen, PartCasing, PartChargingForward, PartChargingRear, PartMagazineFirst, PartMagazineSecond, PartBoltHandle, PartBolt, PartBoltSlide, PartLaunchBarrel, PartLaunchSight, PartLaunchRound, PartLaunchCase, PartRifleGrenade, PartPump, PartSlide, PartHammer, PartSelector, PartDustCover, PartChargingHandle, PartLinkPort, PartChargingOpen, PartBeltTab, PartRound, PartPistolBarrel};
+	// (PartRound last: a kind past it is the Nth round, hidden once fewer are loaded)
+	enum {PartPlain, PartFeedCover, PartCoverSight, PartBipodFolded, PartBipodOpen, PartPouch, PartAmmoBox, PartSpareMagazine, PartModeSwitch, PartMagazine, PartVenturiClosed, PartVenturiOpen, PartCasing, PartChargingForward, PartChargingRear, PartMagazineFirst, PartMagazineSecond, PartBoltHandle, PartBolt, PartBoltSlide, PartLaunchBarrel, PartLaunchSight, PartLaunchRound, PartLaunchCase, PartRifleGrenade, PartPump, PartSlide, PartHammer, PartSelector, PartDustCover, PartChargingHandle, PartLinkPort, PartChargingOpen, PartBeltTab, PartPistolBarrel, PartRound};
 	mutable AutoArray<int> _partKind;
 	// where a magazine is held (model space) and half its thickness there
 	struct MagazineHold {Vector3 spot = VZero; float half = 0.01f;};

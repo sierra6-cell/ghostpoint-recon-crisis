@@ -541,7 +541,7 @@ void HitDecals::Draw(Object& man, int level, const Matrix4& transform, const Mat
     for (const Decal& decal : _decals)
     {
         // (a round's mark on a vehicle, in a thermal sight: hot when fresh,
-        // cooling to a little over the hull's warmth; Yev 12-10)
+        // cooling to a little over the hull's warmth; the owner 12-10)
         float markHeat = -1;
         if (thermal && decal.kind >= Scuff && decal.kind <= Soot)
         {

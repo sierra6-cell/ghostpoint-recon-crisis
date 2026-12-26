@@ -1770,7 +1770,7 @@ void InGameUI::SimulateHUD(const Camera& camera, EntityAI* vehicle, CameraType c
                     // (a target tracked, not a point on the ground: laid where it
                     // will be when the rounds get there, its own speed times their
                     // time of flight; the Shilka's radar lock, an attack
-                    // helicopter's gun on a moving vehicle or man; Yev 11-26)
+                    // helicopter's gun on a moving vehicle or man; the owner 11-26)
                     Vector3 lead = VZero;
                     if (const EntityAI* tracked = transport->SightTargetEntity())
                     {

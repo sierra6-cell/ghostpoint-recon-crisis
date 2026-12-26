@@ -1,6 +1,6 @@
 #pragma once
 
-// A grenade launcher under a rifle loaded by hand (Yev 12-13, the M203): the
+// A grenade launcher under a rifle loaded by hand (the owner 12-13, the M203): the
 // left hand takes its barrel and pushes it forward, the spent case, held at the
 // breech, drops out as the barrel clears it,
 // the hand goes to the vest (as the reload's animation has it) and puts a new
@@ -17,7 +17,7 @@ using Foundation::Matrix4;
 using Foundation::Vector3;
 
 // metres the barrel slides: a round (6.5 cm) and the fingers get in behind it
-// (23 cm was far too much: Yev 12-13)
+// (23 cm was far too much: the owner 12-13)
 constexpr float Travel = 0.15f;
 constexpr float Clear = 0.05f;  // metres it has slid as it is clear of the spent case, which falls
 // (or a barrel that swings out to the side to load, the AG36's, 12-24: its breech that far to

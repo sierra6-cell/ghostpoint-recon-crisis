@@ -24,7 +24,7 @@ Fireplace::Fireplace(VehicleType* type) : VehicleWithAI(type)
 
     const ParamEntry& cls = *type->_par;
     _smoke.Load(cls >> "Smoke");
-    EffectTuning::TuneSmokeColumn(_smoke, EffectTuning::CampfireSmoke); // (Yev 12-09)
+    EffectTuning::TuneSmokeColumn(_smoke, EffectTuning::CampfireSmoke); // (the owner 12-09)
 
     _light = new LightPointOnVehicle(this, VZero);
     _light->Switch(_burning);
@@ -82,7 +82,7 @@ void Fireplace::Simulate(float deltaT, SimulationImportance prec)
 // flame sheet is a seamless loop whose flame keeps its base where it is, so a
 // flame plays it round and round by the clock; the puff showing it is
 // renewed now and then, the next fading in over the last as it fades out on
-// the same frame, so the flame burns on unbroken (Yev 12-02, 12-03)
+// the same frame, so the flame burns on unbroken (the owner 12-02, 12-03)
 void Fireplace::Flames(float deltaT)
 {
     static CloudletSource* flames = nullptr;
@@ -102,7 +102,7 @@ void Fireplace::Flames(float deltaT)
     {
         return;
     }
-    // (a little softer than the fire set's white-hot core, redder; Yev 12-03)
+    // (a little softer than the fire set's white-hot core, redder; the owner 12-03)
     flames->SetAlpha(EffectTuning::EmberAlpha * 0.8f);
     flames->SetColor(Color(1.0f, 0.5f, 0.18f));
     // this fire's spots: a big flame in the middle, two smaller beside it,

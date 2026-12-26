@@ -901,7 +901,7 @@ GameValue ObjIn(const GameState* state, GameValuePar oper1, GameValuePar oper2)
 // AK74, GR_M24: M21 ...), and the soldiers of the stock missions carry them,
 // so a mission's script asking for "M16" (aP ammo "M16" < 5, hasWeapon,
 // removeWeapon) would find nothing. When no weapon of that exact name is
-// there, one whose CfgWeapons class derives from it stands in (Yev 12-05).
+// there, one whose CfgWeapons class derives from it stands in (the owner 12-05).
 static bool WeaponKindOf(const char* actual, const char* stock)
 {
     if (!actual || !stock)
