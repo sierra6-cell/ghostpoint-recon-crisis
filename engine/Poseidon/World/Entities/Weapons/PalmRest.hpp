@@ -111,6 +111,16 @@ inline Profile Make(const std::vector<std::vector<Vector3>>& polygons, const Vec
     return p;
 }
 
+// A glove modelled open (the US gloves, those with a cuff) has its palm lower than a fist's and
+// out to the side of the bore: it goes up and in by this much more (12-26, the C8 seen in the
+// game and the gloves posed on it offline).
+constexpr float GloveUp = 0.02f, GloveIn = 0.015f;
+inline Vector3 GloveMove(const Vector3& palm, const Vector3& back, float side)
+{
+    const Vector3 up(0, 1, 0), right = back.CrossProduct(up);
+    return up * GloveUp + right * std::clamp(side - palm.DotProduct(right), -GloveIn, GloveIn);
+}
+
 // How far up the hand goes (down below 0), its palm `palm` (height) at a place with the rifle's
 // own underside `bare` and the one of all it is fitted with `fitted` over it.
 inline float Lift(float palm, float bare, float fitted)

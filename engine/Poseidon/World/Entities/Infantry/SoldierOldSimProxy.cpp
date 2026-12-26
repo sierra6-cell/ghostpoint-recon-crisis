@@ -2224,6 +2224,7 @@ void Man::Animate(int level)
 
         HoldControls(matrix);
         AnimationRT::ApplyMatrices(type->GetWeights(), _shape, level, matrix);
+        TwistForearms(level, matrix);
         BendCuffs(level, matrix);
         FlutterClothes(level, matrix);
     }

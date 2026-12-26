@@ -622,6 +622,22 @@ class ManType : public EntityAIType, public MotionType
     };
     mutable std::vector<LevelCuffs> _cuffs;
     const std::vector<CuffPoint>& CuffPoints(int level) const;
+    // whether his left glove is one with a cuff (the US gloves: modelled open, the palm low)
+    bool GlovedLeft() const;
+    // the points of a level that the forearms turn along their length (ForearmTwist)
+    struct TwistPoint
+    {
+        int point;
+        float share;
+        bool right;
+    };
+    struct LevelTwists
+    {
+        bool found = false;
+        std::vector<TwistPoint> points;
+    };
+    mutable std::vector<LevelTwists> _twists;
+    const std::vector<TwistPoint>& TwistPoints(int level) const;
     // the points of a level that are loose cloth, a sleeve's, a trouser leg's, a soft
     // hat's brim (ClothFlutter): by each bone they go with
     struct ClothPoint
@@ -1417,6 +1433,7 @@ class Man : public Person
     void SimulateHold(float deltaT);
     void RaiseProne(Matrix4Array& matrix) const;
     void BendCuffs(int level, const Matrix4Array& matrix) const;
+    void TwistForearms(int level, const Matrix4Array& matrix) const;
     // His loose clothes in the air moving past him, the wind's, a rotor's, his own running
     void FlutterClothes(int level, const Matrix4Array& matrix) const;
     mutable Vector3 _clothAir = Vector3(0, 0, 0); // (that air, smoothed; world, m/s)
