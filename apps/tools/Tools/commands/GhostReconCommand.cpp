@@ -29560,6 +29560,35 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
             auto rgba = own != GBlendPistolSights.end() ? GR::RenderSightPicture(own->second.first, own->second.second, sight)
                                                        : GR::RenderSightPicture(model, images, sight);
             auto img = Poseidon::Image::FromRGBA(sight.width, sight.height, rgba);
+            // (the user's own picture, <sights>\<file>_sight.png, the Mk 23's of 12-26, in its
+            // place; the one drawn here kept in default\drawn: dithered onto the texture's 4 bits
+            // a channel as WriteSight does an edited one)
+            if (!GSightFolder.empty())
+            {
+                fs::create_directories(GSightFolder / "default" / "drawn");
+                img.Save((GSightFolder / "default" / "drawn" / (file + "_sight.png")).string());
+                const fs::path edited = EditedSight(file + "_sight");
+                Poseidon::Image mine = fs::exists(edited) ? Poseidon::Image::FromFile(edited.string()) : Poseidon::Image();
+                if (mine.valid())
+                {
+                    std::cout << "  sight " << file << "_sight: using " << edited.string() << std::endl;
+                    mine = mine.ToRGBA();
+                    std::vector<uint8_t> px = mine.data();
+                    const int iw = mine.width();
+                    static const int bayer[4][4] = {{0, 8, 2, 10}, {12, 4, 14, 6}, {3, 11, 1, 9}, {15, 7, 13, 5}};
+                    for (size_t i = 0; i < px.size() / 4; i++)
+                    {
+                        const int x = static_cast<int>(i % iw), y = static_cast<int>(i / iw);
+                        const float d = (bayer[y % 4][x % 4] + 0.5f) / 16;
+                        for (int c = 0; c < 4; c++)
+                        {
+                            const int n = static_cast<int>(std::floor(px[i * 4 + c] / 255.0f * 15 + 1e-4f + d * 0.999f));
+                            px[i * 4 + c] = static_cast<uint8_t>(std::min(n, 15) * 17);
+                        }
+                    }
+                    img = Poseidon::Image::FromRGBA(mine.width(), mine.height(), px);
+                }
+            }
             const std::string paa = (staging / "w" / (file + "_sight.paa")).string();
             if (!Poseidon::PAAEncoder::WritePAA(paa, img, Poseidon::PixelFormat::ARGB4444))
             {
