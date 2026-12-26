@@ -171,6 +171,51 @@ inline Matrix4 Hand(const Arm& arm, const Place& at, const Times& when, const Ma
     return way(OnBarrel(arm, at, 0), animated, when.shut, when.done, 0.02f);
 }
 
+// Or one loaded from its muzzle (the GP-25, the owner 12-26): the round from the vest to just
+// ahead of the muzzle (`at.round` its middle there, `at.back` the bore), pushed in, and the hand
+// back. A VOG-25 goes all the way in: this far behind the muzzle at the last.
+constexpr float MuzzleAhead = 0.06f, MuzzleIn = 0.025f;
+inline Matrix4 OnMuzzle(const Arm& arm, const Place& at, float behind)
+{
+    return MagazineGripping::Grip(arm.hold, arm.wrist, at.up, at.round + at.back * behind, RoundHalf, RoundAlong,
+                                  RoundThick);
+}
+inline Matrix4 MuzzleHand(const Arm& arm, const Place& at, const Times& when, const Matrix4& animated, float t)
+{
+    using MagazineGripping::BoltCatch::Smooth;
+    const Vector3 left = at.up.CrossProduct(at.back);
+    auto way = [&](const Matrix4& a, const Matrix4& b, float from, float to, float out)
+    { return Between(a, b, arm.wrist, Smooth(from, to, t), left * out); };
+    if (t < when.out)
+    {
+        return animated;
+    }
+    if (t < when.behind)
+    {
+        return way(animated, OnMuzzle(arm, at, -MuzzleAhead), when.out, when.behind, 0.08f);
+    }
+    if (t < when.in)
+    {
+        return way(OnMuzzle(arm, at, -MuzzleAhead), OnMuzzle(arm, at, MuzzleIn), when.behind, when.in, 0);
+    }
+    return way(OnMuzzle(arm, at, MuzzleIn), animated, when.in, when.again, 0.06f);
+}
+
+// The weapon drawn back and lowered for it as far as the arm needs to have the round at the
+// muzzle (12-26: out of reach, the hand stopped at the launcher's rear).
+inline Vector3 MuzzleDrawn(const Arm& arm, const Place& at, const Times& when, const Vector3& shoulder, float reach,
+                           float t)
+{
+    using MagazineGripping::BoltCatch::Smooth;
+    const Vector3 from = shoulder - OnMuzzle(arm, at, -MuzzleAhead).FastTransform(arm.wrist);
+    const float along = from.DotProduct(at.back), over = from.DotProduct(at.up) + Lowered;
+    const float side = from.DotProduct(at.up.CrossProduct(at.back));
+    const float left = Reached * Reached * reach * reach - over * over - side * side;
+    const float back = std::clamp(along - std::sqrt(std::max(left, 0.0f)), 0.0f, 2 * MostBack);
+    const float share = Smooth(when.free, when.behind, t) * (1 - Smooth(when.in + 0.03f, when.again + 0.05f, t));
+    return (at.back * back - at.up * Lowered) * share;
+}
+
 // How the weapon is moved for it: lowered, and drawn back as far as the arm
 // (`reach` long, its shoulder at `shoulder`) needs to have the barrel all the
 // way forward, the stock under his right arm.

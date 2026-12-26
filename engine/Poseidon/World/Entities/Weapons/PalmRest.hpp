@@ -115,6 +115,13 @@ inline Profile Make(const std::vector<std::vector<Vector3>>& polygons, const Vec
 // out to the side of the bore: it goes up and in by this much more (12-26, the C8 seen in the
 // game and the gloves posed on it offline).
 constexpr float GloveUp = 0.02f, GloveIn = 0.015f;
+// And lower, as seen in the game (the owner 12-26): a bare open hand (the Russians' AKs, SVD,
+// 9A-91) a little; under a launcher (the M203, the GP-25) a little more; and under the 9x39 rifles'
+// fore-end over their suppressor (AS Val, VSS) more again.
+constexpr float BareLower = 0.005f, LauncherLower = 0.008f, SilencedLower = 0.012f;
+// Further out to the left round the M4's and M16A4's fuller heat shield, whose top the thumb went
+// into (the C7s' and C8s' are right as they are).
+constexpr float ShieldOut = 0.01f;
 inline Vector3 GloveMove(const Vector3& palm, const Vector3& back, float side)
 {
     const Vector3 up(0, 1, 0), right = back.CrossProduct(up);

@@ -1764,6 +1764,30 @@ AIUnit* AICenter::CreateUnit(const ArcadeUnitInfo& info, ArcadeTemplate& t, bool
     }
 }
 
+// His rifle in his hands again after it was swapped: with it taken away the engine had picked
+// his pistol, and he started with that out (the Spetsnaz, the owner 12-26).
+static void HoldPrimary(Person* man, const WeaponType* weapon)
+{
+    if (!weapon)
+    {
+        return;
+    }
+    const int now = man->SelectedWeapon();
+    const WeaponType* held = now >= 0 && now < man->NMagazineSlots() ? man->GetMagazineSlot(now)._weapon : nullptr;
+    if (held && (held->_weaponType & MaskSlotPrimary))
+    {
+        return;
+    }
+    for (int i = 0; i < man->NMagazineSlots(); i++)
+    {
+        if (man->GetMagazineSlot(i)._weapon == weapon)
+        {
+            man->SelectWeapon(man->FirstMode(i));
+            return;
+        }
+    }
+}
+
 // A squad's weapons in one look (CfgGRSquadWeapons, the Ghost Recon mod: each
 // Russian squad's AK-74s with the same furniture): a weapon listed there is
 // swapped for one of its looks[], the same pick for the whole squad.
@@ -1817,7 +1841,8 @@ static void ApplySpetsnazWeapon(Person* man)
     {
         man->AddMagazine(magazine, true);
     }
-    man->AddWeapon(weapon, true);
+    const int added = man->AddWeapon(weapon, true);
+    HoldPrimary(man, added >= 0 && added < man->NWeaponSystems() ? man->GetWeaponSystem(added) : nullptr);
 }
 
 void ApplySquadWeaponLooks(AIGroup* grp)
@@ -1868,8 +1893,13 @@ void ApplySquadWeaponLooks(AIGroup* grp)
             const RStringB look = (*looks)[std::min(n - 1, static_cast<int>(pick * n))];
             if (stricmp(look, name) != 0)
             {
+                const bool primary = (man->GetWeaponSystem(w)->_weaponType & MaskSlotPrimary) != 0;
                 man->RemoveWeapon(name);
-                man->AddWeapon(look, true);
+                const int added = man->AddWeapon(look, true);
+                if (primary && added >= 0 && added < man->NWeaponSystems())
+                {
+                    HoldPrimary(man, man->GetWeaponSystem(added));
+                }
             }
         }
     }

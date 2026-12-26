@@ -3,6 +3,7 @@
 // left hand alone (ExtraGesture). The gestures of the config, and playing them:
 // SoldierOldSimProxy.cpp.
 
+#include <Poseidon/Input/InputSubsystem.hpp>
 #include <Poseidon/World/Entities/Infantry/SoldierOldCommon.hpp>
 #include <Poseidon/World/Entities/Infantry/ClothFlutter.hpp>
 #include <Poseidon/World/Entities/Infantry/ForearmTwist.hpp>
@@ -304,16 +305,55 @@ const std::vector<ManType::CuffPoint>& ManType::CuffPoints(int level) const
     return cuffs.points;
 }
 
-bool ManType::GlovedLeft() const
+bool ManType::Gloved(bool right) const
 {
     for (const CuffPoint& p : CuffPoints(0))
     {
-        if (!p.right && p.share > 0)
+        if (p.right == right && p.share > 0)
         {
             return true;
         }
     }
     return false;
+}
+
+bool ManType::BareOpen(bool right) const
+{
+    // (the US gloves are modelled with 130 to 180 faces on the hand, the Russians' bare hands
+    // with 50 to 60, the fists with 40)
+    constexpr int GloveFaces = 100;
+    if (!Gloved(right))
+    {
+        return false;
+    }
+    int& faces = _handFaces[right];
+    if (faces < 0)
+    {
+        faces = 0;
+        const LeftArmRig& arm = right ? _moveType->GetRightArm() : _moveType->GetLeftArm();
+        Shape* shape = _shape->NLevels() > 0 ? _shape->Level(0) : nullptr;
+        if (shape && arm.valid)
+        {
+            const AnimationRTWeights& weights = GetWeights()[0];
+            for (Offset o = shape->BeginFaces(); o < shape->EndFaces(); shape->NextFace(o))
+            {
+                const Poly& face = shape->Face(o);
+                bool hand = face.N() > 0;
+                for (int k = 0; k < face.N() && hand; k++)
+                {
+                    const int v = face.GetVertex(k);
+                    float w = 0;
+                    for (int j = 0; j < weights[v].Size(); j++)
+                    {
+                        w += weights[v][j].GetSel() == arm.hand ? weights[v][j].GetWeight() : 0;
+                    }
+                    hand = w > 0.5f;
+                }
+                faces += hand ? 1 : 0;
+            }
+        }
+    }
+    return faces < GloveFaces;
 }
 
 const std::vector<ManType::TwistPoint>& ManType::TwistPoints(int level) const
@@ -370,7 +410,7 @@ void Man::TwistForearms(int level, const Matrix4Array& matrix) const
         return;
     }
     Shape* shape = _shape->Level(level);
-    float angle[2] = {0, 0};
+    float angle[2] = {0, 0}, turn[2] = {0, 0};
     Vector3 elbow[2], axis[2];
     for (const bool right : {false, true})
     {
@@ -387,15 +427,20 @@ void Man::TwistForearms(int level, const Matrix4Array& matrix) const
         }
         axis[right] = line.Normalized();
         elbow[right] = matrix[arm.forearm].FastTransform(arm.elbow);
-        angle[right] = ForearmTwist::AtWrist(
-            ForearmTwist::Turn(axis[right], matrix[arm.forearm].Rotate(across), matrix[arm.hand].Rotate(across)));
+        turn[right] = ForearmTwist::Turn(axis[right], matrix[arm.forearm].Rotate(across), matrix[arm.hand].Rotate(across));
+        angle[right] = ForearmTwist::AtWrist(turn[right], Type()->Gloved(right) && !Type()->BareOpen(right)
+                                                              ? ForearmTwist::Part
+                                                              : ForearmTwist::BarePart);
     }
     if (static bool log = getenv("GR_HAND_LOG") != nullptr; log && level == 0)
     {
         static int n = 0;
         if (++n % 120 == 1)
         {
-            LOG_INFO(Graphics, "forearm twist {:.1f} {:.1f} deg (points {})", angle[0] * 57.3f, angle[1] * 57.3f, points.size());
+            LOG_INFO(Graphics, "forearm twist {:.1f} {:.1f} deg of {:.1f} {:.1f} (points {}, gloved {} {})", angle[0] * 57.3f,
+                     angle[1] * 57.3f, turn[0] * 57.3f, turn[1] * 57.3f, points.size(),
+                     Type()->Gloved(false) ? (Type()->BareOpen(false) ? 2 : 1) : 0,
+                     Type()->Gloved(true) ? (Type()->BareOpen(true) ? 2 : 1) : 0);
         }
     }
     if ((angle[0] == 0 && angle[1] == 0) || getenv("GR_NO_TWIST"))
@@ -1714,6 +1759,9 @@ void Man::LeftArmPalmRest(Matrix4Array& matrix) const
     {
         held.SetPosition(held.Position() + PalmRest::GloveMove(palm, weapon->_boltHandleBack, weapon->_palmSide));
     }
+    held.SetPosition(held.Position() - VUp * ((Type()->BareOpen(false) ? PalmRest::BareLower : 0.0f) +
+                                              (launcher ? PalmRest::LauncherLower : 0.0f) + weapon->_palmLower) -
+                    weapon->_boltHandleBack.CrossProduct(VUp) * weapon->_palmOut);
     if (static bool log = getenv("GR_HAND_LOG") != nullptr; log)
     {
         static std::string last;
@@ -1737,11 +1785,14 @@ void Man::LeftArmPalmRest(Matrix4Array& matrix) const
         const Vector3 right = on.Rotate(weapon->_boltHandleBack.CrossProduct(VUp)).Normalized();
         Matrix4 trigger = hand;
         bool found = false;
-        if (weapon->_model->MemoryPointExists("gl_grip"))
+        // (the GP-25's from its model: it has no "gl_grip", and the hand went to the magazine, 12-26)
+        if (weapon->_model->MemoryPointExists("gl_grip") || weapon->HasMuzzleLoader())
         {
             const Wrist::Arm now{matrix[arm.bicep].FastTransform(arm.shoulder), matrix[arm.bicep].FastTransform(arm.elbow),
                                  arm.shoulder.Distance(arm.elbow), arm.elbow.Distance(arm.wrist)};
-            trigger = Foregrip::Hand(matrix[arm.hand], arm.wrist, now, on.FastTransform(weapon->_model->MemoryPoint("gl_grip")),
+            const Vector3 grip = weapon->_model->MemoryPointExists("gl_grip") ? Vector3(weapon->_model->MemoryPoint("gl_grip"))
+                                                                              : weapon->_launchGrip;
+            trigger = Foregrip::Hand(matrix[arm.hand], arm.wrist, now, on.FastTransform(grip),
                                      Foregrip::Axis(above, ahead, 0), Foregrip::Axis(ahead, -above, 0), right);
             found = true;
         }
@@ -2061,6 +2112,10 @@ void Man::SimulateLowering(float deltaT)
                         GetActUpDegree() == ManPosHandGunCrouch;
     const bool sights = GWorld->CameraOn() == this && GWorld->GetCameraTypeWanted() == CamGunner;
     const float sinceShot = weapon && weapon == _lastBulletWeapon ? Glob.uiTime - _lastBulletTime : -1.0f;
+    // down at once with the trigger pulled (the player) or a target to fire at (AI): his first shot level
+    // too, not only those after it
+    const bool firing = pistol && (QIsManual() ? GWorld->PlayerOn() == this && InputSubsystem::Instance().GetAction(UAFire) > 0
+                                               : GetFireTarget() != nullptr);
     // (for photographs, the player's: GR_TEST_PISTOLAIM=<from>,<for> aims a pistol, GR_TEST_CLEAR=<from>,<for>
     // holds R, seconds of game time)
     bool testAim = false;
@@ -2074,6 +2129,17 @@ void Man::SimulateLowering(float deltaT)
                    Glob.time.toFloat() < from + length;
         };
         testAim = window("GR_TEST_PISTOLAIM");
+        // (GR_TEST_RELOAD=<from>,<for>: the chosen weapon reloaded, once)
+        if (static bool reloaded = false; !reloaded && window("GR_TEST_RELOAD") && _currentWeapon >= 0)
+        {
+            const int magazine = FindMagazineByType(GetMagazineSlot(_currentWeapon)._muzzle);
+            reloaded = magazine >= 0 && ReloadMagazine(_currentWeapon, magazine);
+            static int tries = 0;
+            if (reloaded || ++tries % 30 == 1)
+            {
+                LOG_INFO(Graphics, "GR_TEST_RELOAD at {:.1f}: magazine {} started {}", Glob.time.toFloat(), magazine, reloaded ? 1 : 0);
+            }
+        }
         if (window("GR_TEST_CLEAR") && CanClearStoppage())
         {
             static bool started = false;
@@ -2090,7 +2156,7 @@ void Man::SimulateLowering(float deltaT)
             }
         }
     }
-    _pistolAim = PistolAim::Step(_pistolAim, pistol && (testAim || PistolAim::Aiming(sights, sinceShot)), deltaT);
+    _pistolAim = firing ? 1.0f : PistolAim::Step(_pistolAim, pistol && (testAim || PistolAim::Aiming(sights, sinceShot)), deltaT);
     if (static bool log = getenv("GR_HAND_LOG") != nullptr; log && GWorld->PlayerOn() == this && weapon &&
                                                             (weapon->_weaponType & MaskSlotHandGun))
     {
@@ -2282,6 +2348,35 @@ void Man::AimPistol(Matrix4Array& matrix) const
     {
         return;
     }
+    // (the arms out before him as standing, the owner 12-26: the standing pistol move's arms, on
+    // his chest ("SpineTop"; on his hips they came out of a standing man's chest, and the pistol
+    // stayed close to his own leaning one); then levelled as left)
+    const float out = SmoothStep(0, 1, _pistolAim);
+    static const MovesType* standFor = nullptr;
+    static MoveId stand = MoveIdNone;
+    if (standFor != Type()->_moveType)
+    {
+        standFor = Type()->_moveType;
+        stand = standFor->GetName().motionType->GetMoveId("HandGunStand");
+    }
+    const int chest = Type()->_moveType->GetSkeleton()->FindBone("SpineTop");
+    AnimationRT* standing = stand != MoveIdNone ? Type()->GetAnimation(stand) : nullptr;
+    if (standing && chest >= 0 && chest < matrix.Size())
+    {
+        MATRIX_4_ARRAY(layer, 128);
+        standing->PrepareMatrices(layer, 0, 1);
+        if (chest < layer.Size())
+        {
+            const Matrix4 rebase = matrix[chest] * layer[chest].InverseGeneral();
+            for (const int bone : {left.bicep, left.forearm, left.hand, right.bicep, right.forearm, right.hand})
+            {
+                if (bone < layer.Size())
+                {
+                    matrix[bone] = matrix[bone] * (1 - out) + (rebase * layer[bone]) * out;
+                }
+            }
+        }
+    }
     const ProxyObject& proxy = _shape->MemoryLevel()->Proxy(Type()->_handGunIndex);
     Matrix4 on = proxy.obj->Transform();
     if (weapon->_model->Remarks() & REM_REVERSED)
@@ -2290,7 +2385,7 @@ void Man::AimPistol(Matrix4Array& matrix) const
     }
     on = on * HandForward(weapon->_model);
     const Vector3 muzzle = matrix[right.hand].Rotate(on.Rotate(-weapon->_boltHandleBack));
-    const float angle = PistolAim::Angle(muzzle) * SmoothStep(0, 1, _pistolAim);
+    const float angle = PistolAim::Angle(muzzle) * out;
     if (static bool log = getenv("GR_HAND_LOG") != nullptr; log)
     {
         static int n = 0;
@@ -2329,7 +2424,7 @@ const WeaponType* Man::LauncherHandled() const
     const MagazineSlot& slot = GetMagazineSlot(_currentWeapon);
     const WeaponType* weapon = slot._weapon;
     return weapon && weapon->_model && weapon->_muzzles.Size() > 1 && slot._muzzle != weapon->_muzzles[0] &&
-                   weapon->HasLauncher()
+                   (weapon->HasLauncher() || weapon->HasMuzzleLoader())
                ? weapon
                : nullptr;
 }
@@ -2339,6 +2434,10 @@ LauncherReload::Place Man::LauncherPlace(const WeaponType* weapon) const
     const Matrix4 on = WeaponOnGun(weapon);
     LauncherReload::Place at{on.FastTransform(weapon->_launchHold), on.FastTransform(weapon->_launchRound),
                              on.Rotate(weapon->_boltHandleBack).Normalized(), on.Rotate(VUp).Normalized()};
+    if (weapon->_launchMuzzle)
+    {
+        at.barrel = at.round = on.FastTransform(weapon->_launchFront);
+    }
     if (weapon->_launchSwings)
     {
         at.pivot = on.FastTransform(weapon->_launchPivot);
@@ -2367,6 +2466,22 @@ void Man::LeftArmLaunch(Matrix4Array& matrix) const
     const Place at = LauncherPlace(weapon);
     const Arm arm{left.rest, left.hold, left.wrist};
     const Matrix4 gun = matrix[left.gun];
+    if (weapon->_launchMuzzle)
+    {
+        const Vector3 shoulder = gun.InverseGeneral().FastTransform(matrix[left.bicep].FastTransform(left.shoulder));
+        const float reach = left.shoulder.Distance(left.elbow) + left.elbow.Distance(left.wrist);
+        const Vector3 drawn = gun.Rotate(MuzzleDrawn(arm, at, when, shoulder, reach, t));
+        if (drawn.SquareSize() > 1e-8f)
+        {
+            matrix[left.gun].SetPosition(gun.Position() + drawn);
+            Matrix4 hand = matrix[right.hand];
+            hand.SetPosition(hand.Position() + drawn);
+            ReachLeftArm(right, matrix, hand, 1);
+        }
+        const Matrix4 toGun = matrix[left.gun].InverseGeneral();
+        ReachLeftArm(left, matrix, matrix[left.gun] * MuzzleHand(arm, at, when, toGun * matrix[left.hand], t), 1);
+        return;
+    }
     const Vector3 shoulder = gun.InverseGeneral().FastTransform(matrix[left.bicep].FastTransform(left.shoulder));
     const float reach = left.shoulder.Distance(left.elbow) + left.elbow.Distance(left.wrist);
     const Vector3 drawn = gun.Rotate(Drawn(arm, at, when, shoulder, reach, t));
@@ -2394,7 +2509,7 @@ void Man::SimulateLaunch(float was)
     }
     const LauncherReload::Times& when = LauncherReload::Of[std::clamp(_gestureStance, 0, 2)];
     auto passed = [&](float at) { return was < at && _gestureTime >= at; };
-    if (passed(when.shut - 0.01f) && weapon->_boltCatchSound.name.GetLength() > 0)
+    if (passed(when.shut - 0.01f) && weapon->_boltCatchSound.name.GetLength() > 0 && !weapon->_launchMuzzle)
     {
         PlayBoltSound(weapon->_boltCatchSound); // (shut, with a click)
     }
@@ -3059,9 +3174,9 @@ void Man::PoseClearing(Matrix4Array& matrix) const
     const int stance = std::clamp(_gestureStance, 0, 2);
     const bool rested = BipodOpen(weapon);
     const float by = StoppageClear::Canting(kind, _gestureElapsed);
-    const float cant = (kind == StoppageClear::OverOptic ? OverTop::Round::Cant
-                        : kind == StoppageClear::Side    ? StoppageClear::SideCant
-                                                         : StoppageClear::Cant) *
+    // (the FAL's too to the left, its chamber up to his eye: canted the other way it could
+    // not be looked into, the owner 12-26)
+    const float cant = (kind == StoppageClear::OverOptic ? OverTop::Round::Cant : StoppageClear::Cant) *
                        (rested ? StoppageClear::Rested : 1.0f);
     const StoppageClear::Away away = StoppageClear::AwayOf(kind, stance, rested);
     Vector3 ahead = -was.Rotate(back);
@@ -3100,9 +3215,7 @@ void Man::PoseClearing(Matrix4Array& matrix) const
                         : kind == StoppageClear::Side
                             ? StoppageClear::SideHand(restLeft, left.wrist, tip, back, since, travel)
                             : StoppageClear::LeftHand(restLeft, left.wrist, tip, back, since, travel));
-        // (the FAL's pushed with the heel of the hand: turned about that, not about the fingers 12 cm on,
-        // or the heel came off the handle and the hand stood 8 cm over the receiver, 12-26 in the game)
-        const Matrix4 eased = EasedHand(left, matrix, weapon, hand, 0, 1, kind == StoppageClear::Side);
+        const Matrix4 eased = EasedHand(left, matrix, weapon, hand);
         hands[0] = BeltReload::Between(round ? hands[0] : hand, eased, left.wrist, StoppageClear::Busy(kind, since), VZero);
         if (static bool log = getenv("GR_HAND_LOG") != nullptr; log)
         {

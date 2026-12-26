@@ -489,6 +489,10 @@ public:
 	// (one that swings out to the side instead, the AG36's: about "launcher_pivot")
 	mutable bool _launchSwings = false;
 	mutable Vector3 _launchPivot = VZero;
+	// (or one loaded from its muzzle, the GP-25 ("gp25", shown): the middle of its muzzle, model space)
+	mutable bool _launchMuzzle = false;
+	mutable Vector3 _launchFront = VZero;
+	mutable Vector3 _launchGrip = VZero; // (and its grip: the low middle of its rear, where "gl_grip" would be)
 	mutable Ref<VehicleType> _launchCasing;
 	// the spent case it throws out, not its ammunition's (CfgWeapons cartridge: a
 	// pistol's; the ammunition is shared with rifles)
@@ -518,12 +522,14 @@ public:
 	bool HandleReciprocates() const {return _hasBoltHandle && _leftHandBack <= 0 && !HasFeedCover();}
 	bool HasFeedCover() const {FindFeedCover(); return _hasFeedCover;}
 	bool HasLauncher() const {FindLauncher(); return _hasLauncher;}
-	// a grenade launcher fitted under it, its second muzzle (M203Muzzle: the M203s, AG36, GP-25)
-	bool HasUnderLauncher() const
-	{
-		return _muzzles.Size() > 1 && _muzzles[1] && _muzzles[1]->_parClass &&
-		       stricmp(_muzzles[1]->_parClass->GetName(), "M203Muzzle") == 0;
-	}
+	bool HasMuzzleLoader() const {FindLauncher(); return _launchMuzzle;}
+	void FindMuzzleLoader() const;
+	// a grenade launcher fitted under it, its second muzzle (M203Muzzle: the M203s, AG36; or one
+	// of the GrenadeLauncher class, the GP-25s' GrenadesMuzzle, which was missed, and the
+	// Russians' hands never went to its grip, the owner 12-26; not a rifle grenade's)
+	bool HasUnderLauncher() const;
+	mutable int _underLauncher = -1; // (found once: -1 not yet)
+	bool FindUnderLauncher() const;
 	// a launcher carried collapsed until it is first in his hands (Man::LauncherModel)
 	mutable Ref<LODShapeWithShadow> _modelCollapsed;
 	mutable AnimationAnimatedTexture _animFire;
@@ -582,6 +588,8 @@ public:
 	mutable bool _palmFound = false;
 	mutable PalmRest::Profile _palmBare, _palmFitted;
 	mutable float _palmSide = 0;
+	mutable float _palmLower = 0; // (metres more under it: PalmRest::SilencedLower for the AS Val and VSS)
+	mutable float _palmOut = 0;   // (and out to the left: PalmRest::ShieldOut, the M4 and M16A4)
 	void FindPalmRest() const;
 	mutable bool _stockFound = false;
 	mutable WeaponHold::Stock _stock;
