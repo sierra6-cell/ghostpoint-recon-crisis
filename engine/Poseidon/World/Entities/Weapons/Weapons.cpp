@@ -818,6 +818,7 @@ void WeaponType::InitShape() const
             _hasBoltCatch = _model->MemoryPointExists("bolt_catch");
             _boltCatch = _hasBoltCatch ? Vector3(_model->MemoryPoint("bolt_catch")) : VZero;
             _hasBoltHandle = _hasBolt = _hasCocking = _boltStaysBack = false;
+            _chargingSide = false;
             if (Shape* mem = _model->MemoryLevel(); mem && mem->PointIndex("usti hlavne") >= 0 &&
                                                     mem->PointIndex("konec hlavne") >= 0)
             {
@@ -876,6 +877,13 @@ void WeaponType::InitShape() const
                 {
                     _hasChargingHandle = true;
                     _chargingTip = mem->NamedPosition("charging_handle_tip");
+                    // (out of the side, not on top: about level with the bore, out to its left)
+                    if (mem->PointIndex("usti hlavne") >= 0 && _boltHandleBack.SquareSize() > 0.5f)
+                    {
+                        const Vector3 off = _chargingTip - mem->NamedPosition("usti hlavne");
+                        const Vector3 right = _boltHandleBack.CrossProduct(VUp);
+                        _chargingSide = std::fabs(off.Y()) < 0.02f && off.DotProduct(right) < -0.02f;
+                    }
                     _chargingTravel = std::clamp(
                         (mem->NamedPosition("charging_handle_rear") - _chargingTip) * _boltHandleBack, 0.02f, 0.2f);
                 }

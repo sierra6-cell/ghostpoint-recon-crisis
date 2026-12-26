@@ -458,6 +458,7 @@ public:
 	mutable bool _hasChargingHandle = false;
 	mutable bool _buffered = false; // (its model's vertex buffers seen to: ShowParts)
 	mutable Vector3 _chargingTip = VZero;
+	mutable bool _chargingSide = false; // (out of the left side at the bore's height: StoppageClear::Side)
 	mutable float _chargingTravel = 0.07f;
 	bool _clearStoppage = false;
 	// rounds it fires on average between stoppages, clean and cool ("stoppageRounds";

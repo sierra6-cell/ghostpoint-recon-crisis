@@ -23,12 +23,15 @@ enum Kind
     OverOptic, // ... round an optic above it (OverTop::Round)
     Rear,      // at the receiver's rear, under the sights (the M4's): the left hand
     Tube,      // a cocking handle on a tube over the barrel (the MP5's): the left hand
+    Side,      // out of the receiver's left side at the bore's height (the FAL's): the left hand,
+               // the weapon canted the other way (SideCant) to bring it up
 };
 
 constexpr float Lead = 0.18f;                 // s the cant has before the hand sets off
 constexpr float Cant = 0.75f, Canted = 0.30f; // radians, its top to the left; s it takes
 constexpr float Level = 0.30f;                // s it takes back, at the end
 constexpr float Rested = 0.15f;               // of the cant, the bipod on the ground
+constexpr float SideCant = -0.45f;            // radians: a handle on the left side, its top to the right
 constexpr float Press = 0.30f;                // s the reload key is held for it
 
 // The left hand's, seconds from its setting off.
@@ -116,6 +119,39 @@ inline Away AwayOf(Kind kind, int stance, bool rested)
         return stance == 2 ? Away{0.10f, -0.03f} : stance == 1 ? Away{0.12f, 0.03f} : Away{0.12f, 0.07f};
     }
     return stance == 2 ? Away{0.03f, 0} : Away{0.04f, 0.04f};
+}
+
+// A handle out of the left side (Side), the left hand from `rest` to it and back, in the
+// weapon model's frame: flat along the receiver's left side outside it, the palm to it, the
+// fingers forward and a little up, the heel of the hand just ahead of the knob (`tip`)
+// pushing it back. Nothing of the hand crosses the receiver: 12-26, the fingers across
+// it from the knob went through the rifle, however far out the knob was taken.
+// (`side`: the receiver's left face, metres to the left of the knob, measured outwards)
+inline Matrix4 SideHand(const Matrix4& rest, const Vector3& wrist, const Vector3& tip, const Vector3& back, float since,
+                        float travel)
+{
+    constexpr float Ahead = 0.012f, Out = 0.016f, Up = 0.006f, Swing = 0.30f;
+    const Vector3 up(0, 1, 0), right = back.CrossProduct(up);
+    const float go = Smooth(0, Grab, since) * (1 - Smooth(Release, Home, since));
+    const Vector3 fingers = (-back * 0.93f + up * 0.30f + right * 0.05f).Normalized();
+    Vector3 palm = right - up * 0.25f;
+    palm = (palm - fingers * palm.DotProduct(fingers)).Normalized();
+    const float out = wrist.X() < 0 ? -1.0f : 1.0f;
+    const float way = rest.DirectionAside().DotProduct(rest.DirectionUp().CrossProduct(rest.Direction())) < 0 ? -1.0f : 1.0f;
+    const auto blend = [go](const Vector3& a, const Vector3& b) { return a * (1 - go) + b * go; };
+    const Vector3 up1 = blend(rest.DirectionUp(), -palm).Normalized();
+    Vector3 aside1 = blend(rest.DirectionAside(), fingers * out);
+    aside1 = (aside1 - up1 * aside1.DotProduct(up1)).Normalized();
+    const Vector3 at = tip + back * (travel * Smooth(Pull, Back, since));
+    const Vector3 there = at - back * Ahead - right * Out + up * Up;
+    const Vector3 to = rest.FastTransform(wrist) * (1 - go) + there * go - right * (Swing * go * (1 - go));
+    Matrix4 hand = rest;
+    hand.SetDirectionAside(aside1);
+    hand.SetDirectionUp(up1);
+    hand.SetDirection(aside1.CrossProduct(up1) * way);
+    hand.SetPosition(Vector3(0, 0, 0));
+    hand.SetPosition(to - hand.Rotate(wrist));
+    return hand;
 }
 
 // The left hand, in the weapon model's frame, from `rest` (as it holds the fore-end, its

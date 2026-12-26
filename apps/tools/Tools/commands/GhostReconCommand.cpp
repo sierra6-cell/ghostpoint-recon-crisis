@@ -6399,11 +6399,9 @@ void AddChargingPoints(GR::Model& model, const std::string& source)
     {
         tip = own->position;
     }
-    // (the FALs' hand 1.5 cm that way on it: 12-25 it went 4.5, 3 cm too far: 12-26)
-    if (source == "l1a1" || source == "l2a1")
-    {
-        tip.x -= 0.015f;
-    }
+    // (the FALs' knob as it is: the engine takes a handle out of the side from its left, the
+    // hand flat along the receiver, StoppageClear::Side; it was moved 1.5 cm out for a hand
+    // whose fingers crossed the rifle, 12-25/26)
     const std::pair<const char*, GR::Vec3> places[] = {{"Charging_Handle_Tip", tip},
                                                        {"Charging_Handle_Rear", {tip.x, tip.y - back, tip.z}}};
     for (const auto& [name, at] : places)
