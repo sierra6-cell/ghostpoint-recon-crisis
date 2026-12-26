@@ -15662,6 +15662,31 @@ std::string PictureTexture(const fs::path& staging, const std::string& name, int
     return "gr\\v\\" + name + ".paa";
 }
 
+// Olive paint grey: red and green alike, over the blue; what is redder than that, a
+// warning, a light, keeps its colour. Its light times `exposure`; or first drawn
+// together about `middle`, brought to `level` (a texture with its shadows painted in).
+// `glass`: there are windows in it, see-through or painted blue, left as they are.
+void GreyPaint(std::vector<uint8_t>& rgba, float exposure, float level = 1, float middle = 1, float contrast = 1,
+               bool glass = false)
+{
+    for (size_t i = 0; i + 3 < rgba.size(); i += 4)
+    {
+        uint8_t* p = &rgba[i];
+        const float r = p[0], g = p[1], b = p[2], light = 0.3f * r + 0.59f * g + 0.11f * b;
+        if (glass && (p[3] < 200 || b > r + 12))
+        {
+            continue;
+        }
+        const float keep = std::clamp((r - g * 1.18f) / 30, 0.0f, 1.0f);
+        const float paint = level * std::pow(light / middle, contrast);
+        const float grey[3] = {paint * 0.985f, paint, paint * 1.02f}, own[3] = {r, g, b};
+        for (int c = 0; c < 3; c++)
+        {
+            p[c] = static_cast<uint8_t>(std::clamp((own[c] * keep + grey[c] * (1 - keep)) * exposure, 0.0f, 255.0f));
+        }
+    }
+}
+
 // The UH-60s' green outside dark grey (the owner 12-25): copies of the stock textures it
 // is painted with, the green out of them and a little darker, on every LOD
 void GreyUh60(std::vector<Poseidon::Asset::Formats::MLOD::WriterLod>& lods, const fs::path& cwaDir, const fs::path& work,
@@ -15704,20 +15729,11 @@ void GreyUh60(std::vector<Poseidon::Asset::Formats::MLOD::WriterLod>& lods, cons
                         continue;
                     }
                     bool clear = false;
-                    for (size_t i = 0; i + 3 < image.rgba.size(); i += 4)
+                    for (size_t i = 3; i < image.rgba.size(); i += 4)
                     {
-                        uint8_t* p = &image.rgba[i];
-                        clear = clear || p[3] < 255;
-                        const float r = p[0], g = p[1], b = p[2], light = 0.3f * r + 0.59f * g + 0.11f * b;
-                        // (olive: red and green alike, over the blue; what is redder than
-                        // that, a warning, a light, keeps its colour)
-                        const float keep = std::clamp((r - g * 1.18f) / 30, 0.0f, 1.0f);
-                        const float grey[3] = {light * 0.985f, light, light * 1.02f}, own[3] = {r, g, b};
-                        for (int c = 0; c < 3; c++)
-                        {
-                            p[c] = static_cast<uint8_t>(std::clamp((own[c] * keep + grey[c] * (1 - keep)) * Exposure, 0.0f, 255.0f));
-                        }
+                        clear = clear || image.rgba[i] < 255;
                     }
+                    GreyPaint(image.rgba, Exposure);
                     fs::create_directories(staging / "v");
                     const std::string name = "g_" + stem + ".paa";
                     if (Poseidon::PAAEncoder::WritePAA((staging / "v" / name).string(),
@@ -18558,6 +18574,40 @@ void BuildGhostReconVehicles(const fs::path& grDir, const fs::path& data3d, cons
                                         { return PlainTexture(staging, name, grey); },
                                         [&](const std::string& name, int width, int height, const std::vector<uint8_t>& rgba)
                                         { return PictureTexture(staging, name, width, height, rgba); },
+                                        [&](const std::string& path)
+                                        {
+                                            const std::string stem = "g_" + fs::path(path).stem().string();
+                                            if (const auto it = made.find(stem); it != made.end())
+                                            {
+                                                return it->second;
+                                            }
+                                            const auto image = Poseidon::DecodePAAFile(
+                                                (staging / "v" / fs::path(path).filename()).string());
+                                            if (!image.valid())
+                                            {
+                                                std::cerr << "  warning: " << path << " not made grey" << std::endl;
+                                                return made[stem] = path;
+                                            }
+                                            std::vector<uint8_t> rgba = image.rgba;
+                                            bool glass = false;
+                                            for (size_t i = 3; i < rgba.size() && !glass; i += 4)
+                                            {
+                                                glass = rgba[i] < 200;
+                                            }
+                                            GreyPaint(rgba, 1, 56, 85, 0.7f, glass);
+                                            if (glass)
+                                            {
+                                                const fs::path to = staging / "v" / (stem + ".paa");
+                                                if (!Poseidon::PAAEncoder::WritePAA(
+                                                        to.string(), Poseidon::Image::FromRGBA(image.width, image.height, rgba),
+                                                        Poseidon::PixelFormat::DXT5))
+                                                {
+                                                    throw std::runtime_error("cannot write " + to.string());
+                                                }
+                                                return made[stem] = "gr\\v\\" + stem + ".paa";
+                                            }
+                                            return made[stem] = PictureTexture(staging, stem, image.width, image.height, rgba);
+                                        },
                                         [&](const std::string& name) { return UserBlendFaces(name, staging / "blend"); }};
     std::cout << "Ghost Recon's vehicles and ships" << std::endl;
     GRubberBoatBuilt = GhostReconVehicles::BuildRubberBoat(context);
@@ -36455,6 +36505,9 @@ void SetupMod(CLI::App& gr)
                                      "\t\t\tmaxAngleY=45;\n\t\t\tinitAngleX=10;\n\t\t\tminAngleX=-10;\n\t\t\tmaxAngleX=50;\n"
                                      "\t\t\tinitFov=0.7;\n\t\t\tminFov=0.42;\n\t\t\tmaxFov=0.85;\n\t\t};\n"
                                      "\t};\n";
+                            // (dark grey as the UH-60s: the campaign's)
+                            final << "\tclass GR_MH60K_Grey: GR_MH60K\n\t{\n"
+                                     "\t\tdisplayName=\"MH-60K Black Hawk (grey)\";\n\t\tmodel=\"gr_mh60k_grey\";\n\t};\n";
                         }
                         if (GMi17Built)
                         {
@@ -37023,7 +37076,8 @@ void SetupMod(CLI::App& gr)
                                  "\t\tcloudletFadeOut=0.55;\n\t};\n};\n";
                         final << "class CfgModels\n{\n\tclass Default\n\t{\n\t};\n";
                         for (const char* heli : {"gr_mi8", "gr_mi24v", "gr_mi24p", "gr_ah64a", "gr_ah64d", "gr_ah64d_lb", "gr_ah1",
-                                                 "gr_oh58", "gr_uh60", "gr_uh60mg", "gr_mi17", "gr_mh60k"})
+                                                 "gr_oh58", "gr_uh60", "gr_uh60mg", "gr_mi17", "gr_mh60k",
+                                                 "gr_mh60k_grey"})
                         {
                             // (and its parts to break away: hidden as they go, the owner 11-22)
                             std::string pieces;

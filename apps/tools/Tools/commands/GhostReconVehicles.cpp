@@ -2294,6 +2294,20 @@ bool BuildMh60k(const Context& context, const Lods& uh60)
         out.push_back(lod);
     }
     Write(context, "gr_mh60k", out);
+    // (and a dark grey one, as the UH-60s: its outside alone repainted)
+    for (auto& lod : out)
+    {
+        for (auto& face : lod.faces)
+        {
+            // (the doors, the windows' frames and the tailplane are on the windows' texture)
+            if (const std::string texture = Lower(face.texture);
+                texture.find("mh-60k_exterior") != std::string::npos || texture.find("mh-60k_trans.") != std::string::npos)
+            {
+                face.texture = context.grey(face.texture);
+            }
+        }
+    }
+    Write(context, "gr_mh60k_grey", out);
     return true;
 }
 

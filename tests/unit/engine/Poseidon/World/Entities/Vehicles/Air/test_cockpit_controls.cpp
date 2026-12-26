@@ -94,7 +94,7 @@ TEST_CASE("The hand follows without jumps, and stays within the travel", "[cockp
 TEST_CASE("Every known model's controls have a box with their pivot by it", "[cockpit]")
 {
     CHECK(Of("nothing").empty());
-    for (const char* model : {"uh-60", "gr_uh60mg", "gr_mh60k", "ch-47d", "gr_oh58", "gr_ah1", "gr_ah64d", "gr_mi8",
+    for (const char* model : {"uh-60", "gr_uh60mg", "gr_mh60k", "gr_mh60k_grey", "ch-47d", "gr_oh58", "gr_ah1", "gr_ah64d", "gr_mi8",
                               "gr_mi24v", "a10", "su25", "cessna182"})
     {
         INFO(model);

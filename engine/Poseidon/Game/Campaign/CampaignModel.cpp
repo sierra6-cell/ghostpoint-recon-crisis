@@ -8539,7 +8539,7 @@ const char* RideClass(Ride ride)
         case Ride::M2A2:
             return "Bradley";
         case Ride::Blackhawk:
-            return "GR_MH60K";
+            return "GR_MH60K_Grey";
         case Ride::Boats:
             return "GR_CRRC";
         default:
