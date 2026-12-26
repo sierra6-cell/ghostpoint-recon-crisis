@@ -105,3 +105,22 @@ TEST_CASE("PistolAction: the selector turns to its place, with a small nudge", "
     CHECK(click > 0.004f);
     CHECK(click < std::fabs(HandlingMotion::Slap(MagazineGripping::BoltCatch::Slap).right));
 }
+
+TEST_CASE("PistolAction: a Browning barrel goes back locked, then its rear drops", "[weapons]")
+{
+    // back along -z (the engine's half turn), the barrel's front (its pivot) 10 cm ahead
+    const Vector3 back(0, 0, -1), pivot(0, 0.03f, 0.10f), breech(0, 0.03f, -0.02f);
+    REQUIRE(Near(Barrel(back, pivot, 0).FastTransform(breech), breech));
+    // locked: all of it back with the slide
+    const Matrix4 locked = Barrel(back, pivot, Locked);
+    REQUIRE(Near(locked.FastTransform(breech), breech + back * Locked));
+    REQUIRE(Near(locked.FastTransform(pivot), pivot + back * Locked));
+    // unlocked: no further back, the front where it was, the rear down
+    const Matrix4 open = Barrel(back, pivot, 0.05f);
+    REQUIRE(Near(open.FastTransform(pivot), pivot + back * Locked));
+    const Vector3 rear = open.FastTransform(breech);
+    REQUIRE(rear.Y() < breech.Y() - 0.003f);
+    REQUIRE(rear.Y() > breech.Y() - 0.005f);
+    // the same however far the slide is past it
+    REQUIRE(Near(Barrel(back, pivot, 0.03f).FastTransform(breech), rear));
+}
