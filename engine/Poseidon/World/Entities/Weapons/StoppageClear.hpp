@@ -25,7 +25,12 @@ enum Kind
     Tube,      // a cocking handle on a tube over the barrel (the MP5's): the left hand
     Side,      // out of the receiver's left side at the bore's height (the FAL's): the left hand
                // hooked over it, the weapon canted to the left as the others
+    Slide,     // a pistol's slide: the left hand pinches its rear and pulls it back a little, the
+               // right hand pushes the pistol forward the rest of the way (12-26)
 };
+
+// Of a pistol's slide's travel, what the right hand's push does (the left hand's pull the rest).
+constexpr float SlidePush = 0.6f;
 
 constexpr float Lead = 0.18f;                 // s the cant has before the hand sets off
 constexpr float Cant = 0.75f, Canted = 0.30f; // radians, its top to the left; s it takes
@@ -147,6 +152,39 @@ inline Matrix4 SideHand(const Matrix4& rest, const Vector3& wrist, const Vector3
     const Vector3 at = tip + back * (travel * Smooth(Pull, Back, since)) + (up - right) * (Lift * lift);
     const Vector3 there = at - fingers * Along - palm * Thick + fingers.CrossProduct(palm) * Index;
     const Vector3 to = rest.FastTransform(wrist) * (1 - go) + there * go - right * (Out * go * (1 - go));
+    Matrix4 hand = rest;
+    hand.SetDirectionAside(aside1);
+    hand.SetDirectionUp(up1);
+    hand.SetDirection(aside1.CrossProduct(up1) * way);
+    hand.SetPosition(Vector3(0, 0, 0));
+    hand.SetPosition(to - hand.Rotate(wrist));
+    return hand;
+}
+
+// A pistol's slide (Slide), the left hand from `rest` to it and back, in the pistol model's frame:
+// over its top from behind, the palm down, the fingers down its right side and the thumb its
+// left, pinching it at its rear (`grip`: the middle of its top there) and moving with it as it
+// goes back.
+inline Matrix4 SlideHand(const Matrix4& rest, const Vector3& wrist, const Vector3& grip, const Vector3& back, float since,
+                         float travel)
+{
+    constexpr float Along = 0.075f, Thick = 0.028f, Lift = 0.04f, Out = 0.12f;
+    const Vector3 up(0, 1, 0), right = back.CrossProduct(up);
+    const float go = Smooth(0, Grab, since) * (1 - Smooth(Release, Home, since));
+    const Vector3 fingers = (right * 0.70f - up * 0.62f - back * 0.20f).Normalized();
+    Vector3 palm = -up;
+    palm = (palm - fingers * palm.DotProduct(fingers)).Normalized();
+    const float out = wrist.X() < 0 ? -1.0f : 1.0f;
+    const float way = rest.DirectionAside().DotProduct(rest.DirectionUp().CrossProduct(rest.Direction())) < 0 ? -1.0f : 1.0f;
+    const auto blend = [go](const Vector3& a, const Vector3& b) { return a * (1 - go) + b * go; };
+    const Vector3 up1 = blend(rest.DirectionUp(), -palm).Normalized();
+    Vector3 aside1 = blend(rest.DirectionAside(), fingers * out);
+    aside1 = (aside1 - up1 * aside1.DotProduct(up1)).Normalized();
+    // (down onto it from above and behind, and up off it once it is let go)
+    const float lift = since < Release ? 1 - Smooth(0.6f * Grab, Grab, since) : Smooth(Release, Release + 0.12f, since);
+    const Vector3 at = grip + back * Pulled(Slide, since, travel) + (up + back * 0.5f) * (Lift * lift);
+    const Vector3 there = at - fingers * Along - palm * Thick;
+    const Vector3 to = rest.FastTransform(wrist) * (1 - go) + there * go + up * (Out * go * (1 - go));
     Matrix4 hand = rest;
     hand.SetDirectionAside(aside1);
     hand.SetDirectionUp(up1);

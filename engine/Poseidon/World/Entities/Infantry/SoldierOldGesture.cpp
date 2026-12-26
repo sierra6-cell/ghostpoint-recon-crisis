@@ -3045,6 +3045,10 @@ StoppageClear::Kind Man::ClearKind(const WeaponType* weapon) const
     {
         return None;
     }
+    if (weapon->_weaponType & MaskSlotHandGun)
+    {
+        return weapon->_hasSlide ? Slide : None;
+    }
     if (weapon->_hasBoltHandle)
     {
         return !weapon->_boltHandleOver ? Right : weapon->_opticFitted ? OverOptic : Over;
@@ -3054,13 +3058,18 @@ StoppageClear::Kind Man::ClearKind(const WeaponType* weapon) const
 
 bool Man::CanClearStoppage() const
 {
-    if (_currentWeapon < 0 || _currentWeapon >= NMagazineSlots() || Type()->_priWeaponIndex < 0 ||
-        !IsPrimaryWeaponInMove())
+    if (_currentWeapon < 0 || _currentWeapon >= NMagazineSlots())
     {
         return false;
     }
     // (not with its grenade launcher or rifle grenade chosen: the weapon's own muzzle only)
     const MagazineSlot& slot = GetMagazineSlot(_currentWeapon);
+    // (a pistol in his hand, or the rifle)
+    const bool pistol = slot._weapon && (slot._weapon->_weaponType & MaskSlotHandGun);
+    if (pistol ? Type()->_handGunIndex < 0 || !IsHandGunInMove() : Type()->_priWeaponIndex < 0 || !IsPrimaryWeaponInMove())
+    {
+        return false;
+    }
     if (slot._weapon && slot._weapon->_muzzles.Size() > 1 && slot._muzzle != slot._weapon->_muzzles[0])
     {
         return false;
@@ -3082,13 +3091,15 @@ bool Man::ClearStoppage()
 // Where the handle a stoppage is cleared by is, and how far it goes back.
 Vector3 Man::ClearTip(const WeaponType* weapon) const
 {
-    return weapon->_hasBoltHandle ? weapon->_boltHandleTip
-           : weapon->_hasChargingHandle ? weapon->_chargingTip
-                                        : weapon->_cockingFront;
+    return (weapon->_weaponType & MaskSlotHandGun) ? weapon->SlideGrip()
+           : weapon->_hasBoltHandle                 ? weapon->_boltHandleTip
+           : weapon->_hasChargingHandle             ? weapon->_chargingTip
+                                                    : weapon->_cockingFront;
 }
 float Man::ClearTravel(const WeaponType* weapon) const
 {
-    return weapon->_hasBoltHandle       ? weapon->_boltHandleTravel
+    return (weapon->_weaponType & MaskSlotHandGun) ? weapon->_slideTravel
+           : weapon->_hasBoltHandle             ? weapon->_boltHandleTravel
            : weapon->_hasChargingHandle ? weapon->_chargingTravel
                                         : std::clamp((weapon->_cockingRear - weapon->_cockingFront) * weapon->_boltHandleBack,
                                                      0.02f, 0.2f);
@@ -3151,6 +3162,43 @@ void Man::SimulateClearing(float deltaT)
     if (_gestureElapsed >= StoppageClear::Time(kind))
     {
         _gestureAction = -1;
+    }
+}
+
+// A pistol's stoppage cleared (StoppageClear::Slide): the right hand pushes it forward as the left
+// pinches its slide's rear, so that the slide goes all the way back, and lets it go (the owner 12-26).
+void Man::PosePistolClearing(Matrix4Array& matrix) const
+{
+    using namespace MagazineGripping;
+    const LeftArmRig& left = Type()->_moveType->GetLeftArm();
+    const LeftArmRig& right = Type()->_moveType->GetRightArm();
+    const WeaponType* weapon = GetMagazineSlot(_currentWeapon)._weapon;
+    if (!left.valid || !right.valid || !weapon || !weapon->_model || Type()->_handGunIndex < 0 ||
+        matrix.Size() <= std::max({left.bicep, left.forearm, left.hand, right.bicep, right.forearm, right.hand}))
+    {
+        return;
+    }
+    const ProxyObject& proxy = _shape->MemoryLevel()->Proxy(Type()->_handGunIndex);
+    Matrix4 on = proxy.obj->Transform();
+    if (weapon->_model->Remarks() & REM_REVERSED)
+    {
+        on = on * Matrix4(MScale, -1, +1, -1);
+    }
+    const Vector3 back = weapon->_boltHandleBack;
+    const float travel = ClearTravel(weapon), since = _gestureElapsed - StoppageClear::Lead;
+    const Matrix4 was = matrix[right.hand] * on, toGun = was.InverseGeneral();
+    const Matrix4 restLeft = toGun * matrix[left.hand];
+    // (the right hand's push: its share of the slide's travel, forward along the bore)
+    const float pulled = StoppageClear::Pulled(StoppageClear::Slide, since, travel);
+    Vector3 ahead = -was.Rotate(back);
+    ahead = ahead.SquareSize() > 1e-6f ? ahead.Normalized() : VZero;
+    Matrix4 hand = matrix[right.hand];
+    hand.SetPosition(hand.Position() + ahead * (pulled * StoppageClear::SlidePush));
+    ReachLeftArm(right, matrix, hand, 1);
+    const Matrix4 gun = matrix[right.hand] * on;
+    if (since > 0)
+    {
+        ReachLeftArm(left, matrix, gun * StoppageClear::SlideHand(restLeft, left.wrist, weapon->SlideGrip(), back, since, travel), 1);
     }
 }
 

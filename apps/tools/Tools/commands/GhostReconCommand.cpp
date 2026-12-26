@@ -5995,12 +5995,14 @@ const BoltHandlePlace BoltHandles[] = {{"ak47", {-0.004f, 0.308f, 0.086f}, {0.02
                                        {"9a91", {0.0053f, -0.2935f, -0.0007f}, {0.0122f, -0.262f, 0.0308f}},
                                        {"uzi", {-0.0208f, 0.1682f, 0.1027f}, {-0.0009f, 0.1878f, 0.1189f}},
                                        {"uzisd", {-0.0208f, 0.1682f, 0.1027f}, {-0.0009f, 0.1878f, 0.1189f}}};
-// The self-loading rifles, whose stoppages are cleared by holding the reload key (the
+// The self-loading rifles and pistols, whose stoppages are cleared by holding the reload key (the
 // engine's StoppageClear); not the machine guns, the RPK, or the submachine guns.
 const std::set<std::string> ClearedByHand = {"m4",   "m16", "sr25", "ak47", "ak74", "aks74u", "9a91", "vss",
                                              "svd",  "m14", "m82",  "sa80", "c7",   "c7a1",   "c8",   "c8a1",
                                              "rpk74", "bizon", "uzi", "uzisd", "mp5", "aug", "l1a1", "l2a1",
-                                             "g3",    "psg1",  "g36",   "hk53",   "hk51"};
+                                             "g3",    "psg1",  "g36",   "hk53",   "hk51",
+                                             // (the pistols: their slides, 12-26)
+                                             "m92fs", "m92fssd", "glock17", "glock17sd", "cz75", "tt33", "makarov", "mk23"};
 // Rounds each weapon fires on average between stoppages, clean and cool (the engine's
 // StoppageChance wears it down): from trials' figures where known (the M4's 3,600 mean
 // rounds between stoppages, the M249's and M60's poor field records, the M240's and
