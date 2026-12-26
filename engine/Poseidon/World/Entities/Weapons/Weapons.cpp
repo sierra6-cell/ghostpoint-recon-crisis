@@ -1664,6 +1664,84 @@ const WeaponHold::Stock& WeaponType::HeldStock() const
     return _stock;
 }
 
+void WeaponType::FindPalmRest() const
+{
+    if (_palmFound)
+    {
+        return;
+    }
+    _palmFound = true;
+    Shape* shape = _model && _model->NLevels() > 0 ? _model->Level(0) : nullptr;
+    Shape* mem = _model ? _model->MemoryLevel() : nullptr;
+    if (!shape || _boltHandleBack.SquareSize() < 0.5f)
+    {
+        return;
+    }
+    const Vector3 back = _boltHandleBack, right = back.CrossProduct(VUp);
+    _palmSide = mem && mem->PointIndex("usti hlavne") >= 0 ? mem->NamedPosition("usti hlavne").DotProduct(right) : 0;
+    // (what is not under the hand: parts it is not fitted with, magazines, bipods, sights,
+    // the muzzle flash; and for the rifle's own, its launcher)
+    std::vector<char> off(shape->NPos(), 0), launcher(shape->NPos(), 0);
+    for (int i = 0; i < shape->NNamedSel(); i++)
+    {
+        const NamedSelection& sel = shape->NamedSel(i);
+        RString name = sel.Name();
+        name.Lower();
+        const char* n = name;
+        bool hidden = false;
+        for (int p = 0; p < _parts.Size() && p < _partHidden.Size(); p++)
+        {
+            hidden = hidden || (_partHidden[p] && _parts[p].GetSelection(0) == i);
+        }
+        const bool skip = hidden || strncmp(n, "magazine", 8) == 0 || strncmp(n, "emergencymag", 12) == 0 ||
+                          strncmp(n, "bipod", 5) == 0 || strncmp(n, "att_optic", 9) == 0 ||
+                          strncmp(n, "sight_", 6) == 0 || strstr(n, "zasleh") != nullptr;
+        const bool gl = strstr(n, "m203") || strstr(n, "ag36") || strstr(n, "gp25") || strstr(n, "launcher");
+        for (int v = 0; v < sel.Size(); v++)
+        {
+            const int at = sel[v];
+            if (at >= 0 && at < shape->NPos())
+            {
+                off[at] = off[at] || skip;
+                launcher[at] = launcher[at] || gl;
+            }
+        }
+    }
+    std::vector<std::vector<Vector3>> bare, fitted;
+    float from = 1e9f, to = -1e9f;
+    for (Offset o = shape->BeginFaces(), e = shape->EndFaces(); o < e; shape->NextFace(o))
+    {
+        const Poly& face = shape->Face(o);
+        std::vector<Vector3> ring;
+        bool skip = face.N() < 3, gl = false;
+        for (int v = 0; v < face.N() && !skip; v++)
+        {
+            const int at = face.GetVertex(v);
+            skip = at < 0 || at >= shape->NPos() || off[at];
+            if (!skip)
+            {
+                gl = gl || launcher[at];
+                ring.push_back(shape->Pos(at));
+                from = std::min(from, ring.back().DotProduct(back));
+                to = std::max(to, ring.back().DotProduct(back));
+            }
+        }
+        if (!skip)
+        {
+            if (!gl)
+            {
+                bare.push_back(ring);
+            }
+            fitted.push_back(std::move(ring));
+        }
+    }
+    if (from < to)
+    {
+        _palmBare = PalmRest::Make(bare, back, _palmSide, from, to);
+        _palmFitted = PalmRest::Make(fitted, back, _palmSide, from, to);
+    }
+}
+
 void WeaponType::FindFeedCover() const
 {
     if (_beltFound || !_model)
@@ -1687,6 +1765,7 @@ void WeaponType::FindFeedCover() const
     BeltReload::Place place;
     place.back = _boltHandleBack;
     place.tip = _boltHandleTip;
+    place.upright = _boltHandleUpright;
     place.hinge = _model->MemoryPoint("feedcover_hinge");
     const Vector3 right = place.back.CrossProduct(VUp);
     // a part's reach: forward to back, down to up, left to right

@@ -8,6 +8,7 @@
 #include <Poseidon/World/Entities/Weapons/RifleAction.hpp>
 #include <Poseidon/World/Entities/Weapons/DoubleMagazine.hpp>
 #include <Poseidon/World/Entities/Weapons/ScopeEyepiece.hpp>
+#include <Poseidon/World/Entities/Weapons/PalmRest.hpp>
 #include <Poseidon/IO/ParamFileExt.hpp>
 #include <Poseidon/IO/ParamFile/LocalizedString.hpp>
 #include <Poseidon/World/Entities/Vehicles/Vehicle.hpp>
@@ -571,6 +572,12 @@ public:
 	RString _foregripPoint;
 	float _foregripLean = 0;
 	bool HasForegrip() const {FindMagazines(); return _hasForegrip;}
+	// The underside of its fore-end along the bore (PalmRest): of the rifle's own parts, and of
+	// all it is fitted with (its launcher's too); the bore's line, to the right of the origin
+	mutable bool _palmFound = false;
+	mutable PalmRest::Profile _palmBare, _palmFitted;
+	mutable float _palmSide = 0;
+	void FindPalmRest() const;
 	mutable bool _stockFound = false;
 	mutable WeaponHold::Stock _stock;
 	float _underStockRaise = 0; // (m: a stock higher than the one the model's point is for)
