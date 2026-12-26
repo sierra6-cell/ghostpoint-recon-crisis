@@ -2617,6 +2617,7 @@ void Man::PrepareMoveMatrices(Matrix4Array& matrix) const
     RaiseProne(matrix);
     LayerGesture(matrix);
     LowerArms(matrix);
+    AimPistol(matrix);
 }
 
 void Man::LayerGesture(Matrix4Array& matrix) const

@@ -1919,6 +1919,14 @@ void Man::SimulateLowering(float deltaT)
     // (up for a reload or a throw, and down again after it)
     const bool down = _weaponLowered && !ActiveGesture();
     _lowering = std::clamp(_lowering + (down ? deltaT : -deltaT) / WeaponLowering::Time, 0.0f, 1.0f);
+    // a pistol, kneeling: down to his aim along its sights or firing it
+    const WeaponType* weapon =
+        _currentWeapon >= 0 && _currentWeapon < NMagazineSlots() ? GetMagazineSlot(_currentWeapon)._weapon : nullptr;
+    const bool pistol = !_isDead && weapon && (weapon->_weaponType & MaskSlotHandGun) && !ActiveGesture() &&
+                        GetActUpDegree() == ManPosHandGunCrouch;
+    const bool sights = GWorld->CameraOn() == this && GWorld->GetCameraTypeWanted() == CamGunner;
+    const float sinceShot = weapon && weapon == _lastBulletWeapon ? Glob.uiTime - _lastBulletTime : -1.0f;
+    _pistolAim = PistolAim::Step(_pistolAim, pistol && PistolAim::Aiming(sights, sinceShot), deltaT);
 }
 
 void Man::SimulateHold(float deltaT)
@@ -2075,6 +2083,52 @@ void Man::LowerArms(Matrix4Array& matrix) const
     // its hand where it holds the weapon
     const Matrix4 hold = turn * matrix[left.hand];
     const Matrix4 leftTurn = WeaponLowering::Turn(leftShoulder, front, angle);
+    for (const int bone : {left.bicep, left.forearm, left.hand})
+    {
+        matrix[bone] = leftTurn * matrix[bone];
+    }
+    ReachLeftArm(left, matrix, hold, 1);
+}
+
+// The pistol in his right hand turned down about his right shoulder to the level
+// of his aim (his aim's own elevation comes after: _gunTrans), the left hand
+// keeping its hold on it.
+void Man::AimPistol(Matrix4Array& matrix) const
+{
+    if (_pistolAim <= 0 || Type()->_handGunIndex < 0 || _currentWeapon < 0 || _currentWeapon >= NMagazineSlots())
+    {
+        return;
+    }
+    const WeaponType* weapon = GetMagazineSlot(_currentWeapon)._weapon;
+    const LeftArmRig& left = Type()->_moveType->GetLeftArm();
+    const LeftArmRig& right = Type()->_moveType->GetRightArm();
+    if (!weapon || !weapon->_model || !(weapon->_weaponType & MaskSlotHandGun) || !left.valid || !right.valid ||
+        matrix.Size() <= std::max({left.bicep, left.forearm, left.hand, right.bicep, right.forearm, right.hand}))
+    {
+        return;
+    }
+    const ProxyObject& proxy = _shape->MemoryLevel()->Proxy(Type()->_handGunIndex);
+    Matrix4 on = proxy.obj->Transform();
+    if (weapon->_model->Remarks() & REM_REVERSED)
+    {
+        on = on * Matrix4(MScale, -1, +1, -1);
+    }
+    on = on * HandForward(weapon->_model);
+    const Vector3 muzzle = matrix[right.hand].Rotate(on.Rotate(-weapon->_boltHandleBack));
+    const float angle = PistolAim::Angle(muzzle) * SmoothStep(0, 1, _pistolAim);
+    if (angle <= 0)
+    {
+        return;
+    }
+    const Vector3 shoulder = matrix[right.bicep].FastTransform(right.shoulder);
+    const Matrix4 turn = WeaponLowering::Turn(shoulder, muzzle, angle);
+    const Matrix4 hold = turn * matrix[left.hand];
+    for (const int bone : {right.bicep, right.forearm, right.hand})
+    {
+        matrix[bone] = turn * matrix[bone];
+    }
+    const Vector3 leftShoulder = matrix[left.bicep].FastTransform(left.shoulder);
+    const Matrix4 leftTurn = WeaponLowering::Turn(leftShoulder, muzzle, angle);
     for (const int bone : {left.bicep, left.forearm, left.hand})
     {
         matrix[bone] = leftTurn * matrix[bone];

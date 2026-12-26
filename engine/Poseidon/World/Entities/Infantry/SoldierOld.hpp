@@ -22,6 +22,7 @@
 #include <Poseidon/World/Entities/Infantry/HitDecals.hpp>
 #include <Poseidon/World/Entities/Weapons/WeaponHandling.hpp>
 #include <Poseidon/World/Entities/Weapons/WeaponLowering.hpp>
+#include <Poseidon/World/Entities/Weapons/PistolAim.hpp>
 #include <Poseidon/Graphics/Rendering/Effects/Smokes.hpp>
 #include <Poseidon/Graphics/Rendering/Lighting/Lights.hpp>
 
@@ -741,6 +742,7 @@ class Man : public Person
     bool _loadCaseThrown = false; // (its spent case thrown out in this reload: ThrowLoadedCase)
     bool _weaponLowered = false;  // held low (WeaponLowering), and how far it is down
     float _lowering = 0;
+    float _pistolAim = 0; // a kneeling man's pistol down to his aim (PistolAim), how far
     bool _stanceKeyHeld = false;  // up or down held (a launcher's or binoculars' one change a press)
     Vector3 _areaFireAt = VZero; // SetAreaFire
     float _areaFireUntil = -1;
@@ -1409,6 +1411,7 @@ class Man : public Person
     bool CanLowerWeapon() const;
     void SimulateLowering(float deltaT);
     void LowerArms(Matrix4Array& matrix) const;
+    void AimPistol(Matrix4Array& matrix) const;
     // Prone, the weapon up and ahead of where the animation has it (the player's);
     // and a machine gun's stock held from below on its bipod (WeaponHold)
     void SimulateHold(float deltaT);
