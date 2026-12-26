@@ -6394,10 +6394,10 @@ void AddChargingPoints(GR::Model& model, const std::string& source)
     {
         tip = own->position;
     }
-    // (the FALs' hand 4.5 cm that way on it: 1.5 cm on 12-25 morning, 3 more that evening, it still went through the rifle)
+    // (the FALs' hand 1.5 cm that way on it: 12-25 it went 4.5, 3 cm too far: 12-26)
     if (source == "l1a1" || source == "l2a1")
     {
-        tip.x -= 0.045f;
+        tip.x -= 0.015f;
     }
     const std::pair<const char*, GR::Vec3> places[] = {{"Charging_Handle_Tip", tip},
                                                        {"Charging_Handle_Rear", {tip.x, tip.y - back, tip.z}}};
@@ -28785,9 +28785,9 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
                     toHand = {0, 0.085f, 0};
                     MoveModel(mine, toHand, true);
                 }
-                // (12-24 evening: these sat that much too low in his hands)
+                // (12-24 evening: these sat that much too low in his hands; the PSG-1 1 cm less, 12-26)
                 static const std::map<std::string, float> raised = {
-                    {"GR_G36", 0.035f}, {"GR_G3", 0.035f}, {"GR_PSG1", 0.035f}, {"GR_HK21", 0.035f}, {"GR_AUG", 0.01f}};
+                    {"GR_G36", 0.035f}, {"GR_G3", 0.035f}, {"GR_PSG1", 0.025f}, {"GR_HK21", 0.035f}, {"GR_AUG", 0.01f}};
                 const auto lift = raised.find(plan.className);
                 if (gripAligned.count(plan.className))
                 {

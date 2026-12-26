@@ -17,6 +17,7 @@
 #include <Poseidon/Foundation/Math/Math3D.hpp>
 #include <algorithm>
 #include <cmath>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -1532,11 +1533,31 @@ void Man::LeftArmPalmRest(Matrix4Array& matrix) const
     {
         return;
     }
-    // (12-25: a bare one higher, under a launcher lower, round its tube)
-    constexpr float BareUp = 0.010f, OverLauncher = 0.025f;
+    // (12-26: the palm up to the underside of the fore-end over it, or of the launcher under
+    // it, as each rifle is made and fitted: PalmRest)
     const bool launcher = weapon->HasUnderLauncher();
     Matrix4 held = toGun * matrix[arm.hand];
-    held.SetPosition(held.Position() + VUp * (launcher ? -OverLauncher : BareUp));
+    weapon->FindPalmRest();
+    const float out = arm.wrist.X() < 0 ? -1.0f : 1.0f;
+    const Vector3 wrist = held.FastTransform(arm.wrist);
+    const Vector3 palm = wrist + held.DirectionAside() * (out * PalmRest::PalmAlong) - held.DirectionUp() * PalmRest::PalmOut;
+    const float along = palm.DotProduct(weapon->_boltHandleBack);
+    const float bare = weapon->_palmBare.At(along), fitted = weapon->_palmFitted.At(along);
+    const float lift = PalmRest::Lift(palm.Y(), bare, fitted);
+    held.SetPosition(held.Position() + VUp * lift);
+    if (static bool log = getenv("GR_HAND_LOG") != nullptr; log)
+    {
+        static std::string last;
+        char line[256];
+        snprintf(line, sizeof(line), "palm rest %s: wrist %.3f %.3f %.3f palm %.3f %.3f %.3f under %.3f fitted %.3f lift %.3f",
+                 (const char*)weapon->GetName(), wrist.X(), wrist.Y(), wrist.Z(), palm.X(), palm.Y(), palm.Z(),
+                 bare == PalmRest::None ? 9.0f : bare, fitted == PalmRest::None ? 9.0f : fitted, lift);
+        if (std::string(line).substr(0, 60) != last.substr(0, 60))
+        {
+            last = line;
+            LOG_INFO(Graphics, "{}", line);
+        }
+    }
     Matrix4 hand = on * held;
     if (launcher && _launcherHold > 0)
     {
