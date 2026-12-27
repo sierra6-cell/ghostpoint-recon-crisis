@@ -2071,6 +2071,11 @@ Vector3 WeaponType::SlideGrip() const
         _slideGrip = sum + back * (rear - 0.012f - sum.DotProduct(back));
         _slideGrip[1] = top;
     }
+    if (getenv("GR_HAND_LOG"))
+    {
+        LOG_INFO(Graphics, "slide grip {}: back {:.2f} {:.2f} {:.2f} grip {:.3f} {:.3f} {:.3f} rear {:.3f} n {}", GetName().Data(),
+                 back.X(), back.Y(), back.Z(), _slideGrip.X(), _slideGrip.Y(), _slideGrip.Z(), rear, n);
+    }
 
     return _slideGrip;
 }
