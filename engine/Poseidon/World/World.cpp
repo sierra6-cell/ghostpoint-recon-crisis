@@ -694,12 +694,12 @@ float World::NvSwitchDarkness() const
     {
         return 1;
     }
-    float cut = 0;
+    float cut = AdsFadeDarkness();
     if (_nvCutAt >= 0)
     {
         const float t = Glob.uiTime.toFloat() - _nvCutAt;
         // (dark for 0.1 s, the gain settled meanwhile, light again over 0.25 s)
-        cut = t < 0 || t >= 0.35f ? 0.0f : t < 0.1f ? 1.0f : std::clamp(1 - (t - 0.1f) / 0.25f, 0.0f, 1.0f);
+        cut = std::max(cut, t < 0 || t >= 0.35f ? 0.0f : t < 0.1f ? 1.0f : std::clamp(1 - (t - 0.1f) / 0.25f, 0.0f, 1.0f));
     }
     if (_nvSwitchAt < 0)
     {
@@ -715,6 +715,19 @@ float World::NvSwitchDarkness() const
         return 1;
     }
     return std::max(cut, std::clamp(1 - (t - NvFadeInFrom) / NvFadeIn, 0.0f, 1.0f));
+}
+
+float World::AdsFadeDarkness() const
+{
+    if (_adsFadeAt < 0)
+    {
+        return 0;
+    }
+    const float t = Glob.uiTime.toFloat() - _adsFadeAt;
+    return t < 0 ? 0.0f
+           : t < NvFadeOut ? t / NvFadeOut
+           : t < NvFadeInFrom ? 1.0f
+                              : std::clamp(1 - (t - NvFadeInFrom) / NvFadeIn, 0.0f, 1.0f);
 }
 
 void World::DrawPipScreen(Object* camInsideVehicle, EntityAI* vehicle, bool pnvs)
@@ -2237,6 +2250,45 @@ void World::Simulate(float deltaT, bool& enableDraw)
                 !onFoot->BinocularSelected())
             {
                 _camFOV[CamGunner] = _camFOVWanted[CamGunner] = muzzle->_opticsZoomMax;
+            }
+        }
+        // (the goggles on, his own eye: on his sights or off them behind a fade to black and
+        // back, the view switched in the dark, whatever the sight; the owner 12-27)
+        {
+            Man* onFoot = dynamic_cast<Man*>(FocusOn()->GetVehicle());
+            const bool wanted = _camType == CamGunner;
+            const float now = Glob.uiTime.toFloat();
+            const bool goggles = onFoot && onFoot == CameraOn() && onFoot->IsNVWanted() && !_cameraExternal &&
+                                 !_showMap && !_cameraEffect && (wanted || _camType == CamInternal);
+            if (_adsFadeAt >= 0 && now - _adsFadeAt >= NvFadeInFrom + NvFadeIn)
+            {
+                _adsFadeAt = -1;
+            }
+            if (!goggles)
+            {
+                _adsShown = wanted;
+                _adsFadeAt = -1;
+            }
+            else if (wanted != _adsShown)
+            {
+                if (_adsFadeAt < 0 || _adsSwitched)
+                {
+                    _adsFadeAt = now;
+                    _adsSwitched = false;
+                }
+                if (now - _adsFadeAt >= NvSwitch)
+                {
+                    _adsShown = wanted;
+                    _adsSwitched = true;
+                }
+                else
+                {
+                    _camType = _adsShown ? CamGunner : CamInternal;
+                }
+            }
+            else if (_adsFadeAt >= 0 && !_adsSwitched)
+            {
+                _adsFadeAt = -1; // (changed his mind before the switch: no fade)
             }
         }
         if (zoomHeld && !raising && (_camType == CamInternal || _camType == CamExternal))
