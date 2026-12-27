@@ -143,6 +143,10 @@ protected:
 	// what it has just gone through (not hit again on its way out)
 	float _penetration = 0;
 	float _hitFalloff = -1; // (its magazine's bulletHitFalloff: DamageFactor; less than 0: none)
+	// skipped off the ground (Ricochet): how often, and its hit since (tumbling)
+	int _ricochets = 0;
+	float _tumbleHit = 1;
+	bool Ricochet(Vector3Par at);
 	OLink<Object> _passed;
 	// whether it goes through what it is striking now (WillPierce, before its
 	// damage: its sparks and the smoke off the metal by it)

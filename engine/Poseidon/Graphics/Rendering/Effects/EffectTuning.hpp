@@ -382,6 +382,27 @@ constexpr float TracerTailAlpha = 0.0f;
 // Tracer rounds are at least this opaque at the head (stock bullet ammo has
 // about 0.04: the faint line every round drew in cadet mode).
 constexpr float TracerMinAlpha = 0.85f;     // share of the head's alpha left at the tail
+// Bullets skipping off the ground (ShotShell::Ricochet; the owner 12-27). Struck at
+// RicochetSureAngle or less a round skips off with RicochetChance (times the ground's
+// factor), the chance falling to none at RicochetMaxAngle; it leaves along the ground's
+// slope as a mirror would turn it, RicochetDeflect off line (and a little up), keeping
+// RicochetKeepMin to RicochetKeepMax of its speed; then tumbling: RicochetDrag times its
+// drag, RicochetDamage of its hit, RicochetPenetration of what it goes through. At most
+// RicochetMax skips. Grenades, shells and rockets do not skip.
+constexpr float RicochetSureAngle = 10.0f;   // degrees above the ground's surface
+constexpr float RicochetMaxAngle = 25.0f;
+constexpr float RicochetChance = 0.8f;       // at RicochetSureAngle or less, on plain ground
+constexpr float RicochetHardGround = 1.25f;  // its chance times this on rock, concrete, roads, gravel
+constexpr float RicochetSoftGround = 0.4f;   // and this on grass, sand, mud, fields, forest floor
+constexpr float RicochetKeepMin = 0.3f;      // of its speed (it loses 40 to 70 %)
+constexpr float RicochetKeepMax = 0.6f;
+constexpr float RicochetDeflect = 0.12f;     // radians off the mirror line, at most, each way
+constexpr float RicochetLift = 0.03f;        // radians up, on average
+constexpr float RicochetDrag = 3.0f;
+constexpr float RicochetDamage = 0.5f;
+constexpr float RicochetPenetration = 0.5f;
+constexpr int RicochetMax = 2;
+
 constexpr float TracerRicochetCos = 0.97f;  // a turn sharper than this (about 14 degrees) in one step is a ricochet
 
 // Which rounds are tracers: none from pistols, SMGs and sniper rifles; the last
@@ -454,6 +475,28 @@ inline void SetupBloodDrops(CloudletSource& drops)
     drops.SetTimes(BloodDropTime, 1.0f);
     drops.SetFades(0.0f, 0.0f, BloodDropFadeOut);
     drops.SetClimbRate(-9.8f, -20.0f, 20.0f);
+}
+
+// A bullet's strike on the ground: bits of dirt thrown up out of it, falling back within a
+// second, darker than the dust (the owner 12-27)
+constexpr int DirtBitCount = 7;
+constexpr float DirtBitSize = 0.035f;    // metres
+constexpr float DirtBitMinSpeed = 2.0f;  // m/s
+constexpr float DirtBitMaxSpeed = 5.0f;
+constexpr float DirtBitSpread = 0.7f;    // against straight up
+constexpr float DirtBitTime = 0.6f;      // seconds at full strength
+constexpr float DirtBitFadeOut = 0.25f;
+inline const Color DirtBitColor(0.21f, 0.17f, 0.12f);
+
+inline void SetupDirtBits(CloudletSource& bits)
+{
+    bits.SetShape(GLOB_SCENE->Preloaded(CloudletBasic));
+    bits.SetColor(DirtBitColor);
+    bits.SetAlpha(1.0f);
+    bits.SetSize(DirtBitSize);
+    bits.SetTimes(DirtBitTime, 1.0f);
+    bits.SetFades(0.0f, 0.0f, DirtBitFadeOut);
+    bits.SetClimbRate(-9.8f, -20.0f, 20.0f);
 }
 
 inline void TuneGunSmoke(WeaponCloudsSource& smoke)

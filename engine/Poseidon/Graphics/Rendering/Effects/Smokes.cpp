@@ -2322,6 +2322,8 @@ void Crater::Init(float timeToLive, float size, bool smoke, bool blood, bool wat
         _dust.SetClimbRate(-3.8, -20 * timeSize, 10 * timeSize);
         _dust.SetSize(20 * size, 2 * size);
         EffectTuning::TuneImpactDust(_dust);
+        // (and bits of dirt, Simulate)
+        _dirtThrown = false;
     }
 }
 
@@ -2352,6 +2354,7 @@ void Crater::SetMetalStrike(float smoke)
     {
         return;
     }
+    _dirtThrown = true; // (no dirt off metal)
     // a thin grey haze off the metal, smaller than dust and drifting slowly up,
     // as much as `smoke` makes it
     _dust.SetColor(EffectTuning::MetalStrikeSmokeColor);
@@ -2384,6 +2387,23 @@ void Crater::Simulate(float deltaT, SimulationImportance prec)
                           (EffectTuning::BloodDropMaxSpeed - EffectTuning::BloodDropMinSpeed) * GRandGen.RandomValue();
             _bloodDrops.SetSize(EffectTuning::BloodDropSize * (0.6f + 0.8f * GRandGen.RandomValue()));
             GLOB_WORLD->AddCloudlet(_bloodDrops.Drop(Position(), Speed() + dir * speed));
+        }
+    }
+    if (!_dirtThrown && !_isSmoke && !_isBlood && !_isWater)
+    {
+        // bits of dirt thrown up out of the strike, mostly upwards, falling back soon
+        _dirtThrown = true;
+        CloudletSource bits;
+        EffectTuning::SetupDirtBits(bits);
+        for (int i = 0; i < EffectTuning::DirtBitCount; i++)
+        {
+            Vector3 dir(GRandGen.RandomValue() * 2 - 1, 0, GRandGen.RandomValue() * 2 - 1);
+            dir = VUp + dir * EffectTuning::DirtBitSpread;
+            dir.Normalize();
+            const float speed = EffectTuning::DirtBitMinSpeed +
+                                (EffectTuning::DirtBitMaxSpeed - EffectTuning::DirtBitMinSpeed) * GRandGen.RandomValue();
+            bits.SetSize(EffectTuning::DirtBitSize * (0.5f + GRandGen.RandomValue()));
+            GLOB_WORLD->AddCloudlet(bits.Drop(Position(), dir * speed));
         }
     }
     if (_isSmoke)

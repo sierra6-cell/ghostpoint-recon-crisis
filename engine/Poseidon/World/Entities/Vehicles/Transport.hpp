@@ -560,6 +560,8 @@ class TransportType: public VehicleType
 	float _getInRadius;
 
 	float _insideSoundCoef;
+	// a command post's radios, heard near it while it stands whole (radioSound)
+	SoundPars _radioSound;
 
 	bool _hideProxyInCombat;
 	bool _forceHideGunner;
@@ -770,6 +772,7 @@ protected:
 	
 	Link<IWave> _doorSound;
 	Ref<IWave> _engineSound,_envSound;
+	Ref<IWave> _radioChatter; // (its radios: radioSound)
 	Ref<IWave> _dmgSound;
 
 	// commander must remember his decision

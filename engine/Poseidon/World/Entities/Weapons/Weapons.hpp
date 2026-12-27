@@ -157,6 +157,10 @@ public:
 	RStringB _recoilName;
 	bool _autoFire = false;
 	float _gasEnergy = 0; // (a gas-regulated gun's setting, against its normal one: StoppageChance)
+	// a gun that spins up before it fires: how long, and its motor's sounds then and
+	// once it stops (spinUpTime, soundSpinUp, soundSpinDown)
+	float _spinUpTime = 0;
+	SoundPars _spinUpSound, _spinDownSound;
 	float _aiRateOfFire;
 	float _aiRateOfFireDistance;
 
@@ -410,6 +414,7 @@ public:
 	void FindScopeEyepiece() const;
 	mutable Vector3 _boltCatch = VZero;
 	SoundPars _boltCatchSound; // (or the handle's, racked)
+	SoundPars _drawSound; // (a pistol out of its holster: drawSound)
 	// or its bolt handle, racked with the right hand: the tip of it (memory point
 	// "bolt_handle_tip") and the way back along the bore; the part "bolt_handle"
 	// goes with it (ShiftBoltHandle)
@@ -765,6 +770,10 @@ typedef BankInitArray<WeaponType> WeaponTypeBank;
 
 extern MagazineTypeBank MagazineTypes;
 extern WeaponTypeBank WeaponTypes;
+
+// One of the mod's own sounds heard by the player (CfgGRBullets `entry`[] = {file, volume,
+// pitch}: nvgOn, nvgOff, crateOpen); nothing if the mod has none.
+void PlayGRSound2D(const char* entry);
 
 } // namespace Poseidon
 namespace Poseidon::Foundation {

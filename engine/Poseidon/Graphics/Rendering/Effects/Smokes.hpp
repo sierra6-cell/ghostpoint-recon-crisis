@@ -631,6 +631,9 @@ class Crater: public Smoke
 	bool _isBlood;
 	bool _isWater;
 	bool _bloodSprayed = false;
+	// a bullet's strike on the ground: bits of dirt thrown up with the dust, down again
+	// within a second (not off metal, water or a wound)
+	bool _dirtThrown = true;
 
 public:
 	Crater

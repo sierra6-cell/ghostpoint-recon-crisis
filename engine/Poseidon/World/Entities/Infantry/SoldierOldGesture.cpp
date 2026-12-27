@@ -2394,23 +2394,49 @@ void Man::AimPistol(Matrix4Array& matrix) const
             LOG_INFO(Graphics, "pistol aim turn: muzzle {:.3f} {:.3f} {:.3f} angle {:.3f}", muzzle.X(), muzzle.Y(), muzzle.Z(), angle);
         }
     }
-    if (angle <= 0)
+    if (angle > 0)
+    {
+        const Vector3 shoulder = matrix[right.bicep].FastTransform(right.shoulder);
+        const Matrix4 turn = WeaponLowering::Turn(shoulder, muzzle, angle);
+        const Matrix4 hold = turn * matrix[left.hand];
+        for (const int bone : {right.bicep, right.forearm, right.hand})
+        {
+            matrix[bone] = turn * matrix[bone];
+        }
+        const Vector3 leftShoulder = matrix[left.bicep].FastTransform(left.shoulder);
+        const Matrix4 leftTurn = WeaponLowering::Turn(leftShoulder, muzzle, angle);
+        for (const int bone : {left.bicep, left.forearm, left.hand})
+        {
+            matrix[bone] = leftTurn * matrix[bone];
+        }
+        ReachLeftArm(left, matrix, hold, 1);
+    }
+    // its sights level, not rolled (the owner 12-27: crouched, the view down them leaned to the
+    // right, the standing arms on a crouching man's chest): turned about its bore until its top
+    // is up, his hands with it
+    const Matrix4 gun = matrix[right.hand] * on;
+    Vector3 bore = gun.Rotate(-weapon->_boltHandleBack);
+    if (bore.SquareSize() < 1e-8f)
     {
         return;
     }
-    const Vector3 shoulder = matrix[right.bicep].FastTransform(right.shoulder);
-    const Matrix4 turn = WeaponLowering::Turn(shoulder, muzzle, angle);
-    const Matrix4 hold = turn * matrix[left.hand];
-    for (const int bone : {right.bicep, right.forearm, right.hand})
+    bore.Normalize();
+    Vector3 top = gun.Rotate(Vector3(0, 1, 0));
+    top = top - bore * top.DotProduct(bore);
+    Vector3 vertical = Vector3(0, 1, 0) - bore * bore.Y();
+    if (top.SquareSize() < 1e-8f || vertical.SquareSize() < 1e-8f)
     {
-        matrix[bone] = turn * matrix[bone];
+        return;
     }
-    const Vector3 leftShoulder = matrix[left.bicep].FastTransform(left.shoulder);
-    const Matrix4 leftTurn = WeaponLowering::Turn(leftShoulder, muzzle, angle);
-    for (const int bone : {left.bicep, left.forearm, left.hand})
+    top.Normalize(), vertical.Normalize();
+    const float roll = std::clamp(std::atan2(top.CrossProduct(vertical).DotProduct(bore), top.DotProduct(vertical)), -0.4f, 0.4f) * out;
+    if (std::fabs(roll) < 0.002f)
     {
-        matrix[bone] = leftTurn * matrix[bone];
+        return;
     }
+    const Matrix4 level = StoppageClear::Turned(gun.Position(), bore, roll);
+    const Matrix4 hold = level * matrix[left.hand];
+    ReachLeftArm(right, matrix, level * matrix[right.hand], 1);
     ReachLeftArm(left, matrix, hold, 1);
 }
 

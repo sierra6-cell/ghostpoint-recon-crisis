@@ -42,6 +42,7 @@
 #include <Poseidon/Foundation/Math/MathDefs.hpp>
 #include <Poseidon/Foundation/Math/MathOpt.hpp>
 #include <Poseidon/Foundation/Strings/RString.hpp>
+#include <cstring>
 
 using namespace Poseidon;
 namespace Poseidon
@@ -1252,7 +1253,68 @@ float ShotShell::DamageFactor() const
     // (or as its magazine says, a sniper rifle's match rounds: bulletHitFalloff)
     const ParamEntry* falloff = Type()->GetParamEntry().FindEntry("hitFalloff");
     const float power = _hitFalloff >= 0 ? _hitFalloff : falloff ? static_cast<float>(*falloff) : 1.0f;
-    return std::clamp(power == 1.0f ? share : std::pow(share, power), EffectTuning::MinBulletDamage, 1.0f);
+    return std::clamp((power == 1.0f ? share : std::pow(share, power)) * _tumbleHit, EffectTuning::MinBulletDamage, 1.0f);
+}
+
+// A bullet striking the ground at `at`: whether it skips off it (EffectTuning's Ricochet
+// values: the shallower and the harder the ground, the likelier), sent on along the
+// ground as a mirror turns it, slower, tumbling.
+bool ShotShell::Ricochet(Vector3Par at)
+{
+    using namespace EffectTuning;
+    if (!dyn_cast<ShotBullet>(this) || Type()->explosive || _ricochets >= RicochetMax || _speed.SquareSize() < Square(30))
+    {
+        return false;
+    }
+    float dX = 0, dZ = 0;
+    Texture* texture = nullptr;
+    GLandscape->SurfaceY(at.X(), at.Z(), &dX, &dZ, &texture);
+    if (GLandscape->SurfaceYAboveWater(at.X(), at.Z()) > at.Y() + 0.05f)
+    {
+        return false; // (water: no skip)
+    }
+    const Vector3 normal = Vector3(-dX, 1, -dZ).Normalized();
+    const Vector3 dir = _speed.Normalized();
+    const float into = -dir.DotProduct(normal);
+    if (into <= 0)
+    {
+        return false;
+    }
+    const float angle = std::asin(std::min(into, 1.0f)) * (180.0f / H_PI);
+    float chance = RicochetChance * std::clamp((RicochetMaxAngle - angle) / (RicochetMaxAngle - RicochetSureAngle), 0.0f, 1.0f);
+    // the ground: hard (a road under it, rock, concrete, gravel) or soft (grass, sand, mud)
+    Object* road = nullptr;
+    GLandscape->RoadSurfaceY(at + VUp * 0.5f, nullptr, nullptr, nullptr, &road);
+    const RString env = texture ? RString(texture->GetSoundEnv()) : RString();
+    const auto has = [&](const char* word) { return env.GetLength() > 0 && strstr(static_cast<const char*>(env), word) != nullptr; };
+    if (road || has("rock") || has("concrete") || has("road") || has("gravel") || has("asphalt"))
+    {
+        chance *= RicochetHardGround;
+    }
+    else if (has("grass") || has("sand") || has("mud") || has("field") || has("forest") || has("soft"))
+    {
+        chance *= RicochetSoftGround;
+    }
+    if (GRandGen.RandomValue() >= chance)
+    {
+        return false;
+    }
+    Vector3 out = dir + normal * (2 * into);
+    Vector3 side = out.CrossProduct(normal);
+    if (side.SquareSize() > 1e-6f)
+    {
+        side.Normalize();
+    }
+    out = out + side * ((GRandGen.RandomValue() * 2 - 1) * RicochetDeflect) +
+          normal * (RicochetLift * 2 * GRandGen.RandomValue());
+    out.Normalize();
+    const float keep = RicochetKeepMin + (RicochetKeepMax - RicochetKeepMin) * GRandGen.RandomValue();
+    _speed = out * (_speed.Size() * keep);
+    _airFriction *= RicochetDrag;
+    _tumbleHit *= RicochetDamage;
+    _penetration *= RicochetPenetration;
+    _ricochets++;
+    return true;
 }
 
 void ShotShell::BulletStrikes(Object* struck, Vector3Par pos, Vector3Par travel)
@@ -1592,6 +1654,18 @@ void ShotShell::Simulate(float deltaT, SimulationImportance prec)
                     return;
                 }
 
+                // (a bullet skipping off: its strike's dust there, on from just above it)
+                if (IsLocal() && Ricochet(isect))
+                {
+                    NotePlayerImpact(_parent, isect);
+                    GLandscape->ExplosionDammage(_parent, this, nullptr, isect, VUp, Type());
+                    float dX = 0, dZ = 0;
+                    GLandscape->SurfaceY(isect.X(), isect.Z(), &dX, &dZ);
+                    position = isect + Vector3(-dX, 1, -dZ).Normalized() * 0.05f;
+                    _travelled += (position - lPos).Size();
+                    Move(position);
+                    return;
+                }
                 if (IsLocal() && _travelled
  + (position - lPos).Size() >= _armDistance)
                 {

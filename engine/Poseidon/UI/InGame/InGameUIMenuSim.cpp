@@ -1858,7 +1858,9 @@ void InGameUI::SimulateHUD(const Camera& camera, EntityAI* vehicle, CameraType c
         }
         else if (person->IsNVEnabled())
         {
-            // (behind a fade to black and back: World::StartNvSwitch)
+            // (behind a fade to black and back: World::StartNvSwitch; the goggles' own
+            // whine or click)
+            PlayGRSound2D(person->IsNVWanted() ? "nvgOff" : "nvgOn");
             GWorld->StartNvSwitch(person, !person->IsNVWanted());
         }
     }

@@ -1419,6 +1419,7 @@ class Man : public Person
     bool BoltHeard(int weapon) const override;
     bool ReloadInParts(int weapon) const override;
     float _reloadHeard = -100; // Glob.time, last heard in parts
+    bool _handGunOut = false; // (his pistol's moves going on: its drawSound once they begin)
     // the AI's bursts with a light machine gun (BurstFire), in place of a rifle's
     // pace: whether `weapon` is fired so at `target`
     BurstFire::State _burst;

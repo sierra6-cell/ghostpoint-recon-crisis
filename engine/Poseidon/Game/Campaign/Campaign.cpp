@@ -4348,7 +4348,8 @@ void BuildHqCamp(Pos at, bool night, HqSlots* slots)
             }
             else if (piece.piece == Piece::Helipad && s_state.westAir > (s_mission.airSupport ? 1 : 0))
             {
-                SpawnProp(AssetClass(AssetKind::Helicopter), piece.at, piece.facing);
+                // (the team's own Black Hawk, the grey MH-60K, 12-27)
+                SpawnProp(LiftClass(), piece.at, piece.facing);
             }
             SpawnProp(PieceClass(piece.piece, Side::West), piece.at, piece.facing);
         }
@@ -10325,7 +10326,8 @@ const Site* NearestOwnedSite(Pos p, Side side, int except = -1)
 // The game's class for an aircraft's name.
 const char* AircraftClass(const std::string& name)
 {
-    return name == "Hind" ? "Mi24" : name == "Hind-F" ? "GR_Mi24P" : name == "Black Hawk" ? "UH60" : "Cobra";
+    // (a Black Hawk the team's own, the grey MH-60K, 12-27)
+    return name == "Hind" ? "Mi24" : name == "Hind-F" ? "GR_Mi24P" : name == "Black Hawk" ? LiftClass() : "Cobra";
 }
 
 // A helicopter flying in from `from` to `over`: its crew of two (pilot and
@@ -14880,7 +14882,7 @@ void StartCutscene(const Cutscene& given)
             script = "gpcut_vehicles.sqs";
             if (c.detail == 1)
             {
-                cls = west ? "UH60" : "Mi17";
+                cls = west ? LiftClass() : "Mi17";
                 cls2 = west ? "Cobra" : "Mi17";
                 crew = west ? "SoldierWPilot" : "SoldierEPilot";
                 text = west ? "Papa Bear: with " + c.text + "'s airfield ours, our helicopters move up to it."
@@ -14899,7 +14901,7 @@ void StartCutscene(const Cutscene& given)
             break;
         case CutsceneKind::CrashSite:
             script = "gpcut_crash.sqs";
-            cls = west ? (c.text.find("Black Hawk") != std::string::npos ? "UH60" : "Cobra")
+            cls = west ? (c.text.find("Black Hawk") != std::string::npos ? LiftClass() : "Cobra")
                        : (c.text.find("Hip") != std::string::npos ? "Mi17" : "Mi24");
             crew = west ? "SoldierWPilot" : "SoldierEPilot";
             text = west ? "Papa Bear: our " + c.text + " is down near " + GridText(c.pos) + ". The crew is alive and on the run."

@@ -20,6 +20,26 @@ namespace Poseidon
 {
 using Poseidon::Foundation::EnumName;
 
+// The mod's own end of a transmission, half the time (CfgGRBullets radioOut[]: a squelch
+// burst, a roger beep), else none: the voice's own.
+static IWave* GRRadioOut()
+{
+    const ParamEntry* config = Pars.FindEntry("CfgGRBullets");
+    const ParamEntry* outs = config ? config->FindEntry("radioOut") : nullptr;
+    if (!outs || outs->GetSize() == 0 || !GSoundScene || GRandGen.RandomValue() < 0.5f)
+    {
+        return nullptr;
+    }
+    const int i = std::min(toInt(GRandGen.RandomValue() * outs->GetSize() - 0.5f), outs->GetSize() - 1);
+    const RString name = (*outs)[std::max(i, 0)];
+    IWave* wave = GSoundScene->OpenAndPlayOnce2D(name, 1, 1, false);
+    if (wave)
+    {
+        wave->SetKind(WaveSpeech);
+    }
+    return wave;
+}
+
 static RStringB RandomMicOut()
 {
     const ParamEntry& micOuts = Pars >> "CfgVoice" >> "micOuts";
@@ -97,7 +117,8 @@ void RadioChannel::Simulate(float deltaT)
         // stop noise channel
         if (_speaker.IsSpeakerValid() && _noiseType == RNRadio)
         {
-            _noise = _speaker.SayNoPitch(RandomMicOut(), false);
+            IWave* own = GRRadioOut();
+            _noise = own ? own : _speaker.SayNoPitch(RandomMicOut(), false);
         }
         else
         {

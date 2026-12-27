@@ -13,6 +13,7 @@
 #include <Poseidon/AI/AI.hpp>
 #include <Poseidon/World/World.hpp>
 #include <Poseidon/IO/ParamFileExt.hpp>
+#include <Poseidon/Audio/SoundScene.hpp>
 #include <Poseidon/Network/Network.hpp>
 #include <Poseidon/Foundation/Algorithms/Qsort.hpp>
 #include <Poseidon/Foundation/Containers/BankArray.hpp>
@@ -284,6 +285,16 @@ void WeaponModeType::Init(const ParamEntry& cls)
     _soundContinuous = cls >> "soundContinuous";
     const ParamEntry* gas = cls.FindEntry("gasEnergy");
     _gasEnergy = gas ? static_cast<float>(*gas) : 0.0f;
+    const ParamEntry* spin = cls.FindEntry("spinUpTime");
+    _spinUpTime = spin ? std::clamp(static_cast<float>(*spin), 0.0f, 3.0f) : 0.0f;
+    if (const ParamEntry* up = cls.FindEntry("soundSpinUp"))
+    {
+        GetValue(_spinUpSound, *up);
+    }
+    if (const ParamEntry* down = cls.FindEntry("soundSpinDown"))
+    {
+        GetValue(_spinDownSound, *down);
+    }
 
     _useAction = cls >> "useAction";
     _useActionTitle = cls >> "useActionTitle";
@@ -590,6 +601,12 @@ void MuzzleType::Init(const ParamEntry& cls, const WeaponType* weapon)
         RStringB name = (cls >> "modes")[i];
         const ParamEntry* mode = cls.FindEntry(name);
         const ParamEntry* sound = mode && mode->IsClass() ? mode->FindEntry("sound") : nullptr;
+        // (its one mode its own class: a suppressed pistol's report in the class itself, the
+        // Mk 23's with its suppressor, which went on with its magazine's, 12-27)
+        if (!sound && stricmp(name, "this") == 0 && cls.FindEntry("suppressed"))
+        {
+            sound = cls.FindEntry("sound");
+        }
         if (sound)
         {
             SoundPars pars;
@@ -604,7 +621,8 @@ const SoundPars* MuzzleType::ModeSound(const char* mode) const
 {
     for (int i = 0; i < _modeSoundName.Size(); i++)
     {
-        if (stricmp(_modeSoundName[i], mode) == 0)
+        // (its one mode, "this": the magazine's, whatever that is called)
+        if (stricmp(_modeSoundName[i], mode) == 0 || stricmp(_modeSoundName[i], "this") == 0)
         {
             return &_modeSound[i];
         }
@@ -2816,7 +2834,8 @@ void WeaponType::Init(const char* name)
     for (auto [name, pars] : {std::pair{"boltOpenSound", &_boltOpenSound}, std::pair{"boltCloseSound", &_boltCloseSound},
                               std::pair{"boltRoundSound", &_boltRoundSound}, std::pair{"selectorSound", &_selectorSound}, std::pair{"beltCockSound", &_beltCockSound},
                               std::pair{"coverOpenSound", &_coverOpenSound}, std::pair{"coverShutSound", &_coverShutSound},
-                              std::pair{"beltBoxSound", &_beltBoxSound}, std::pair{"beltLinkSound", &_beltLinkSound}})
+                              std::pair{"beltBoxSound", &_beltBoxSound}, std::pair{"beltLinkSound", &_beltLinkSound},
+                              std::pair{"drawSound", &_drawSound}})
     {
         if (const ParamEntry* sound = cls.FindEntry(name))
         {
@@ -3156,4 +3175,16 @@ namespace Poseidon
 {
 MagazineTypeBank MagazineTypes;
 WeaponTypeBank WeaponTypes;
+
+void PlayGRSound2D(const char* entry)
+{
+    const ParamEntry* config = Pars.FindEntry("CfgGRBullets");
+    const ParamEntry* sound = config ? config->FindEntry(entry) : nullptr;
+    SoundPars pars;
+    if (!sound || !GSoundScene || !GetValue(pars, *sound) || pars.name.GetLength() == 0)
+    {
+        return;
+    }
+    GSoundScene->OpenAndPlayOnce2D(pars.name, pars.vol, pars.freq, false);
+}
 } // namespace Poseidon

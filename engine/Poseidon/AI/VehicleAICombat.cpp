@@ -1015,6 +1015,7 @@ void EntityAI::SimulateWeaponActivity(float deltaT, SimulationImportance prec)
         }
     }
 
+    SimulateSpinDown();
     // simulate shooting visibility
     _shootTimeRest -= deltaT;
     if (_shootTimeRest < 0)
@@ -2393,6 +2394,73 @@ bool EntityAI::FireShell(int weapon, Vector3Par offset, Vector3Par direction, Ta
     return true;
 }
 
+// A gun that spins up before it fires (the M134, the YakB, spinUpTime): still or run down,
+// its motor's spin-up begins and it fires once that is over (its reload till then), false;
+// turning, true. It stays turning a moment after its last shot (SpinKeep): a burst soon
+// after another fires at once.
+constexpr float SpinKeep = 0.25f;
+bool EntityAI::SpinGun(int weapon, const WeaponModeType* mode, Magazine* magazine)
+{
+    if (!mode || mode->_spinUpTime <= 0 || !magazine)
+    {
+        return true;
+    }
+    _spinTime.Access(weapon);
+    _spinning.Access(weapon);
+    if (_spinning[weapon] && Glob.time - _spinTime[weapon] < mode->_reloadTime + EffectTuning::BurstSoundTail + SpinKeep)
+    {
+        _spinTime[weapon] = std::max(_spinTime[weapon], Glob.time);
+        return true;
+    }
+    _spinning[weapon] = 1;
+    _spinTime[weapon] = Glob.time + mode->_spinUpTime;
+    magazine->_reload = mode->_spinUpTime;
+    if (const SoundPars& up = mode->_spinUpSound; up.name.GetLength() > 0)
+    {
+        if (IWave* wave = GSoundScene->OpenAndPlayOnce(up.name, GetWeaponSoundPos(this, weapon), Speed(), up.vol, up.freq))
+        {
+            GSoundScene->SimulateSpeedOfSound(wave);
+            GSoundScene->AddSound(wave);
+        }
+    }
+    return false;
+}
+
+// Its motor run down once it has stopped firing: soundSpinDown.
+void EntityAI::SimulateSpinDown()
+{
+    for (int i = 0; i < _spinning.Size() && i < _spinTime.Size(); i++)
+    {
+        if (!_spinning[i])
+        {
+            continue;
+        }
+        const WeaponModeType* mode = nullptr;
+        if (i < NMagazineSlots())
+        {
+            const MagazineSlot& slot = GetMagazineSlot(i);
+            if (slot._magazine && slot._magazine->_type && slot._mode >= 0 && slot._magazine->_type->_modes.Size() > 0)
+            {
+                mode = slot._magazine->_type->ModeFor(slot._mode, slot._muzzle);
+            }
+        }
+        if (mode && !_isDead && Glob.time - _spinTime[i] < mode->_reloadTime + EffectTuning::BurstSoundTail + SpinKeep)
+        {
+            continue;
+        }
+        _spinning[i] = 0;
+        if (mode && mode->_spinDownSound.name.GetLength() > 0)
+        {
+            const SoundPars& down = mode->_spinDownSound;
+            if (IWave* wave = GSoundScene->OpenAndPlayOnce(down.name, GetWeaponSoundPos(this, i), Speed(), down.vol, down.freq))
+            {
+                GSoundScene->SimulateSpeedOfSound(wave);
+                GSoundScene->AddSound(wave);
+            }
+        }
+    }
+}
+
 bool EntityAI::FireMGun(int weapon, Vector3Par offset, Vector3Par direction, TargetType* target)
 {
     if (_isDead || _isUpsideDown)
@@ -2415,6 +2483,10 @@ bool EntityAI::FireMGun(int weapon, Vector3Par offset, Vector3Par direction, Tar
     const WeaponModeType* mode = aInfo->ModeFor(slot._mode, slot._muzzle);
     const AmmoType* type = mode->_ammo;
     if (!type)
+    {
+        return false;
+    }
+    if (!SpinGun(weapon, mode, const_cast<Magazine*>(magazine)))
     {
         return false;
     }
@@ -2995,6 +3067,10 @@ bool EntityAI::FireWeapon(int weapon, TargetType* target)
         saturateMin(magazine->_burstLeft, magazine->_ammo / mode->_mult);
     }
 
+    // (a gun that fires faster than the frames come, the M134: what the last frame overran its
+    // time by taken off the next, so it keeps its rate as near as the frames allow, 12-27;
+    // set afresh each shot it fired every second frame, 1,800 a minute at 60)
+    const float overran = mode->_reloadTime < 0.06f && magazine->_reload < 0 ? std::max(magazine->_reload, -mode->_reloadTime) : 0.0f;
     if (magazine->_burstLeft == 1 || mode->_burst == 0)
     {
         AIUnit* unit = GunnerUnit();
@@ -3009,6 +3085,7 @@ bool EntityAI::FireWeapon(int weapon, TargetType* target)
     {
         magazine->_reload = mode->_reloadTime * ReloadFactor(magazine);
     }
+    magazine->_reload += overran;
     // (a gas-regulated gun slowed by its wear: StoppageChance)
     if (mode->_gasEnergy > 0)
     {

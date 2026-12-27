@@ -487,6 +487,18 @@ void Man::ThrowLoadedCase()
 void Man::Simulate(float deltaT, SimulationImportance prec)
 {
     SimulateBreath(this, deltaT); // (his breath in the cold)
+    // (a pistol drawn: its holster's sound as his pistol's moves begin, drawSound)
+    if (const bool out = !_isDead && IsHandGunSelected() && IsHandGunInMove(); out != _handGunOut)
+    {
+        _handGunOut = out;
+        if (out && _currentWeapon >= 0 && _currentWeapon < NMagazineSlots())
+        {
+            if (const WeaponType* pistol = GetMagazineSlot(_currentWeapon)._weapon; pistol && pistol->_drawSound.name.GetLength() > 0)
+            {
+                PlayBoltSound(pistol->_drawSound);
+            }
+        }
+    }
     if (this == GWorld->PlayerOn())
     {
         RunBodyTests();
