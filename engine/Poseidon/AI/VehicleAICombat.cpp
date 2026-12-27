@@ -2988,6 +2988,10 @@ bool EntityAI::FireWeapon(int weapon, TargetType* target)
         saturateMin(magazine->_burstLeft, magazine->_ammo / mode->_mult);
     }
 
+    // (a gun that fires faster than the frames come, the M134: what the last frame overran its
+    // time by taken off the next, so it keeps its rate as near as the frames allow, 12-27;
+    // set afresh each shot it fired every second frame, 1,800 a minute at 60)
+    const float overran = mode->_reloadTime < 0.06f && magazine->_reload < 0 ? std::max(magazine->_reload, -mode->_reloadTime) : 0.0f;
     if (magazine->_burstLeft == 1 || mode->_burst == 0)
     {
         AIUnit* unit = GunnerUnit();
@@ -3002,6 +3006,7 @@ bool EntityAI::FireWeapon(int weapon, TargetType* target)
     {
         magazine->_reload = mode->_reloadTime * ReloadFactor(magazine);
     }
+    magazine->_reload += overran;
     // (a gas-regulated gun slowed by its wear: StoppageChance)
     if (mode->_gasEnergy > 0)
     {

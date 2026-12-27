@@ -590,6 +590,12 @@ void MuzzleType::Init(const ParamEntry& cls, const WeaponType* weapon)
         RStringB name = (cls >> "modes")[i];
         const ParamEntry* mode = cls.FindEntry(name);
         const ParamEntry* sound = mode && mode->IsClass() ? mode->FindEntry("sound") : nullptr;
+        // (its one mode its own class: a suppressed pistol's report in the class itself, the
+        // Mk 23's with its suppressor, which went on with its magazine's, 12-27)
+        if (!sound && stricmp(name, "this") == 0 && cls.FindEntry("suppressed"))
+        {
+            sound = cls.FindEntry("sound");
+        }
         if (sound)
         {
             SoundPars pars;
@@ -604,7 +610,8 @@ const SoundPars* MuzzleType::ModeSound(const char* mode) const
 {
     for (int i = 0; i < _modeSoundName.Size(); i++)
     {
-        if (stricmp(_modeSoundName[i], mode) == 0)
+        // (its one mode, "this": the magazine's, whatever that is called)
+        if (stricmp(_modeSoundName[i], mode) == 0 || stricmp(_modeSoundName[i], "this") == 0)
         {
             return &_modeSound[i];
         }

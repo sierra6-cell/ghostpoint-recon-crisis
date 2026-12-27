@@ -6658,9 +6658,9 @@ const WeaponPlan WeaponPlans[] = {
     // Both very loud for their short barrels, the HK51 louder; both kick hard, the HK51 harder
     // and hard to hold down on full auto (the owner 12-26)
     {"m4.GUN", "GR_HK53", "M4", "HK53", true, GR::SightKind::MP5, "iw_smg_mp5.qob", nullptr,
-     "\t\thandheldRecoilCoef=1.3;\n\t\trecoilAutoCoef=1.25;\n", 30, 750},
+     "\t\thandheldRecoilCoef=1.3;\n\t\trecoilAutoCoef=1.25;\n\t\trecoilShiftSide=0.3;\n", 30, 750},
     {"fn-fal.gun", "GR_HK51", "AK47", "HK51", true, GR::SightKind::MP5, "iw_smg_mp5.qob", nullptr,
-     "\t\thandheldRecoilCoef=1.5;\n\t\trecoilAutoCoef=1.6;\n", 20, 700},
+     "\t\thandheldRecoilCoef=1.8;\n\t\trecoilAutoCoef=1.9;\n\t\trecoilShiftSide=0.9;\n", 20, 700},
     // the Canadian C7 and C8 (the user's C7, C7A1, C8 and C8A1 .blends, made from his
     // M16 and M4): the C7 and C8 with their carry handles, the A1s flat-topped with the
     // ELCAN C79; on the M16's and the M4's data
@@ -7494,16 +7494,16 @@ const WeaponPool WeaponPools[] = {
     // (the Black Ops: the suppressed MP5 first, any of its combinations theirs; and
     // all their side's weapons, the machine guns and sniper rifles too)
     // (the SA80 the British special forces' only)
-    // (the HK53 the British and German special forces', the HK51 the Germans' and the Black Ops',
-    // 12-26: a pick of the player's, no soldier's own)
-    {"West", "BlackOps", R"("GR_MP5_s","GR_Uzi","GR_M4","GR_M4_c","GR_M16","GR_SR25","GR_M16_igl","GR_MP5","GR_MP5SD","GR_AUG","GR_HK51",)"
+    // (the HK53 the British and German special forces', the HK51 the British only, 12-27:
+    // a pick of the player's, no soldier's own)
+    {"West", "BlackOps", R"("GR_MP5_s","GR_Uzi","GR_M4","GR_M4_c","GR_M16","GR_SR25","GR_M16_igl","GR_MP5","GR_MP5SD","GR_AUG",)"
      R"("GR_M249","GR_M240","GR_M240NV","GR_M60","GR_M24","GR_M14","GR_M82")", GR_SF_PISTOLS,
      GR_WEST_LAUNCHERS},
     // (the British special forces: the SA80, the C7s and C8s, the Minimi and the GPMG)
-    {"West", "UKSF", R"("GR_SA80","GR_C8A1","GR_C8","GR_C7A1","GR_C7","GR_Minimi","GR_GPMG","GR_AUG","GR_L1A1","GR_L2A1","GR_L96","GR_MP5","GR_MP5SD","GR_HK53")", GR_SF_PISTOLS,
+    {"West", "UKSF", R"("GR_SA80","GR_C8A1","GR_C8","GR_C7A1","GR_C7","GR_Minimi","GR_GPMG","GR_AUG","GR_L1A1","GR_L2A1","GR_L96","GR_MP5","GR_MP5SD","GR_HK53","GR_HK51")", GR_SF_PISTOLS,
      GR_WEST_LAUNCHERS},
     // (the German special forces: the G36, the G3, PSG-1 and HK21, the MP5)
-    {"West", "KSK", R"("GR_G36","GR_G36_g","GR_G3","GR_G3_z","GR_PSG1","GR_HK21","GR_MG3","GR_MP5","GR_MP5SD","GR_HK53","GR_HK51")", GR_SF_PISTOLS,
+    {"West", "KSK", R"("GR_G36","GR_G36_g","GR_G3","GR_G3_z","GR_PSG1","GR_HK21","GR_MG3","GR_MP5","GR_MP5SD","GR_HK53")", GR_SF_PISTOLS,
      GR_WEST_LAUNCHERS},
     {"East", "Rifleman", R"("GR_AK74","GR_AK47","GR_AKS74U","GR_AK74_ig","GR_9A91")",
      GR_EAST_PISTOLS, ""},
@@ -22125,6 +22125,12 @@ std::vector<AttachmentSlot> ShortHkSlots(bool hk53)
     {
         slots.push_back({"Muzzle", {{"", "None", {}}, {"s", "Suppressor", {"att_muzzle_sd"}}}});
     }
+    // (a foregrip if he wants one, 12-27: the hand round it, the muzzle held down)
+    slots.push_back({"Underbarrel",
+                     {{"", "None", {}},
+                      {"f", "Foregrip", {"att_ub_foregrip"},
+                       hk53 ? "\t\thandheldSwayCoef=0.9;\n\t\thandheldRecoilCoef=1.15;\n\t\trecoilAutoCoef=1.1;\n"
+                            : "\t\thandheldSwayCoef=0.9;\n\t\thandheldRecoilCoef=1.6;\n\t\trecoilAutoCoef=1.7;\n"}}});
     slots.push_back({"Rail",
                      {{"", "None", {}},
                       {"l", "IR laser", {"laser"}, nullptr, "BlackOps"},
@@ -22156,7 +22162,8 @@ AttachmentFamily AttachmentFamilies[] = { // (OfferDoubleMagazine adds to them)
     // The M14 (the user's M21, 12-11): its iron sights, or the M21's ART II
     // scope, an ACOG, an Aimpoint or an AN/PVS-4 on the scope mount; a bipod
     // (steadier resting, heavier offhand); covers (cosmetic), the scope's only on
-    // the scope.
+    // the scope. (12-26 model: a suppressor, a foregrip, a PEQ-2 and a flashlight; its
+    // rounds supersonic, suppressed it is muffled, not quiet.)
     {"GR_M14",
      "i",
      "rifle",
@@ -22166,13 +22173,26 @@ AttachmentFamily AttachmentFamilies[] = { // (OfferDoubleMagazine adds to them)
         {"a", "ACOG", {"att_optic_acog", "scopemount"}, NoSightRange},
         {"c", "CCO", {"att_optic_cco", "scopemount"}, NoSightRange},
         {"n", "AN/PVS-4", {"att_optic_anpvs4", "scopemount"}, NoSightRange}}},
+      {"Muzzle", {{"", "None", {}}, {"s", "Suppressor", {"att_muzzle_sd"}}}},
       {"Underbarrel",
        {{"", "None", {}, "\t\tbipod=0;\n"},
         {"b", "Bipod", {"bipodbase", "bipodleft", "bipodright", "bipodleftopen", "bipodrightopen"},
-         "\t\tbipod=1;\n\t\thandheldSwayCoef=1.15;\n\t\thandheldRecoilCoef=1.1;\n\t\trecoilShiftSideBipod=0.4;\n"}}},
+         "\t\tbipod=1;\n\t\thandheldSwayCoef=1.15;\n\t\thandheldRecoilCoef=1.1;\n\t\trecoilShiftSideBipod=0.4;\n"},
+        {"f", "Foregrip", {"att_ub_foregrip"}, "\t\tbipod=0;\n\t\thandheldSwayCoef=0.9;\n\t\thandheldRecoilCoef=0.9;\n"}}},
+      {"Rail",
+       {{"", "None", {}},
+        {"l", "PEQ-2", {"att_leftbarrel_peq"}},
+        {"w", "Flashlight", {"att_leftbarrel_flashlight"}, "\t\tflashlight=1;\n"},
+        {"e", "Flashlight (red)", {"att_leftbarrel_flashlight"}, "\t\tflashlight=2;\n"},
+        {"j", "Flashlight (IR)", {"att_leftbarrel_flashlight"}, "\t\tflashlight=3;\n"}}},
       Covers},
      {},
-     {{"scopecover", "scope"}}},
+     {{"scopecover", "scope"}},
+     true,
+     "M16GrenadeLauncher",
+     "M203Muzzle",
+     {},
+     true},
     {"GR_SR25",
      "o",
      "scene root",
@@ -29653,7 +29673,13 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
                 std::vector<std::string>& parts = GBlendParts[plan.className];
                 for (const auto& obj : mine.objects)
                 {
-                    parts.push_back(Lower(obj.name));
+                    // (not a muzzle flash of its own: a part is shown as its attachments are, and
+                    // the HK53's and HK51's showed all the time, the owner 12-27; it is hidden
+                    // between shots as "zasleh")
+                    if (Lower(obj.name).rfind("zasleh", 0) != 0)
+                    {
+                        parts.push_back(Lower(obj.name));
+                    }
                 }
                 OfferDoubleMagazine(plan.className, parts);
                 // its icon (and gear picture) from the user's model, as the weapon's
@@ -29702,6 +29728,14 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
                         for (const std::string& p : HiddenParts(*family, BaseCombination(*family), parts))
                         {
                             never.erase(p);
+                        }
+                    }
+                    // (nor its muzzle flash)
+                    for (const auto& obj : mine.objects)
+                    {
+                        if (Lower(obj.name).rfind("zasleh", 0) == 0)
+                        {
+                            never.insert(Lower(obj.name));
                         }
                     }
                     // (a double magazine pictured the way it starts)
@@ -29951,16 +29985,18 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
             }
         }
 
-        // (the HK53 and HK51, the owner 12-26: very loud for their short barrels, the HK51 louder)
-        if (const float louder = firing == "GR_HK53" ? 1.6f : firing == "GR_HK51" ? 2.0f : 1.0f; louder != 1)
+        // (the HK53 and HK51, the owner 12-26: very loud for their short barrels, the HK51 louder;
+        // 12-27, the HK51 louder still and deeper)
+        if (const float louder = firing == "GR_HK53" ? 1.6f : firing == "GR_HK51" ? 3.2f : 1.0f; louder != 1)
         {
+            const float pitch = firing == "GR_HK51" ? 0.82f : 1.0f;
             for (FireOption& f : fire)
             {
                 if (const size_t at = f.sound.rfind(",1,1}"); at != std::string::npos)
                 {
                     std::ostringstream v;
-                    v << louder;
-                    f.sound = f.sound.substr(0, at) + "," + v.str() + ",1}";
+                    v << louder << "," << pitch;
+                    f.sound = f.sound.substr(0, at) + "," + v.str() + "}";
                 }
             }
         }
@@ -36898,10 +36934,11 @@ void SetupMod(CLI::App& gr)
                                   << "\tclass GR_M85: GR_NSVMG\n\t{\n\t\treloadTime=0.057;\n"
                                   << hmgBurst("m85_burst", 17) << "\t};\n";
                         }
-                        // the MH-60K's: the M134 (7.62 mm, 3,000 rounds a minute, a box of 4,000)
+                        // the MH-60K's: the M134 (7.62 mm, its high rate, 4,000 rounds a minute, 12-27;
+                        // a box of 4,000)
                         final << "\tclass GR_M134: MachineGun7_6\n\t{\n\t\tdisplayName=\"7.62mm M134\";\n"
                                  "\t\tdisplayNameMagazine=\"7.62mm M134\";\n\t\tshortNameMagazine=\"7.62mm\";\n"
-                                 "\t\tammo=\"GR_BulletM134\";\n\t\tcount=4000;\n\t\treloadTime=0.02;\n\t\tinitSpeed=850;\n\t\tdispersion=0.004;\n"
+                                 "\t\tammo=\"GR_BulletM134\";\n\t\tcount=4000;\n\t\treloadTime=0.015;\n\t\tinitSpeed=850;\n\t\tdispersion=0.004;\n"
                               << (GHmgBursts ? "\t\tsound[]={\"\\gr\\s\\m134_burst.wav\",3.1622777,1};\n"
                                                "\t\tsoundContinuous=1;\n"
                                              : "")
