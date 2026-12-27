@@ -182,6 +182,10 @@ struct Extra
     Vector3 coverRear, tab, handleFront, handleRear;
 };
 
+// How far right of the tab the right hand takes it (m): it reached 5 to 8 cm too far
+// across the gun for it (the owner 12-27)
+constexpr float TabTakenRight = 0.012f + 0.05f;
+
 // The new belt's tab, on its first round: where it is moved to, `lead` rounds from its place
 // (the cover's turn not in it).
 inline Vector3 TabAt(const Place& at, const Extra& x, float lead)
@@ -344,8 +348,9 @@ inline Matrix4 RightHand(const Place& at, const Extra& x, Kind kind, const Matri
         return rest;
     }
     const Vector3 right = at.To(0, 0, 1);
+    const float out = TabTakenRight;
     const auto tab = [&](float lead)
-    { return Pose(rest, wrist, TabAt(at, x, lead) + right * 0.012f, at.To(0, 0, -1), at.To(0, 1, 0), 0.11f, 0.02f); };
+    { return Pose(rest, wrist, TabAt(at, x, lead) + right * out, at.To(0, 0, -1), at.To(0, 1, 0), 0.11f, 0.02f); };
     if (t < k.grab)
     {
         return Between(rest, tab(PullBy), wrist, Smooth(k.home, k.grab, t), right * 0.05f);

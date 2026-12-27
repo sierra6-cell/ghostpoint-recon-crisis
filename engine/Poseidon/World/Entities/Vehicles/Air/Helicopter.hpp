@@ -441,6 +441,8 @@ class HelicopterAuto: public Helicopter
 	bool _pressedUp,_pressedDown;
 	bool _pilotHeadingSet;
 	bool _pilotDiveSet;
+	// the cyclic as the mouse has put it (MouseCyclic): aside, fore and aft, -1 to 1
+	float _cyclicX = 0, _cyclicY = 0;
 
 	Vector3 _stopPosition;
 	StopMode _stopMode;

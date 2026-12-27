@@ -2858,6 +2858,10 @@ void WeaponType::Init(const char* name)
     {
         _recoilShiftSide = *entry;
     }
+    if (const ParamEntry* entry = cls.FindEntry("recoilShiftAny"))
+    {
+        _recoilShiftAny = *entry;
+    }
     _recoilShiftSideBipod = _recoilShiftSide * 0.5f;
     if (const ParamEntry* entry = cls.FindEntry("recoilShiftSideBipod"))
     {

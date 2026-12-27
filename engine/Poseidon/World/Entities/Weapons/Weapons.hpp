@@ -626,6 +626,8 @@ public:
 	// (recoilShiftSide; the rifle twisting under a heavy recoil)
 	float _recoilShiftSide = 0;
 	float _recoilShiftSideBipod = 0; // (the same on its open bipod: recoilShiftSideBipod, else half)
+	// and in any direction, up, down or aside (recoilShiftAny, degrees; the HK51: the owner 12-27)
+	float _recoilShiftAny = 0;
 	// a heavy weapon (the machine guns, the M82; config heavySway): its sway
 	// standing kept at WeaponHandling::HeavyStandingSway
 	bool _heavySway = false;

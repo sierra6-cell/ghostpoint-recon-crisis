@@ -407,6 +407,10 @@ constexpr float TracerRicochetCos = 0.97f;  // a turn sharper than this (about 1
 // round of a machine gun's belt, hand-held or on a vehicle.
 constexpr int RifleTracerLast = 5;
 constexpr int MachineGunTracerEvery = 5;
+// A rifle's magazine of more than RifleBigMagazine rounds (an RPK's 45, a drum, a
+// C-Mag) has a tracer every RifleBigMagazineTracerEvery-th round, bipod or not (the owner 12-27)
+constexpr int RifleBigMagazine = 30;
+constexpr int RifleBigMagazineTracerEvery = 5;
 
 // roundsLeft counts the round being fired; magazineSize is a full magazine.
 // `every`: a belt's own share of them, one in so many (CfgAmmo tracerEvery; 0: the usual)
@@ -425,6 +429,10 @@ inline bool IsTracer(bool handheld, WeaponHandling::HandlingClass handling, bool
             return false;
         case HandlingClass::Rifle:
         case HandlingClass::RifleAttached:
+            if (magazineSize > RifleBigMagazine)
+            {
+                return roundIndex % RifleBigMagazineTracerEvery == 0;
+            }
             return !bipod && roundsLeft <= RifleTracerLast; // a rifle with a bipod is a sniper rifle
         default:
             return true;

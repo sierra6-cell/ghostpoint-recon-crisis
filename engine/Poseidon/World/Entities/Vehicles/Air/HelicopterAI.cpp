@@ -9,6 +9,8 @@
 #include <Poseidon/World/Entities/Weapons/Shots.hpp>
 #include <Poseidon/World/Scene/Scene.hpp>
 #include <Poseidon/World/World.hpp>
+#include <algorithm>
+#include <cmath>
 #include <Poseidon/World/Terrain/Landscape.hpp>
 #include <Poseidon/Input/InputSubsystem.hpp>
 #include <Poseidon/Graphics/Rendering/Lighting/Lights.hpp>
@@ -613,6 +615,19 @@ void HelicopterAuto::DetectControlMode() const
                              thrustActions, nThrustActions);
 }
 
+// The mouse as the cyclic (KeyboardPilot; the owner 12-27)
+namespace MouseCyclic
+{
+constexpr bool On = true;
+constexpr bool Inverted = true;        // mouse forward: nose down, as a stick
+constexpr float PerCount = 1.0f / 350; // of the cyclic's throw per unit of mouse movement
+constexpr float Curve = 1.4f;          // finer near the middle
+constexpr float MostBank = 0.5f;       // (the keyboard's most, in the helper's units)
+constexpr float MostDive = 0.7f;
+constexpr float KeysPerSecond = 1.0f;  // W/S move it this much a second
+constexpr float HoverSide = 5.0f, HoverForward = 7.0f; // m/s at full throw, hovering
+} // namespace MouseCyclic
+
 void HelicopterAuto::KeyboardPilot(AIUnit* unit, float deltaT)
 {
     auto& input = InputSubsystem::Instance();
@@ -699,7 +714,48 @@ void HelicopterAuto::KeyboardPilot(AIUnit* unit, float deltaT)
     else
     {
         bool internalCamera = IsGunner(GWorld->GetCameraType());
-        if (internalCamera && input.IsMouseTurnActive() && !input.IsLookAroundEnabled())
+        if (internalCamera && MouseCyclic::On && !input.IsLookAroundEnabled())
+        {
+            // The mouse is the cyclic, in every helicopter (the owner 12-27): moved aside it
+            // banks her, forward it puts her nose down (as a stick: the other way about from
+            // aiming); it stays where it is put. The pedals on the keys that turned or
+            // strafed; W and S move the cyclic too.
+            using namespace MouseCyclic;
+            const float forward =
+                input.GetMoveForward(ctx) + input.GetMoveFastForward(ctx) - input.GetAction(ctx, UAMoveBack);
+            _cyclicX = std::clamp(_cyclicX + input.GetMouseDeltaX() * PerCount, -1.0f, 1.0f);
+            _cyclicY = std::clamp(_cyclicY + input.GetMouseDeltaY() * PerCount * (Inverted ? 1.0f : -1.0f) -
+                                      forward * KeysPerSecond * deltaT,
+                                  -1.0f, 1.0f);
+            const auto shaped = [](float v) { return std::copysign(std::pow(std::fabs(v), Curve), v); };
+            _backRotorWanted = (input.GetAction(ctx, UAMoveLeft) - input.GetAction(ctx, UAMoveRight)) +
+                               (input.GetAction(ctx, UATurnLeft) - input.GetAction(ctx, UATurnRight));
+            saturate(_backRotorWanted, -1, +1);
+            _pilotDirHelper = false;
+            _avoidBankJitter = false;
+            if (!_hoveringAutopilot)
+            {
+                _pilotSpeedHelper = false;
+                _bankWanted = -MostBank * shaped(_cyclicX);
+                _pilotDive = MostDive * shaped(_cyclicY);
+                _diveWanted = _pilotDive;
+            }
+            else
+            {
+                // (hovering: the cyclic asks for a speed over the ground, the helper flies it)
+                _pilotSpeedHelper = true;
+                _pilotDive = 0;
+                _bankWanted = 0;
+                _pilotSpeed[0] = _cyclicX * HoverSide;
+                _pilotSpeed[2] = -_cyclicY * HoverForward;
+                _pilotDirHelper = fabs(_backRotorWanted) < 0.1f;
+                if (!_pilotDirHelper)
+                {
+                    _pilotHeading = atan2(Direction()[0], Direction()[2]);
+                }
+            }
+        }
+        else if (internalCamera && input.IsMouseTurnActive() && !input.IsLookAroundEnabled())
         {
             _pilotHeading = atan2(_mouseDirWanted[0], _mouseDirWanted[2]);
 
@@ -725,6 +781,7 @@ void HelicopterAuto::KeyboardPilot(AIUnit* unit, float deltaT)
         else
         {
             _avoidBankJitter = true;
+            _cyclicX = _cyclicY = 0;
 
             _backRotorWanted = input.GetAction(ctx, UAMoveLeft) - input.GetAction(ctx, UAMoveRight);
             saturate(_backRotorWanted, -1, +1);

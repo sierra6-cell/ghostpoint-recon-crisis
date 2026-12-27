@@ -2231,8 +2231,10 @@ void Man::Animate(int level)
 
         HoldControls(matrix);
         AnimationRT::ApplyMatrices(type->GetWeights(), _shape, level, matrix);
-        TwistForearms(level, matrix);
+        // (the cuffs first: the sleeve's end drawn in under the glove is turned with the
+        // rest of the forearm; turned after, it was drawn in sideways, out through the glove)
         BendCuffs(level, matrix);
+        TwistForearms(level, matrix);
         FlutterClothes(level, matrix);
     }
 
