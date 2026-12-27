@@ -11,6 +11,7 @@
 #include <Poseidon/World/World.hpp>
 #include <algorithm>
 #include <cmath>
+#include <Poseidon/UI/InGame/InGameUI.hpp>
 #include <Poseidon/World/Terrain/Landscape.hpp>
 #include <Poseidon/Input/InputSubsystem.hpp>
 #include <Poseidon/Graphics/Rendering/Lighting/Lights.hpp>
@@ -620,6 +621,7 @@ namespace MouseCyclic
 {
 constexpr bool On = true;
 constexpr bool Inverted = true;        // mouse forward: nose down, as a stick
+constexpr bool AimWithRightButton = true; // held: the mouse aims the sights instead
 constexpr float PerCount = 1.0f / 350; // of the cyclic's throw per unit of mouse movement
 constexpr float Curve = 1.4f;          // finer near the middle
 constexpr float MostBank = 0.5f;       // (the keyboard's most, in the helper's units)
@@ -723,10 +725,34 @@ void HelicopterAuto::KeyboardPilot(AIUnit* unit, float deltaT)
             using namespace MouseCyclic;
             const float forward =
                 input.GetMoveForward(ctx) + input.GetMoveFastForward(ctx) - input.GetAction(ctx, UAMoveBack);
-            _cyclicX = std::clamp(_cyclicX + input.GetMouseDeltaX() * PerCount, -1.0f, 1.0f);
-            _cyclicY = std::clamp(_cyclicY + input.GetMouseDeltaY() * PerCount * (Inverted ? 1.0f : -1.0f) -
-                                      forward * KeysPerSecond * deltaT,
-                                  -1.0f, 1.0f);
+            // (the right button held: the mouse aims, the Ka-50's and the AH-64 pilot's
+            // sights; the cyclic stays where it was. Let go, the cursor stays put on her)
+            const bool aiming = AimWithRightButton && input.IsMouseRightDown();
+            AbstractUI* ui = GWorld->UI();
+            if (aiming)
+            {
+                if (ui)
+                {
+                    _cursorHeld = DirectionWorldToModel(ui->GetCursorDirection());
+                    _cursorHeldSet = true;
+                }
+            }
+            else
+            {
+                _cyclicX = std::clamp(_cyclicX + input.GetMouseDeltaX() * PerCount, -1.0f, 1.0f);
+                _cyclicY = std::clamp(_cyclicY + input.GetMouseDeltaY() * PerCount * (Inverted ? 1.0f : -1.0f), -1.0f,
+                                      1.0f);
+                if (ui)
+                {
+                    if (!_cursorHeldSet)
+                    {
+                        _cursorHeld = DirectionWorldToModel(ui->GetCursorDirection());
+                        _cursorHeldSet = true;
+                    }
+                    ui->SetCursorDirection(DirectionModelToWorld(_cursorHeld));
+                }
+            }
+            _cyclicY = std::clamp(_cyclicY - forward * KeysPerSecond * deltaT, -1.0f, 1.0f);
             const auto shaped = [](float v) { return std::copysign(std::pow(std::fabs(v), Curve), v); };
             _backRotorWanted = (input.GetAction(ctx, UAMoveLeft) - input.GetAction(ctx, UAMoveRight)) +
                                (input.GetAction(ctx, UATurnLeft) - input.GetAction(ctx, UATurnRight));
@@ -782,6 +808,7 @@ void HelicopterAuto::KeyboardPilot(AIUnit* unit, float deltaT)
         {
             _avoidBankJitter = true;
             _cyclicX = _cyclicY = 0;
+            _cursorHeldSet = false;
 
             _backRotorWanted = input.GetAction(ctx, UAMoveLeft) - input.GetAction(ctx, UAMoveRight);
             saturate(_backRotorWanted, -1, +1);
