@@ -22973,12 +22973,17 @@ std::vector<std::string> HiddenParts(const AttachmentFamily& family, const std::
 }
 
 // A mono sound as a 16-bit WAV, at full level.
-void WriteMonoWav(const fs::path& path, int rate, const std::vector<float>& s)
+// (`level` 0: made as loud as it goes; else its samples times `level`, as they are)
+void WriteMonoWav(const fs::path& path, int rate, const std::vector<float>& s, float level = 0)
 {
     float peak = 1e-6f;
     for (float x : s)
     {
         peak = std::max(peak, std::fabs(x));
+    }
+    if (level > 0)
+    {
+        peak = 1 / level;
     }
     std::ofstream out(path, std::ios::binary);
     auto u32 = [&out](uint32_t x) { out.write(reinterpret_cast<const char*>(&x), 4); };
@@ -23055,6 +23060,161 @@ size_t OnsetOf(const std::vector<float>& s, int rate)
         }
     }
     return 0;
+}
+
+// The owner's own recordings (<mod>\Sounds\wav\<name>.wav, 16-bit mono, made from the files
+// they chose; never in the repository), cut into the game's sounds (\gr\s\): which there are.
+struct UserSounds
+{
+    bool minigun = false; // m134_up, m134_loop, m134_down and the YakB's (yakb_...), deeper
+    float m134Up = 0, yakbUp = 0; // (their spin-ups, seconds)
+    bool pkm = false, m60 = false, m240 = false, coax = false; // <name>_report
+    bool pistol = false; // pistol_mag_in, pistol_slide, pistol_draw
+    bool hk = false;     // hk_pull_own, hk_slap_own, hk_mag_out, hk_mag_in
+    bool m82 = false;    // m82_rack
+    bool nvg = false, crate = false, radio = false, chatter = false; // nvg_on/off, crate_open, radio_out1/2, cp_chatter
+};
+UserSounds GUser; // (as WriteUserSounds found them)
+
+std::vector<float> UserRecording(const char* name, int& rate)
+{
+    if (GSightFolder.empty())
+    {
+        return {};
+    }
+    return ReadMonoWav(GSightFolder.parent_path() / "Sounds" / "wav" / (std::string(name) + ".wav"), rate);
+}
+
+// `s` from `from` to `to` seconds, faded in over `in` and out over `out` seconds.
+std::vector<float> CutOf(const std::vector<float>& s, int rate, float from, float to, float in, float out)
+{
+    const size_t a = std::min(s.size(), static_cast<size_t>(from * rate)), b = std::min(s.size(), static_cast<size_t>(to * rate));
+    std::vector<float> c(s.begin() + a, s.begin() + std::max(a, b));
+    const float fi = std::max(1.0f, in * rate), fo = std::max(1.0f, out * rate);
+    for (size_t i = 0; i < c.size(); i++)
+    {
+        c[i] *= std::min({1.0f, i / fi, (c.size() - 1 - i) / fo});
+    }
+    return c;
+}
+
+// `length` seconds of `s` from `from` on that loop: its end crossfaded into its start
+// over `fade` seconds (the recording after the end faded out over the start).
+std::vector<float> LoopOf(const std::vector<float>& s, int rate, float from, float length, float fade)
+{
+    const size_t a = static_cast<size_t>(from * rate), n = static_cast<size_t>(length * rate), x = static_cast<size_t>(fade * rate);
+    if (a + n + x > s.size())
+    {
+        return {};
+    }
+    std::vector<float> c(s.begin() + a, s.begin() + a + n);
+    for (size_t i = 0; i < x; i++)
+    {
+        const float t = static_cast<float>(i) / x;
+        c[i] = c[i] * t + s[a + n + i] * (1 - t);
+    }
+    return c;
+}
+
+float PeakOf(const std::vector<float>& s)
+{
+    float peak = 1e-6f;
+    for (float x : s)
+    {
+        peak = std::max(peak, std::fabs(x));
+    }
+    return peak;
+}
+
+const UserSounds& WriteUserSounds(const fs::path& folder)
+{
+    static UserSounds us;
+    static bool done = false;
+    if (done)
+    {
+        return us;
+    }
+    done = true;
+    fs::create_directories(folder);
+    int rate = 44100;
+    const auto cut = [&](const char* recording, const char* file, float from, float to, float in, float out, float level = 0)
+    {
+        const std::vector<float> s = UserRecording(recording, rate);
+        if (s.size() < static_cast<size_t>(to * rate * 0.9f))
+        {
+            return false;
+        }
+        WriteMonoWav(folder / (std::string(file) + ".wav"), rate, CutOf(s, rate, from, to, in, out), level);
+        return true;
+    };
+    // the minigun (the MH-60K's M134): its motor spinning up, its burst looped, spinning down;
+    // the YakB's the same, played slower (its 12.7 mm deeper). One loudness for all three.
+    if (const std::vector<float> m = UserRecording("freesound_community-minigun-burst-audio-34086", rate); m.size() > static_cast<size_t>(rate * 32))
+    {
+        for (const auto& [name, speed] : {std::pair<const char*, float>{"m134", 1.0f}, {"yakb", 0.8f}})
+        {
+            std::vector<float> up = CutOf(m, rate, 0.40f, 1.05f, 0.02f, 0.03f);
+            std::vector<float> loop = LoopOf(m, rate, 10.0f, 1.0f, 0.08f);
+            std::vector<float> down = CutOf(m, rate, 31.42f, 32.65f, 0.01f, 0.2f);
+            if (speed != 1)
+            {
+                up = Pitched(up, speed), loop = Pitched(loop, speed), down = Pitched(down, speed);
+            }
+            const float level = 0.95f / PeakOf(loop);
+            WriteMonoWav(folder / (std::string(name) + "_up.wav"), rate, up, level);
+            WriteMonoWav(folder / (std::string(name) + "_loop.wav"), rate, loop, level);
+            WriteMonoWav(folder / (std::string(name) + "_down.wav"), rate, down, level);
+            (speed == 1 ? us.m134Up : us.yakbUp) = static_cast<float>(up.size()) / rate - 0.05f;
+        }
+        us.minigun = true;
+    }
+    // machine guns' single reports: the last round of a burst, with its tail
+    us.pkm = cut("sovetsky_rastov72-pkm-sound-effect-243959", "pkm_report", 0.225f, 1.05f, 0.002f, 0.25f);
+    us.m60 = cut("dragon-studio-machine-gun-653000", "m60_report", 0.755f, 1.55f, 0.002f, 0.4f);
+    us.m240 = cut("dennish18-machine-gun-129929", "m240_user", 0.355f, 0.95f, 0.002f, 0.3f);
+    us.coax = cut("freesound_community-clean-machine-gun-burst-98224", "coax_report", 1.355f, 1.65f, 0.002f, 0.1f);
+    // a pistol's magazine pushed home, its slide let go, drawn from its holster
+    us.pistol = cut("freesound_community-loading-a-kimber-1911-105532", "pistol_mag_in", 0.86f, 1.12f, 0.003f, 0.06f) &&
+                cut("freesound_community-loading-a-kimber-1911-105532", "pistol_slide", 2.42f, 2.72f, 0.003f, 0.08f) &&
+                cut("freesound_community-drawinggun-107184", "pistol_draw", 1.55f, 2.30f, 0.05f, 0.1f);
+    // the HKs': magazine out, in, the handle pulled back and locked, slapped down
+    us.hk = cut("squarebun-hk-mp5-reload-sound-316892", "hk_mag_out", 0.03f, 0.42f, 0.003f, 0.06f) &&
+            cut("squarebun-hk-mp5-reload-sound-316892", "hk_mag_in", 0.63f, 0.98f, 0.003f, 0.06f) &&
+            cut("squarebun-hk-mp5-reload-sound-316892", "hk_pull_own", 1.40f, 1.75f, 0.003f, 0.06f) &&
+            cut("squarebun-hk-mp5-reload-sound-316892", "hk_slap_own", 2.11f, 2.50f, 0.003f, 0.1f);
+    // the M82's charging handle, back and forward
+    us.m82 = cut("freesound_community-gun-cock-real-38158_M82", "m82_rack", 0.40f, 0.98f, 0.003f, 0.08f);
+    // night vision goggles: switched on (a click, the tube's whine), off (a click)
+    us.nvg = cut("spinopel-slider-of-equipment-644903_NVG_on_off", "nvg_on", 0.0f, 0.56f, 0.01f, 0.08f, 0.6f) &&
+             cut("spinopel-slider-of-equipment-644903_NVG_on_off", "nvg_off", 0.70f, 0.90f, 0.003f, 0.06f, 0.6f);
+    us.crate = cut("freesound_community-open-toolbox-103809", "crate_open", 0.05f, 0.76f, 0.003f, 0.1f, 0.8f);
+    // a transmission's end: a squelch burst, a roger beep
+    us.radio = cut("backroomsaudiouoloads-radio-beep-2-487087", "radio_out1", 0.08f, 0.50f, 0.005f, 0.05f, 0.35f) &&
+               cut("alexis_gaming_cam-radio-338296", "radio_out2", 0.07f, 0.30f, 0.003f, 0.03f, 0.35f);
+    // a command post's radios: the chatter with static under it, looped
+    {
+        int r2 = 44100;
+        const std::vector<float> talk = UserRecording("u_wxn5lzrjy3-military-radio-communication-222904", rate);
+        const std::vector<float> hiss = UserRecording("recordx_media-radio-static-293589", r2);
+        if (talk.size() > static_cast<size_t>(rate * 30) && hiss.size() > static_cast<size_t>(r2 * 5) && r2 == rate)
+        {
+            std::vector<float> bed = LoopOf(talk, rate, 0.2f, 36.5f, 0.6f);
+            const std::vector<float> h = CutOf(hiss, r2, 0.3f, 6.0f, 0.3f, 0.3f);
+            const float hk = 0.25f * PeakOf(bed) / PeakOf(h);
+            for (size_t i = 0; i < bed.size(); i++)
+            {
+                bed[i] += h[i % h.size()] * hk;
+            }
+            WriteMonoWav(folder / "cp_chatter.wav", rate, bed, 0.6f / PeakOf(bed));
+            us.chatter = true;
+        }
+    }
+    std::cout << "The owner's recordings: minigun " << us.minigun << ", PKM " << us.pkm << ", M60 " << us.m60 << ", M240 "
+              << us.m240 << ", coax " << us.coax << ", pistol " << us.pistol << ", HK " << us.hk << ", M82 " << us.m82
+              << ", NVG " << us.nvg << ", crate " << us.crate << ", radio " << us.radio << ", chatter " << us.chatter
+              << std::endl;
+    GUser = us;
+    return us;
 }
 
 // A whip or bullet crack made harder and snappier: from its first moment, no
@@ -23274,6 +23434,14 @@ void WriteHmgBurst(const fs::path& folder, const char* name, float roundsPerMinu
 
 bool WriteHmgBursts(const fs::path& folder)
 {
+    // (the owner's .50 recording, a burst's last round with its tail, when there: the
+    // report every burst is made of)
+    int userRate = 44100;
+    if (const std::vector<float> fifty = UserRecording("freesound_community-50-cal-mg-104736", userRate); fifty.size() > static_cast<size_t>(userRate * 2))
+    {
+        GStockHmgReport = CutOf(fifty, userRate, 0.50f, 1.15f, 0.002f, 0.25f);
+        GStockHmgRate = userRate;
+    }
     if (GStockHmgReport.size() < static_cast<size_t>(GStockHmgRate / 20))
     {
         return false;
@@ -29011,6 +29179,7 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
     fs::create_directories(staging / "w");
     fs::create_directories(staging / "s");
     const bool magazineSounds = WriteMagazineSounds(cwaDir, staging.parent_path() / "stocksounds", staging / "s");
+    const UserSounds& user = WriteUserSounds(staging / "s");
     std::ostringstream cfg;
     cfg << "class CfgWeapons\n{\n";
     for (const auto& b : WeaponBases)
@@ -29046,9 +29215,15 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
         << "\t\tmagazineReloadTime=3;\n\t\tdispersion=0.002;\n\t\tautoFire=0;\n\t\tsoundContinuous=0;\n"
         << "\t\toptics=1;\n\t\topticsZoomMin=0.5;\n\t\topticsZoomMax=0.5;\n\t\tmodelOptics=\"\";\n"
         << "\t\trecoil=\"riffleSingle\";\n\t\taiRateOfFire=2;\n\t\taiRateOfFireDistance=50;\n"
-        << (magazineSounds ? MagazineSounds("mag_out", "mag_in", "0.0005", "1.2") +
-                                 "\t\tboltCatchSound[]={\"\\gr\\s\\bolt_catch.wav\",0.0008,1.35};\n"
-                           : std::string())
+        // (the owner's recording of a pistol loaded, when there: its magazine pushed home,
+        // its slide let go; and drawn)
+        << (user.pistol ? "\t\tmagOutSound[]={\"\\gr\\s\\mag_out.wav\",0.0005,1.2};\n"
+                          "\t\tmagInSound[]={\"\\gr\\s\\pistol_mag_in.wav\",0.0008,1};\n"
+                          "\t\tboltCatchSound[]={\"\\gr\\s\\pistol_slide.wav\",0.0008,1};\n"
+                          "\t\tdrawSound[]={\"\\gr\\s\\pistol_draw.wav\",0.0006,1};\n"
+            : magazineSounds ? MagazineSounds("mag_out", "mag_in", "0.0005", "1.2") +
+                                   "\t\tboltCatchSound[]={\"\\gr\\s\\bolt_catch.wav\",0.0008,1.35};\n"
+                             : std::string())
         << "\t\tuiPicture=\"\";\n\t};\n";
 
     // A weapon's texture names in the mod ("it_": Island Thunder's own versions
@@ -30451,7 +30626,19 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
                 // WriteHeavyMgReport), a short single shot each round (so at
                 // its own rate)
                 const bool m240 = std::string(plan.className).rfind("GR_M240", 0) == 0 || std::string(plan.className) == "GR_GPMG";
-                if (m240 && key == "sound[]")
+                // (the owner's recordings, when there: the PKM's own, a heavier report for the
+                // M240 and the GPMG, another for the M60)
+                const UserSounds& user = WriteUserSounds(staging / "s");
+                const bool pkm = std::string(plan.className) == "GR_PKM";
+                if (key == "sound[]" && ((pkm && user.pkm) || (m60 && user.m60) || (m240 && user.m240)))
+                {
+                    value = std::string("{\"\\gr\\s\\") + (pkm ? "pkm_report" : m60 ? "m60_report" : "m240_user") + ".wav\",3.16228,1}";
+                }
+                else if (key == "soundContinuous" && ((pkm && user.pkm) || (m60 && user.m60) || (m240 && user.m240)))
+                {
+                    value = "0";
+                }
+                else if (m240 && key == "sound[]")
                 {
                     static const bool heavy = WriteHeavyMgReport(cwaDir, staging.parent_path() / "stocksounds",
                                                                  staging / "s" / "m240_report.wav");
@@ -30474,7 +30661,12 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
         {
             static const bool sound = WriteBoltRackSound(cwaDir, staging.parent_path() / "stocksounds",
                                                          staging / "s" / "bolt_rack.wav");
-            if (sound)
+            // (the M82's own handle, from the owner's recording, when there)
+            if (boltOf == "m82" && WriteUserSounds(staging / "s").m82)
+            {
+                cfg << "\t\tboltCatchSound[]={\"\\gr\\s\\m82_rack.wav\",0.001,1};\n";
+            }
+            else if (sound)
             {
                 cfg << "\t\tboltCatchSound[]={\"\\gr\\s\\bolt_rack.wav\",0.001,1};\n";
             }
@@ -30544,7 +30736,17 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
         {
             static const bool sounds = WriteCockingSounds(cwaDir, staging.parent_path() / "stocksounds",
                                                           staging / "s" / "hk_pull.wav", staging / "s" / "hk_slap.wav");
-            if (sounds)
+            // (the owner's recording of an MP5 reloaded, when there: written over the stock cuts,
+            // and its magazine's own)
+            const bool own = WriteUserSounds(staging / "s").hk;
+            if (own)
+            {
+                cfg << "\t\tmagOutSound[]={\"\\gr\\s\\hk_mag_out.wav\",0.001,1};\n"
+                    << "\t\tmagInSound[]={\"\\gr\\s\\hk_mag_in.wav\",0.001,1};\n"
+                    << "\t\tboltOpenSound[]={\"\\gr\\s\\hk_pull_own.wav\",0.001,1};\n"
+                    << "\t\tboltCatchSound[]={\"\\gr\\s\\hk_slap_own.wav\",0.002,1};\n";
+            }
+            else if (sounds)
             {
                 cfg << "\t\tboltOpenSound[]={\"\\gr\\s\\hk_pull.wav\",0.001,1};\n"
                     << "\t\tboltCatchSound[]={\"\\gr\\s\\hk_slap.wav\",0.002,1};\n";
@@ -30813,7 +31015,10 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
     }
     cfg << attachmentMenu;
     cfg << "class CfgGRBullets\n{\n\tcrack[]={" << QuotedList(WriteCrackSounds(staging / "s")) << "};\n"
-        << WriteEchoSounds(cwaDir, staging.parent_path() / "stocksounds", staging / "s") << "};\n";
+        << WriteEchoSounds(cwaDir, staging.parent_path() / "stocksounds", staging / "s")
+        << (user.nvg ? "\tnvgOn[]={\"\\gr\\s\\nvg_on.wav\",1,1};\n\tnvgOff[]={\"\\gr\\s\\nvg_off.wav\",1,1};\n" : "")
+        << (user.crate ? "\tcrateOpen[]={\"\\gr\\s\\crate_open.wav\",1,1};\n" : "")
+        << (user.radio ? "\tradioOut[]={\"\\gr\\s\\radio_out1.wav\",\"\\gr\\s\\radio_out2.wav\"};\n" : "") << "};\n";
     GYakbBurst = WriteYakbBurst(cwaDir, staging.parent_path() / "stocksounds", staging / "s");
     GHmgBursts = WriteHmgBursts(staging / "s");
     std::cout << "Weapons: " << converted << std::endl;
@@ -36256,7 +36461,8 @@ void SetupMod(CLI::App& gr)
                                      "\t\tdisplayName=\"5t command post\";\n\t\tmodel=\"gr_truck5t_cmd\";\n"
                                      "\t\ttransportRepair=0;\n\t\tcost=400000;\n\t\tstrategicAsset=1;\n"
                                      "\t\tdeployShow[]={\"truck5tcmd_deployed\"};\n"
-                                     "\t\tdeployHide[]={\"truck5tcmd_collapsed\"};\n\t\tdeployTime=60;\n\t};\n";
+                                     "\t\tdeployHide[]={\"truck5tcmd_collapsed\"};\n\t\tdeployTime=60;\n"
+                                  << (GUser.chatter ? "\t\tradioSound[]={\"\\gr\\s\\cp_chatter.wav\",0.03,1};\n" : "") << "\t};\n";
                         }
                         // the M577 command post: driven stowed, set up deployed (the tent, its
                         // station, its mast; not driven then); its driver and three on the
@@ -36270,7 +36476,8 @@ void SetupMod(CLI::App& gr)
                                      "\t\tcargoAction[]={\"ManActShipCargo\",\"ManActShipCargo\",\"ManActShipCargo\"};\n"
                                      "\t\tcargoIsCoDriver[]={0,0,0};\n\t\tcost=400000;\n\t\tstrategicAsset=1;\n"
                                      "\t\tdeployShow[]={\"m577_deployed\"};\n"
-                                     "\t\tdeployHide[]={\"m577_stowed\"};\n\t\tdeployTime=60;\n\t};\n";
+                                     "\t\tdeployHide[]={\"m577_stowed\"};\n\t\tdeployTime=60;\n"
+                                  << (GUser.chatter ? "\t\tradioSound[]={\"\\gr\\s\\cp_chatter.wav\",0.03,1};\n" : "") << "\t};\n";
                         }
                         // the sandbag wall and the camouflaged MG position: objects (a low
                         // mount MG placed in the position, a gun of its own)
@@ -36918,7 +37125,11 @@ void SetupMod(CLI::App& gr)
                                                     std::to_string(volume) + ",1};\n\t\tsoundContinuous=1;\n"
                                               : std::string();
                         };
-                        final << "\tclass MachineGun7_6: MGun\n\t{\n\t};\n\tclass MachineGun12_7: MachineGun7_6\n\t{\n"
+                        // (the vehicles' 7.62 mm guns, the coaxials: a report from the owner's
+                        // recording, when there, each round; the 12.7s below their own)
+                        final << "\tclass MachineGun7_6: MGun\n\t{\n"
+                              << (GUser.coax ? "\t\tsound[]={\"\\gr\\s\\coax_report.wav\",3.16228,1};\n\t\tsoundContinuous=0;\n" : "")
+                              << "\t};\n\tclass MachineGun12_7: MachineGun7_6\n\t{\n"
                               << (GHmgBursts ? "\t\treloadTime=0.109;\n" : "") << hmgBurst("m2_burst", 10) << "\t};\n"
                               << "\tclass MachineGun7_6Manual: MachineGun7_6\n\t{\n"
                                  "\t\treloadMagazineSound[]={\"\",1,1};\n"
@@ -36939,9 +37150,16 @@ void SetupMod(CLI::App& gr)
                         final << "\tclass GR_M134: MachineGun7_6\n\t{\n\t\tdisplayName=\"7.62mm M134\";\n"
                                  "\t\tdisplayNameMagazine=\"7.62mm M134\";\n\t\tshortNameMagazine=\"7.62mm\";\n"
                                  "\t\tammo=\"GR_BulletM134\";\n\t\tcount=4000;\n\t\treloadTime=0.015;\n\t\tinitSpeed=850;\n\t\tdispersion=0.004;\n"
-                              << (GHmgBursts ? "\t\tsound[]={\"\\gr\\s\\m134_burst.wav\",3.1622777,1};\n"
-                                               "\t\tsoundContinuous=1;\n"
-                                             : "")
+                              // (the owner's minigun recording, when there: its motor spun up
+                              // before it fires, run down after)
+                              << (GUser.minigun ? "\t\tsound[]={\"\\gr\\s\\m134_loop.wav\",3.1622777,1};\n"
+                                                  "\t\tsoundContinuous=1;\n"
+                                                  "\t\tsoundSpinUp[]={\"\\gr\\s\\m134_up.wav\",3.1622777,1};\n"
+                                                  "\t\tsoundSpinDown[]={\"\\gr\\s\\m134_down.wav\",3.1622777,1};\n"
+                                                  "\t\tspinUpTime=" + std::to_string(GUser.m134Up) + ";\n"
+                                  : GHmgBursts ? "\t\tsound[]={\"\\gr\\s\\m134_burst.wav\",3.1622777,1};\n"
+                                                 "\t\tsoundContinuous=1;\n"
+                                               : "")
                               << "\t};\n"
                                  // (its right door's, the second gunner's)
                                  "\tclass GR_M134R: GR_M134\n\t{\n\t};\n";
@@ -36949,9 +37167,14 @@ void SetupMod(CLI::App& gr)
                                  "\t\tdisplayNameMagazine=\"12.7mm YakB\";\n\t\tshortNameMagazine=\"12.7mm\";\n"
                                  "\t\tcount=1470;\n\t\treloadTime=0.014;\n\t\tinitSpeed=810;\n"
                               // (its burst one looped recording at its rate: WriteYakbBurst)
-                              << (GYakbBurst ? "\t\tsound[]={\"\\gr\\s\\yakb_burst.wav\",3.1622777,1};\n"
-                                               "\t\tsoundContinuous=1;\n"
-                                             : "")
+                              << (GUser.minigun ? "\t\tsound[]={\"\\gr\\s\\yakb_loop.wav\",3.1622777,1};\n"
+                                                  "\t\tsoundContinuous=1;\n"
+                                                  "\t\tsoundSpinUp[]={\"\\gr\\s\\yakb_up.wav\",3.1622777,1};\n"
+                                                  "\t\tsoundSpinDown[]={\"\\gr\\s\\yakb_down.wav\",3.1622777,1};\n"
+                                                  "\t\tspinUpTime=" + std::to_string(GUser.yakbUp) + ";\n"
+                                  : GYakbBurst ? "\t\tsound[]={\"\\gr\\s\\yakb_burst.wav\",3.1622777,1};\n"
+                                                 "\t\tsoundContinuous=1;\n"
+                                               : "")
                               << "\t};\n";
                         // the Mi-24P's: the GSh-30K, twin-barrelled 30 mm (about 2,400 rounds
                         // a minute, 250 rounds)

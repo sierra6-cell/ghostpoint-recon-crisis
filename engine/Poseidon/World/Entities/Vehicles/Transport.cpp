@@ -2002,6 +2002,10 @@ void TransportType::Load(const ParamEntry& par)
     GET_PAR(unloadInCombat);
 
     GET_PAR(insideSoundCoef);
+    if (const ParamEntry* radio = par.FindEntry("radioSound"))
+    {
+        GetValue(_radioSound, *radio);
+    }
 
     _driverOpticsColor = GetPackedColor(par >> "driverOpticsColor");
     _gunnerOpticsColor = GetPackedColor(par >> "gunnerOpticsColor");

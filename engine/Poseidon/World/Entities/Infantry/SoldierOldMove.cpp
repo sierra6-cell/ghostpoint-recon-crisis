@@ -524,6 +524,7 @@ void Man::StartActionProcessing(const UIAction& action, AIUnit* unit)
             // the crate's gear on the loadout screen (the player's; nobody else opens one)
             if (GWorld && GWorld->PlayerOn() == this)
             {
+                PlayGRSound2D("crateOpen");
                 WeaponSelect::OpenCrate(this, action.target);
             }
             break;

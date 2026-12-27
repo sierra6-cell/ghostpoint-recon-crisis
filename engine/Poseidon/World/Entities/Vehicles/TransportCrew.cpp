@@ -1565,6 +1565,27 @@ void Transport::Sound(bool inside, float deltaT)
         _envSound.Free();
     }
 
+    // (a command post's radios, looped, near it while it stands: radioSound; heard within
+    // the sound's own range, so not looked after when far)
+    if (const SoundPars& radio = Type()->_radioSound; radio.name.GetLength() > 0 && !IsDammageDestroyed() &&
+                                                       GScene && GScene->GetCamera() &&
+                                                       GScene->GetCamera()->Position().Distance2(Position()) < Square(150))
+    {
+        if (!_radioChatter)
+        {
+            _radioChatter = GSoundScene->OpenAndPlay(radio.name, Position(), Speed());
+        }
+        if (_radioChatter)
+        {
+            _radioChatter->SetVolume(radio.vol * (inside ? 2.0f : 1.0f), radio.freq);
+            _radioChatter->SetPosition(Position(), Speed());
+            _radioChatter->Set3D(!inside);
+        }
+    }
+    else
+    {
+        _radioChatter.Free();
+    }
     if (_showDmg)
     {
         const SoundPars& sound = GetType()->GetDmgSound();
@@ -1631,6 +1652,7 @@ void Transport::UnloadSound()
 {
     _engineSound.Free();
     _envSound.Free();
+    _radioChatter.Free();
     _dmgSound.Free();
     base::UnloadSound();
 }

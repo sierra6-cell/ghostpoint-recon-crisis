@@ -282,6 +282,12 @@ class EntityAI: public Entity
 
 	LinkArray<IWave> _weaponFired; //!< Playing sound of the weapon
 	AutoArray<Foundation::Time> _weaponFiredTime; //!< Time when the sound _weaponFired started
+	// a gun that spins up before it fires (the M134, the YakB: spinUpTime): when it is
+	// turning till (its last shot, or the end of its spin-up), and whether it turns
+	AutoArray<Foundation::Time> _spinTime;
+	AutoArray<int> _spinning;
+	bool SpinGun(int weapon, const WeaponModeType* mode, Magazine* magazine);
+	void SimulateSpinDown();
 	static bool WeaponSoundCacheStale(IWave* wave);
 
 	//! Continuos visibility tracker - remmember results and reuse them

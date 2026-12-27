@@ -453,6 +453,28 @@ inline void SetupBloodDrops(CloudletSource& drops)
     drops.SetClimbRate(-9.8f, -20.0f, 20.0f);
 }
 
+// A bullet's strike on the ground: bits of dirt thrown up out of it, falling back within a
+// second, darker than the dust (the owner 12-27)
+constexpr int DirtBitCount = 7;
+constexpr float DirtBitSize = 0.035f;    // metres
+constexpr float DirtBitMinSpeed = 2.0f;  // m/s
+constexpr float DirtBitMaxSpeed = 5.0f;
+constexpr float DirtBitSpread = 0.7f;    // against straight up
+constexpr float DirtBitTime = 0.6f;      // seconds at full strength
+constexpr float DirtBitFadeOut = 0.25f;
+inline const Color DirtBitColor(0.21f, 0.17f, 0.12f);
+
+inline void SetupDirtBits(CloudletSource& bits)
+{
+    bits.SetShape(GLOB_SCENE->Preloaded(CloudletBasic));
+    bits.SetColor(DirtBitColor);
+    bits.SetAlpha(1.0f);
+    bits.SetSize(DirtBitSize);
+    bits.SetTimes(DirtBitTime, 1.0f);
+    bits.SetFades(0.0f, 0.0f, DirtBitFadeOut);
+    bits.SetClimbRate(-9.8f, -20.0f, 20.0f);
+}
+
 inline void TuneGunSmoke(WeaponCloudsSource& smoke)
 {
     smoke.SetShape(GLOB_SCENE->Preloaded(CloudletBasic));

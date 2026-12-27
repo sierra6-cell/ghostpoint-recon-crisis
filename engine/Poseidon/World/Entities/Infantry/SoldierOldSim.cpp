@@ -482,6 +482,18 @@ void Man::ThrowLoadedCase()
 
 void Man::Simulate(float deltaT, SimulationImportance prec)
 {
+    // (a pistol drawn: its holster's sound as his pistol's moves begin, drawSound)
+    if (const bool out = !_isDead && IsHandGunSelected() && IsHandGunInMove(); out != _handGunOut)
+    {
+        _handGunOut = out;
+        if (out && _currentWeapon >= 0 && _currentWeapon < NMagazineSlots())
+        {
+            if (const WeaponType* pistol = GetMagazineSlot(_currentWeapon)._weapon; pistol && pistol->_drawSound.name.GetLength() > 0)
+            {
+                PlayBoltSound(pistol->_drawSound);
+            }
+        }
+    }
     // (tests: GP_TEST_TAKE=<s>: then the player takes, one at a time a second
     // apart, each weapon of the dead men within 5 m, the result logged)
     if (static const char* at = getenv("GP_TEST_TAKE"); at && !_isDead && GWorld && GWorld->PlayerOn() == this)
