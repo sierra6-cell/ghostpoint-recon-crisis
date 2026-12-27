@@ -3251,6 +3251,34 @@ void Man::PosePistolClearing(Matrix4Array& matrix) const
     {
         const Matrix4 hand = gun * StoppageClear::SlideHand(restLeft, left.wrist, weapon->SlideGrip(), back, since, travel);
         ReachLeftArm(left, matrix, hand, 1);
+        // (not turned about the forearm past where its sleeve can follow (ForearmTwist): near half
+        // round it gave up the turn and a band of bare wrist showed, 12-26)
+        // (the left only: the right one holds the pistol)
+        for (const LeftArmRig* arm : {&left})
+        {
+            const Vector3 along = arm->wrist - arm->elbow, across = ForearmTwist::Across(along);
+            const Vector3 line = matrix[arm->forearm].Rotate(along);
+            if (line.SquareSize() < 1e-10f)
+            {
+                continue;
+            }
+            const Vector3 axis = line.Normalized();
+            const float turn = ForearmTwist::Turn(axis, matrix[arm->forearm].Rotate(across), matrix[arm->hand].Rotate(across));
+            const float most = ForearmTwist::FadeFrom - 0.2f;
+            if (std::fabs(turn) > most)
+            {
+                const Vector3 wrist = matrix[arm->hand].FastTransform(arm->wrist);
+                matrix[arm->hand] = StoppageClear::Turned(wrist, axis, (turn > 0 ? most : -most) - turn) * matrix[arm->hand];
+            }
+            if (static bool log = getenv("GR_HAND_LOG") != nullptr; log)
+            {
+                static int n = 0;
+                if (++n % 10 == 1)
+                {
+                    LOG_INFO(Graphics, "pistol clearing turn {} {:.1f} deg", arm == &left ? "left" : "right", turn * 57.3f);
+                }
+            }
+        }
         if (static bool log = getenv("GR_HAND_LOG") != nullptr; log)
         {
             static int n = 0;
