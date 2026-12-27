@@ -441,6 +441,12 @@ class HelicopterAuto: public Helicopter
 	bool _pressedUp,_pressedDown;
 	bool _pilotHeadingSet;
 	bool _pilotDiveSet;
+	// the cyclic as the mouse has put it (MouseCyclic): aside, fore and aft, -1 to 1
+	float _cyclicX = 0, _cyclicY = 0;
+	// the aiming cursor kept where it was on the helicopter while the mouse flies
+	// (the right button held: the mouse aims, the cyclic held)
+	Vector3 _cursorHeld = Vector3(0, 0, 1);
+	bool _cursorHeldSet = false;
 
 	Vector3 _stopPosition;
 	StopMode _stopMode;

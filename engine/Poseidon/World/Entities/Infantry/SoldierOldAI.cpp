@@ -1213,6 +1213,28 @@ void Soldier::OnRecoilStart(float recoilFactor)
             _gunYRotWanted += angle;
         }
     }
+    // (and one thrown any way at all: recoilShiftAny)
+    if (weapon && weapon->_recoilShiftAny > 0)
+    {
+        const float way = GRandGen.RandomValue() * 2 * H_PI;
+        const float size = weapon->_recoilShiftAny * H_PI / 180 * (0.4f + 0.6f * GRandGen.RandomValue()) *
+                           (BipodOpen(weapon) ? 0.5f : 1.0f);
+        const float turn = size * std::cos(way), elev = size * std::sin(way);
+        if (QIsManual() && GWorld->UI() && this == GWorld->PlayerOn())
+        {
+            AbstractUI* ui = GWorld->UI();
+            const Vector3 dir = ui->GetCursorDirection();
+            const float yaw = std::atan2(dir.X(), dir.Z()) + turn;
+            const float pitch = std::clamp(std::asin(std::clamp(dir.Y() / std::max(dir.Size(), 1e-6f), -1.0f, 1.0f)) + elev,
+                                           -1.5f, 1.5f);
+            ui->SetCursorDirection(Vector3(std::sin(yaw) * std::cos(pitch), std::sin(pitch), std::cos(yaw) * std::cos(pitch)));
+        }
+        else
+        {
+            _gunYRotWanted += turn;
+            _gunXRotWanted += elev;
+        }
+    }
 }
 
 void Soldier::OnRecoilAbort()

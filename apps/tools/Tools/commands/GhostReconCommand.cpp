@@ -6628,10 +6628,10 @@ const WeaponPlan WeaponPlans[] = {
     // as l1a1.blend and l2a1.blend in Ghost Recon's frame at the L1A1's 1.143 m): on Ghost
     // Recon's FN FAL (its reports, its points for the hands), 7.62 mm NATO at 838 m/s; the
     // L1A1 single shots only, 20-round magazines; the L2A1's heavy barrel on its bipod (folded,
-    // its handguard), single shots or full auto, 30-round magazines
+    // its handguard), single shots or full auto, 30-round magazines, hard to hold down on full auto (the owner 12-27)
     {"fn-fal.gun", "GR_L1A1", "AK47", "L1A1 SLR", true, GR::SightKind::M16, nullptr, nullptr, nullptr, 20, 838},
     {"fn-fal.gun", "GR_L2A1", "AK47", "L2A1", true, GR::SightKind::M16, nullptr, nullptr,
-     "\t\tbipod=1;\n\t\thandheldSwayCoef=1.15;\n\t\thandheldRecoilCoef=1.05;\n\t\tstockHold=1;\n\t\tproneUp=0.03;\n", 30, 838},
+     "\t\tbipod=1;\n\t\thandheldSwayCoef=1.15;\n\t\thandheldRecoilCoef=1.05;\n\t\trecoilAutoCoef=1.45;\n\t\trecoilShiftSide=0.3;\n\t\tstockHold=1;\n\t\tproneUp=0.03;\n", 30, 838},
     // the German G3A3, PSG-1 and HK21 (the user's hkg3a4.blend of 12-24, the stock ArmA
     // G3A4 with his parts for all three, as g3.blend, psg1.blend and hk21.blend in Ghost
     // Recon's frame at the G3A3's 1.025 m): the G3 and PSG-1 on Ghost Recon's FN FAL (a
@@ -6660,7 +6660,7 @@ const WeaponPlan WeaponPlans[] = {
     {"m4.GUN", "GR_HK53", "M4", "HK53", true, GR::SightKind::MP5, "iw_smg_mp5.qob", nullptr,
      "\t\thandheldRecoilCoef=1.3;\n\t\trecoilAutoCoef=1.25;\n\t\trecoilShiftSide=0.3;\n", 30, 750},
     {"fn-fal.gun", "GR_HK51", "AK47", "HK51", true, GR::SightKind::MP5, "iw_smg_mp5.qob", nullptr,
-     "\t\thandheldRecoilCoef=1.8;\n\t\trecoilAutoCoef=1.9;\n\t\trecoilShiftSide=0.9;\n", 20, 700},
+     "\t\thandheldRecoilCoef=1.8;\n\t\trecoilAutoCoef=1.9;\n\t\trecoilShiftSide=0.9;\n\t\trecoilShiftAny=0.7;\n", 20, 700},
     // the Canadian C7 and C8 (the user's C7, C7A1, C8 and C8A1 .blends, made from his
     // M16 and M4): the C7 and C8 with their carry handles, the A1s flat-topped with the
     // ELCAN C79; on the M16's and the M4's data
@@ -29470,6 +29470,12 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
                 if (std::string(plan.className) == "GR_M14")
                 {
                     toHand = {-0.025f, 0, 0};
+                    MoveModel(mine, toHand, true);
+                }
+                // (the HK53 sat low in his hand, the hand high on its pistol grip: the owner 12-27)
+                if (std::string(plan.className) == "GR_HK53")
+                {
+                    toHand = {0, 0, 0.015f};
                     MoveModel(mine, toHand, true);
                 }
                 // (the PKM's and the M60's grips stand well behind their frames' middle:
