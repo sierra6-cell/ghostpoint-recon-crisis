@@ -193,6 +193,10 @@ inline Matrix4 SlideHand(const Matrix4& rest, const Vector3& wrist, const Vector
     const Vector3 fingers = (right * 0.70f - up * 0.62f - back * 0.20f).Normalized();
     Vector3 palm = -up;
     palm = (palm - fingers * palm.DotProduct(fingers)).Normalized();
+    // (rolled about the fingers so that the little finger's side is up off the slide: the ring
+    // and little fingers' knuckles went into it, the owner 12-27)
+    constexpr float Roll = 0.25f, Raise = 0.004f;
+    palm = palm * std::cos(Roll) + fingers.CrossProduct(palm) * std::sin(Roll);
     const float out = wrist.X() < 0 ? -1.0f : 1.0f;
     const float way = rest.DirectionAside().DotProduct(rest.DirectionUp().CrossProduct(rest.Direction())) < 0 ? -1.0f : 1.0f;
     const auto blend = [go](const Vector3& a, const Vector3& b) { return a * (1 - go) + b * go; };
@@ -202,7 +206,7 @@ inline Matrix4 SlideHand(const Matrix4& rest, const Vector3& wrist, const Vector
     // (down onto it from above and behind, and up off it once it is let go)
     const float lift = since < Release ? 1 - Smooth(0.6f * Grab, Grab, since) : Smooth(Release, Release + 0.12f, since);
     const Vector3 at = grip + back * Pulled(Slide, since, travel) + (up + back * 0.5f) * (Lift * lift);
-    const Vector3 there = at - fingers * Along - palm * Thick - right * Left - up * (0.3f * Left);
+    const Vector3 there = at - fingers * Along - palm * Thick - right * Left - up * (0.3f * Left - Raise);
     const Vector3 to = rest.FastTransform(wrist) * (1 - go) + there * go + up * (Out * go * (1 - go));
     Matrix4 hand = rest;
     hand.SetDirectionAside(aside1);
