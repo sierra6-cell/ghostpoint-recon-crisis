@@ -638,6 +638,11 @@ class World
     bool _nvSwitchTo = false, _nvSwitchMade = false;
     OLink<Person> _nvSwitchWho;
     float _nvCutAt = -1; // (night vision switched by a sight: dark from then, light again)
+    // On his sights or off them with the goggles on: the same fade, the view switched in
+    // the dark (the owner 12-27: it flashed). When it began, the view shown, switched yet
+    float _adsFadeAt = -1;
+    bool _adsShown = false, _adsSwitched = false;
+    float AdsFadeDarkness() const;
     void StartNvSwitch(Person* who, bool on);
     void UpdateNvSwitch();
     float NvSwitchDarkness() const;
