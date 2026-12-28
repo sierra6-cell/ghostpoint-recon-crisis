@@ -7182,8 +7182,9 @@ void SquadsAssault(const std::string& why)
         {
             caller = why.rfind(squad.name + " ", 0) == 0 ? &squad : caller;
         }
-        RadioFrom(SquadVoice(*caller), caller->index == 0 ? PickLine({"GP_BravoContacts", "GP_BravoCampAhead", "GP_Ruskies"})
-                                                          : PickLine({"GP_Ruskies", "GP_MoreRussians"}));
+        RadioFrom(SquadVoice(*caller), caller->index == 0
+                                           ? PickLine({"GP_BravoContacts", "GP_BravoCampAhead", "GP_Ruskies"})
+                                           : PickLine({"GP_Ruskies", "GP_MoreRussians"}));
     }
     LOG_INFO(Mission, "Campaign: fire teams assault ({})", why);
 }
@@ -15046,7 +15047,9 @@ void StartCutscene(const Cutscene& given)
             text = c.detail == CampaignLost ? "The task force is withdrawn from " + c.text + "."
                                             : std::string(CampaignResultTitle(c.detail)) + ". " + c.text + ".";
             PlayMusic(c.detail == CampaignLost ? MusicDefeat : MusicVictory, 29);
-            own = c.detail == CampaignLost ? "gp_hqenddefeat" : c.detail == CampaignPartialWin ? "gp_hqendceasefire" : "gp_hqendvictory";
+            own = c.detail == CampaignLost         ? "gp_hqenddefeat"
+                  : c.detail == CampaignPartialWin ? "gp_hqendceasefire"
+                                                   : "gp_hqendvictory";
             radio = c.detail == CampaignLost ? "" : "GP_HqGreatWork";
             break;
     }

@@ -35863,7 +35863,8 @@ void SetupMod(CLI::App& gr)
                         {
                             stock << GrFacesLine(RussianFaces);
                         }
-                        else if ((voices == USVoices || voices == GUKVoices.classLines || voices == GDEVoices.classLines) &&
+                        else if ((voices == USVoices || voices == GUKVoices.classLines ||
+                                  voices == GDEVoices.classLines) &&
                                  soldier.model)
                         {
                             stock << USFacesLine(model);
