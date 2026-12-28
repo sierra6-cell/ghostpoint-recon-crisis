@@ -11,6 +11,7 @@
 #include <Random/randomGen.hpp>
 #include <Poseidon/Audio/SoundScene.hpp>
 
+#include <algorithm>
 #include <cstring>
 #include <string>
 #include <iterator>
@@ -265,6 +266,48 @@ RString PickLine(const SentenceLines& entry, const AIUnit* sender)
     return found[pick < n ? pick : n - 1];
 }
 } // namespace
+
+RString CampaignLineFor(const char* call, const AIUnit* sender, RString& title)
+{
+    const std::string category = CampaignCategory(call);
+    const RString own = category.empty() ? RString() : VoiceOf(sender);
+    if (own.GetLength() == 0)
+    {
+        return RString();
+    }
+    const ParamEntry* voice = (Pars >> "CfgGhostReconVoices").FindEntry(own);
+    const ParamEntry* lines = voice ? voice->FindEntry(category.c_str()) : nullptr;
+    if (const ParamEntry* others = voice && !lines ? voice->FindEntry("campaignVoices") : nullptr;
+        others && others->GetSize() > 0)
+    {
+        // (a squad's always the same one)
+        const unsigned pick = GroupShuffle(sender) % static_cast<unsigned>(others->GetSize());
+        voice = (Pars >> "CfgGhostReconVoices").FindEntry(RString((*others)[static_cast<int>(pick)].GetValue()));
+        lines = voice ? voice->FindEntry(category.c_str()) : nullptr;
+    }
+    if (!lines || lines->GetSize() == 0)
+    {
+        return RString();
+    }
+    const int n = lines->GetSize();
+    const int pick = std::min(toIntFloor(GRandGen.RandomValue() * n), n - 1);
+    const ParamEntry* titles = voice->FindEntry((category + "_titles").c_str());
+    if (titles && titles->GetSize() == n)
+    {
+        title = (*titles)[pick].GetValue();
+    }
+    return GetSoundName((*lines)[pick].GetValue());
+}
+
+void SayCampaignLine(const AIUnit* unit, Vector3Par at, const char* call)
+{
+    RString words;
+    RString line = unit ? CampaignLineFor(call, unit, words) : RString();
+    if (line.GetLength() > 0 && GSoundScene)
+    {
+        GSoundScene->OpenAndPlayOnce(line, at, VZero, 1.0f, 1.0f);
+    }
+}
 
 RString LineFor(const char* sentence, const AIUnit* sender)
 {

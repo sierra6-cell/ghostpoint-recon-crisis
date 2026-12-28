@@ -22,6 +22,16 @@ namespace GhostReconVoice
 // words (which lines say what: GhostReconVoiceLines.hpp).
 RString LineFor(const char* sentence, const AIUnit* sender);
 
+// `sender`'s own recording of the campaign's radio call `call` (a CfgRadio class
+// GP_*), or empty: the class's Cold War Assault recording then, if it has one.
+// `title` gets the words he says, when they are known. A voice without the
+// line hands it to one of its campaignVoices[] (the US squad's, which are Ghost
+// Recon's, to the recorded US ones).
+RString CampaignLineFor(const char* call, const AIUnit* sender, RString& title);
+
+// `unit` says his recording of `call` aloud, heard at `at`; nothing without one.
+void SayCampaignLine(const AIUnit* unit, Vector3Par at, const char* call);
+
 // True for the player's own sentences when he is a Ghost Recon soldier: like
 // in Ghost Recon he gives orders silently (the radio text still shows).
 bool IsSilent(const AIUnit* sender);

@@ -67,6 +67,32 @@ TEST_CASE("radio lines: the player's orders", "[voice]")
     // voice with radio words of its own
     CHECK(First("SentWatchDir", true, false) == "orders_generic");
     CHECK(First("SentWatchDir", true, true) == "");
-    // other radio classes keep their sound
+    // the campaign's calls are not among them (CampaignCategory)
     CHECK(First("GP_MoveOut", true) == "");
+}
+
+TEST_CASE("campaign calls: a recording of a voice's own", "[voice]")
+{
+    // named like the call, the number of a second one aside
+    CHECK(CampaignCategory("GP_CallHq") == "gp_callhq");
+    CHECK(CampaignCategory("gp_fallback") == "gp_fallback");
+    // calls that mean the same share theirs
+    CHECK(CampaignCategory("GP_BravoAwaiting") == "gp_squadready");
+    CHECK(CampaignCategory("GP_CharlieInPlace") == "gp_squadready");
+    CHECK(CampaignCategory("GP_Wilco") == "gp_wilco");
+    CHECK(CampaignCategory("GP_Roger2") == "gp_wilco");
+    // no other radio class has one
+    CHECK(CampaignCategory("SentCmdMove") == "");
+    CHECK(CampaignCategory("36R19") == "");
+    CHECK(CampaignCategory("") == "");
+    CHECK(CampaignCategory(nullptr) == "");
+}
+
+TEST_CASE("campaign calls: the table is in lower case, and one step deep", "[voice]")
+{
+    for (const CampaignCall& shared : CampaignCalls)
+    {
+        CHECK(CampaignCategory(shared.call) == shared.category);
+        CHECK(CampaignCategory(shared.category) == shared.category);
+    }
 }

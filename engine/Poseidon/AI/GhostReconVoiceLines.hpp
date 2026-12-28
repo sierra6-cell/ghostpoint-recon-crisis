@@ -10,6 +10,7 @@
 #include <cstddef>
 #include <cstring>
 #include <initializer_list>
+#include <string>
 
 namespace Poseidon
 {
@@ -76,8 +77,7 @@ inline constexpr SentenceLines CommanderTable[] = {
     {"SentCmdFollow", {"follow_me"}},
     {"SentCmdFollowMe", {"follow_me"}},
     {"SentReturnToFormation", {"follow_me"}},
-    // (the campaign's scripted calls, GP_*, keep their Cold War Assault
-    // recordings: the blue radio lines in ArmA voices; the owner 12-07)
+    // (the campaign's scripted calls, GP_*: CampaignCategory)
 };
 
 namespace Detail
@@ -136,6 +136,65 @@ inline const SentenceLines* OrderFallback(const char* sentence, bool ownWords)
     return ownWords ? nullptr : &Other;
 }
 } // namespace Detail
+
+// The campaign's radio calls (CfgRadio classes GP_*) keep their Cold War Assault
+// recordings (the owner 12-07), but a recorded voice with a line of its own for
+// one says that instead (the British and the Germans; the owner 12-28). Calls
+// that mean the same share a category, so it is recorded once.
+struct CampaignCall
+{
+    const char* call; // in lower case
+    const char* category;
+};
+inline constexpr CampaignCall CampaignCalls[] = {
+    {"gp_alphaawaiting", "gp_inposition"},
+    {"gp_engagewhenready", "gp_assault"},
+    {"gp_weaponsfree", "gp_assault"},
+    {"gp_moveout", "gp_assault"},
+    {"gp_bravoinposition", "gp_squadready"},
+    {"gp_bravoawaiting", "gp_squadready"},
+    {"gp_bravoready", "gp_squadready"},
+    {"gp_charlieready", "gp_squadready"},
+    {"gp_charlieinplace", "gp_squadready"},
+    {"gp_bravoattacking", "gp_attacking"},
+    {"gp_bravocontacts", "gp_contact"},
+    {"gp_bravocampahead", "gp_contact"},
+    {"gp_patrolcontact", "gp_contact"},
+    {"gp_ruskies", "gp_moreenemy"},
+    {"gp_morerussians", "gp_moreenemy"},
+    {"gp_wilcoonway", "gp_wilco"},
+    {"gp_roger", "gp_wilco"},
+    {"gp_yessir", "gp_wilco"},
+    {"gp_acknowledged", "gp_wilco"},
+};
+
+// The category with a voice's own recording of a campaign call: the call's
+// name in lower case without a number at its end, or the one it shares. Empty
+// for any other radio class.
+inline std::string CampaignCategory(const char* call)
+{
+    std::string name = call ? call : "";
+    for (char& c : name)
+    {
+        c = c >= 'A' && c <= 'Z' ? char(c - 'A' + 'a') : c;
+    }
+    if (name.rfind("gp_", 0) != 0)
+    {
+        return std::string();
+    }
+    while (name.back() >= '0' && name.back() <= '9')
+    {
+        name.pop_back();
+    }
+    for (const CampaignCall& shared : CampaignCalls)
+    {
+        if (name == shared.call)
+        {
+            return shared.category;
+        }
+    }
+    return name;
+}
 
 // The lines for `sentence` said by a squad man or by the player: those to try,
 // in order (null: none). With none, or none his voice has, the radio words say
