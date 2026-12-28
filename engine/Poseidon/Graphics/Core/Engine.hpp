@@ -615,6 +615,10 @@ class Engine : public IGraphicsEngine
     /// end, the ground): it dissolves towards it.
     void SetObjectRange(float range) { _objectRange = range; }
 
+    /// Objects drawn from now on leave their depth only, no colour: what is
+    /// drawn after them is then lit and shaded only where it is seen.
+    virtual void SetDepthOnly(bool /*on*/) {}
+
     // Width of the 3D lines drawn by DrawLine(beg, end): widthAtUnitDepth pixels
     // at 1 m from the camera, shrinking with distance, held between minPixels and
     // maxPixels. The default is a fixed 3 pixels.

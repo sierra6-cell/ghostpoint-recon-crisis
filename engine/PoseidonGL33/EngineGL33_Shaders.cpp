@@ -1970,6 +1970,12 @@ void main() {
     float earlyA = vColor.a * t0s.a * constColor.a;
     float cov = GpCutout(earlyA, fwidth(earlyA));
     if (early && cov <= 0.0) discard;
+    // (only its depth wanted, its colour not written: SetDepthOnly)
+    // (not with the seasons on: fallen leaves are dropped further down)
+    if (early && objFade.z > 0.5 && skySeason2.w <= 0.5) {
+        fragColor = vec4(0.0);
+        return;
+    }
     // (the face as seen, for the snow: which way it really faces, whatever its
     // normals say; taken here, in uniform flow)
     vec3 gpSnowFace = GpFaceNormal(vWorldRel);

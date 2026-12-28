@@ -1,4 +1,5 @@
 #include <PoseidonGL33/EngineGL33.hpp>
+#include <Poseidon/Graphics/Core/GLPipelineState.hpp>
 #include <Poseidon/Graphics/Core/MatrixConversion.hpp>
 #include <Poseidon/World/Scene/Scene.hpp>
 #include <Poseidon/Graphics/Rendering/Lighting/Lights.hpp>
@@ -37,6 +38,17 @@ void EngineGL33::UpdateProjection()
         ConvertProjectionMatrix(_frameState.projection, camera->ProjectionNormal(), projBias);
         UploadVSProjection(_frameState);
     }
+}
+
+void EngineGL33::SetDepthOnly(bool on)
+{
+    if (on == _depthOnly)
+    {
+        return;
+    }
+    FlushAndFreeAllQueues(_queueNo, true); // (what waits keeps its colour)
+    _depthOnly = on;
+    Poseidon::render::pipeline::SetColorMask(!on);
 }
 
 bool EngineGL33::InstancedRunAdd(const Matrix4& modelToWorld)
@@ -155,7 +167,7 @@ void EngineGL33::PrepareMeshTLImpl(const FrameState& frame, const Matrix4& model
         UploadPSConstant(PSConstants::SlotConstColor, _psConstants.constColor);
     }
     // (an object near the end of its range: dissolving)
-    const float objFade[4] = {0.88f * _objectRange, _objectRange, 0.0f, 0.0f};
+    const float objFade[4] = {0.88f * _objectRange, _objectRange, _depthOnly ? 1.0f : 0.0f, 0.0f};
     if (memcmp(objFade, _psConstants.objFade, sizeof(objFade)) != 0)
     {
         memcpy(_psConstants.objFade, objFade, sizeof(objFade));
