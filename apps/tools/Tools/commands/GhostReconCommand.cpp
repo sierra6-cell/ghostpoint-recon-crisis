@@ -6628,6 +6628,8 @@ bool HasBoltCatch(const std::string& source)
 
 // The M60's rate of fire (rounds a minute; the M240's data is faster).
 constexpr float M60Rate = 550;
+// The HK21's rounds a minute.
+constexpr float Hk21Rate = 800;
 
 // Base of the pistols (Cold War Assault has no hand gun), defined by the mod.
 constexpr const char* PistolBase = "GR_PistolBase";
@@ -6657,7 +6659,7 @@ const WeaponPlan WeaponPlans[] = {
     // 7.62 mm NATO rifle's report and points), the G3 single shots or full auto from its
     // 20-round magazines at 800 m/s, the PSG-1 single shots from 5-round ones, its heavy
     // barrel's match rounds at 868 m/s; the HK21 on the MG3's data (its belt and report),
-    // 800 rounds a minute, its bipod always on
+    // 800 rounds a minute, single shots or full auto, its bipod always on
     {"fn-fal.gun", "GR_G3", "AK47", "G3A3", true, GR::SightKind::MP5, nullptr, nullptr, nullptr, 20, 800},
     {"fn-fal.gun", "GR_PSG1", "AK47", "PSG-1", true, GR::SightKind::ZF6, nullptr, nullptr,
      nullptr, 5, 868},
@@ -29492,6 +29494,7 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
 
     int converted = 0;
     const char* only = std::getenv("GR_WEAPON_TEST");
+    std::string g3Report; // the G3's single shot, for the HK21's
     for (const auto& plan : WeaponPlans)
     {
         if (only && ("," + std::string(only) + ",").find("," + std::string(plan.className) + ",") == std::string::npos)
@@ -30363,6 +30366,13 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
                                       [](const FireOption& f) { return f.rounds > 1 && !f.fullAuto; }),
                        fire.end());
         }
+        // (the G3's single shot: the HK21's too, the same round and action)
+        if (firing == "GR_G3")
+        {
+            const auto shot = std::find_if(fire.begin(), fire.end(),
+                                           [](const FireOption& f) { return !f.fullAuto && f.rounds == 1; });
+            g3Report = shot != fire.end() ? shot->sound : "";
+        }
         // (the PSG-1: single shots only)
         if (firing == "GR_PSG1" && fire.size() > 1)
         {
@@ -30818,6 +30828,45 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
             }
             cfg << "\t\tmodes[]={\"Normal\",\"Adverse\"};\n";
         }
+        else if (std::string(plan.className) == "GR_HK21" && !InheritedValue(gameConfig, plan.base, "ammo").empty())
+        {
+            // The HK21's selector: safe, single shots (E) and full auto (F); no burst, which
+            // came with the HK21E. Full auto first: how it is taken up, and what soldiers fire.
+            // Its base, the M60, has no mode classes: the M4's as the template, with the M60's
+            // own round, recoil and use by soldiers.
+            FireOption automatic = fire.empty() ? FireOption{} : fire.front();
+            automatic.rateOfFire = Hk21Rate;
+            FireOption single = automatic;
+            single.fullAuto = false;
+            // (a report of its own: the full auto's is a burst looped)
+            single.sound = g3Report.empty() ? "{\"Weapons\\M60mgun\",3.16228,1}" : g3Report;
+            const std::vector<std::string> body = InheritedBody(gameConfig, "M4", "FullAuto");
+            const struct
+            {
+                const char* mode;
+                const char* label;
+                const FireOption& option;
+                bool autoFire;
+            } settings[] = {{"FullAuto", " (auto)", automatic, true}, {"Single", "", single, false}};
+            for (const auto& setting : settings)
+            {
+                auto values = modeValues(setting.option, plan.displayName + std::string(setting.label), true);
+                for (const char* key : {"ammo", "recoil", "ffCount", "aiRateOfFire", "aiRateOfFireDistance"})
+                {
+                    if (const std::string value = InheritedValue(gameConfig, plan.base, key); !value.empty())
+                    {
+                        values.push_back({key, value});
+                    }
+                }
+                values.push_back({"multiplier", "1"});
+                values.push_back({"burst", "1"});
+                values.push_back({"autoFire", setting.autoFire ? "1" : "0"});
+                cfg << "\t\tclass " << setting.mode << "\n\t\t{\n";
+                WriteBody(cfg, body, values, "\t\t\t");
+                cfg << "\t\t};\n";
+            }
+            cfg << "\t\tmodes[]={\"FullAuto\",\"Single\"};\n";
+        }
         else
         {
             // single-mode weapons (machine guns, sniper rifles, pistols)
@@ -30827,10 +30876,10 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
             {
                 f.rateOfFire = M60Rate;
             }
-            // (the HK21: 800 a minute, the MG3's 1300 far too fast for it)
+            // (the HK21's own, the MG3's 1300 far too fast for it)
             if (std::string(plan.className) == "GR_HK21")
             {
-                f.rateOfFire = 800;
+                f.rateOfFire = Hk21Rate;
             }
             // (the MG3: 1,200, as issued)
             if (std::string(plan.className) == "GR_MG3")
