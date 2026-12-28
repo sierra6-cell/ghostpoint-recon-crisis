@@ -133,7 +133,9 @@ figures per weapon are written into the config by `gr mod` (`StoppageRounds`,
 - **Suppressors** (`suppressed`): on full-power rounds, 2.5 times the fouling and
   1.75 times the heat. On subsonic rounds, no more fouling and 1.2 times the heat.
 - **Cook-off** (`cookOffHeat`, `openBolt`): past its threshold a closed-bolt gun
-  fires by itself until it is empty, reloaded, or its handle held back (hold R)
-  a few seconds. An open-bolt gun only fails to stop firing, and far hotter.
+  fires by itself, a round every 1 to 4 seconds (each has to heat through in the
+  chamber), slower as it cools, until it is safe, empty, reloaded, or its handle held back
+  (hold R) a few seconds. An open-bolt gun only fails to stop firing, at its
+  full rate, and far hotter.
   The player's weapon only. The barrel smokes and the ammunition count turns
   amber before it happens.

@@ -36,12 +36,17 @@ TEST_CASE("cook-off: a round in a hot closed bolt's chamber goes off, sooner the
     CHECK(GoesOffAfter(never, 5, 0, false, 30) < 0); // (a weapon that has no threshold)
 }
 
-TEST_CASE("cook-off: once it runs away it goes on until empty, opened or cooled", "[cookoff]")
+TEST_CASE("cook-off: a closed bolt goes on round by round, until empty, opened or cooled", "[cookoff]")
 {
     Gun gun;
     REQUIRE(GoesOffAfter(gun, Hottest(Closed), Closed, false, 5) >= 0);
     gun.Fired(Hottest(Closed), Closed, false);
-    CHECK(gun.Update(Closed * 0.95f, Closed, false, true, false, Frame)); // (at once, a little cooler)
+    CHECK_FALSE(gun.Update(Hottest(Closed), Closed, false, true, false, Frame)); // (not at once)
+    CHECK(GoesOffAfter(gun, Hottest(Closed), Closed, false, 5) == Approx(ShortSoak).margin(0.1f));
+    CHECK(gun.Update(Hottest(Closed), Closed, false, true, false, Frame)); // (until it can fire)
+    gun.Fired(Closed, Closed, false, 1.3f);
+    CHECK(GoesOffAfter(gun, Closed * 0.95f, Closed, false, 9) == Approx(LongSoak * 1.3f).margin(0.1f)); // (a little cooler)
+    gun.Fired(Closed, Closed, false);
     CHECK_FALSE(gun.Update(Closed * StaysHot * 0.99f, Closed, false, true, false, Frame));
 
     Gun empty = gun;
@@ -82,6 +87,32 @@ TEST_CASE("cook-off: an open bolt never goes off at rest, only fails to stop", "
     CHECK_FALSE(gun.Update(Open - 0.1f, Open, true, true, false, Frame));
     gun.Fired(Open, Open, true);
     CHECK(gun.Update(Open, Open, true, true, false, Frame));
+}
+
+TEST_CASE("cook-off: a closed bolt left alone slows down and stops by itself", "[cookoff]")
+{
+    using namespace Poseidon::StoppageChance;
+    Gun gun;
+    float heat = Hottest(Closed), last = 0, first = -1, gap = 0;
+    int n = 0;
+    for (float t = 0; t < 300; t += Frame)
+    {
+        heat = Cooled(heat, Frame);
+        if (gun.Update(heat, Closed, false, true, false, Frame))
+        {
+            first = first < 0 ? t : first;
+            gap = t - last;
+            last = t;
+            heat = std::min(Hottest(Closed), heat + HeatPerRound(8, 1.5f));
+            gun.Fired(heat, Closed, false);
+            n++;
+        }
+    }
+    INFO(n << " rounds, the last after " << last << " s");
+    CHECK(n > 5);
+    CHECK(n < 60); // (within a belt)
+    CHECK(gap > first * 2);
+    CHECK(last < 120);
 }
 
 TEST_CASE("cook-off: how many rounds without a pause, by weapon", "[cookoff]")
