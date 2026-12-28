@@ -7,6 +7,7 @@
 #include <Poseidon/World/Entities/Weapons/HandlingMotion.hpp>
 #include <Poseidon/World/Entities/Weapons/LauncherReload.hpp>
 #include <Poseidon/World/Entities/Weapons/ReloadPace.hpp>
+#include <Poseidon/World/Entities/Weapons/CookOff.hpp>
 #include <Poseidon/World/Entities/Weapons/StoppageClear.hpp>
 #include <Poseidon/Input/TapHold.hpp>
 #include <Poseidon/World/Simulation/Animation/Animation.hpp>
@@ -751,6 +752,11 @@ class Man : public Person
     WeaponCloudsSource _mGunClouds;
     WeaponCloudsSource _gunClouds;
     WeaponCloudsSource _ventClouds[2]; // a muzzle brake's side vents (MuzzleType::_ventPos)
+    // thin smoke off a barrel hot enough that its rounds will soon cook off (CookOff), and
+    // seconds to its next wisp
+    CloudletSource _barrelSmoke;
+    float _barrelSmokeNext = 0;
+    void SimulateBarrelSmoke(float deltaT);
     // the ranges the player has set his weapons' sights to (SightRangeFor)
     AutoArray<const WeaponType*> _sightRangeWeapon;
     AutoArray<float> _sightRange;
@@ -875,6 +881,10 @@ class Man : public Person
     TapHold _reloadKey{StoppageClear::Press};
     const WeaponType* _clearedWeapon = nullptr;
     float _clearKeyUntil = -1; // (the key still down, as last seen: Glob.time it counts till)
+    // the player's weapon, so hot that it fires by itself (CookOff)
+    CookOff::Gun _cookOff;
+    const WeaponType* _cookOffWeapon = nullptr;
+    void SimulateCookOff(float deltaT);
     // a bolt action worked after a shot: seconds of it (BoltAction::AfterShot; below
     // 0: not), with which weapon, and whether the spent case is still in it
     float _boltTime = -1;

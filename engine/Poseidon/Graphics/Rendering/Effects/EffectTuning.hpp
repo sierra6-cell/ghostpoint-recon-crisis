@@ -88,6 +88,15 @@ constexpr float GunSmokeInterval = 0.04f;
 constexpr float GunSmokeTime = 0.12f;       // seconds of smoke per shot (stock 0.1)
 inline const Color GunSmokeColor(0.32f, 0.45f, 0.68f); // exhaust is (0.1, 0.2, 0.35)
 
+// Smoke off a barrel near to cooking its rounds off (CookOff): small wisps from the last
+// BarrelSmokeLength metres of it, thin and one every BarrelSmokeSlow s as they begin, thicker
+// and one every BarrelSmokeFast s when its rounds are about to go off.
+constexpr float BarrelSmokeSize = 0.16f;
+constexpr float BarrelSmokeLength = 0.35f;
+constexpr float BarrelSmokeSlow = 0.35f, BarrelSmokeFast = 0.08f;
+constexpr float BarrelSmokeThin = 0.05f, BarrelSmokeThick = 0.16f;
+constexpr float BarrelSmokeRise = 0.35f; // m/s
+
 // Muzzle flash for weapons whose model has no "zasleh" flash of its own.
 constexpr float MuzzleFlashSize = 0.22f;    // metres; the stock rifle flashes are about 0.4-0.5
 constexpr float MinigunFlashSize = 0.5f;    // (a door gun's, CfgVehicles flameFlash)
@@ -515,6 +524,20 @@ inline void TuneGunSmoke(WeaponCloudsSource& smoke)
     smoke.SetTimes(GunSmokeDuration, 1.0f);
     smoke.SetFades(GunSmokeGrowUp, GunSmokeFadeIn, GunSmokeFadeOut);
     smoke.SetInterval(GunSmokeInterval);
+}
+
+inline void SetupBarrelSmoke(CloudletSource& smoke)
+{
+    smoke.SetShape(GLOB_SCENE->Preloaded(CloudletBasic));
+    smoke.SetColor(GunSmokeColor);
+    smoke.SetAlpha(BarrelSmokeThin);
+    smoke.SetSize(BarrelSmokeSize);
+    smoke.SetGrowFrom(0.2f);
+    smoke.SetTimes(0.4f, 1.0f);
+    smoke.SetFades(1.2f, 0.15f, 1.2f);
+    smoke.SetClimbRate(0.2f, 0.2f, 0.7f);
+    // (seen at arm's length: in the hands of the player)
+    smoke.SetClipCoef(1);
 }
 
 inline void SetupMuzzleFlash(CloudletSource& flash)

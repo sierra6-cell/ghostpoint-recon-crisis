@@ -1119,6 +1119,10 @@ bool Soldier::FireWeapon(int weapon, TargetType* target)
     if (fired)
     {
         base::FireWeapon(weapon, target);
+        if (slot._weapon && slot._weapon == _cookOffWeapon && mode->_ammo->_simulation == AmmoShotBullet)
+        {
+            _cookOff.Fired(ChamberHeatOf(slot._weapon), slot._weapon->_cookOffHeat, slot._weapon->_openBolt);
+        }
         return true;
     }
     return false;

@@ -474,6 +474,10 @@ public:
 	float _stoppageRounds = 0;
 	// how quickly it heats and fouls against the others' 1 ("heatRate", "foulRate": 12-25)
 	float _heatRate = 1, _foulRate = 1;
+	// the heat its rounds cook off at ("cookOffHeat"; 0: they never do), and whether it fires
+	// from an open bolt ("openBolt"): CookOff
+	float _cookOffHeat = 0;
+	bool _openBolt = false;
 	// or a cocking handle that locks back (CockingHandle: the MP5's), slapped to
 	// let the bolt go (its point "bolt_catch" too): "cocking_front", "cocking_rear"
 	mutable bool _hasCocking = false, _cockingDrawn = false;

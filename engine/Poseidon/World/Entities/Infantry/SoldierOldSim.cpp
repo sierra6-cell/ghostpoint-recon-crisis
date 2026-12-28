@@ -1230,6 +1230,8 @@ void Man::Simulate(float deltaT, SimulationImportance prec)
 
     SimulateBreathing(deltaT);
     SimulateGesture(deltaT);
+    SimulateCookOff(deltaT);
+    SimulateBarrelSmoke(deltaT);
     SimulateLowering(deltaT);
     SimulateHold(deltaT);
     MoveWeapons(deltaT, change);
