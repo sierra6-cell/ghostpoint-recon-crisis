@@ -126,15 +126,21 @@ static int CmpShapeObj(const SortObjectItem* p1, const SortObjectItem* p2)
         }
         return sDif;
     }
-    // sort by LOD - fine LODs (small LOD numbers) last
+    // Pass 1 draws only solid and cutout sections (the see-through ones follow in
+    // pass 2, sorted by distance), so the order doesn't show: nearest first, fine
+    // LODs before coarse, and the depth test saves shading what a nearer tree
+    // hides. Whole see-through objects stay back first, and so does what lies on
+    // the ground without writing depth (roads: the last one drawn shows).
+    // (tests: GPDBG_BACK_FIRST: all back first, as before)
+    static const bool backFirst = std::getenv("GPDBG_BACK_FIRST") != nullptr;
+    const bool flat = (s1->Special() & (OnSurface | IsOnSurface | NoZWrite)) != 0;
+    const int order = o1->passNum <= 1 && !flat && !backFirst ? -1 : 1;
     sDif = o2->drawLOD - o1->drawLOD;
     if (sDif)
     {
-        return sDif;
+        return sDif * order;
     }
-    // first draw
-    // same shape sort by distance, back first (helps to alpha transparency)
-    Coord fDif = o2->distance2 - o1->distance2;
+    Coord fDif = (o2->distance2 - o1->distance2) * order;
     if (fDif < 0)
     {
         return -1;
