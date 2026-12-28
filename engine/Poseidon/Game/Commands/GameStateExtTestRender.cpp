@@ -426,7 +426,7 @@ GameValue TriPerfStats(const GameState* /*state*/, GameValuePar /*arg*/)
         return GameValue("FAIL:no_frames");
     const auto total = perf.TotalStats();
     const auto draw = perf.DrawStats();
-    char buf[2048];
+    char buf[4096];
     int off = snprintf(buf, sizeof(buf), "fps=%.1f frame=%.2f/%.2f/%.2f setup=%.2f/%.2f draw=%.2f/%.2f", perf.AvgFps(),
                        total.avgMs, total.p95Ms, total.maxMs, perf.Stats(Dev::FrameProfiler::PhaseSetup).avgMs,
                        perf.Stats(Dev::FrameProfiler::PhaseSetup).p95Ms, draw.avgMs, draw.p95Ms);
@@ -455,6 +455,20 @@ GameValue TriPerfStats(const GameState* /*state*/, GameValuePar /*arg*/)
         {
             off += snprintf(buf + off, sizeof(buf) - off, " gpu:%s=%.2f/behind%.2f", Dev::FrameProfiler::PhaseName(p),
                             perf.GpuAvgMs(p), perf.GpuAvgBehindMs(p));
+        }
+        // the frame the card took longest over, phase by phase
+        for (int p = 0; p < Dev::FrameProfiler::PhaseCount; p++)
+        {
+            if (perf.GpuSlowest().ms[p] >= 1.0f)
+            {
+                off += snprintf(buf + off, sizeof(buf) - off, " gpumax:%s=%.1f", Dev::FrameProfiler::PhaseName(p),
+                                perf.GpuSlowest().ms[p]);
+            }
+        }
+        if (const auto mem = perf.GpuMemorySince(); mem.freeMb >= 0)
+        {
+            off += snprintf(buf + off, sizeof(buf) - off, " vramfree=%dMB evicted=%d/%dMB", mem.freeMb, mem.evictions,
+                            mem.evictedMb);
         }
     }
     LOG_INFO(Core, "[tri] triPerfStats {}", buf);

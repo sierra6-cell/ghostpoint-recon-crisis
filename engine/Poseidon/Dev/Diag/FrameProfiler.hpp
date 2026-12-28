@@ -22,9 +22,11 @@ class FrameProfiler
         PhaseSetup = 0,    // input, network, scripts, camera, landscape sim
         PhaseDrawInit,     // clear, sky prep, camera setup
         PhaseDrawObjPrep,  // object pass preparation (EndObjects, shadow setup)
-        PhaseDrawLandGround, // terrain mesh + water + horizon
         PhaseDrawObjOcclusion, // which objects are hidden behind others (Pass1)
-        PhaseDrawLandObjects,// opaque objects (Pass1), after the occlusion
+        PhaseDrawDepthFirst, // the depth of the near forest and the ground
+        PhaseDrawSky,        // sky, sun, moon, clouds
+        PhaseDrawLandGround, // terrain mesh + horizon
+        PhaseDrawLandObjects,// opaque objects (Pass1)
         PhaseDrawLandscape,  // grass, alpha objects (Pass2), segment tail
         PhaseDrawObjects,  // object + shadow passes, queue flush, frame observe
         PhaseDrawPost,     // cuts/effects, alternate draw paths, cleanup
@@ -40,7 +42,7 @@ class FrameProfiler
 
     static const char* PhaseName(int p)
     {
-        static const char* kNames[PhaseCount] = {"setup",    "drw:init", "drw:prep", "land:gnd", "land:occ", "land:obj", "drw:land", "drw:obj",
+        static const char* kNames[PhaseCount] = {"setup",    "drw:init", "drw:prep", "land:occ", "land:dep", "land:sky", "land:gnd", "land:obj", "drw:land", "drw:obj",
                                                  "drw:post", "hud",      "ai+veh",   "sound",    "swap"};
         return (p >= 0 && p < PhaseCount) ? kNames[p] : "?";
     }
@@ -80,6 +82,37 @@ class FrameProfiler
             _gpuSum.behindMs[p] += r.behindMs[p];
         }
         ++_gpuCount;
+        float total = 0.f, slowest = 0.f;
+        for (int p = 0; p < PhaseCount; p++)
+        {
+            total += r.ms[p];
+            slowest += _gpuSlowest.ms[p];
+        }
+        if (total > slowest)
+            _gpuSlowest = r;
+    }
+    // the frame the card took longest over
+    const GpuRecord& GpuSlowest() const { return _gpuSlowest; }
+
+    // The card's memory, when a backend can tell: free now (MB), and how often
+    // and how much (MB) the driver has had to move out of it.
+    struct GpuMemory
+    {
+        int freeMb = -1;
+        int evictions = 0;
+        int evictedMb = 0;
+    };
+    void SetGpuMemory(const GpuMemory& m)
+    {
+        if (_gpuMemory.freeMb < 0)
+            _gpuMemoryAtReset = m;
+        _gpuMemory = m;
+    }
+    // (evictions since the last Reset)
+    GpuMemory GpuMemorySince() const
+    {
+        return {_gpuMemory.freeMb, _gpuMemory.evictions - _gpuMemoryAtReset.evictions,
+                _gpuMemory.evictedMb - _gpuMemoryAtReset.evictedMb};
     }
     int GpuFrameCount() const { return _gpuCount; }
     float GpuAvgMs(int p) const { return _gpuCount ? _gpuSum.ms[p] / _gpuCount : 0.f; }
@@ -160,6 +193,8 @@ class FrameProfiler
         _head = 0;
         _count = 0;
         _gpuSum = GpuRecord{};
+        _gpuSlowest = GpuRecord{};
+        _gpuMemoryAtReset = _gpuMemory;
         _gpuCount = 0;
     }
 
@@ -199,6 +234,9 @@ class FrameProfiler
     std::array<FrameRecord, kRingSize> _ring{};
     FrameRecord _current{};
     GpuRecord _gpuSum{}; // since the last Reset
+    GpuRecord _gpuSlowest{};
+    GpuMemory _gpuMemory{};
+    GpuMemory _gpuMemoryAtReset{};
     int _gpuCount = 0;
     OnMark _onMark = nullptr;
     TimePoint _frameStart{};

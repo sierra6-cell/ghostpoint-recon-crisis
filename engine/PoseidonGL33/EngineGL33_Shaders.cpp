@@ -1971,9 +1971,13 @@ void main() {
     float cov = GpCutout(earlyA, fwidth(earlyA));
     if (early && cov <= 0.0) discard;
     // (only its depth wanted, its colour not written: SetDepthOnly)
-    // (not with the seasons on: fallen leaves are dropped further down)
-    if (early && objFade.z > 0.5 && skySeason2.w <= 0.5) {
-        fragColor = vec4(0.0);
+    // (what is dropped further down is dropped here too: the end of its range,
+    // fallen leaves)
+    if (early && objFade.z > 0.5 && objFade.y <= 0.0) {
+        vec3 leaf = t0s.rgb;
+        if (skySeason2.w > 0.5 && dot(vWorldRel, vWorldRel) > 0.0 && dot(vNormal, vNormal) > 0.0 &&
+            !GpSeasonFoliage(leaf, vUV0, GpCls())) discard;
+        fragColor = vec4(0.0, 0.0, 0.0, cov); // (alpha-to-coverage: the same part of the pixel)
         return;
     }
     // (the face as seen, for the snow: which way it really faces, whatever its
@@ -2355,6 +2359,13 @@ out vec4 fragColor;
 
 )" GP_SKY_GLSL GP_WET_GLSL R"(
 void main() {
+    // (only its depth wanted, its colour not written: SetDepthOnly; the ground,
+    // which has no holes. All else goes through what follows, which drops some)
+    if (objFade.z > 0.5 && objFade.y <= 0.0 && bumpCtl.z < 0.5 && alphaRef.y < 0.5 && alphaRef.z < 0.5 &&
+        (skySeason2.w <= 0.5 || GpCls() != 5)) {
+        fragColor = vec4(0.0, 0.0, 0.0, 1.0);
+        return;
+    }
     // (the face as seen, for the snow: which way it really faces, whatever its
     // normals say; taken here, in uniform flow)
     vec3 gpSnowFace = GpFaceNormal(vWorldRel);
@@ -5848,7 +5859,16 @@ void EngineGL33::DrawSeaGrid()
     _instCount = prevInst;
 }
 
-bool EngineGL33::DrawSkyBackground()
+void EngineGL33::PrepareSky()
+{
+    _skyPreparedShader = UploadSkyConstants();
+    _skyPrepared = true;
+    // (it binds textures and buffers of its own)
+    GL33Bind::Invalidate();
+    InvalidatePipelineCache();
+}
+
+bool EngineGL33::UploadSkyConstants()
 {
     static const bool stockSkyEnv = std::getenv("GHOSTPOINT_STOCK_SKY") != nullptr;
     if (!_glContext || !GScene || !GScene->MainLight() || !GScene->GetCamera() || !s_skyUBO)
@@ -5963,8 +5983,16 @@ bool EngineGL33::DrawSkyBackground()
         _waterRefrAllowed = !stockSky;
         UploadReflectionConstants(!stockSky);
     }
-    if (stockSky)
+    return !stockSky;
+}
+
+bool EngineGL33::DrawSkyBackground(bool behindDepth)
+{
+    const bool shaderSky = _skyPrepared ? _skyPreparedShader : UploadSkyConstants();
+    _skyPrepared = false;
+    if (!shaderSky)
         return false;
+    const Camera* cam = GScene->GetCamera();
 
     if (s_skyContext != _glContext)
     {
@@ -6006,8 +6034,12 @@ bool EngineGL33::DrawSkyBackground()
     GLint prevProg = 0, prevVao = 0;
     glGetIntegerv(GL_CURRENT_PROGRAM, &prevProg);
     glGetIntegerv(GL_VERTEX_ARRAY_BINDING, &prevVao);
-    // behind everything: drawn first, neither tested nor written in depth
-    Poseidon::render::depthstencil::Disabled(_hasStencilBuffer);
+    // behind everything: drawn first, not written in depth; at the far end of
+    // the depth range, so it is left out where something already stands
+    if (behindDepth)
+        Poseidon::render::depthstencil::ReadOnly(_hasStencilBuffer);
+    else
+        Poseidon::render::depthstencil::Disabled(_hasStencilBuffer);
     Poseidon::render::blend::Opaque();
     Poseidon::render::cull::None();
     glUseProgram(s_skyProg);

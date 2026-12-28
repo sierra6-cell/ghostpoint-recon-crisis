@@ -495,7 +495,8 @@ void EngineGL33::DrawSectionTL(const Shape& sMesh, int beg, int end)
     item.backendMeshHandle = buf->_vao;
     item.backendTexture1Handle = _lastTexture1Handle;
     item.passId = SpecToPassId(item.specFlags);
-    _drawItems.push_back(item);
+    if (!_depthOnly) // (drawn again with its colour: that one is recorded)
+        _drawItems.push_back(item);
 
     // Build the typed `Poseidon::render::frame::Draw` value from
     // current state and dispatch through `EmitDraw`.  State

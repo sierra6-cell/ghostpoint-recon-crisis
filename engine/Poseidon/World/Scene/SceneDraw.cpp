@@ -1409,8 +1409,9 @@ static void DrawSortObject(SortObject* oi)
     GEngine->SetPassKindHint(savedHint);
 }
 
-void Scene::DrawObjectsAndShadowsPass1()
+void Scene::PrepareObjectsPass1()
 {
+    _pass1Prepared = true;
     // select first objects - those with highest visual priority
 
     int s = 0, t = 0;
@@ -1650,6 +1651,63 @@ void Scene::DrawObjectsAndShadowsPass1()
     Dev::GFrameProfiler().Mark(Dev::FrameProfiler::PhaseDrawObjOcclusion);
 
     QSort(_drawMergers.Data(), _drawMergers.Size(), CmpShapeObj);
+}
+
+static bool IsForestBlock(const SortObject* oi)
+{
+    const MapType type = oi->object->GetShape()->GetMapType();
+    return type == MapForestBorder || type == MapForestTriangle || type == MapForestSquare;
+}
+
+// The forest DrawForestDepth draws, reach2 metres squared about the camera
+static bool LeavesDepthFirst(const SortObject* oi, float reach2)
+{
+    return oi->distance2 < reach2 && IsForestBlock(oi) && oi->drawLOD != LOD_INVISIBLE && oi->passNum <= 1 &&
+           oi->object->Static();
+}
+
+// Of a block's many layers of leaves only the front one is then lit and shaded,
+// and nothing of the ground and sky behind them (GTX 1050, inside a forest: 6 ms
+// a frame for the leaves alone). GPDBG_LEAF_PREPASS=metres sets how far, 0 none.
+void Scene::DrawForestDepth()
+{
+    static const float reach = []
+    {
+        const char* e = std::getenv("GPDBG_LEAF_PREPASS");
+        return e ? static_cast<float>(std::atof(e)) : 100.0f;
+    }();
+    if (reach <= 0)
+    {
+        return;
+    }
+    GSectionFilter = SectionClassFilter::OpaqueAndCutout;
+    // (not where objects begin to dissolve towards the end of their range)
+    _forestDepthReach2 = Square(std::min(reach, 0.75f * ENGINE_CONFIG.objectsZ));
+    for (int i = 0; i < _drawMergers.Size(); i++)
+    {
+        if (LeavesDepthFirst(_drawMergers[i], _forestDepthReach2))
+        {
+            DrawSortObject(_drawMergers[i]);
+        }
+    }
+    GSectionFilter = SectionClassFilter::All;
+}
+
+void Scene::DrawObjectsAndShadowsPass1()
+{
+    if (!_pass1Prepared)
+    {
+        PrepareObjectsPass1();
+    }
+    _pass1Prepared = false;
+    // A batch draws every block as its first one is: bent to that one's ground
+    // (a square's corners each follow the ground, on the shape they share), its
+    // leaves fallen as that one's. So not for a block whose own depth is already
+    // there, which would leave gaps of bare sky, nor for one that is bent.
+    const float depthReach2 = _forestDepthReach2;
+    _forestDepthReach2 = 0;
+    const auto drawnAlone = [depthReach2](const SortObject* oi)
+    { return LeavesDepthFirst(oi, depthReach2) || (IsForestBlock(oi) && oi->object->IsAnimated(oi->drawLOD)); };
     // first of all draw non-alpha objects
 
 #if DRAW_OBJS
@@ -1663,33 +1721,6 @@ void Scene::DrawObjectsAndShadowsPass1()
         // scene, and a tight distance band so the head's constant-fog value
         // is representative for the whole batch.
         const bool noLocalLights = NLights() == 0;
-        // (a test, off: the depth of the forest within this many metres first,
-        // so that of a block's many layers of leaves only the front one is
-        // shaded. Twice the vertices; whether it pays is to be measured)
-        static const float leafDepthFirst = [] {
-            const char* e = std::getenv("GPDBG_LEAF_PREPASS");
-            return e ? static_cast<float>(std::atof(e)) : 0.0f;
-        }();
-        if (leafDepthFirst > 0)
-        {
-            GEngine->SetDepthOnly(true);
-            GSectionFilter = SectionClassFilter::OpaqueAndCutout;
-            const float reach2 = Square(std::min(leafDepthFirst, 0.75f * ENGINE_CONFIG.objectsZ));
-            for (int i = 0; i < _drawMergers.Size(); i++)
-            {
-                SortObject* oi = _drawMergers[i];
-                const LODShape* shape = oi->object->GetShape();
-                const MapType type = shape->GetMapType();
-                const bool forest = type == MapForestBorder || type == MapForestTriangle || type == MapForestSquare;
-                if (forest && oi->drawLOD != LOD_INVISIBLE && oi->passNum <= 1 && oi->distance2 < reach2 &&
-                    oi->object->Static())
-                {
-                    DrawSortObject(oi);
-                }
-            }
-            GSectionFilter = SectionClassFilter::All;
-            GEngine->SetDepthOnly(false);
-        }
         for (int i = 0; i < _drawMergers.Size();)
         {
             SortObject* oi = _drawMergers[i];
@@ -1718,7 +1749,7 @@ void Scene::DrawObjectsAndShadowsPass1()
             const bool headBatchable = noLocalLights && oi->object->Static() && sShape->NProxies() == 0 &&
                                        !render::Has(headSpec.routing, render::Routing::OnSurface) &&
                                        !render::Has(headSpec.routing, render::Routing::IsColored) &&
-                                       oi->object != GWorld->CameraOn();
+                                       oi->object != GWorld->CameraOn() && !drawnAlone(oi);
             if (headBatchable)
             {
                 GEngine->InstancedRunReset();
@@ -1734,7 +1765,7 @@ void Scene::DrawObjectsAndShadowsPass1()
                         if (oj->object->GetShape() != shape || oj->drawLOD != oi->drawLOD ||
                             oj->passNum != oi->passNum || !oj->object->Static() ||
                             (sShape->Special() | oj->object->GetObjSpecial()) != headSpecial || oj->distance2 < d2lo ||
-                            oj->distance2 > d2hi)
+                            oj->distance2 > d2hi || drawnAlone(oj))
                         {
                             break;
                         }

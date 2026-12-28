@@ -49,6 +49,9 @@ void EngineGL33::SetDepthOnly(bool on)
     FlushAndFreeAllQueues(_queueNo, true); // (what waits keeps its colour)
     _depthOnly = on;
     Poseidon::render::pipeline::SetColorMask(!on);
+    // (each model sets this for itself; the sprites of the sky, drawn next, don't)
+    _psConstants.objFade[2] = on ? 1.0f : 0.0f;
+    UploadPSConstant(PSConstants::SlotObjFade, _psConstants.objFade);
 }
 
 bool EngineGL33::InstancedRunAdd(const Matrix4& modelToWorld)
