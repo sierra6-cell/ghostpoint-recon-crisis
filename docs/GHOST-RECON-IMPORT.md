@@ -539,17 +539,36 @@ orders with the nearest line there is.
 
 ### Recorded voices
 
-The British special forces and the Russians can have voices recorded for the mod,
-two men a side, kept with the user's data and never in the repository:
+The British and German special forces and the Russians can have voices recorded
+for the mod, two men a side, kept with the user's data and never in the repository:
 
-    <mod>/voices_uk/ukg, ukl      <mod>/voices_ru/ru1, ru2
+    <mod>/voices_uk/ukg, ukl      <mod>/voices_ru/ru1, ru2      <mod>/voices_de/de1, de2
         lines/<voice>_<category><n>.wav    the lines above, in the same categories
         words/<path>.wss                   the stock radio's words
 
 With both of a side's voices there, its soldiers take them, shuffled by squad, and
 speak every radio sentence without a line in the voice's own words
-(`CfgGhostReconVoices >> <voice> >> speaker`). Without them the British have the
-US squad's voices and the Russians Ghost Recon's Russian.
+(`CfgGhostReconVoices >> <voice> >> speaker`). Without them the British and the
+Germans have the US squad's voices and the Russians Ghost Recon's Russian.
+
+`lines/<voice>_start<N>-1.wav` and `-2.wav` are the mission openings (the pairs are
+listed at `GrStartPair` in `Campaign.cpp`).
+
+The dynamic campaign's radio calls are the stock campaigns' recordings (classes
+`GP_*`). `lines/<voice>_gp_<call><n>.wav` is a voice's own recording of one, played
+instead when that man calls; calls that mean the same share a name
+(`CampaignCalls` in `GhostReconVoiceLines.hpp`). Calls the stock campaigns have
+nothing for exist only as recordings, and the game leaves them out until there is
+one (`HqSays` and `Says` in `Campaign.cpp`). Two more folders hold lines for these
+calls alone, no words:
+
+    <mod>/voices_us/us1, us2      the US squads'
+    <mod>/voices_hq/hq            Papa Bear and the Steel Rain battery
+
+The subtitles come from `<voice> script.txt` beside each voice's folder: lines of
+`recorded  <file name without the voice>  <words>`, UTF-8. The Russian headquarters
+and squad calls (`gp_ru...`) are not used yet, but for `gp_rualarm`, which a
+patrol's leader says aloud as he raises the alarm.
 
 ## Enemies
 

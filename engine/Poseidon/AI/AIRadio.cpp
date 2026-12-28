@@ -1441,19 +1441,21 @@ void RadioChannel::Say(RString waveName, AIUnit* sender, RString senderName, RSt
 
         if (cls)
         {
-            // (the player's own campaign calls in his Ghost Recon voice)
-            if (RString grLine = GhostReconVoice::LineFor(waveName, sender); grLine.GetLength() > 0)
+            // (a campaign call in the sender's own recorded voice, in his words)
+            RString title = *cls >> "title";
+            RString words;
+            if (RString line = GhostReconVoice::CampaignLineFor(waveName, sender, words); line.GetLength() > 0)
             {
-                pars.name = grLine;
+                pars.name = line;
+                title = words.GetLength() > 0 ? words : title;
             }
             if (sender)
             {
-                GChatList.Add(_chatChannel, sender, *cls >> "title", false, false);
+                GChatList.Add(_chatChannel, sender, title, false, false);
             }
             else
             {
-                GChatList.Add(_chatChannel, Pars >> "CfgHQIdentities" >> senderName >> "name", *cls >> "title", false,
-                              false);
+                GChatList.Add(_chatChannel, Pars >> "CfgHQIdentities" >> senderName >> "name", title, false, false);
             }
         }
     }

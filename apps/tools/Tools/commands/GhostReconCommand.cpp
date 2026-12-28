@@ -19377,6 +19377,24 @@ RecordedVoices GRUVoices = {"Russian",
                             "voices_ru",
                             {"ru1", "ru2"},
                             "\t\tgrVoices[]={\"ru1\",\"ru2\"};\n\t\tgrLeaderVoices[]={\"ru1\",\"ru2\"};\n"};
+RecordedVoices GDEVoices = {"German",
+                            "voices_de",
+                            {"de1", "de2"},
+                            "\t\tgrVoices[]={\"de1\",\"de2\"};\n\t\tgrLeaderVoices[]={\"de1\",\"de2\"};\n"};
+// Recorded for the campaign's radio calls alone (gp_*), lines and no words: the
+// US squads', for the calls the stock campaigns have no recording of (their men
+// keep Ghost Recon's voices: campaignVoices[]), and HQ's.
+const char* const USCampaignVoices[] = {"us1", "us2"};
+const char* const HqVoice = "hq";
+// A campaign call somebody recorded: a radio class of BuildRadio's when the
+// stock lines have none of that name. HQ has no man in the game to take the
+// voice from, so its class has the sound itself.
+struct CampaignCall
+{
+    std::string title;
+    std::string sound; // HQ's
+};
+std::map<std::string, CampaignCall> GCampaignCalls; // by category
 fs::path GVoiceFolder; // the mod's
 // their CfgVoice classes (in config-final: CfgVoice is the stock's)
 std::string GRecordedRadioVoices;
@@ -19419,6 +19437,40 @@ std::vector<std::string> VoiceLineCategories(const std::string& voice, bool reco
     return {category};
 }
 
+// What a recorded voice says in each file, by the file's name after the voice:
+// the recorder's list beside its folder ("<voice> script.txt", UTF-8), whose
+// lines are "recorded  <name>  <words>". The subtitles of the campaign's calls.
+std::map<std::string, std::string> VoiceScript(const fs::path& path)
+{
+    std::map<std::string, std::string> words;
+    std::ifstream in(path, std::ios::binary);
+    for (std::string line; std::getline(in, line);)
+    {
+        while (!line.empty() && (line.back() == '\r' || line.back() == ' '))
+        {
+            line.pop_back();
+        }
+        std::istringstream fields(line);
+        std::string state, name, text;
+        if (fields >> state >> name && state == "recorded" && std::getline(fields >> std::ws, text))
+        {
+            words[Lower(name)] = text;
+        }
+    }
+    return words;
+}
+
+// Text as a config string
+std::string QuotedText(const std::string& text)
+{
+    std::string s = "\"";
+    for (char c : text)
+    {
+        s += c == '"' ? std::string("\"\"") : std::string(1, c);
+    }
+    return s + "\"";
+}
+
 std::string BuildVoices(const fs::path& grDir, const fs::path& staging)
 {
     static const char* categories[] = {"orders_generic",
@@ -19458,6 +19510,8 @@ std::string BuildVoices(const fs::path& grDir, const fs::path& staging)
         fs::path folder;
         std::string prefix;
         bool recorded;
+        fs::path script = {}; // VoiceScript's
+        bool words = true;    // recorded: with radio words of its own
     };
     std::vector<VoiceSource> sources;
     for (const VoiceSet& voice : VoiceSets)
@@ -19465,7 +19519,22 @@ std::string BuildVoices(const fs::path& grDir, const fs::path& staging)
         sources.push_back({grDir / "Mods" / voice.mod / "Sound" / voice.folder, voice.prefix, false});
     }
     GRecordedRadioVoices.clear();
-    for (RecordedVoices* side : {&GUKVoices, &GRUVoices})
+    GCampaignCalls.clear();
+    // the campaign's calls: the US squads' and HQ's
+    std::vector<std::string> usCampaign;
+    for (const std::string name : {USCampaignVoices[0], USCampaignVoices[1], HqVoice})
+    {
+        const fs::path folder = GVoiceFolder / (name == HqVoice ? "voices_hq" : "voices_us");
+        if (fs::is_directory(folder / name / "lines"))
+        {
+            sources.push_back({folder / name / "lines", name, true, folder / (name + " script.txt"), false});
+            if (name != HqVoice)
+            {
+                usCampaign.push_back(name);
+            }
+        }
+    }
+    for (RecordedVoices* side : {&GUKVoices, &GRUVoices, &GDEVoices})
     {
         const fs::path folder = GVoiceFolder / side->folder;
         side->built = true;
@@ -19482,7 +19551,7 @@ std::string BuildVoices(const fs::path& grDir, const fs::path& staging)
         }
         for (const char* name : side->names)
         {
-            sources.push_back({folder / name / "lines", name, true});
+            sources.push_back({folder / name / "lines", name, true, folder / (std::string(name) + " script.txt")});
             // the radio words: \gr\vu\<voice>\<path>.wss
             int words = 0;
             const fs::path from = folder / name / "words";
@@ -19513,6 +19582,8 @@ std::string BuildVoices(const fs::path& grDir, const fs::path& staging)
             continue;
         }
         std::map<std::string, std::vector<std::string>> lines;
+        std::map<std::string, std::vector<std::string>> titles; // the campaign's calls'
+        const std::map<std::string, std::string> script = VoiceScript(voice.script);
         std::vector<fs::path> files;
         for (const auto& entry : fs::directory_iterator(folder))
         {
@@ -19522,7 +19593,7 @@ std::string BuildVoices(const fs::path& grDir, const fs::path& staging)
         for (const fs::path& path : files)
         {
             std::string name = Lower(path.filename().string());
-            const std::string prefix = std::string(voice.prefix) + "_";
+            const std::string prefix = voice.prefix + "_";
             if (Ext(name) != ".wav" || name.rfind(prefix, 0) != 0)
             {
                 continue;
@@ -19535,7 +19606,8 @@ std::string BuildVoices(const fs::path& grDir, const fs::path& staging)
             {
                 category.pop_back();
             }
-            if (std::find(std::begin(categories), std::end(categories), category) == std::end(categories))
+            const bool call = voice.recorded && category.rfind("gp_", 0) == 0;
+            if (!call && std::find(std::begin(categories), std::end(categories), category) == std::end(categories))
             {
                 continue;
             }
@@ -19552,6 +19624,17 @@ std::string BuildVoices(const fs::path& grDir, const fs::path& staging)
             {
                 lines[as].push_back("\\gr\\v\\" + name);
             }
+            if (call)
+            {
+                const auto words = script.find(line);
+                titles[category].push_back(words != script.end() ? words->second : "");
+                CampaignCall& radio = GCampaignCalls[category];
+                radio.title = radio.title.empty() ? titles[category].back() : radio.title;
+                if (voice.prefix == HqVoice && radio.sound.empty())
+                {
+                    radio.sound = "\\gr\\v\\" + name;
+                }
+            }
         }
         // a voice without the go-ahead lines (the woman's) says her own
         // "suppress" ones there, not a man's
@@ -19563,7 +19646,17 @@ std::string BuildVoices(const fs::path& grDir, const fs::path& staging)
             }
         }
         cfg << "\tclass " << voice.prefix << "\n\t{\n";
-        if (voice.recorded)
+        if (!usCampaign.empty() && !voice.recorded &&
+            std::string(USVoices).find("\"" + voice.prefix + "\"") != std::string::npos)
+        {
+            cfg << "\t\tcampaignVoices[]={\"" << usCampaign.front() << "\"";
+            for (size_t i = 1; i < usCampaign.size(); i++)
+            {
+                cfg << ",\"" << usCampaign[i] << "\"";
+            }
+            cfg << "};\n";
+        }
+        if (voice.recorded && voice.words)
         {
             cfg << "\t\tspeaker=\"" << voice.prefix << "\";\n";
         }
@@ -19573,6 +19666,20 @@ std::string BuildVoices(const fs::path& grDir, const fs::path& staging)
             for (size_t i = 0; i < files.size(); i++)
             {
                 cfg << (i ? "," : "") << "\"" << files[i] << "\"";
+            }
+            cfg << "};\n";
+        }
+        // (the words, when all of a call's recordings have them)
+        for (const auto& [category, words] : titles)
+        {
+            if (std::find(words.begin(), words.end(), "") != words.end())
+            {
+                continue;
+            }
+            cfg << "\t\t" << category << "_titles[]={";
+            for (size_t i = 0; i < words.size(); i++)
+            {
+                cfg << (i ? "," : "") << QuotedText(words[i]);
             }
             cfg << "};\n";
         }
@@ -19774,21 +19881,24 @@ std::string BuildRadio()
         }
         return s;
     };
-    auto quoted = [](const char* text)
-    {
-        std::string s;
-        for (const char* c = text; *c; c++)
-        {
-            s += *c == '"' ? std::string("\"\"") : std::string(1, *c);
-        }
-        return s;
-    };
     std::ostringstream cfg;
     cfg << "class CfgRadio\n{\n";
+    // the calls written for the campaign, those somebody has recorded (the
+    // engine sends them only then: HqSays and Says in Campaign.cpp)
+    for (const auto& [name, call] : GCampaignCalls)
+    {
+        const bool stock = std::any_of(std::begin(StockRadio), std::end(StockRadio),
+                                       [&](const StockLine& line) { return Lower(line.className) == name; });
+        if (!stock)
+        {
+            cfg << "\tclass " << name << "\n\t{\n\t\tname=\"\";\n\t\tsound[]={\"" << call.sound
+                << "\",db-40,1.0};\n\t\ttitle=" << QuotedText(call.title) << ";\n\t};\n";
+        }
+    }
     for (const StockLine& line : StockRadio)
     {
         cfg << "\tclass " << line.className << "\n\t{\n\t\tname=\"\";\n\t\tsound[]={\"" << bank(line.sound)
-            << "\",db-40,1.0};\n\t\ttitle=\"" << quoted(line.title) << "\";\n\t};\n";
+            << "\",db-40,1.0};\n\t\ttitle=" << QuotedText(line.title) << ";\n\t};\n";
     }
     cfg << "};\nclass CfgSounds\n{\n";
     for (const StockLine& line : StockSounds)
@@ -19797,7 +19907,7 @@ std::string BuildRadio()
             << "\",db-5,1.0};\n\t\ttitles[]={";
         if (*line.title)
         {
-            cfg << "0,\"" << quoted(line.title) << "\"";
+            cfg << "0," << QuotedText(line.title);
         }
         cfg << "};\n\t};\n";
     }
@@ -35753,7 +35863,9 @@ void SetupMod(CLI::App& gr)
                         {
                             stock << GrFacesLine(RussianFaces);
                         }
-                        else if ((voices == USVoices || voices == GUKVoices.classLines) && soldier.model)
+                        else if ((voices == USVoices || voices == GUKVoices.classLines ||
+                                  voices == GDEVoices.classLines) &&
+                                 soldier.model)
                         {
                             stock << USFacesLine(model);
                         }
@@ -35808,7 +35920,8 @@ void SetupMod(CLI::App& gr)
                                       << "\";\n\t\tmodel=\"\\gr\\" << pool->models[i] << "\";\n";
                                 // the faces for this model's headdress (helmet or not)
                                 const std::string variantModel = pool->models[i];
-                                if (voices == USVoices || voices == GUKVoices.classLines)
+                                if (voices == USVoices || voices == GUKVoices.classLines ||
+                                    voices == GDEVoices.classLines)
                                 {
                                     stock << USFacesLine(variantModel);
                                 }
@@ -35834,10 +35947,10 @@ void SetupMod(CLI::App& gr)
                     {
                         replace(uk, GUKVoices.built ? GUKVoices.classLines : USVoices, "CfgMovesGRW");
                     }
-                    // the German special forces (new classes; the US voices till they have their own)
+                    // the German special forces (new classes; the US voices till theirs are recorded)
                     for (const auto& de : DESoldiers)
                     {
-                        replace(de, USVoices, "CfgMovesGRW");
+                        replace(de, GDEVoices.built ? GDEVoices.classLines : USVoices, "CfgMovesGRW");
                     }
                     // Resistance -> Ghost Recon's Georgian rebels (crew and pilots
                     // keep their stock models).

@@ -671,6 +671,12 @@ void Hint(const std::string& text)
 // stock campaigns' own recordings. The radio queues its messages: lines sent
 // together play one after another.
 
+// Besides them there are calls written for this campaign (gp_* in lower case:
+// "Enemy helicopter heading your way"), which exist only once somebody has
+// recorded them (the mod's voices_* folders): HqSays and Says send one if it can
+// be heard, or the stock line named with it, if any. Words that would not fit
+// the moment are left out: the hint shown tells of it as well.
+
 // HQ (Papa Bear)
 void RadioHq(const char* line)
 {
@@ -690,6 +696,25 @@ void RadioFrom(EntityAI* who, const char* line, bool group = false)
     }
     GWorld->GetGameState()->VarSet("gpcampradio", GameValueExt(who));
     Exec(std::string("gpcampradio ") + (group ? "groupRadio" : "sideRadio") + " \"" + line + "\"");
+}
+
+// HQ's campaign call `own`, or else the stock line. True when either was sent.
+bool HqSays(const char* own, const char* stock = "")
+{
+    const ParamEntry* radio = Pars.FindEntry("CfgRadio");
+    const char* line = radio && radio->FindEntry(own) ? own : stock;
+    RadioHq(line);
+    return *line != 0;
+}
+
+// The same from `who`: his voice has to have recorded `own`.
+bool Says(EntityAI* who, const char* own, const char* stock = "", bool group = false)
+{
+    RString words;
+    const bool has = who && GhostReconVoice::CampaignLineFor(own, who->CommanderUnit(), words).GetLength() > 0;
+    const char* line = has ? own : stock;
+    RadioFrom(who, line, group);
+    return who && *line != 0;
 }
 
 // `who` says it aloud (CfgSounds)
@@ -7157,8 +7182,9 @@ void SquadsAssault(const std::string& why)
         {
             caller = why.rfind(squad.name + " ", 0) == 0 ? &squad : caller;
         }
-        RadioFrom(SquadVoice(*caller), caller->index == 0 ? PickLine({"GP_BravoContacts", "GP_BravoCampAhead", "GP_Ruskies"})
-                                                          : PickLine({"GP_Ruskies", "GP_PatrolContact"}));
+        RadioFrom(SquadVoice(*caller), caller->index == 0
+                                           ? PickLine({"GP_BravoContacts", "GP_BravoCampAhead", "GP_Ruskies"})
+                                           : PickLine({"GP_Ruskies", "GP_MoreRussians"}));
     }
     LOG_INFO(Mission, "Campaign: fire teams assault ({})", why);
 }
@@ -7200,6 +7226,7 @@ void UpdateOrderedSquad(Squad& squad, Pos at)
             squad.suppressing = true;
             SquadOrder(squad, "{doStop _x} forEach units gpcampgroup");
             Hint(squad.name + ": suppressing.");
+            Says(SquadVoice(squad), "gp_suppressing");
         }
         for (size_t k = 0; k < squad.soldiers.size() && k < MAX_UNITS_PER_GROUP; k++)
         {
@@ -7237,6 +7264,7 @@ void UpdateOrderedSquad(Squad& squad, Pos at)
         {
             SquadOrder(squad, "{doStop _x} forEach units gpcampgroup");
             Hint(squad.name + ": in position.");
+            Says(SquadVoice(squad), "gp_arrived");
         }
         return;
     }
@@ -7286,6 +7314,7 @@ void UpdateSquad(Squad& squad)
             squad.barrageHold = true;
             SquadOrder(squad, "{doStop _x} forEach units gpcampgroup");
             Hint(squad.name + ": holding clear of the barrage.");
+            Says(SquadVoice(squad), "gp_barragehold");
             LOG_INFO(Mission, "Campaign: {} holds clear of the barrage", squad.name);
         }
         return;
@@ -7822,9 +7851,15 @@ void UpdateAlarm()
     }
     Hint(std::string("A patrol has seen you and radioed the garrison: it is on alert") +
          (reinforcement ? ", and more are coming." : "."));
-    RadioFrom(TeamVoice(), PickLine({"GP_PatrolContact", "GP_Ruskies"}), true);
+    // (his call to them, within earshot, when the Russian voices have it)
+    if (const AIUnit* leader = spotter->group ? spotter->group->Leader() : nullptr; leader && leader->GetPerson())
+    {
+        GhostReconVoice::SayCampaignLine(leader, leader->Position() + VUp * 1.6f, "gp_rualarm");
+    }
+    // (not GP_PatrolContact, "three, no, four": nobody has counted them)
+    RadioFrom(TeamVoice(), "GP_Ruskies", true);
     RadioFrom(GWorld->PlayerOn(), "GP_HostilesSpotted");
-    RadioHq(PickLine({"GP_HqBeCareful", "GP_HqUnderstood"}));
+    HqSays("gp_hqalarm", PickLine({"GP_HqBeCareful", "GP_HqUnderstood"}));
     LOG_INFO(Mission, "Campaign: the alarm is raised ({} reinforcing, {:.0f} m out)", reinforcement ? 1 : 0,
              reinforcement ? best : 0.f);
 }
@@ -7890,10 +7925,7 @@ void UpdateCollapse()
     {
         Hint(std::string(falling == 1 ? "An enemy patrol is" : "Enemy patrols are") +
              " coming in to reinforce the objective.");
-        if (fromNorth)
-        {
-            RadioHq("GP_HqContactsNorth");
-        }
+        HqSays("gp_hqreinforce", fromNorth ? "GP_HqContactsNorth" : "");
         RadioFrom(TeamVoice(), PickLine({"GP_MoreRussians", "GP_Ruskies"}), true);
     }
 }
@@ -8245,6 +8277,7 @@ void UpdateDeltaTow()
         SquadOrder(s_m2, "gpcampgroup setCombatMode \"RED\"");
         Hint(std::string(M2Callsign) + ": TOW up, " + std::to_string(int(Distance(s_m2.position, s_mission.objective))) +
              " m from the objective, engaging armour.");
+        Says(SquadVoice(s_m2), "gp_towup");
         LOG_INFO(Mission, "Campaign: {} TOW up", M2Callsign);
         return;
     }
@@ -8306,6 +8339,7 @@ void UpdateM2Team()
         s_m2Told = true;
         Hint(std::string(M2Callsign) + ": moving to the support-by-fire position, " +
              std::to_string(int(Distance(at, s_m2.position))) + " m to go. Radio Charlie (or the action menu) to open fire.");
+        Says(SquadVoice(s_m2), "gp_deltamoving");
     }
     const bool wasWanted = s_m2Wanted;
     if (EvalBool("gpcampm2call"))
@@ -8313,10 +8347,8 @@ void UpdateM2Team()
         Exec("gpcampm2call = false");
         s_m2Ordered = true;
         s_m2Wanted = !s_m2Wanted;
-        if (s_m2Wanted)
-        {
-            RadioFrom(GWorld->PlayerOn(), PickLine({"GP_WeaponsFree", "GP_EngageWhenReady"}));
-        }
+        // (the stock orders to fire name Bravo and Charlie)
+        Says(GWorld->PlayerOn(), s_m2Wanted ? "gp_deltaopenfire" : "gp_deltaceasefire");
         RadioFrom(SquadVoice(s_m2), PickLine({"GP_Wilco", "GP_YesSir", "GP_Acknowledged"}));
         if (s_m2Phase != M2Phase::Up)
         {
@@ -8349,6 +8381,7 @@ void UpdateM2Team()
             GWorld->GetGameState()->VarSet("gpcampman", GameValueExt(static_cast<Object*>(gunner)));
             Exec("gpcampman setDir " + Num(s_m2Facing) + "; gpcampman selectWeapon \"GR_M2Receiver\"");
             Hint(std::string(M2Callsign) + news);
+            Says(SquadVoice(s_m2), "gp_deltasetup");
             LOG_INFO(Mission, "Campaign: {} setting up, {:.0f} m from the objective", M2Callsign,
                      Distance(at, s_mission.objective));
         };
@@ -8380,6 +8413,7 @@ void UpdateM2Team()
                                  "gpcampgroup setBehaviour \"STEALTH\"; gpcampgroup setCombatMode \"GREEN\"");
                 Hint(std::string(M2Callsign) + ": enemy " + std::to_string(int(Distance(ToPos(contact->Position()), at))) +
                      " m from us, holding still.");
+                Says(SquadVoice(s_m2), "gp_deltaholding");
                 LOG_INFO(Mission, "Campaign: {} holds: enemy {:.0f} m off", M2Callsign,
                          Distance(ToPos(contact->Position()), at));
             }
@@ -8402,6 +8436,7 @@ void UpdateM2Team()
             s_m2.nextOrder = 0;
             SquadOrder(s_m2, "{_x setUnitPos \"AUTO\"} forEach units gpcampgroup");
             Hint(std::string(M2Callsign) + ": clear, moving on round them.");
+            Says(SquadVoice(s_m2), "gp_deltaclear");
         }
         // on along its route, point by point
         while (s_m2Next + 1 < s_m2Route.size() && Distance(at, s_m2Route[s_m2Next]) < 25)
@@ -8429,6 +8464,7 @@ void UpdateM2Team()
             SquadOrder(s_m2, "gpcampgroup setCombatMode \"GREEN\"");
             Hint(std::string(M2Callsign) + ": M2 up, " + std::to_string(int(Distance(s_m2.position, s_mission.objective))) +
                  " m from the objective. Holding fire until the assault opens (radio Charlie: open fire).");
+            Says(SquadVoice(s_m2), "gp_gunup");
             LOG_INFO(Mission, "Campaign: {} M2 up", M2Callsign);
             return;
         }
@@ -8451,6 +8487,7 @@ void UpdateM2Team()
         SquadOrder(s_m2, s_m2Firing ? "gpcampgroup setCombatMode \"RED\"; gpcampgroup setBehaviour \"COMBAT\""
                                     : "gpcampgroup setCombatMode \"GREEN\"");
         Hint(std::string(M2Callsign) + (s_m2Firing ? ": firing on the objective." : ": ceasing fire."));
+        Says(SquadVoice(s_m2), s_m2Firing ? "gp_deltafiring" : "gp_deltaceasing");
         LOG_INFO(Mission, "Campaign: {} {}", M2Callsign, s_m2Firing ? "opens fire on the objective" : "ceases fire");
     }
 }
@@ -9105,11 +9142,19 @@ const char* FireCallsign(bool mortar)
     return mortar ? "Delta" : "Steel Rain";
 }
 
+// What they say on the radio: Delta's leader himself, or the battery (which has
+// no man in the game: on HQ's radio).
+void FireSays(bool mortar, const char* delta, const char* battery)
+{
+    mortar ? Says(SquadVoice(s_m2), delta) : HqSays(battery);
+}
+
 void OpenFire(bool mortar)
 {
     if ((mortar ? s_mortarLeft : s_fireLeft) <= 0)
     {
         Hint(std::string(FireCallsign(mortar)) + ": no more fire missions for this operation.");
+        FireSays(mortar, "gp_noammo", "gp_hqfirenone");
         return;
     }
     s_fireMortar = mortar;
@@ -9181,11 +9226,13 @@ void UpdateFire()
         {
             f.shotSaid = true;
             Hint(std::string(FireCallsign(f.mortar)) + ": shot, over.");
+            FireSays(f.mortar, "gp_shot", "gp_hqshot");
         }
         if (!f.splashSaid && s_clock >= f.impactAt - 5)
         {
             f.splashSaid = true;
             Hint(std::string(FireCallsign(f.mortar)) + ": splash, over.");
+            FireSays(f.mortar, "gp_splash", "gp_hqsplash");
         }
         if (s_clock >= f.impactAt && f.fired < f.mission.rounds && s_clock >= f.nextRound)
         {
@@ -9206,6 +9253,7 @@ void UpdateFire()
             f.done = true;
             f.doneAt = s_clock;
             Hint(std::string(FireCallsign(f.mortar)) + ": rounds complete, over.");
+            FireSays(f.mortar, "gp_roundscomplete", "gp_hqroundscomplete");
             LOG_INFO(Mission, "Campaign: fire mission done ({} {} rounds)", f.mission.rounds, RoundName(f.mission.round));
         }
     }
@@ -9343,6 +9391,7 @@ void OpenCas()
     if (!left)
     {
         Hint("No close air support left for this operation.");
+        HqSays("gp_hqcasnone");
         return;
     }
     s_casOpen = true;
@@ -9822,6 +9871,7 @@ void UpdateCas()
             Waypoints(air.crew, "gpcampgroup setCombatMode \"BLUE\"; gpcampwp = gpcampgroup addWaypoint [" +
                                     ScriptPos(air.from) + ", 0]; gpcampwp setWaypointType \"MOVE\"");
             Hint(std::string("Our ") + air.name + " is going back.");
+            HqSays("gp_hqcasleaving");
             LOG_INFO(Mission, "Campaign: CAS {} going back ({} of {} targets)", air.name, air.next, air.targets.size());
         }
     }
@@ -9876,6 +9926,8 @@ void SendCas()
     const float attackFrom = s_casFrom > 0 ? (s_casFrom - 1) * 0.7853982f : -1.f;
     Hint(std::string(CasName(a)) + ", this is " + PlayerCallsign + ": " + lines +
          (s_casFrom > 0 ? std::string("; attack from ") + CasFrom[s_casFrom] : std::string("")) + ", over.");
+    Says(GWorld->PlayerOn(), "gp_aircall");
+    HqSays("gp_hqcasinbound");
     SpawnCas(a, targets, kinds, attackFrom);
     CloseCas();
 }
@@ -9943,6 +9995,7 @@ void SendFire()
     Hint(std::string(FireCallsign(run.mortar)) + ", this is " + PlayerCallsign + ": fire mission, grid " + grid + ", " +
          (m.precision ? "precision, " : "area fire, ") + RoundName(m.round) + (m.dangerClose ? ", danger close" : "") +
          ", over.");
+    Says(GWorld->PlayerOn(), run.mortar ? "gp_firemissiondelta" : "gp_firemission");
     LOG_INFO(Mission, "Campaign: fire mission at {} ({} {}, {} rounds{}), {} left", grid,
              m.precision ? "precision" : "area", RoundName(m.round), m.rounds, m.dangerClose ? ", danger close" : "",
              run.mortar ? s_mortarLeft : s_fireLeft);
@@ -9978,7 +10031,8 @@ void SendReport()
     CloseReport();
     Hint("Recon report sent: " + std::to_string(s_report.size()) + (s_report.size() == 1 ? " line." : " lines.") +
          (s_reconSeen ? " Get back to the insertion point." : ""));
-    RadioHq(s_reconSeen ? "GP_HqComeBack" : "GP_HqUnderstood");
+    Says(GWorld->PlayerOn(), "gp_reconreport");
+    s_reconSeen ? HqSays("gp_hqreportin", "GP_HqComeBack") : HqSays("gp_hqreportearly", "GP_HqUnderstood");
 }
 
 // The radio, once a second: the opening calls when due, a fire team lost, the
@@ -10062,7 +10116,8 @@ void UpdateWithdraw()
         Hint("Withdrawing to our lines at " + home->name + ", " + km + " " +
              compass[int(std::lround((deg < 0 ? deg + 360 : deg) / 45)) % 8] + ": get within " + std::to_string(int(WithdrawReach)) +
              " m of it. The insertion point is no longer used.");
-        RadioHq("GP_HqComeBack");
+        Says(player, "gp_withdraw");
+        HqSays("gp_hqwithdraw", "GP_HqComeBack");
         LOG_INFO(Mission, "Campaign: the recon withdraws to {} ({:.0f} m)", home->name,
                  Distance(ToPos(player->Position()), home->pos));
     }
@@ -10096,7 +10151,8 @@ void UpdateFallBack()
         s_fallingBack = true;
         s_rallyPoint = RallyPoint(ToPos(player->Position()));
         FixedMarker("gpc_rally", s_rallyPoint, "Flag", "ColorGreen", "Rally point");
-        RadioFrom(player, PickLine({"GP_MoveOut", ""}));
+        // (not GP_MoveOut, "move, move, move": that sends them in)
+        Says(player, "gp_fallback");
         for (Squad& squad : s_squads)
         {
             squad.nextOrder = 0;
@@ -10127,7 +10183,7 @@ void UpdateRadio()
         if (!squad.lostCalled && !squad.soldiers.empty() && CountAlive(squad.soldiers) == 0)
         {
             squad.lostCalled = true;
-            RadioFrom(me, squad.index == 0 ? "GP_BravoDown" : "GP_CharlieDown");
+            RadioFrom(me, squad.index == 0 ? "GP_BravoDown" : squad.index == 1 ? "GP_CharlieDown" : "");
             LOG_INFO(Mission, "Campaign: {} lost", squad.name);
         }
     }
@@ -10231,7 +10287,8 @@ void UpdateDefend(float now)
         {
             s_assaultMusic = true;
             PlayMusic(MusicBigAssault, 1);
-            RadioFrom(TeamVoice(), PickLine({"GP_MoreRussians", "GP_Ruskies"}), true);
+            // (not GP_MoreRussians: these are the first)
+            RadioFrom(TeamVoice(), "GP_Ruskies", true);
             LOG_INFO(Mission, "Campaign: the counterattack is here ({} of {} left)", alive, s_defendStart);
         }
     }
@@ -10270,7 +10327,7 @@ void UpdateDefend(float now)
     {
         Hint("The counterattack is broken. " + name + " holds.");
         LOG_INFO(Mission, "Campaign: the counterattack is broken ({} of {} left)", alive, s_defendStart);
-        RadioHq(PickLine({"GP_HqGreatWork", "GP_HqUnderstood"}));
+        HqSays("gp_hqheld", "GP_HqGreatWork");
         Finish(true);
         return;
     }
@@ -10296,6 +10353,7 @@ void UpdateDefend(float now)
     else if (now - s_objectiveLostSince > 30)
     {
         Hint(name + " has fallen. Mission failed.");
+        HqSays("gp_hqsitefallen");
         LOG_INFO(Mission, "Campaign: {} lost to the counterattack", name);
         Finish(false);
     }
@@ -10425,6 +10483,7 @@ void UpdateAir()
         if (s_mission.type != MissionType::Hunt && !intercept)
         {
             Hint("Our Cobra is inbound to the objective.");
+            HqSays("gp_hqcasinbound");
         }
     }
     if (s_mission.enemyAir && !s_enemyAirSent && s_enemyAirAt < 0 && s_onGround &&
@@ -10438,7 +10497,9 @@ void UpdateAir()
         const Site* theirs = NearestOwnedSite(s_mission.objective, Side::East, s_mission.siteId);
         const Pos from = theirs ? Towards(s_mission.objective, theirs->pos, 3500) : Away(s_mission.objective, s_mission.insertion, 3500);
         SpawnAircraft(false, from, at, false);
-        RadioHq("GP_HqBeCareful");
+        // (not "Received, Alpha One": nobody has called)
+        HqSays("gp_hqenemyheli");
+        Says(TeamVoice(), "gp_heli", "", true);
         Hint("Enemy helicopter inbound.");
     }
     for (Aircraft& air : s_aircraft)
@@ -10472,7 +10533,7 @@ void UpdateAir()
                       : "The enemy " + air.name + " is down at " + GridText(air.wreck) + ".");
         if (air.ours)
         {
-            RadioHq("GP_HqBeCareful");
+            HqSays("gp_hqaircraftdown");
         }
     }
 }
@@ -10715,13 +10776,15 @@ void UpdateRescue(Pos at)
         {
             ObjectiveStatus(0, "DONE");
             Hint("You have the crew: bring them back to the insertion point.");
-            RadioHq("GP_HqUnderstood");
+            const bool told = Says(GWorld->PlayerOn(), "gp_crewfound");
+            HqSays("gp_hqcrewfound", told ? "GP_HqUnderstood" : "GP_HqGreatWork");
         }
     }
     const int alive = int(s_crew.size()) - CrewDead();
     if (alive == 0)
     {
         Hint("The crew is dead. Mission failed.");
+        HqSays("gp_hqcrewdead");
         Finish(false);
         return;
     }
@@ -10762,6 +10825,7 @@ void UpdateHunt(Pos at)
                 const Pos seen{p.x + float(GRandGen.RandomValue() - 0.5f) * 200, p.z + float(GRandGen.RandomValue() - 0.5f) * 200};
                 Hint(std::string("Overhead: ") + (s_mission.type == MissionType::Intercept ? "the patrol" : "the crew") +
                      " sighted near " + GridText(seen) + ".");
+                HqSays("gp_hqsighting");
                 LOG_INFO(Mission, "Campaign: hunt: sighting at {} ({:.0f} m off)", GridText(seen), Distance(seen, p));
                 break;
             }
@@ -10788,12 +10852,14 @@ void UpdateHunt(Pos at)
                     // back across their lines with what they saw: failed,
                     // and not to be tried again
                     Hint("The enemy recon patrol got back across its lines. Mission failed.");
+                    HqSays("gp_hqescaped");
                     LOG_INFO(Mission, "Campaign: intercept: the patrol got away");
                     s_canRestart = false;
                     Finish(false);
                     return;
                 }
                 Hint("One of the crew got away.");
+                HqSays("gp_hqoneaway");
                 LOG_INFO(Mission, "Campaign: hunt: one of the crew got away");
                 continue;
             }
@@ -10818,6 +10884,7 @@ void UpdateHunt(Pos at)
                     Exec("gpcampman setCaptive true; removeAllWeapons gpcampman; gpcampman stop true; "
                          "gpcampman setUnitPos \"UP\"; gpcampman switchMove \"FXStandSur\"");
                     Hint(s_mission.type == MissionType::Intercept ? "One of the patrol gives up." : "One of the crew gives up.");
+                    Says(TeamVoice(), "gp_surrender", "", true);
                     LOG_INFO(Mission, "Campaign: hunt: one of the crew gives up");
                 }
             }
@@ -10826,7 +10893,8 @@ void UpdateHunt(Pos at)
         {
             s_crewState[i] = CrewState::Taken;
             Hint("Prisoner taken.");
-            RadioHq("GP_HqUnderstood");
+            const bool told = Says(GWorld->PlayerOn(), "gp_prisoner");
+            HqSays("gp_hqprisoner", told ? "GP_HqUnderstood" : "");
         }
     }
     (void)east;
@@ -11147,6 +11215,7 @@ void BuildSaboteurs()
         char at[8];
         snprintf(at, sizeof at, "%02d:%02d", when.hour, when.minute);
         Hint("Papa Bear: a supply convoy leaves " + s_supply.fromName + " for " + s_supply.toName + " at " + at + ".");
+        HqSays("gp_hqconvoysoon");
     }
     s_sabPhase = SabPhase::Approach;
     s_sabSince = s_clock;
@@ -11196,6 +11265,7 @@ bool UpdateSupplyConvoy(Pos at, const std::vector<EntityAI*>& saboteurs)
         Waypoints(group, "gpcampgroup setBehaviour \"SAFE\"; gpcampgroup setSpeedMode \"NORMAL\"; gpcampwp = "
                          "gpcampgroup addWaypoint [" + ScriptPos(c.to) + ", 0]; gpcampwp setWaypointType \"MOVE\"");
         Hint("Papa Bear: the supply convoy is leaving " + c.fromName + " for " + c.toName + ".");
+        HqSays("gp_hqconvoyleaving");
         LOG_INFO(Mission, "Campaign: the supply convoy sets out, {} vehicles, {:.0f} m to go", c.vehicles.size(),
                  Distance(c.from, c.to));
     }
@@ -11250,7 +11320,8 @@ bool UpdateSupplyConvoy(Pos at, const std::vector<EntityAI*>& saboteurs)
         {
             c.stopped = true;
             Waypoints(c.group, "{doStop _x} forEach units gpcampgroup");
-            RadioFrom(GWorld->PlayerOn(), "GP_ConvoyStop");
+            // (the stock "stop" is Guardian One's, who the player never is)
+            Says(GWorld->PlayerOn(), "gp_convoyhalt");
             Hint("Charges on the road at " + GridText(c.charge) + ": the convoy is stopped. Clear them (go to them) "
                  "and deal with the saboteurs.");
             LOG_INFO(Mission, "Campaign: the charges are found, the convoy stops");
@@ -11260,6 +11331,7 @@ bool UpdateSupplyConvoy(Pos at, const std::vector<EntityAI*>& saboteurs)
     {
         c.cleared = true;
         Hint("Charges cleared from the road.");
+        Says(GWorld->PlayerOn(), "gp_roadclear");
         if (c.stopped)
         {
             c.stopped = false;
@@ -11284,6 +11356,7 @@ bool UpdateSupplyConvoy(Pos at, const std::vector<EntityAI*>& saboteurs)
             }
             s_sabAssetLost = true;
             Hint("The convoy has been blown up on the road. Mission failed.");
+            HqSays("gp_hqconvoylost");
             LOG_INFO(Mission, "Campaign: the saboteurs blew up the convoy");
             s_canRestart = false;
             Finish(false);
@@ -11295,6 +11368,7 @@ bool UpdateSupplyConvoy(Pos at, const std::vector<EntityAI*>& saboteurs)
     {
         c.through = true;
         Hint("The supply convoy got through to " + c.toName + ".");
+        HqSays("gp_hqconvoythrough");
         LOG_INFO(Mission, "Campaign: the convoy got through");
     }
     return false;
@@ -11326,6 +11400,7 @@ void UpdateSaboteurs(Pos at)
         std::string what = AssetName(target->kind);
         what[0] = char(std::toupper(what[0]));
         Hint(what + " has been destroyed. Mission failed.");
+        HqSays("gp_hqassetlost");
         LOG_INFO(Mission, "Campaign: saboteurs: {} destroyed", AssetName(target->kind));
         s_canRestart = false;
         Finish(false);
@@ -11349,6 +11424,7 @@ void UpdateSaboteurs(Pos at)
             const Pos p = ToPos(seen->Position());
             const Pos rough{p.x + float(GRandGen.RandomValue() - 0.5f) * 300, p.z + float(GRandGen.RandomValue() - 0.5f) * 300};
             Hint("Papa Bear: saboteurs seen near " + GridText(rough) + ".");
+            HqSays("gp_hqsaboteurs");
             LOG_INFO(Mission, "Campaign: saboteurs seen at {} ({:.0f} m off)", GridText(rough), Distance(rough, p));
         }
         if (!s_sabFighting)
@@ -11409,6 +11485,7 @@ void UpdateSaboteurs(Pos at)
             }
             Hint("Papa Bear (helicopter): saboteurs suspected near grid " + GridText(rough) + "." +
                  (targets.empty() ? std::string() : " They may be going for " + targets + "."));
+            HqSays("gp_hqsuspected");
             LOG_INFO(Mission, "Campaign: saboteurs: the helicopter's report {} ({:.0f} m off)", GridText(rough), Distance(rough, p));
         }
     }
@@ -11564,6 +11641,7 @@ void UpdateSaboteurs(Pos at)
                 Exec("gpcampman setCaptive true; removeAllWeapons gpcampman; gpcampman stop true; gpcampman setUnitPos \"UP\"; "
                      "gpcampman switchMove \"FXStandSur\"");
                 Hint("One of the saboteurs gives up.");
+                Says(TeamVoice(), "gp_surrender", "", true);
                 LOG_INFO(Mission, "Campaign: saboteurs: one gives up");
             }
         }
@@ -11571,7 +11649,8 @@ void UpdateSaboteurs(Pos at)
         {
             s_crewState[i] = CrewState::Taken;
             Hint("Prisoner taken.");
-            RadioHq("GP_HqUnderstood");
+            const bool told = Says(GWorld->PlayerOn(), "gp_prisoner");
+            HqSays("gp_hqprisoner", told ? "GP_HqUnderstood" : "");
         }
     }
     if (CrewCount(CrewState::Free) + CrewCount(CrewState::GaveUp) == 0)
@@ -11667,7 +11746,8 @@ void AdvanceStage()
     Hint((taken ? taken->name : std::string("The objective")) + " is ours. Objective " + std::to_string(s_stage + 1) +
          ": " + name + ", " + std::to_string(int(Distance(from, s_mission.objective))) + " m on" +
          (last ? " (the strategic objective)" : "") + ". The fire teams flank it.");
-    RadioHq(PickLine({"GP_HqGreatWork", "GP_HqUnderstood"}));
+    const bool told = Says(GWorld->PlayerOn(), "gp_objectivetaken", "GP_FirstObjective");
+    HqSays("gp_hqnextobjective", told ? PickLine({"GP_HqGreatWork", "GP_HqUnderstood"}) : "GP_HqGreatWork");
     LOG_INFO(Mission, "Campaign: offensive objective {} taken, on to {} ({} of {})", taken ? taken->name : "?", name,
              s_stage + 1, s_mission.stages.size());
 }
@@ -11725,7 +11805,7 @@ void SendReserve(int stage)
     if (s_reserveSent == 1)
     {
         Hint("Papa Bear: enemy reinforcements moving up towards " + site->name + ".");
-        RadioHq("GP_HqHurry");
+        HqSays("gp_hqreserve", "GP_HqHurry");
     }
 }
 
@@ -11744,7 +11824,7 @@ void UpdateOffensive()
         const Site* held = s_stagesTaken > 0 ? s_state.FindSite(s_mission.stages[s_stagesTaken - 1]) : nullptr;
         Hint(held ? "Too many casualties: the offensive stops. Hold " + held->name + "."
                   : std::string("Too many casualties: the offensive is called off."));
-        RadioHq(held ? "GP_HqUnderstood" : "GP_HqBeCareful");
+        held ? HqSays("gp_hqholdhere", "GP_HqHold") : HqSays("gp_hqcalledoff");
         LOG_INFO(Mission, "Campaign: offensive stopped, {} of {} men left, {} objectives taken", ForceAlive(),
                  s_forceStart, s_stagesTaken);
         if (held)
@@ -11856,6 +11936,7 @@ void UpdateRadar()
         if (!s_radarSpotted && s_mission.type == MissionType::Recon)
         {
             Hint("The radar's guards have seen you: the BRM-1K will move once you are gone.");
+            HqSays("gp_hqradarseen");
         }
         s_radarSpotted = true;
         s_radarLastSeen = s_clock;
@@ -11907,6 +11988,7 @@ void UpdateRadar()
             }
             Hint(std::string("The radar's guards have called for help: ") +
                  (s_state.eastAir > 0 ? "a helicopter and a BMP are" : "a BMP is") + " coming to search for you.");
+            HqSays("gp_hqradarhelp");
         }
         LOG_INFO(Mission, "Campaign: a long fight at the radar: {} groups close in on {:.0f}, {:.0f}", closing,
                  s_radarLastKnown.x, s_radarLastKnown.z);
@@ -11924,6 +12006,7 @@ void UpdateRadar()
             {
                 s_radarIntel = true;
                 Hint("Radar logs taken from the BRM-1K: what he knows of our movements.");
+                Says(GWorld->PlayerOn(), "gp_radarlogs") && HqSays("gp_hqdocuments", "GP_HqGreatWork");
                 LOG_INFO(Mission, "Campaign: the radar's logs taken");
                 break;
             }
@@ -11938,6 +12021,7 @@ void UpdateRadar()
             {
                 s_radarCaptured = true;
                 Hint("Secondary objective: the radar BRM-1K is ours, intact.");
+                Says(GWorld->PlayerOn(), "gp_radartaken") && HqSays("gp_hqdocuments", "GP_HqGreatWork");
                 LOG_INFO(Mission, "Campaign: the radar BRM-1K taken");
                 break;
             }
@@ -11993,7 +12077,7 @@ void UpdateContactLost()
             const Pos rough{p.x + float(GRandGen.RandomValue() - 0.5f) * 200, p.z + float(GRandGen.RandomValue() - 0.5f) * 200};
             Hint("Papa Bear: we have lost contact with one of our " + std::string(s.soldiers.size() <= 2 ? "posts" : "patrols") +
                  ", last near " + GridText(rough) + ".");
-            RadioHq("GP_HqBeCareful");
+            HqSays("gp_hqlostcontact");
             LOG_INFO(Mission, "Campaign: contact lost with a group of ours near {}", GridText(rough));
             it->second.first = -1;
         }
@@ -12197,8 +12281,9 @@ void UpdateRunning()
             s_secondaryDone = true;
             ObjectiveStatus(2, "DONE");
             Hint("Secondary objective: the " + SecondaryName(s_state, s_mission) + " is cleared.");
-            RadioFrom(player, "GP_FirstObjective");
-            RadioHq(PickLine({"GP_HqUnderstood", "GP_HqBeCareful"}));
+            // (not GP_FirstObjective, which asks for the next one's orders)
+            const bool told = Says(player, "gp_secondarydone");
+            RadioHq(told ? PickLine({"GP_HqUnderstood", "GP_HqBeCareful"}) : "GP_HqGreatWork");
             LOG_INFO(Mission, "Campaign: secondary objective done");
         }
     }
@@ -12216,6 +12301,7 @@ void UpdateRunning()
                 s_documentsTaken = true;
                 const bool aboard = s_ship && Distance(ToPos(s_ship->Position()), s_documentsAt) < ShipHalfLength;
                 Hint(std::string("Documents, maps and radio logs taken from the ") + (aboard ? "ship." : "command post."));
+                Says(player, "gp_documents") && HqSays("gp_hqdocuments", "GP_HqGreatWork");
                 LOG_INFO(Mission, "Campaign: {} documents taken", aboard ? "the ship's" : "command post");
                 break;
             }
@@ -12267,7 +12353,9 @@ void UpdateRunning()
             }
             else if (bravo)
             {
-                RadioFrom(bravo, PickLine({"GP_BravoAreaSecure", ""}));
+                // (not GP_BravoAreaSecure: it thanks a lieutenant, and the
+                // player's ranks end at master sergeant)
+                Says(bravo, "gp_areasecure");
             }
             const bool town = site && (site->kind == SiteKind::Capital || site->kind == SiteKind::City ||
                                        site->kind == SiteKind::Village);
@@ -12295,7 +12383,8 @@ void UpdateRunning()
                 if (!s_lastDefendersShown)
                 {
                     s_lastDefendersShown = true;
-                    RadioHq("GP_HqHurry");
+                    Says(TeamVoice(), "gp_lastones", "", true);
+                    HqSays("gp_hqlastones", "GP_HqHurry");
                     Hint(std::to_string(left.size()) + (left.size() == 1 ? " defender holds" : " defenders hold") +
                          " out: marked on your map.");
                     LOG_INFO(Mission, "Campaign: {} last defenders shown", left.size());
@@ -12350,6 +12439,7 @@ void UpdateRunning()
         {
             broken = true;
             ObjectiveStatus(0, "DONE");
+            Says(player, "gp_positiontaken");
             RadioHq("GP_HqGreatWork");
             LOG_INFO(Mission, "Campaign: the position is broken up ({} of {} left)", left, men);
             const FieldPosition* p = FindFieldPosition(s_state, s_mission.positionId);
@@ -12418,7 +12508,8 @@ void UpdateRunning()
                     hit = true;
                     ObjectiveStatus(0, "DONE");
                     Hint("General Guba has given himself up. Get back to the insertion point.");
-                    RadioHq("GP_HqGreatWork");
+                    Says(player, "gp_gubataken");
+                    HqSays("gp_hqguba", "GP_HqGreatWork");
                 }
             }
             else if (!hit && !s_gubaTaken && !Alive(s_guba))
@@ -12426,6 +12517,7 @@ void UpdateRunning()
                 hit = true;
                 ObjectiveStatus(0, "DONE");
                 Hint("General Guba is dead. Get back to the insertion point.");
+                Says(player, "gp_gubadead");
                 RadioHq("GP_HqGreatWork");
             }
             else if (hit && Distance(at, s_mission.insertion) < 75)
@@ -12439,6 +12531,7 @@ void UpdateRunning()
             hit = true;
             ObjectiveStatus(0, "DONE");
             Hint("Raid target destroyed. Get back to the insertion point.");
+            Says(player, "gp_targetdestroyed");
             RadioHq("GP_HqGreatWork");
         }
         // (the ship's papers do as well as sinking it)
@@ -12488,6 +12581,7 @@ void UpdateRunning()
                  " Send your recon report (radio Bravo, on the map's radio, or the action menu) and return to the "
                  "insertion point" +
                  std::string(s_withdrawing ? "" : " (or withdraw to our lines: radio Foxtrot, or the action menu)") + ".");
+            Says(player, seen ? "gp_reconseen" : "gp_reconempty");
         }
     }
     else if (Distance(at, s_mission.insertion) < 75)
@@ -14846,12 +14940,15 @@ void StartCutscene(const Cutscene& given)
     const Pos from = {c.pos.x + vx * 1500, c.pos.z + vz * 1500};
     const bool west = c.side == Side::West;
     std::string script, cls = "Truck5t", cls2 = "Truck5t", crew = west ? "SoldierWB" : "SoldierEB", text = c.text;
-    const char* radio = "GP_HqStatus";
+    // Papa Bear's word over it: the call written for it (HqSays), or the stock
+    // one. None of those that answer Alpha One: nobody has called.
+    const char *radio = "", *own = "";
     switch (c.kind)
     {
         case CutsceneKind::Beachhead:
             script = "gpcut_beachhead.sqs";
             PlayMusic(MusicLanding, 7);
+            own = "gp_hqcutlanding";
             radio = "GP_HqGreatWork";
             break;
         case CutsceneKind::Sabotage:
@@ -14876,7 +14973,7 @@ void StartCutscene(const Cutscene& given)
             text = c.detail == 1 ? "Papa Bear: " + c.text + ". The damage is heavy."
                                  : "Papa Bear: enemy saboteurs destroyed " + c.text + ".";
             PlayMusic(MusicDefeat, 3);
-            radio = "GP_HqBeCareful";
+            own = "gp_hqcutsabotage";
             break;
         case CutsceneKind::Vehicles:
             script = "gpcut_vehicles.sqs";
@@ -14897,7 +14994,8 @@ void StartCutscene(const Cutscene& given)
                             : "His armour is moving up.";
             }
             PlayMusic(west ? MusicVictory : MusicDefeat, 5);
-            radio = west ? "GP_HqGreatWork" : "GP_HqBeCareful";
+            own = !west ? "gp_hqcutenemyarmour" : c.detail == 1 ? "gp_hqcuthelis" : "gp_hqcutarmour";
+            radio = west ? "GP_HqGreatWork" : "";
             break;
         case CutsceneKind::CrashSite:
             script = "gpcut_crash.sqs";
@@ -14907,7 +15005,7 @@ void StartCutscene(const Cutscene& given)
             text = west ? "Papa Bear: our " + c.text + " is down near " + GridText(c.pos) + ". The crew is alive and on the run."
                         : "An enemy " + c.text + " is down near " + GridText(c.pos) + ". Its crew is making for their lines.";
             PlayMusic(MusicAssaultStart, 11);
-            radio = west ? "GP_HqHurry" : "GP_HqStatus";
+            own = west ? "gp_hqcutourcrash" : "gp_hqcuttheircrash";
             break;
         case CutsceneKind::Prisoners:
             script = "gpcut_prisoners.sqs";
@@ -14918,6 +15016,7 @@ void StartCutscene(const Cutscene& given)
             text = c.text == "General Guba" ? "General Guba is brought into our camp."
                                             : "Prisoners brought in: " + c.text + ".";
             PlayMusic(MusicReconDone, 13);
+            own = "gp_hqcutprisoners";
             radio = "GP_HqGreatWork";
             break;
         case CutsceneKind::Counterattack:
@@ -14925,7 +15024,7 @@ void StartCutscene(const Cutscene& given)
             text = "From " + c.text + ": enemy massing " + std::to_string(int(std::lround(Distance(c.at, c.pos) / 100.f) * 100)) + " m" + " out, " +
                    std::to_string(c.detail) + " men or so. A counterattack is coming.";
             PlayMusic(MusicAssaultStart, 17);
-            radio = "GP_HqBeCareful";
+            own = "gp_hqcutcounter";
             break;
         case CutsceneKind::SiteFalls:
             script = "gpcut_site.sqs";
@@ -14934,7 +15033,8 @@ void StartCutscene(const Cutscene& given)
                         : (c.detail == 1 ? "The East has retaken " + c.text + ", the capital."
                                          : "The East has retaken " + c.text + ".");
             PlayMusic(west ? MusicVictory : MusicDefeat, 19);
-            radio = west ? "GP_HqGreatWork" : "GP_HqBeCareful";
+            own = west ? "gp_hqcuttaken" : "gp_hqcutlost";
+            radio = west ? "GP_HqGreatWork" : "";
             break;
         case CutsceneKind::Guba:
             script = "gpcut_guba.sqs";
@@ -14947,7 +15047,10 @@ void StartCutscene(const Cutscene& given)
             text = c.detail == CampaignLost ? "The task force is withdrawn from " + c.text + "."
                                             : std::string(CampaignResultTitle(c.detail)) + ". " + c.text + ".";
             PlayMusic(c.detail == CampaignLost ? MusicDefeat : MusicVictory, 29);
-            radio = c.detail == CampaignLost ? "GP_HqStatus" : "GP_HqGreatWork";
+            own = c.detail == CampaignLost         ? "gp_hqenddefeat"
+                  : c.detail == CampaignPartialWin ? "gp_hqendceasefire"
+                                                   : "gp_hqendvictory";
+            radio = c.detail == CampaignLost ? "" : "GP_HqGreatWork";
             break;
     }
     // the cameras (CameraSpot: never clipping, never blocked): two wide, from
@@ -15002,7 +15105,7 @@ void StartCutscene(const Cutscene& given)
          "; gpcutg12 = " + (g12 ? "true" : "false") + "; gpcutg13 = " + (g13 ? "true" : "false") +
          "; gpcutg32 = " + (g32 ? "true" : "false") + "; gpcutg31 = " + (g31 ? "true" : "false") +
          "; [] exec \"" + script + "\"");
-    RadioHq(radio);
+    HqSays(own, radio);
     LOG_INFO(Mission, "Campaign: cutscene {} ({})", script, text);
 }
 
@@ -15517,6 +15620,11 @@ void OrderSquadWaypoint(int i, float x, float z, bool append, bool suppress)
     s->nextOrder = 0;
     s->suppressing = false;
     Hint(s->name + (suppress ? ": suppress, roger." : ": moving, roger."));
+    // (one answer for a route clicked out point by point)
+    if (s->route.size() == 1)
+    {
+        Says(SquadVoice(*s), suppress ? "gp_suppressroger" : "gp_moving", "GP_Wilco");
+    }
 }
 
 void OrderSquadStop(int i, bool clearRoute)
@@ -15531,6 +15639,7 @@ void OrderSquadStop(int i, bool clearRoute)
     s->suppressing = false;
     SquadOrder(*s, "{doStop _x} forEach units gpcampgroup");
     Hint(s->name + (clearRoute ? ": route cleared, holding." : ": stopping."));
+    Says(SquadVoice(*s), "gp_stopping", "GP_Roger");
 }
 
 void OrderSquadRules(int i, int rules)
