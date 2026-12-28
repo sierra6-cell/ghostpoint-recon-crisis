@@ -283,6 +283,10 @@ void WeaponModeType::Init(const ParamEntry& cls)
     _aiRateOfFire = cls >> "aiRateOfFire";
     _aiRateOfFireDistance = cls >> "aiRateOfFireDistance";
     _soundContinuous = cls >> "soundContinuous";
+    if (const ParamEntry* tail = cls.FindEntry("soundTail"))
+    {
+        GetValue(_soundTail, *tail);
+    }
     const ParamEntry* gas = cls.FindEntry("gasEnergy");
     _gasEnergy = gas ? static_cast<float>(*gas) : 0.0f;
     const ParamEntry* spin = cls.FindEntry("spinUpTime");

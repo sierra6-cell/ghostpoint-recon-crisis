@@ -23072,9 +23072,17 @@ struct UserSounds
     bool pistol = false; // pistol_mag_in, pistol_slide, pistol_draw
     bool hk = false;     // hk_pull_own, hk_slap_own, hk_mag_out, hk_mag_in
     bool m82 = false;    // m82_rack
+    bool pkmBurst = false; // pkm_burst (looped, while it fires) and pkm_tail (once it stops)
+    bool beltCock = false; // belt_cock_own: a belt gun's handle back, and forward
     bool nvg = false, crate = false, radio = false, chatter = false; // nvg_on/off, crate_open, radio_out1/2, cp_chatter
 };
 UserSounds GUser; // (as WriteUserSounds found them)
+
+// The PKM recording's burst (the owner 12-28: its full auto from that): from just before
+// a shot at 3.494 s to just before its last at 8.244 s, 57 shots in 4.75 s, so 720 a
+// minute (a PKM's 650 to 750). The gun fires at that rate, in step with the loop.
+constexpr float PkmBurstFrom = 3.484f, PkmBurstLength = 4.75f, PkmBurstShots = 57;
+constexpr float PkmBurstRate = 60 * PkmBurstShots / PkmBurstLength;
 
 std::vector<float> UserRecording(const char* name, int& rate)
 {
@@ -23184,6 +23192,37 @@ const UserSounds& WriteUserSounds(const fs::path& folder)
             cut("squarebun-hk-mp5-reload-sound-316892", "hk_slap_own", 2.11f, 2.50f, 0.003f, 0.1f);
     // the M82's charging handle, back and forward
     us.m82 = cut("freesound_community-gun-cock-real-38158_M82", "m82_rack", 0.40f, 0.98f, 0.003f, 0.08f);
+    // a belt gun's handle from the same recording, one sound each way (the owner 12-28: the
+    // stock pieces sounded twice each way): drawn back to its stop 0.24 s on from the
+    // sound's start, slammed home at 0.56 (BeltReload's Draw, Drawn, Push and Forward)
+    if (const std::vector<float> m = UserRecording("freesound_community-gun-cock-real-38158_M82", rate);
+        m.size() > static_cast<size_t>(rate * 0.98f))
+    {
+        const std::vector<float> back = CutOf(m, rate, 0.40f, 0.61f, 0.003f, 0.04f);
+        const std::vector<float> home = CutOf(m, rate, 0.69f, 0.98f, 0.003f, 0.08f);
+        std::vector<float> s(static_cast<size_t>(0.46f * rate) + home.size(), 0.0f);
+        for (size_t i = 0; i < back.size(); i++)
+        {
+            s[static_cast<size_t>(0.05f * rate) + i] += back[i];
+        }
+        for (size_t i = 0; i < home.size(); i++)
+        {
+            s[static_cast<size_t>(0.46f * rate) + i] += home[i];
+        }
+        WriteMonoWav(folder / "belt_cock_own.wav", rate, s);
+        us.beltCock = true;
+    }
+    // the PKM's burst, looped while it fires, and the echo after its last shot once it stops
+    if (const std::vector<float> p = UserRecording("sovetsky_rastov72-pkm-sound-effect-243959", rate);
+        p.size() > static_cast<size_t>(rate * 9.2f))
+    {
+        const std::vector<float> loop = LoopOf(p, rate, PkmBurstFrom, PkmBurstLength, 0.006f);
+        const std::vector<float> tail = CutOf(p, rate, 8.30f, 9.15f, 0.015f, 0.3f);
+        const float level = 0.95f / PeakOf(loop);
+        WriteMonoWav(folder / "pkm_burst.wav", rate, loop, level);
+        WriteMonoWav(folder / "pkm_tail.wav", rate, tail, level);
+        us.pkmBurst = !loop.empty();
+    }
     // night vision goggles: switched on (a click, the tube's whine), off (a click)
     us.nvg = cut("spinopel-slider-of-equipment-644903_NVG_on_off", "nvg_on", 0.0f, 0.56f, 0.01f, 0.08f, 0.6f) &&
              cut("spinopel-slider-of-equipment-644903_NVG_on_off", "nvg_off", 0.70f, 0.90f, 0.003f, 0.06f, 0.6f);
@@ -23210,7 +23249,7 @@ const UserSounds& WriteUserSounds(const fs::path& folder)
         }
     }
     std::cout << "The owner's recordings: minigun " << us.minigun << ", PKM " << us.pkm << ", M60 " << us.m60 << ", M240 "
-              << us.m240 << ", coax " << us.coax << ", pistol " << us.pistol << ", HK " << us.hk << ", M82 " << us.m82
+              << us.m240 << ", coax " << us.coax << ", pistol " << us.pistol << ", HK " << us.hk << ", M82 " << us.m82 << ", PKM burst " << us.pkmBurst << ", belt handle " << us.beltCock
               << ", NVG " << us.nvg << ", crate " << us.crate << ", radio " << us.radio << ", chatter " << us.chatter
               << std::endl;
     GUser = us;
@@ -30606,6 +30645,11 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
             {
                 f.rateOfFire = 1200;
             }
+            // (the PKM: its recorded burst's rate, when there)
+            if (std::string(plan.className) == "GR_PKM" && WriteUserSounds(staging / "s").pkmBurst)
+            {
+                f.rateOfFire = PkmBurstRate;
+            }
             if (std::string(plan.className) == "GR_M24" || std::string(plan.className) == "GR_L96")
             {
                 f.rateOfFire = 60.0f / BoltRifleCycle;
@@ -30636,7 +30680,17 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
                 // M240 and the GPMG, another for the M60)
                 const UserSounds& user = WriteUserSounds(staging / "s");
                 const bool pkm = std::string(plan.className) == "GR_PKM";
-                if (key == "sound[]" && ((pkm && user.pkm) || (m60 && user.m60) || (m240 && user.m240)))
+                // (the PKM's burst looped while it fires, its echo once it stops)
+                if (pkm && user.pkmBurst && key == "sound[]")
+                {
+                    value = "{\"\\gr\\s\\pkm_burst.wav\",3.16228,1}";
+                    cfg << "\t\tsoundTail[]={\"\\gr\\s\\pkm_tail.wav\",3.16228,1};\n";
+                }
+                else if (pkm && user.pkmBurst && key == "soundContinuous")
+                {
+                    value = "1";
+                }
+                else if (key == "sound[]" && ((pkm && user.pkm) || (m60 && user.m60) || (m240 && user.m240)))
                 {
                     value = std::string("{\"\\gr\\s\\") + (pkm ? "pkm_report" : m60 ? "m60_report" : "m240_user") + ".wav\",3.16228,1}";
                 }
@@ -30767,7 +30821,8 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
                 WriteBeltSounds(cwaDir, staging.parent_path() / "stocksounds", staging / "s");
             if (sounds)
             {
-                cfg << "\t\tbeltCockSound[]={\"\\gr\\s\\belt_cock.wav\",0.001,1};\n"
+                cfg << "\t\tbeltCockSound[]={\"\\gr\\s\\"
+                    << (WriteUserSounds(staging / "s").beltCock ? "belt_cock_own" : "belt_cock") << ".wav\",0.001,1};\n"
                     << "\t\tcoverOpenSound[]={\"\\gr\\s\\cover_open.wav\",0.001,1};\n"
                     << "\t\tcoverShutSound[]={\"\\gr\\s\\cover_shut.wav\",0.001,1};\n"
                     << "\t\tbeltBoxSound[]={\"\\gr\\s\\belt_box.wav\",0.001,1};\n"

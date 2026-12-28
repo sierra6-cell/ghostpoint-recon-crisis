@@ -827,6 +827,10 @@ void EntityAI::PlayReloadMagazineSound(int weapon, const MuzzleType* muzzle)
     }
 }
 
+// A looped burst with its own end (soundTail) cut this long after a shot's interval: just
+// before the loop's next shot, its end then heard
+constexpr float BurstTailCut = 0.02f;
+
 bool EntityAI::WeaponSoundCacheStale(IWave* wave)
 {
     // audio-invariants A-13: route cache-validity checks through the
@@ -1115,6 +1119,23 @@ void EntityAI::SimulateWeaponActivity(float deltaT, SimulationImportance prec)
                 continue;
             }
             float time = Glob.time - _weaponFiredTime[i];
+            // (a looped burst with its own end: that played as the loop is cut)
+            if (i < NMagazineSlots() && !wave->IsTerminated())
+            {
+                const MagazineSlot& slot = GetMagazineSlot(i);
+                const WeaponModeType* mode = slot._magazine && slot._magazine->_type && slot._mode >= 0 && slot._magazine->_type->_modes.Size() > 0
+                                                 ? slot._magazine->_type->ModeFor(slot._mode, slot._muzzle)
+                                                 : nullptr;
+                if (mode && mode->_soundContinuous && mode->_soundTail.name.GetLength() > 0 &&
+                    time > std::min(wave->GetLength(), mode->_reloadTime + BurstTailCut))
+                {
+                    const SoundPars& tail = mode->_soundTail;
+                    if (IWave* end = GSoundScene->OpenAndPlayOnce(tail.name, GetWeaponSoundPos(this, i), Speed(), tail.vol, tail.freq))
+                    {
+                        GSoundScene->AddSound(end);
+                    }
+                }
+            }
             wave->SetStopValue(time);
             // send termination request when wave is no longer needed
             // this is difficult, beacause only Link is stored here
@@ -2908,7 +2929,7 @@ void EntityAI::FireWeaponEffects(int weapon, const Magazine* magazine, EntityAI*
     auto burstEnd = [&](IWave* w)
     {
         const float interval = mode ? mode->_reloadTime : 0.1f;
-        return std::min(w->GetLength(), interval + EffectTuning::BurstSoundTail);
+        return std::min(w->GetLength(), interval + (mode && mode->_soundTail.name.GetLength() > 0 ? BurstTailCut : EffectTuning::BurstSoundTail));
     };
     // play sound
     if (sound->name.GetLength() > 0 && !noSound)

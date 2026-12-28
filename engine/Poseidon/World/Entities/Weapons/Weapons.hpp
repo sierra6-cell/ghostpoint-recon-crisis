@@ -161,6 +161,9 @@ public:
 	// once it stops (spinUpTime, soundSpinUp, soundSpinDown)
 	float _spinUpTime = 0;
 	SoundPars _spinUpSound, _spinDownSound;
+	// a looped burst's (soundContinuous) end: played once it stops, cut a shot's interval
+	// after the last shot (soundTail; the PKM's echo)
+	SoundPars _soundTail;
 	float _aiRateOfFire;
 	float _aiRateOfFireDistance;
 
