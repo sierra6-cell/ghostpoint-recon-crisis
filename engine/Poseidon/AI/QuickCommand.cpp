@@ -559,14 +559,18 @@ void Draw(Font* font)
                               : std::string(metres));
     }
 
-    // the wheel
-    const float r = 0.17f * h, cx = std::min(0.76f * w, w - 1.9f * r), cy = 0.5f * h;
+    // the wheel, round the marker: what he looks at stays clear inside it (the
+    // owner 12-28)
+    const float r = 0.24f * h, cx = 0.5f * w, cy = 0.5f * h;
     const std::vector<Item> items = Items(group);
     const int picked = SlotAt(s_x, s_y);
-    arc(cx, cy, 0.36f * r, 0, turn, Faint);
-    text(cx, cy - 0.09f * r, size, Bright, Squad::TeamName(s_team));
-    text(cx, cy + 0.12f * r, small * 0.85f, Faint, "wheel: team");
-    line(cx + 0.36f * r * s_x, cy + 0.36f * r * s_y, cx + 0.62f * r * s_x, cy + 0.62f * r * s_y, Bright);
+    text(cx, cy - 0.32f * r, size, Bright, Squad::TeamName(s_team));
+    // (the way the mouse has pushed: a stroke between the marker and the orders)
+    if (picked >= 0)
+    {
+        const float len = std::max(std::hypot(s_x, s_y), 1e-3f), ux = s_x / len, uy = s_y / len;
+        line(cx + 0.45f * r * ux, cy + 0.45f * r * uy, cx + 0.72f * r * ux, cy + 0.72f * r * uy, Bright);
+    }
     for (int i = 0; i < Slots; i++)
     {
         const Item& item = items[i];
@@ -594,6 +598,6 @@ void Draw(Font* font)
         }
         text(x, y, size, color, item.label);
     }
-    text(cx, cy + 1.35f * r, small * 0.85f, Faint, "click: order   hold right: look");
+    text(cx, cy + 1.22f * r, small * 0.85f, Faint, "click: order   wheel: team   hold right: look");
 }
 } // namespace Poseidon::QuickCommand

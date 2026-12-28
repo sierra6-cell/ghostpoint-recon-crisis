@@ -6,8 +6,8 @@ namespace Poseidon
 {
 class AIGroup;
 
-// The quick command menu: a wheel of orders at the side of the view, for the
-// squad's leader. On foot the next target key (Tab) opens it, in a vehicle or
+// The quick command menu: a wheel of orders round the middle of the view, for
+// the squad's leader. On foot the next target key (Tab) opens it, in a vehicle or
 // with a weapon that locks on that key held (tapped, it is the next target).
 // The marker in the middle of the view shows where the orders go. The mouse
 // picks (held right, it looks round instead), the wheel changes the team, a
