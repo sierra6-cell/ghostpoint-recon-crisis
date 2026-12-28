@@ -1,5 +1,6 @@
 #include <PoseidonGL33/EngineGL33.hpp>
 #include <Poseidon/World/Season.hpp>
+#include <Poseidon/World/Terrain/GrassStrips.hpp>
 #include <PoseidonGL33/GL33BindCache.hpp>
 
 #include <glad/gl.h>
@@ -42,6 +43,7 @@ uniform vec4 uCam;        // camera (world xyz), time (s)
 uniform vec4 uGrid;       // grid origin x, z (world), cell (m), size (texels)
 uniform vec4 uRing;       // cell spacing (m), inner radius, outer radius, clump footprint scale
 uniform vec4 uRing2;      // lattice side (cells), cross-fade band (m), draw range (m), 0
+uniform ivec4 uStrip;     // the cells of the lattice drawn: first x, first z, cells along x
 uniform vec4 uSunDir;     // the sun's light direction (towards the ground)
 uniform vec4 uSunEn;      // x: sun lighting on, y: sun scale, z: ambient scale (to sit with the ground)
 uniform vec4 uSunDif;
@@ -127,8 +129,8 @@ void main() {
     vSnowBody = vec4(0.0);
     vNextFrame = 0.0;
     int n = int(uRing2.x);
-    int ix = gl_InstanceID % n;
-    int iz = gl_InstanceID / n;
+    int ix = uStrip.x + gl_InstanceID % uStrip.z;
+    int iz = uStrip.y + gl_InstanceID / uStrip.z;
     float sp = uRing.x;
     ivec2 cell = ivec2(floor(uCam.xz / sp)) + ivec2(ix - n / 2, iz - n / 2);
     uint ring = uint(uRing.w * 16.0);
@@ -273,7 +275,7 @@ struct GrassGL
     unsigned gridVersion = ~0u;
     ClumpMesh nearMesh, farMesh;
     bool failed = false;
-    GLint locProj = -1, locView = -1, locCam = -1, locGrid = -1, locRing = -1, locRing2 = -1, locSunDir = -1,
+    GLint locProj = -1, locView = -1, locCam = -1, locGrid = -1, locRing = -1, locRing2 = -1, locStrip = -1, locSunDir = -1,
           locSunEn = -1, locSunDif = -1, locAmb = -1, locFog = -1, locWind = -1, locBlastPos = -1, locBlastThrow = -1,
           locGridTex = -1, locPushMap = -1, locWash = -1, locWashK = -1;
     GLuint pushTex = 0;
@@ -351,6 +353,7 @@ void EngineGL33::DrawGrass(const GrassFrame& frame)
         s_grass.locGrid = glGetUniformLocation(p, "uGrid");
         s_grass.locRing = glGetUniformLocation(p, "uRing");
         s_grass.locRing2 = glGetUniformLocation(p, "uRing2");
+        s_grass.locStrip = glGetUniformLocation(p, "uStrip");
         s_grass.locSunDir = glGetUniformLocation(p, "uSunDir");
         s_grass.locSunEn = glGetUniformLocation(p, "uSunEn");
         s_grass.locSunDif = glGetUniformLocation(p, "uSunDif");
@@ -476,6 +479,8 @@ void EngineGL33::DrawGrass(const GrassFrame& frame)
     glUniform4f(s_grass.locAmb, frame.ambient[0], frame.ambient[1], frame.ambient[2], 0);
     glUniform4fv(s_grass.locFog, 1, _frameState.fogParams);
     glUniform4f(s_grass.locWind, _swayScene[0], _swayScene[1], 0, 0);
+    // how far a blade may be blown or pushed from its cell (m)
+    float lean = 2.0f;
     {
         float pos[16] = {}, thrown[4] = {};
         for (int i = 0; i < VegetationBlasts; i++)
@@ -487,6 +492,7 @@ void EngineGL33::DrawGrass(const GrassFrame& frame)
             pos[i * 4 + 2] = b.z - _frameState.cameraPos[2];
             pos[i * 4 + 3] = std::max(b.reach, 0.1f);
             thrown[i] = age >= 0 && age < 4 ? b.throwTop * std::exp(-age * 1.3f) * std::cos(age * 6.0f) : 0.0f;
+            lean += std::fabs(thrown[i]) * 0.15f;
         }
         glUniform4fv(s_grass.locBlastPos, 4, pos);
         glUniform4fv(s_grass.locBlastThrow, 1, thrown);
@@ -616,9 +622,33 @@ void EngineGL33::DrawGrass(const GrassFrame& frame)
         const int side = static_cast<int>(std::ceil(2.0f * r.outer / r.spacing)) + 2;
         glUniform4f(s_grass.locRing, r.spacing, r.inner, r.outer, r.scale);
         glUniform4f(s_grass.locRing2, static_cast<float>(side), band, range, 0);
-        glDrawElementsInstanced(GL_TRIANGLES, r.mesh->indexCount, GL_UNSIGNED_INT,
-                                reinterpret_cast<const void*>(static_cast<uintptr_t>(r.mesh->firstIndex) * sizeof(unsigned)),
-                                side * side);
+        // (only the cells in view that can have grass: the shader finds that out
+        // clump by clump, after running all their vertices)
+        static const bool drawAll = std::getenv("GPDBG_GRASS_ALL") != nullptr; // tests: every cell, as before
+        static std::vector<Poseidon::GrassStrips::Strip> strips;
+        if (drawAll)
+        {
+            strips.assign(1, {0, 0, side, side});
+        }
+        else
+        {
+            Poseidon::GrassStrips::Ring ring{};
+            std::copy_n(_frameState.cameraPos, 3, ring.camera);
+            ring.view = reinterpret_cast<const float*>(&_frameState.view);
+            ring.proj = reinterpret_cast<const float*>(&_frameState.projection);
+            ring.texels = frame.texels, ring.size = frame.size;
+            ring.originX = frame.originX, ring.originZ = frame.originZ, ring.cell = frame.cell;
+            ring.spacing = r.spacing, ring.side = side, ring.lean = lean;
+            ring.inner = r.inner > 0 ? r.inner - band : 0.0f, ring.outer = r.outer;
+            Poseidon::GrassStrips::Find(ring, strips);
+        }
+        for (const auto& s : strips)
+        {
+            glUniform4i(s_grass.locStrip, s.x0, s.z0, s.w, 0);
+            glDrawElementsInstanced(
+                GL_TRIANGLES, r.mesh->indexCount, GL_UNSIGNED_INT,
+                reinterpret_cast<const void*>(static_cast<uintptr_t>(r.mesh->firstIndex) * sizeof(unsigned)), s.w * s.h);
+        }
     }
 
     // back as it was
