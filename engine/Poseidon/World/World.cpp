@@ -374,10 +374,13 @@ void World::AddHotBarrels()
             Poseidon::HeatHaze::AddFrame(pos, radius, strength, rise, blur);
         }
     };
+    // (testing, GP_TEST_HEAT: every soldier's gun near cooking off, fired or not,
+    // so the haze shows on a gun that has no barrel temperatures yet)
+    static const bool testHeat = std::getenv("GP_TEST_HEAT") != nullptr;
     for (int i = 0; i < _vehicles.Size(); i++)
     {
         EntityAI* e = dyn_cast<EntityAI>(_vehicles.Get(i));
-        if (!e || e->_barrelTemps.empty() || e->IsDammageDestroyed())
+        if (!e || (e->_barrelTemps.empty() && !(testHeat && dyn_cast<Man>(e))) || e->IsDammageDestroyed())
         {
             continue;
         }
