@@ -398,11 +398,16 @@ bool VertexBufferGL33::Init(const Shape& src, VBType type)
     return true;
 }
 
+namespace Poseidon
+{
+extern int GPerfVertexUploads;
+}
 void VertexBufferGL33::Update(const Shape& src, bool dynamic)
 {
     if (_dynamic || dynamic || bufferDirty)
     {
         CopyVertices(src);
+        GPerfVertexUploads += _vertexCount;
         bufferDirty = false;
     }
 }

@@ -98,12 +98,18 @@ extern Input GInput;
 // UIMapDisplayBriefing.cpp at global scope.  Used by triCursorMoveControl to
 // aim the synthetic cursor at a 3D control's true projected quad centre.
 extern DrawCoord SceneToScreen(Vector3Par pos);
+#include <Poseidon/World/Terrain/Occlusion.hpp>
 #include <SDL3/SDL.h>
 #include <cmath>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
 
+namespace Poseidon
+{
+SRef<Occlusion>& GetOcclusions();
+extern int GPerfVertexUploads;
+} // namespace Poseidon
 using Poseidon::Foundation::LoggingSystem;
 using Poseidon::Foundation::MemoryUsed;
 using Poseidon::Foundation::Time;
@@ -436,6 +442,9 @@ GameValue TriPerfStats(const GameState* /*state*/, GameValuePar /*arg*/)
         off +=
             snprintf(buf + off, sizeof(buf) - off, " %s=%.2f/%.2f", Dev::FrameProfiler::PhaseName(p), s.avgMs, s.p95Ms);
     }
+    // the last frame's occluders (parts met / drawn) and vertices sent again
+    snprintf(buf + off, sizeof(buf) - off, " occparts=%d/%d uploads=%d", GetOcclusions()->PartsMet(),
+             GetOcclusions()->PartsDrawn(), GPerfVertexUploads);
     LOG_INFO(Core, "[tri] triPerfStats {}", buf);
     return GameValue(buf);
 }

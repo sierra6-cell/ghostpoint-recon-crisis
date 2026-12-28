@@ -2,7 +2,9 @@
 
 #include <Poseidon/Dev/Debug/DebugWin.hpp>
 #include <string.h>
+#include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <utility>
 #include <Poseidon/Foundation/Common/FltOpts.hpp>
 #include <Poseidon/Foundation/Containers/StaticArray.hpp>
@@ -507,29 +509,12 @@ void Occlusion::RenderSpan(OccZType* tgt, int yBeg, int height, OccZType z)
 #pragma warning(disable : 4799)
 void Occlusion::RenderSpan(OccZType* tgt, int yBeg, int height, OccZType z)
 {
-    // perform horizontal fill
-    // note: this could be well acomplished with SIMD2 intructions
+    // the nearer of the two at each pixel: a plain loop, which the compiler
+    // does sixteen at a time
     tgt += yBeg;
-    int nUnroll = height >> 2;
-    height &= 3;
-    while (--nUnroll >= 0)
+    for (int i = 0; i < height; i++)
     {
-        if (tgt[0] < z)
-            tgt[0] = z;
-        if (tgt[1] < z)
-            tgt[1] = z;
-        if (tgt[2] < z)
-            tgt[2] = z;
-        if (tgt[3] < z)
-            tgt[3] = z;
-        // height-=4;
-        tgt += 4;
-    }
-    while (--height >= 0)
-    {
-        if ((*tgt) < z)
-            (*tgt) = z;
-        tgt++;
+        tgt[i] = std::max(tgt[i], z);
     }
 }
 #pragma warning(pop)
@@ -558,6 +543,69 @@ bool Occlusion::TestRect(const OccZType* col, int w, int h, OccZType maxz) const
         } while (--w >= 0);
     }
     return false;
+}
+
+bool Occlusion::CanAdd(const Matrix4& camTransform, const Vector3* minMax, ClipFlags clip) const
+{
+    // the planes RenderPoly clips to, near plane included
+    const float cNear = 0.01f;
+    const float tooNear = 0.05f; // too near to project
+    ClipFlags outAll = clip & (ClipFront | ClipLeft | ClipRight | ClipTop | ClipBottom);
+    float minX = 1e10f, minY = 1e10f, minZ = 1e10f;
+    float maxX = -1e10f, maxY = -1e10f;
+    for (int i = 0; i < 8; i++)
+    {
+        Vector3 p;
+        p.SetFastTransform(camTransform, MinMaxCorner(minMax, i & 1, (i >> 1) & 1, i >> 2));
+        const float z = p.Z();
+        ClipFlags out = 0;
+        if (z < cNear)
+            out |= ClipFront;
+        if (p.X() + z < 0)
+            out |= ClipLeft;
+        if (z - p.X() < 0)
+            out |= ClipRight;
+        if (p.Y() + z < 0)
+            out |= ClipTop;
+        if (z - p.Y() < 0)
+            out |= ClipBottom;
+        outAll &= out;
+        saturateMin(minZ, z);
+        if (z >= tooNear)
+        {
+            const float invZ = 1 / z;
+            saturateMin(minX, p.X() * invZ);
+            saturateMax(maxX, p.X() * invZ);
+            saturateMin(minY, p.Y() * invZ);
+            saturateMax(maxY, p.Y() * invZ);
+        }
+    }
+    if (outAll)
+    {
+        return false; // all of it beyond one side of the view
+    }
+    if (minZ < tooNear)
+    {
+        return true;
+    }
+    // (a hundredth of a pixel for the drawing's fixed point)
+    const float slack = 0.01f;
+    const float wf = static_cast<float>(_w), hf = static_cast<float>(_h);
+    const int x0 = toIntCeil(std::min(std::max(minX * _w2 + _w2 - slack, 0.0f), wf));
+    const int x1 = toIntCeil(std::min(std::max(maxX * _w2 + _w2 + slack, 0.0f), wf));
+    const int y0 = toIntCeil(std::min(std::max(minY * _h2 + _h2 - slack, 0.0f), hf));
+    const int y1 = toIntCeil(std::min(std::max(maxY * _h2 + _h2 + slack, 0.0f), hf));
+    if (x0 >= x1 || y0 >= y1)
+    {
+        return false; // between the pixels
+    }
+    // the nearest it could be drawn at; only a pixel further away can change
+    const int nearest = FloatToOccZ(minZ);
+    if (nearest <= OccZTypeNear)
+    {
+        return false;
+    }
+    return TestRect(&_data[x0 * _h + y0], x1 - x0, y1 - y0, static_cast<OccZType>(nearest - 1));
 }
 
 static DebugPixel ColorOccluded = DebugMemWindow::DColor(Color(0, 0, 1));
@@ -1106,8 +1154,16 @@ void Occlusion::RenderShape(Matrix4& trans, Shape* shape, const ConvexComponents
     Matrix4 camTransform = GScene->ScaledInvTransform() * trans;
 
     // render all components
+    // (tests: every part drawn, as before)
+    static const bool drawAll = std::getenv("GPDBG_OCC_ALL") != nullptr;
+    _partsMet += components.Size();
     for (int i = 0; i < components.Size(); i++)
     {
+        if (!drawAll && !CanAdd(camTransform, components[i]->MinMax(), clip))
+        {
+            continue;
+        }
+        _partsDrawn++;
         RenderComponent(camTransform, cameraDir, cameraPos, shape, *components[i], clip);
     }
 }

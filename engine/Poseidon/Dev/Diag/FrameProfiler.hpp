@@ -23,7 +23,8 @@ class FrameProfiler
         PhaseDrawInit,     // clear, sky prep, camera setup
         PhaseDrawObjPrep,  // object pass preparation (EndObjects, shadow setup)
         PhaseDrawLandGround, // terrain mesh + water + horizon
-        PhaseDrawLandObjects,// opaque objects + shadows (Pass1)
+        PhaseDrawObjOcclusion, // which objects are hidden behind others (Pass1)
+        PhaseDrawLandObjects,// opaque objects (Pass1), after the occlusion
         PhaseDrawLandscape,  // grass, alpha objects (Pass2), segment tail
         PhaseDrawObjects,  // object + shadow passes, queue flush, frame observe
         PhaseDrawPost,     // cuts/effects, alternate draw paths, cleanup
@@ -39,7 +40,7 @@ class FrameProfiler
 
     static const char* PhaseName(int p)
     {
-        static const char* kNames[PhaseCount] = {"setup",    "drw:init", "drw:prep", "land:gnd", "land:obj", "drw:land", "drw:obj",
+        static const char* kNames[PhaseCount] = {"setup",    "drw:init", "drw:prep", "land:gnd", "land:occ", "land:obj", "drw:land", "drw:obj",
                                                  "drw:post", "hud",      "ai+veh",   "sound",    "swap"};
         return (p >= 0 && p < PhaseCount) ? kNames[p] : "?";
     }

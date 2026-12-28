@@ -82,6 +82,7 @@ class Occlusion
 	APtr<OccZType> _data;
 	int _w,_h;
 	float _w2,_h2; // precalculate w/2, h/2
+	int _partsMet=0,_partsDrawn=0;
 
 	// note - ordered by column - accessed and rendered by column
 	OccZType Get( int x, int y ) const {return _data[x*_h+y];}
@@ -101,6 +102,20 @@ class Occlusion
 	(
 		const Matrix4 &trans, const Vector3 *minMax, ClipFlags clip
 	) const;
+
+	// false when an occluder within this box could not change the buffer: off
+	// screen, between the pixels, or behind what is drawn already. Drawing it
+	// anyway gives the same buffer.
+	bool CanAdd
+	(
+		const Matrix4 &camTransform, const Vector3 *minMax, ClipFlags clip
+	) const;
+
+	// a check on the cost, for the performance tests: the occluder parts met
+	// and the parts drawn since the last ResetCounts
+	int PartsMet() const {return _partsMet;}
+	int PartsDrawn() const {return _partsDrawn;}
+	void ResetCounts() {_partsMet=0;_partsDrawn=0;}
 
 	void DebugPoly( const OcclusionPoly &poly, Dev::DebugPixel color ) const;
 

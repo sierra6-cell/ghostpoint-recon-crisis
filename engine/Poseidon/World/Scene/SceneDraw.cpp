@@ -58,6 +58,7 @@ using Poseidon::Foundation::Time;
 #include <Poseidon/UI/Locale/StringtableExt.hpp>
 #include <time.h>
 #include <Poseidon/Dev/Diag/DiagModes.hpp>
+#include <Poseidon/Dev/Diag/FrameProfiler.hpp>
 #include <Poseidon/World/Terrain/Occlusion.hpp>
 
 using namespace Poseidon;
@@ -68,6 +69,7 @@ namespace Poseidon
 {
 extern bool EnableObjOcc;
 SRef<Occlusion>& GetOcclusions();
+extern int GPerfVertexUploads;
 } // namespace Poseidon
 
 typedef Ref<SortObject> SortObjectItem;
@@ -1437,6 +1439,7 @@ void Scene::DrawObjectsAndShadowsPass1()
     // remove all objects that should not be used
 
     AdjustComplexity();
+    Dev::GFrameProfiler().Mark(Dev::FrameProfiler::PhaseDrawObjPrep);
 
     // copy objects to working list (mergers)
     // do not copy objects that are not drawn
@@ -1507,7 +1510,11 @@ void Scene::DrawObjectsAndShadowsPass1()
     }
 #endif
 
-    if (EnableObjOcc)
+    // (tests: nothing hidden behind other objects)
+    static const bool noObjOcc = std::getenv("GPDBG_NO_OBJ_OCC") != nullptr;
+    GetOcclusions()->ResetCounts();
+    GPerfVertexUploads = 0;
+    if (EnableObjOcc && !noObjOcc)
     {
         // sort only what needs to checked/drawn for occlusion
         // this will remove especially cloudlets from occlusion testing
@@ -1636,6 +1643,8 @@ void Scene::DrawObjectsAndShadowsPass1()
             }
         }
     }
+
+    Dev::GFrameProfiler().Mark(Dev::FrameProfiler::PhaseDrawObjOcclusion);
 
     QSort(_drawMergers.Data(), _drawMergers.Size(), CmpShapeObj);
     // first of all draw non-alpha objects
