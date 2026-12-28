@@ -1,4 +1,5 @@
 #include <Poseidon/AI/GhostReconVoice.hpp>
+#include <Poseidon/AI/GhostReconVoiceLines.hpp>
 
 #include <Poseidon/AI/AI.hpp>
 #include <Poseidon/AI/AIGroup.hpp>
@@ -21,95 +22,6 @@ namespace GhostReconVoice
 {
 namespace
 {
-// Radio sentences and the Ghost Recon line categories that say them (one
-// picked at random). Sentences not listed keep their stock voice.
-struct SentenceLines
-{
-    const char* sentence;
-    const char* categories[3];
-};
-
-const SentenceLines Table[] = {
-    {"SentConfirmMove", {"path_new"}},
-    {"SentConfirmAttack", {"orders_generic"}},
-    {"SentConfirmOther", {"orders_generic"}},
-    {"SentConfirmPrivate", {"orders_generic"}},
-    {"SentSupportConfirm", {"orders_generic"}},
-    {"SentCommandCompleted", {"path_end"}},
-    {"SentJoinCompleted", {"path_end"}},
-    {"SentCommandFailed", {"path_off"}},
-    {"SentDestinationUnreacheable", {"path_off", "blocked_water"}},
-    // (our men seeing the enemy: detect_generic, "Enemy sighted", "Contact";
-    // "detected", "We've been made", is for the enemy seeing us: SquadDetected)
-    {"SentEnemyDetected", {"detect_generic"}},
-    {"SentEnemyDetectedFar", {"detect_generic"}},
-    {"SentEnemyDetectedSimple", {"detect_generic"}},
-    {"SentEnemyDetectedSimpleFar", {"detect_generic"}},
-    {"SentContact", {"detect_generic"}},
-    {"SentUnderFire", {"underfire_light", "underfire_heavy", "curse"}},
-    {"SentObjectDestroyed", {"enemy_killed_generic"}},
-    {"SentObjectDestroyedUnknown", {"enemy_killed_generic"}},
-    {"SentUnitKilled", {"killed_team", "curse"}},
-    {"SentHealthCritical", {"wounded_self", "wounded"}},
-    {"SentDammageCritical", {"wounded_self", "wounded"}},
-    {"SentClear", {"enemy_killed_all", "enemy_killed_generic"}},
-    {"SentSupportDone", {"path_end"}},
-    {"SentSupportReady", {"orders_generic"}},
-    // (a man with an enemy in his sights, waiting for the word to fire: said
-    // as he sees one, so the enemy report's lines, not "Orders received";
-    // the owner 12-10)
-    {"SentFireReady", {"detect_generic"}},
-};
-
-// The player's own sentences with a Ghost Recon line of their own: the rules
-// of engagement and "go". The
-// other orders take the nearest thing Ghost Recon has (PlayerFallback):
-// Ghost Recon has no lines naming a place or a team.
-const SentenceLines CommanderTable[] = {
-    {"SentBehaviourStealth", {"roe_recon"}},
-    {"SentBehaviourAware", {"roe_acc"}},
-    {"SentBehaviourCombat", {"roe_suppress"}},
-    {"SentHoldFire", {"roe_hold"}},
-    {"SentHoldFireInCombat", {"roe_hold"}},
-    {"SentCeaseFire", {"roe_hold"}},
-    {"SentCeaseFireInsideGroup", {"roe_hold"}},
-    {"SentOpenFire", {"roe_suppress"}},
-    {"SentOpenFireInCombat", {"roe_suppress"}},
-    {"SentEngageNoTarget", {"rock_and_roll", "lock_and_load"}},
-    // (the campaign's scripted calls, GP_*, keep their Cold War Assault
-    // recordings: the blue radio lines in ArmA voices; the owner 12-07)
-};
-
-bool StartsWith(const char* text, const char* prefix)
-{
-    return std::strncmp(text, prefix, std::strlen(prefix)) == 0;
-}
-
-// The categories for one of the player's orders with no line of its own: so
-// none of his orders is in the stock voice.
-const SentenceLines& PlayerFallback(const char* sentence)
-{
-    static const SentenceLines Moving = {"", {"path_new"}};
-    static const SentenceLines Fight = {"", {"roe_suppress", "rock_and_roll", "lock_and_load"}};
-    static const SentenceLines Other = {"", {"orders_generic"}};
-    for (const char* prefix : {"SentCmdMove", "SentCmdFollow", "SentCmdGetIn", "SentCmdGetOut", "SentForm",
-                               "SentReturnToFormation", "SentKeepFormation", "SentLooseFormation"})
-    {
-        if (StartsWith(sentence, prefix))
-        {
-            return Moving;
-        }
-    }
-    for (const char* prefix : {"SentCmdAttack", "SentCmdFire", "SentEngage", "SentFire", "SentAttack"})
-    {
-        if (StartsWith(sentence, prefix))
-        {
-            return Fight;
-        }
-    }
-    return Other;
-}
-
 // A line from one of these categories, those this voice has, at random.
 RString PickLine(const SentenceLines& entry, const AIUnit* sender);
 
@@ -324,7 +236,7 @@ void SquadDetected(const AIGroup* group, Vector3Par where)
 bool IsSilent(const AIUnit* sender)
 {
     // (the player's own orders are spoken too now, as the owner asked: with no Ghost
-    // Recon line for them, the stock radio voice says them)
+    // Recon line for them, the radio words say them)
     return false;
 }
 
@@ -360,18 +272,19 @@ RString LineFor(const char* sentence, const AIUnit* sender)
     {
         return RString();
     }
-    const bool player = sender->IsAnyPlayer();
-    const SentenceLines* begin = player ? std::begin(CommanderTable) : std::begin(Table);
-    const SentenceLines* end = player ? std::end(CommanderTable) : std::end(Table);
-    for (const SentenceLines* it = begin; it != end; ++it)
+    const bool ownWords = RadioSpeaker(sender).GetLength() > 0;
+    for (const SentenceLines* lines : LinesFor(sentence, sender->IsAnyPlayer(), ownWords))
     {
-        if (std::strcmp(it->sentence, sentence) == 0)
+        if (lines)
         {
-            return PickLine(*it, sender);
+            RString line = PickLine(*lines, sender);
+            if (line.GetLength() > 0)
+            {
+                return line;
+            }
         }
     }
-    // (radio classes other than his own calls keep their sound)
-    return player && StartsWith(sentence, "Sent") ? PickLine(PlayerFallback(sentence), sender) : RString();
+    return RString();
 }
 } // namespace GhostReconVoice
 } // namespace Poseidon
