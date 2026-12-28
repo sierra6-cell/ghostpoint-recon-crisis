@@ -81,8 +81,8 @@ come from the Ghost Recon mod's string table).
 
 ## Order menu (Tab)
 
-`Tab` (the next target key) opens a wheel of orders at the right of the view
-for the squad's leader. In a vehicle, or with a weapon that locks on, hold it;
+`Tab` (the next target key) opens a wheel of orders round the middle of the
+view for the squad's leader. In a vehicle, or with a weapon that locks on, hold it;
 tapped, it is still the next target.
 
 - The marker in the middle, a ring with a bracket on each side, shows where the
