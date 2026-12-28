@@ -221,6 +221,8 @@ class Scene
     const SortObjectList& DrawObjects() const { return _drawObjects; }
 
   private:
+    bool _pass1Prepared = false;
+    float _forestDepthReach2 = 0; // how far DrawForestDepth went for this Pass 1 (squared; 0: not at all)
     mutable SortObjectList _drawMergers;
 
     mutable ShadowCache _shadowCache;
@@ -352,6 +354,10 @@ class Scene
 
     void EndObjects(); // sort all objects
     void DrawReflections(const WaterLevel& water);
+    // Pass 1's list, sorted, with what is hidden behind other objects left out;
+    // Pass 1 does it itself unless it was done before
+    void PrepareObjectsPass1();
+    void DrawForestDepth(); // the near forest's depth alone, before the rest (Engine::SetDepthOnly)
     void DrawObjectsAndShadowsPass1();
     void DrawObjectsAndShadowsPass2();
     // Shadow-map depth pass (off by default): collect the visible casters and render

@@ -343,7 +343,8 @@ void EngineGL33::BeginPass(PassId passId)
     // Colour writes are RGBA for the whole 3D pass.  ApplyPipeline no longer
     // toggles the colour mask per draw (nothing disables it now), so assert
     // it once here to keep the invariant load-bearing rather than implicit.
-    Poseidon::render::pipeline::SetColorMask(true);
+    // (off while only depth is wanted: SetDepthOnly)
+    Poseidon::render::pipeline::SetColorMask(!_depthOnly);
 
     if (GScene)
     {

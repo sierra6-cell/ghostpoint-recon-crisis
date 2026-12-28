@@ -489,7 +489,11 @@ class EngineGL33 : public Engine
     void ApplyAmbientOcclusion() override;
     void CaptureReflections() override;
     void UploadReflectionConstants(bool allowed);
-    bool DrawSkyBackground() override;
+    bool DrawSkyBackground(bool behindDepth) override;
+    void PrepareSky() override;
+    bool UploadSkyConstants(); // (false: the stock sky)
+    bool _skyPrepared = false; // (PrepareSky called for the scene now drawn)
+    bool _skyPreparedShader = false;
     // the sea's refraction: the scene under the sea, copied before its first draw each frame
     void CopyWaterRefraction();
     bool CopyWaterRefractionDepth(const int* viewport, int drawFbo);

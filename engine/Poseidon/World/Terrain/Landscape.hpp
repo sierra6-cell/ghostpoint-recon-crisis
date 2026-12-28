@@ -701,7 +701,12 @@ class Landscape: public SerializeClass
 	void FinalizeSegmentGPU(LandSegment* seg);
 
 	void DrawRect( Scene &scene, const LandBegEnd &rect );
-	void DrawSky(Scene &scene);
+	// the depth of the near forest and the ground alone, before the sky (Draw)
+	void DrawDepthFirst( Scene &scene );
+	// the ground squares round what the camera sees, and room for them in the cache;
+	// false: nowhere sensible
+	bool GroundInView( const Scene &scene, LandBegEnd &begEnd );
+	void DrawSky(Scene &scene, bool behindDepth = false);
 	void DrawHorizont(Scene &scene);
 	void DrawClouds(Scene &scene);
 	void Draw( Scene &scene );

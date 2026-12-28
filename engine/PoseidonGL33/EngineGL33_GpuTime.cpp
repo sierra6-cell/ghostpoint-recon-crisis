@@ -7,6 +7,7 @@
 
 #include <array>
 #include <cstdlib>
+#include <cstring>
 
 // The graphics card's side of the frame profiler (tests: GPDBG_GPU_TIME=1).
 //
@@ -79,10 +80,27 @@ void Note(int phase)
     f.phase[f.count++] = phase;
 }
 
+// NVIDIA's memory counters (GL_NVX_gpu_memory_info), in KB
+constexpr GLenum kMemoryFree = 0x9049, kEvictions = 0x904A, kEvicted = 0x904B;
+bool s_memoryInfo = false;
+
+void ReadMemory()
+{
+    GLint free = 0, times = 0, kb = 0;
+    glGetIntegerv(kMemoryFree, &free);
+    glGetIntegerv(kEvictions, &times);
+    glGetIntegerv(kEvicted, &kb);
+    Poseidon::Dev::GFrameProfiler().SetGpuMemory({free / 1024, times, kb / 1024});
+}
+
 void OnMark(int phase)
 {
     if (phase == FrameProfiler::kFrameBegin)
     {
+        if (s_memoryInfo)
+        {
+            ReadMemory();
+        }
         s_at = (s_at + 1) % kFrames;
         Read(s_frames[s_at]);
         s_frames[s_at].count = 0;
@@ -100,6 +118,17 @@ void EngineGL33::InitGpuTiming()
     s_frames = {}; // (a new context: the old one's queries went with it)
     s_open = false;
     static const bool on = std::getenv("GPDBG_GPU_TIME") != nullptr;
+    s_memoryInfo = false;
+    if (on && _glContext)
+    {
+        GLint n = 0;
+        glGetIntegerv(GL_NUM_EXTENSIONS, &n);
+        for (GLint i = 0; i < n && !s_memoryInfo; i++)
+        {
+            const auto* name = reinterpret_cast<const char*>(glGetStringi(GL_EXTENSIONS, static_cast<GLuint>(i)));
+            s_memoryInfo = name && std::strcmp(name, "GL_NVX_gpu_memory_info") == 0;
+        }
+    }
     Poseidon::Dev::GFrameProfiler().SetOnMark(on && _glContext ? OnMark : nullptr);
 }
 

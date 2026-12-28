@@ -1574,13 +1574,6 @@ void Landscape::DrawRect(Scene& scene, const LandBegEnd& bigRect)
     }
 #endif
 
-    // camera.SetUserClipPars(1,VUp,3.0);
-    for (int i = 0; i < _arrows.Size(); i++)
-    {
-        scene.ObjectForDrawing(_arrows[i]);
-    }
-    // scene.GetCamera()->SetUserClip(1);
-
 #if LANDDRAW
 #if _ENABLE_CHEATS
     if (!CHECK_DIAG(DETransparent) || !CHECK_DIAG(DEForce))
@@ -1732,7 +1725,7 @@ void Landscape::CalculBoundingRect(LandBegEnd& res, const Camera& camera, float 
 // draw sky using pre-builded cover
 // load cover definition
 
-void Landscape::DrawSky(Scene& scene)
+void Landscape::DrawSky(Scene& scene, bool behindDepth)
 {
     // if( !ENGINE_CONFIG.background ) return;
 
@@ -1776,7 +1769,7 @@ void Landscape::DrawSky(Scene& scene)
     scene.GetCamera()->SetUserClipPars(VUp, -clipLevel);
 
     // the shader sky when the renderer has one, else the stock dome
-    if (!GEngine->DrawSkyBackground())
+    if (!GEngine->DrawSkyBackground(behindDepth))
         _skyObject->Draw(0, ClipAll & ~ClipBack | ClipUser0, *_skyObject);
     float starsVisibility = (
         // see TLVertexMesh::DoStarLighting
@@ -1933,6 +1926,24 @@ void Landscape::DrawClouds(Scene& scene)
 
 void Landscape::Draw(Scene& scene)
 {
+    for (int i = 0; i < _arrows.Size(); i++)
+    {
+        scene.ObjectForDrawing(_arrows[i]);
+    }
+
+    // What will be seen of the near forest and the ground leaves its depth first,
+    // so the sky, the ground and the leaves are each lit and shaded only where
+    // nothing stands before them, instead of one over the other
+    // (GPDBG_NO_DEPTH_FIRST: as before; not through the FLIR, with no such sky)
+    static const bool noDepthFirst = std::getenv("GPDBG_NO_DEPTH_FIRST") != nullptr;
+    const bool depthFirst = !noDepthFirst && ENGINE_CONFIG.enableHWTL && EnableHWTLState &&
+                            !ENGINE_CONFIG.noLandscape && !GEngine->ThermalScene();
+    if (depthFirst)
+    {
+        DrawDepthFirst(scene);
+    }
+    Dev::GFrameProfiler().Mark(Dev::FrameProfiler::PhaseDrawDepthFirst);
+
     {
         Camera& camera = *scene.GetCamera();
 
@@ -1940,20 +1951,57 @@ void Landscape::Draw(Scene& scene)
         float oldFar = camera.ClipFar();
         // camera.SetClipRange(10,1500);
         camera.SetClipRange(10, 4000);
+        // (the renderer takes the range over when the scene's first object is
+        // drawn: past that, it has to be told)
+        GEngine->UpdateProjection();
 
         // (FLIR: the sky cold, dark as the fog colour it is cleared to)
         if (!GEngine->ThermalScene())
         {
-            DrawSky(scene);
+            DrawSky(scene, depthFirst);
             DrawClouds(scene);
         }
         GEngine->FlushQueues();
 
         camera.SetClipRange(oldNear, oldFar);
+        GEngine->UpdateProjection();
+    }
+    Dev::GFrameProfiler().Mark(Dev::FrameProfiler::PhaseDrawSky);
+
+    LandBegEnd begEnd;
+    if (!GroundInView(scene, begEnd))
+    {
+        return;
     }
 
-    // project points limiting viewpoint
+    DrawRect(scene, begEnd);
+}
+
+void Landscape::DrawDepthFirst(Scene& scene)
+{
     LandBegEnd begEnd;
+    if (!GroundInView(scene, begEnd))
+    {
+        return;
+    }
+    // (the waves' and the season's constants: the leaves' own test uses them)
+    GEngine->PrepareSky();
+    // (which blocks are hidden: decided before anything leaves its depth)
+    scene.PrepareObjectsPass1();
+
+    GEngine->SetDepthOnly(true);
+    scene.DrawForestDepth();
+    static const bool noGround = std::getenv("GPDBG_NOGROUND") != nullptr;
+    if (!noGround)
+    {
+        DrawGround(begEnd, scene, GroundLayerInfo());
+    }
+    GEngine->SetDepthOnly(false);
+}
+
+bool Landscape::GroundInView(const Scene& scene, LandBegEnd& begEnd)
+{
+    // project points limiting viewpoint
     CalculBoundingRect(begEnd, *scene.GetCamera(), scene.GetFogMaxRange(), _landGrid);
 
     // use only rough rectangles - no generalization
@@ -1971,14 +2019,14 @@ void Landscape::Draw(Scene& scene)
     {
         Fail("Ground drawing out of valid range");
         RptF("  Rect %d,%d..%d,%d", begEnd.xBeg, begEnd.zBeg, begEnd.xEnd, begEnd.zEnd);
-        return;
+        return false;
     }
     if (begEnd.xEnd - begEnd.xBeg > 0x1000 || begEnd.zEnd - begEnd.zBeg > 0x1000)
     {
         Fail("Ground drawing segment too big");
         RptF("  Rect %d,%d..%d,%d", begEnd.xBeg, begEnd.zBeg, begEnd.xEnd, begEnd.zEnd);
         RptF("  Fog max range %.1f", scene.GetFogMaxRange());
-        return;
+        return false;
     }
 
     int requiredCacheSize =
@@ -1987,7 +2035,7 @@ void Landscape::Draw(Scene& scene)
     saturateMax(cacheSize, requiredCacheSize);
     _segCache._cache.SetMaxN(cacheSize);
 
-    DrawRect(scene, begEnd);
+    return true;
 }
 
 Object* Landscape::GetObject(int id) const

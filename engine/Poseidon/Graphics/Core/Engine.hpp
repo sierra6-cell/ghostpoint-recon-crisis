@@ -524,7 +524,11 @@ class Engine : public IGraphicsEngine
     // a copy of the opaque scene for next frame's screen-space reflections
     virtual void CaptureReflections() {}
     /// Draws the sky behind everything (and sets the fog's sky colours); false = the stock sky dome.
-    virtual bool DrawSkyBackground() { return false; }
+    /// behindDepth: only where nothing has left its depth yet (SetDepthOnly).
+    virtual bool DrawSkyBackground(bool /*behindDepth*/ = false) { return false; }
+    /// The sky's and the season's constants for this scene, which the world's shaders
+    /// use too; DrawSkyBackground does it itself unless this was called before it.
+    virtual void PrepareSky() {}
     // the landscape is about to draw the sea, with all the ground already drawn
     virtual void BeginWaterDraws() {}
 
