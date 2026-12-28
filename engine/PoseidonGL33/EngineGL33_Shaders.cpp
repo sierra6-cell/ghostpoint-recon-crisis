@@ -1948,7 +1948,28 @@ vec4 GpSurfaceDrops(vec4 r0, vec3 nrm, vec3 viewDir, vec3 sunL, float sunVis, fl
     return r0;
 }
 
+// How much of the pixel a cutout keeps, by its alpha a (w: how fast that changes
+// from pixel to pixel); 0: nothing.
+float GpCutout(float a, float w) {
+    // Alpha-to-coverage: sharpen alpha around the cutout threshold so the
+    // MSAA resolve grades sub-pixel cutout features (fence wire, foliage)
+    // instead of the hard test keeping or killing the whole pixel.
+    if (alphaRef.z > 0.5) return clamp((a - alphaRef.x) / max(w, 1e-4) + 0.5, 0.0, 1.0);
+    return a - alphaRef.x * alphaRef.y < 0.0 ? 0.0 : 1.0;
+}
+
 void main() {
+    vec4 t0s = texture(tex0, vUV0);
+    // The clear parts of leaves, grass and wire go first, before the shadows,
+    // relief, season and wet are worked out for them: most of a forest's pixels.
+    // For what stands still and isn't glass: nothing further down changes its
+    // alpha, so this is the test, and its result serves at the end too (worked out
+    // again there, next to pixels already gone, it came out differently).
+    // (GPDBG_WETCUT 134217728: all at the end, as before)
+    bool early = (GP_WETCUT & 134217728) == 0 && vNextFrame <= 0.0 && seasonObj.w > 0.5 && bumpCtl.z < 2.5;
+    float earlyA = vColor.a * t0s.a * constColor.a;
+    float cov = GpCutout(earlyA, fwidth(earlyA));
+    if (early && cov <= 0.0) discard;
     // (the face as seen, for the snow: which way it really faces, whatever its
     // normals say; taken here, in uniform flow)
     vec3 gpSnowFace = GpFaceNormal(vWorldRel);
@@ -2076,7 +2097,6 @@ void main() {
         float grain = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
         if (grain < gone) discard;
     }
-    vec4 t0s = texture(tex0, vUV0);
     if (vNextFrame > 0.0) {
         // (each frame's colour by how much of it there is)
         vec4 t1s = texture(tex0, vUV1);
@@ -2177,14 +2197,10 @@ void main() {
     }
 
 
-    if (alphaRef.z > 0.5) {
-        // Alpha-to-coverage: sharpen alpha around the cutout threshold so the
-        // MSAA resolve grades sub-pixel cutout features (fence wire, foliage)
-        // instead of the hard test keeping or killing the whole pixel.
-        float cov = clamp((r0.a - alphaRef.x) / max(fwidth(r0.a), 1e-4) + 0.5, 0.0, 1.0);
-        if (cov <= 0.0) discard;
-        r0.a = cov;
-    } else if (r0.a - alphaRef.x * alphaRef.y < 0.0) discard;
+    float lateCov = GpCutout(r0.a, fwidth(r0.a));
+    if (!early) cov = lateCov;
+    if (cov <= 0.0) discard;
+    if (alphaRef.z > 0.5) r0.a = cov;
 
     // (a cockpit screen's picture: lit from within, as bright as by day, not
     // by the cockpit's light; the owner 11-22)
