@@ -3192,8 +3192,8 @@ void Man::SimulateClearing(float deltaT)
     }
 }
 
-// The player's weapon, too hot: its rounds going off by themselves (CookOff), as if he held the
-// trigger, until it is empty, reloaded, or its handle held back; its chamber cooling while it is
+// The player's weapon, too hot: its rounds going off by themselves (CookOff), one every few
+// seconds, or an open bolt's as if he held the trigger, until it is empty, reloaded, or its handle held back; its chamber cooling while it is
 // open. Not the AI's: they would empty their guns about their own men.
 void Man::SimulateCookOff(float deltaT)
 {
@@ -3229,7 +3229,25 @@ void Man::SimulateCookOff(float deltaT)
     }
     if (goesOff && GetWeaponLoaded(_currentWeapon) && !WeaponsDisabled() && !DisableWeaponsLong())
     {
-        FireWeapon(_currentWeapon, nullptr);
+        // (a closed bolt's one round, its hammer caught: the single shot and its report,
+        // whatever its selector is at)
+        int slot = _currentWeapon;
+        for (int i = 0; !weapon->_openBolt && i < NMagazineSlots(); i++)
+        {
+            const MagazineSlot& other = GetMagazineSlot(i);
+            const bool same = other._muzzle == weapon->_muzzles[0] && other._magazine.GetRef() == magazine;
+            const WeaponModeType* mode = same ? GetWeaponMode(i) : nullptr;
+            if (mode && !mode->_autoFire && mode->_burst <= 1)
+            {
+                slot = i;
+                break;
+            }
+        }
+        FireWeapon(slot, nullptr);
+        if (Magazine* fired = GetMagazineSlot(_currentWeapon)._magazine; fired && !weapon->_openBolt)
+        {
+            fired->_burstLeft = 0;
+        }
     }
 }
 
