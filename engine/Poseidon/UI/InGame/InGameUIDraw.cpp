@@ -1,4 +1,5 @@
 
+#include <Poseidon/World/Entities/Weapons/CookOff.hpp>
 #include <Poseidon/AI/SquadControl.hpp>
 #include <Poseidon/Core/Global.hpp>
 #include <SDL3/SDL_scancode.h>
@@ -1546,6 +1547,11 @@ void InGameUI::DrawUnitInfo(EntityAI* vehicle)
             if (/*ammoCur == 0*/ noAmmo || vehicle->IsActionInProgress(MFReload))
             {
                 color = barRedColor;
+            }
+            else if (vehicle->CookOffNearness(slot._weapon, CookOff::WarnFrom) > 0)
+            {
+                // (so hot that its rounds are about to cook off, or do)
+                color = PackedColor(Color(1.0f, 0.55f, 0.0f, 1.0f));
             }
             else if (reload <= 0)
             {

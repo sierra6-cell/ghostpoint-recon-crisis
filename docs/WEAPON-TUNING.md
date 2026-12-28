@@ -114,3 +114,26 @@ zero and dropping beyond: AK-74 about +4 cm at 100-200 m, -40 cm at 400 m.
 Measured in game (shots flown, dispersion taken out): on the line within 3 cm
 at the zero. Before, rounds followed the weapon model's own axis, 2-4 mrad
 off the sights differently on every weapon. AI and the hip view are unchanged.
+
+## Fouling, heat and cook-off
+
+Each weapon keeps its own wear for the mission. The rules are in
+`engine/Poseidon/AI/StoppageChance.hpp` and
+`engine/Poseidon/World/Entities/Weapons/CookOff.hpp`, both unit-tested; the
+figures per weapon are written into the config by `gr mod` (`StoppageRounds`,
+`HeatRates`, `ClosedBolts` and `OpenBolts` in `GhostReconCommand.cpp`).
+
+- **Fouling** (`foulRate`): every round leaves some, up to half as much again in
+  a hot gun, so sustained fire fouls it sooner than bursts. More stoppages.
+- **M249 and Minimi** (`gasEnergy`): heat slows them, to about half their rate,
+  and fouling a little more from the second box. The adverse gas setting carries a fouled gun nearly twice as far;
+  on a clean one it causes more stoppages and heats it faster.
+- **Heat** (`heatRate`): up to four times the stoppages. Half of it is gone in
+  about 40 seconds.
+- **Suppressors** (`suppressed`): on full-power rounds, 2.5 times the fouling and
+  1.75 times the heat. On subsonic rounds, no more fouling and 1.2 times the heat.
+- **Cook-off** (`cookOffHeat`, `openBolt`): past its threshold a closed-bolt gun
+  fires by itself until it is empty, reloaded, or its handle held back (hold R)
+  a few seconds. An open-bolt gun only fails to stop firing, and far hotter.
+  The player's weapon only. The barrel smokes and the ammunition count turns
+  amber before it happens.

@@ -5999,8 +5999,11 @@ const BoltHandlePlace BoltHandles[] = {{"ak47", {-0.004f, 0.308f, 0.086f}, {0.02
 // engine's StoppageClear); not the machine guns, the RPK, or the submachine guns.
 const std::set<std::string> ClearedByHand = {"m4",   "m16", "sr25", "ak47", "ak74", "aks74u", "9a91", "vss",
                                              "svd",  "m14", "m82",  "sa80", "c7",   "c7a1",   "c8",   "c8a1",
-                                             "rpk74", "bizon", "uzi", "uzisd", "mp5", "aug", "l1a1", "l2a1",
+                                             "rpk74", "bizon", "uzi", "uzisd", "mp5", "mp5sd", "aug", "l1a1", "l2a1",
                                              "g3",    "psg1",  "g36",   "hk53",   "hk51",
+                                             // (a closed bolt: its handle held back when its rounds
+                                             // cook off; its belt's stoppages by a reload too, 12-28)
+                                             "hk21",
                                              // (the pistols: their slides, 12-26)
                                              "m92fs", "m92fssd", "glock17", "glock17sd", "cz75", "tt33", "makarov", "mk23"};
 // Rounds each weapon fires on average between stoppages, clean and cool (the engine's
@@ -6011,7 +6014,7 @@ const std::map<std::string, int> StoppageRounds = {
     {"m4", 3000},     {"m16", 3000},   {"c7", 3500},    {"c7a1", 3500},  {"c8", 3500},    {"c8a1", 3500},
     {"sr25", 2500},   {"m14", 3000},   {"m82", 1500},   {"m24", 20000},  {"l96", 20000},  {"sa80", 500},   {"ak47", 8000},
     {"ak74", 7000},   {"aks74u", 4000}, {"rpk74", 6000}, {"9a91", 2500},  {"vss", 2500},   {"svd", 4000},
-    {"bizon", 2500},  {"mp5", 5000},   {"uzi", 4000},   {"uzisd", 3000}, {"m249", 1500},  {"m240", 8000},
+    {"bizon", 2500},  {"mp5", 5000}, {"mp5sd", 5000},   {"uzi", 4000},   {"uzisd", 3000}, {"m249", 1500},  {"m240", 8000},
     {"m60", 1200},    {"pkm", 8000},   {"m92fs", 5000}, {"m92fssd", 4000}, {"glock17", 10000},
     {"glock17sd", 8000}, {"mk23", 10000}, {"cz75", 5000}, {"makarov", 4000}, {"tt33", 2000}, {"aug", 6000},
     {"l1a1", 5000},   {"l2a1", 4000},
@@ -6030,7 +6033,23 @@ struct HeatRate
 };
 const std::map<std::string, HeatRate> HeatRates = {
     {"m249", {0.75f, 0.8f}}, {"minimi", {0.75f, 0.8f}}, {"hk21", {1.5f, 1.0f}},
-    {"rpk74", {1.5f, 1.0f}}, {"l2a1", {1.5f, 1.0f}}};
+    {"rpk74", {1.5f, 1.0f}}, {"l2a1", {1.5f, 1.0f}},
+    // (the G36's light barrel in its plastic receiver, a 100-round Beta C behind it: 12-28)
+    {"g36", {1.2f, 1.0f}},
+    // (the integral suppressors, built for their subsonic rounds, 12-28: clean, but warm; the
+    // VSS's light barrel more than the AS Val's. "asval" before the "vss" file it is made from)
+    {"vss", {1.5f, 1.0f}}, {"asval", {1.1f, 1.0f}}, {"9a91", {1.1f, 1.0f}}, {"mp5sd", {1.4f, 1.0f}},
+    // (the suppressed Uzi and Glock, classes of their own, on full-power rounds: the engine's
+    // suppressor wear, StoppageChance::FullCharge)
+    {"uzisd", {1.75f, 2.5f}}, {"glock17sd", {1.75f, 2.5f}}};
+// The heat (StoppageChance's: 1 hot through) a weapon's rounds cook off at (the engine's CookOff,
+// 12-28): the closed bolts', a round lying in the hot chamber; and the open bolts', which only
+// fail to stop, far hotter (about 300 rounds and more without a pause). The rest never do.
+constexpr float ClosedBoltCookOff = 1.4f, OpenBoltCookOff = 2.2f;
+const std::set<std::string> ClosedBolts = {
+    "m4",   "m16",  "c7",    "c7a1", "c8",  "c8a1", "sr25", "m14",  "sa80",  "aug",  "g3",   "g36", "hk21", "hk53", "hk51",
+    "l1a1", "l2a1", "ak47",  "ak74", "aks74u", "rpk74", "9a91", "vss", "bizon", "mp5", "mp5sd"};
+const std::set<std::string> OpenBolts = {"m249", "m240", "m60", "pkm", "mg3"};
 // those of them pulled by the left hand over the top of the weapon (the owner 12-13)
 const std::set<std::string> OverTopHandles = {"9a91", "uzi", "uzisd", "g36"};
 // ... of which taken at their front end (the G36's, under its carry handle: 12-24)
@@ -30928,9 +30947,18 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
         {
             cfg << "\t\tstoppageRounds=" << rounds->second << ";\n";
         }
-        if (const auto rate = HeatRates.find(boltOf); rate != HeatRates.end())
+        if (const auto own = HeatRates.find(Lower(file)), rate = own != HeatRates.end() ? own : HeatRates.find(boltOf);
+            rate != HeatRates.end())
         {
             cfg << "\t\theatRate=" << rate->second.heat << ";\n\t\tfoulRate=" << rate->second.foul << ";\n";
+        }
+        if (ClosedBolts.count(boltOf) > 0)
+        {
+            cfg << "\t\tcookOffHeat=" << ClosedBoltCookOff << ";\n";
+        }
+        else if (OpenBolts.count(boltOf) > 0)
+        {
+            cfg << "\t\tcookOffHeat=" << OpenBoltCookOff << ";\n\t\topenBolt=1;\n";
         }
         for (const ActionPlace& a : Actions)
         {

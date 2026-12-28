@@ -455,6 +455,7 @@ list(APPEND POSEIDON_TEST_SOURCES
     AI/test_ghost_recon_voice_lines.cpp
     AI/test_quick_command_wheel.cpp
     AI/test_stoppage_chance.cpp
+    World/Entities/Weapons/test_cook_off.cpp
     AI/test_under_fire_model.cpp
 
     # Vehicles tests
