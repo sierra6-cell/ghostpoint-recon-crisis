@@ -18,8 +18,8 @@ class AIGroup;
 namespace GhostReconVoice
 {
 // The sound file `sender` says for the radio sentence `sentence` (a
-// RadioProtocol class name), or empty to say the sentence as usual. The
-// player never gets one (see IsSilent).
+// RadioProtocol class name), or empty to say the sentence as usual, in radio
+// words (which lines say what: GhostReconVoiceLines.hpp).
 RString LineFor(const char* sentence, const AIUnit* sender);
 
 // True for the player's own sentences when he is a Ghost Recon soldier: like
@@ -62,7 +62,7 @@ float SayStart(const AIUnit* unit, Vector3Par at, int mission, int part);
 RString VoiceName(const AIUnit* unit);
 
 // The CfgVoice class with the radio words in the unit's Ghost Recon voice (its
-// CfgGhostReconVoices "speaker": the British voices'), or empty: the stock
+// CfgGhostReconVoices "speaker": the recorded voices'), or empty: the stock
 // speaker then.
 RString RadioSpeaker(const AIUnit* unit);
 } // namespace GhostReconVoice

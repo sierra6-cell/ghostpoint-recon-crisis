@@ -525,12 +525,31 @@ to `\gr\v\` and lists them per category in `CfgGhostReconVoices`. Soldier
 classes name their voices (`grVoices[]`: the US kits the three men, the
 Russians the Russian voice); a soldier takes one by squad slot.
 
+Some recordings say something else than their file's name does to the radio, so
+`BuildVoices` files them by what they say (`VoiceLineFilings`): `path_off` is
+"Right behind you", not "can't get there"; `roe_hold` is "Holding position", not
+"hold your fire" (that is `roe_recon2`, "Weapons hold").
+
 On the radio a soldier with Ghost Recon voices says the Ghost Recon line for
-a sentence when there is one (`AI/GhostReconVoice.cpp` maps sentences to line
-categories): "Roger" style acknowledgements, "in position" when an order is
-done, can't get there, contact, under fire, enemy down, man down, wounded.
-The radio text stays the stock sentence. The player's own orders, when he is a
-Ghost Recon soldier, are silent (text only), as in Ghost Recon.
+a sentence when there is one (`AI/GhostReconVoiceLines.hpp` maps sentences to
+line categories): "Roger" style acknowledgements, "in position" when an order is
+done, contact, under fire, enemy down, man down, wounded. The radio text stays
+the stock sentence. The player's own man says his reports the same way, and his
+orders with the nearest line there is.
+
+### Recorded voices
+
+The British special forces and the Russians can have voices recorded for the mod,
+two men a side, kept with the user's data and never in the repository:
+
+    <mod>/voices_uk/ukg, ukl      <mod>/voices_ru/ru1, ru2
+        lines/<voice>_<category><n>.wav    the lines above, in the same categories
+        words/<path>.wss                   the stock radio's words
+
+With both of a side's voices there, its soldiers take them, shuffled by squad, and
+speak every radio sentence without a line in the voice's own words
+(`CfgGhostReconVoices >> <voice> >> speaker`). Without them the British have the
+US squad's voices and the Russians Ghost Recon's Russian.
 
 ## Enemies
 

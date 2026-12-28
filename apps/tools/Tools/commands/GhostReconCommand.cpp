@@ -19355,18 +19355,69 @@ const VoiceSet VoiceSets[] = {{"Origmiss", "M_Voice_1", "tm1"},
 // squad, and the Russian.
 const char* const USVoices = "\t\tgrVoices[]={\"tm1\",\"tm2\",\"tmp\"};\n";
 const char* const RussianVoices = "\t\tgrVoices[]={\"em1\"};\n";
-// The British special forces' voices, made with a speech generator outside the
-// build (not in any install, never in the repository): <mod>\voices_uk\<voice>\lines,
-// Ghost Recon's categories as <voice>_<category><n>.wav, and \words, the stock
-// radio words by their paths as .wss. Their leaders take the officers' (the first
-// two); without all of them the British keep the US voices.
-const char* const UKVoiceNames[] = {"ukg", "ukl", "uk243", "uk258", "uk274", "uk246", "uk260", "uk237"};
-const char* const UKVoices = "\t\tgrVoices[]={\"uk243\",\"uk258\",\"uk274\",\"uk246\",\"uk260\",\"uk237\"};\n"
-                             "\t\tgrLeaderVoices[]={\"ukg\",\"ukl\"};\n";
-fs::path GUKVoiceFolder;
-bool GUKVoicesBuilt = false;
+// The voices the owner recorded (not in any install, never in the repository),
+// two men a side: <mod>\voices_uk\<voice>\lines, Ghost Recon's categories as
+// <voice>_<category><n>.wav, and \words, the stock radio words by their paths as
+// .wss. The British special forces' and the Russians'; a side without both of
+// its voices keeps Ghost Recon's (the US squad's, the Russian). Given as
+// leaders' voices too, so that the engine shuffles them by squad.
+struct RecordedVoices
+{
+    const char* side;
+    const char* folder; // under the mod
+    const char* names[2];
+    const char* classLines;
+    bool built = false; // both there (BuildVoices)
+};
+RecordedVoices GUKVoices = {"British",
+                            "voices_uk",
+                            {"ukg", "ukl"},
+                            "\t\tgrVoices[]={\"ukg\",\"ukl\"};\n\t\tgrLeaderVoices[]={\"ukg\",\"ukl\"};\n"};
+RecordedVoices GRUVoices = {"Russian",
+                            "voices_ru",
+                            {"ru1", "ru2"},
+                            "\t\tgrVoices[]={\"ru1\",\"ru2\"};\n\t\tgrLeaderVoices[]={\"ru1\",\"ru2\"};\n"};
+fs::path GVoiceFolder; // the mod's
 // their CfgVoice classes (in config-final: CfgVoice is the stock's)
-std::string GUKRadioVoices;
+std::string GRecordedRadioVoices;
+
+// Recordings that say something else than their name does to the radio: filed
+// under what they say. With no category, left out.
+struct VoiceLineFiling
+{
+    const char* voice; // "" for all of Ghost Recon's, "*" for all the recorded
+    const char* line;  // the file's name after the voice, or its category
+    std::vector<const char*> categories;
+};
+const VoiceLineFiling VoiceLineFilings[] = {
+    // "Right behind you", "Following your lead": not "can't get there"
+    {"", "path_off", {}},
+    // "Holding position": not "hold your fire", which is "Weapons hold"
+    {"", "roe_hold", {"holding"}},
+    {"", "roe_recon2", {"roe_recon", "roe_hold"}},
+    // "At all costs", "No fear": not "stay alert"
+    {"", "roe_acc", {}},
+    {"", "roe_aac", {}},
+    // "Already there", to an order to move
+    {"tm1", "path_new4", {}},
+    {"tm2", "path_new4", {}},
+    // "Follow me": the leader's, not an answer to him
+    {"*", "path_new4", {"follow_me"}},
+};
+
+std::vector<std::string> VoiceLineCategories(const std::string& voice, bool recorded, const std::string& line,
+                                             const std::string& category)
+{
+    for (const VoiceLineFiling& filing : VoiceLineFilings)
+    {
+        const std::string who = filing.voice;
+        if ((who == voice || who == (recorded ? "*" : "")) && (line == filing.line || category == filing.line))
+        {
+            return {filing.categories.begin(), filing.categories.end()};
+        }
+    }
+    return {category};
+}
 
 std::string BuildVoices(const fs::path& grDir, const fs::path& staging)
 {
@@ -19406,50 +19457,53 @@ std::string BuildVoices(const fs::path& grDir, const fs::path& staging)
     {
         fs::path folder;
         std::string prefix;
-        bool british;
+        bool recorded;
     };
     std::vector<VoiceSource> sources;
     for (const VoiceSet& voice : VoiceSets)
     {
         sources.push_back({grDir / "Mods" / voice.mod / "Sound" / voice.folder, voice.prefix, false});
     }
-    GUKVoicesBuilt = true;
-    for (const char* uk : UKVoiceNames)
+    GRecordedRadioVoices.clear();
+    for (RecordedVoices* side : {&GUKVoices, &GRUVoices})
     {
-        GUKVoicesBuilt = GUKVoicesBuilt && fs::is_directory(GUKVoiceFolder / uk / "lines") &&
-                         fs::is_directory(GUKVoiceFolder / uk / "words");
-    }
-    GUKRadioVoices.clear();
-    if (GUKVoicesBuilt)
-    {
-        for (const char* uk : UKVoiceNames)
+        const fs::path folder = GVoiceFolder / side->folder;
+        side->built = true;
+        for (const char* name : side->names)
         {
-            sources.push_back({GUKVoiceFolder / uk / "lines", uk, true});
+            side->built =
+                side->built && fs::is_directory(folder / name / "lines") && fs::is_directory(folder / name / "words");
+        }
+        if (!side->built)
+        {
+            std::cout << side->side << " voices: not both in " << folder.string() << ", they keep Ghost Recon's"
+                      << std::endl;
+            continue;
+        }
+        for (const char* name : side->names)
+        {
+            sources.push_back({folder / name / "lines", name, true});
             // the radio words: \gr\vu\<voice>\<path>.wss
             int words = 0;
-            const fs::path from = GUKVoiceFolder / uk / "words";
+            const fs::path from = folder / name / "words";
             for (const auto& entry : fs::recursive_directory_iterator(from))
             {
                 if (!entry.is_regular_file() || Ext(Lower(entry.path().filename().string())) != ".wss")
                 {
                     continue;
                 }
-                const fs::path to = staging / "vu" / uk / fs::relative(entry.path(), from);
+                const fs::path to = staging / "vu" / name / fs::relative(entry.path(), from);
                 fs::create_directories(to.parent_path());
                 auto sound = ReadFile(entry.path());
                 std::ofstream(to, std::ios::binary)
                     .write(reinterpret_cast<const char*>(sound.data()), static_cast<std::streamsize>(sound.size()));
                 words++;
             }
-            GUKRadioVoices += std::string("\tclass ") + uk + "\n\t{\n\t\tvariants[]={1};\n\t\tdirectories[]={\"\\gr\\vu\\" +
-                              uk + "\\\",\"\\gr\\vu\\" + uk + "\\\"};\n\t\tname=\"" + uk + "\";\n\t};\n";
-            std::cout << "British voice " << uk << ": " << words << " radio words" << std::endl;
+            GRecordedRadioVoices += std::string("\tclass ") + name +
+                                    "\n\t{\n\t\tvariants[]={1};\n\t\tdirectories[]={\"\\gr\\vu\\" + name +
+                                    "\\\",\"\\gr\\vu\\" + name + "\\\"};\n\t\tname=\"" + name + "\";\n\t};\n";
+            std::cout << side->side << " voice " << name << ": " << words << " radio words" << std::endl;
         }
-    }
-    else
-    {
-        std::cout << "British voices: not all in " << GUKVoiceFolder.string() << ", the British keep the US voices"
-                  << std::endl;
     }
     for (const VoiceSource& voice : sources)
     {
@@ -19474,7 +19528,8 @@ std::string BuildVoices(const fs::path& grDir, const fs::path& staging)
                 continue;
             }
             // tm1_orders_generic3.wav -> orders_generic
-            std::string category = name.substr(prefix.size(), name.size() - prefix.size() - 4);
+            const std::string line = name.substr(prefix.size(), name.size() - prefix.size() - 4);
+            std::string category = line;
             while (!category.empty() && (std::isdigit(static_cast<unsigned char>(category.back())) ||
                                          category.back() == '-' || category.back() == '_'))
             {
@@ -19484,11 +19539,19 @@ std::string BuildVoices(const fs::path& grDir, const fs::path& staging)
             {
                 continue;
             }
+            const std::vector<std::string> filed = VoiceLineCategories(voice.prefix, voice.recorded, line, category);
+            if (filed.empty())
+            {
+                continue;
+            }
             // written fresh: a copy would keep the install file's read-only attribute
             auto sound = ReadFile(path);
             std::ofstream(staging / "v" / name, std::ios::binary)
                 .write(reinterpret_cast<const char*>(sound.data()), static_cast<std::streamsize>(sound.size()));
-            lines[category == "roe_aac" ? "roe_acc" : category].push_back("\\gr\\v\\" + name);
+            for (const std::string& as : filed)
+            {
+                lines[as].push_back("\\gr\\v\\" + name);
+            }
         }
         // a voice without the go-ahead lines (the woman's) says her own
         // "suppress" ones there, not a man's
@@ -19500,7 +19563,7 @@ std::string BuildVoices(const fs::path& grDir, const fs::path& staging)
             }
         }
         cfg << "\tclass " << voice.prefix << "\n\t{\n";
-        if (voice.british)
+        if (voice.recorded)
         {
             cfg << "\t\tspeaker=\"" << voice.prefix << "\";\n";
         }
@@ -34441,7 +34504,7 @@ void SetupMod(CLI::App& gr)
                 GModelFolder = mod / "models";
                 GTextureFolder = mod / "textures";
                 GIconFolder = mod / "icons";
-                GUKVoiceFolder = mod / "voices_uk";
+                GVoiceFolder = mod;
                 // Built next to the mod, not in it (the game loads the mod folder and
                 // would take an unpacked addon in it for one of its own), in a new
                 // folder each time: files of the previous build cannot always be
@@ -35686,11 +35749,11 @@ void SetupMod(CLI::App& gr)
                         // Ghost Recon's faces for the Russians and the US soldiers (the
                         // specialists, the officer and the Black Ops, their own: USFacesLine)
                         const std::string model = soldier.model ? soldier.model : "";
-                        if (voices == RussianVoices && soldier.model)
+                        if ((voices == RussianVoices || voices == GRUVoices.classLines) && soldier.model)
                         {
                             stock << GrFacesLine(RussianFaces);
                         }
-                        else if ((voices == USVoices || voices == UKVoices) && soldier.model)
+                        else if ((voices == USVoices || voices == GUKVoices.classLines) && soldier.model)
                         {
                             stock << USFacesLine(model);
                         }
@@ -35745,7 +35808,7 @@ void SetupMod(CLI::App& gr)
                                       << "\";\n\t\tmodel=\"\\gr\\" << pool->models[i] << "\";\n";
                                 // the faces for this model's headdress (helmet or not)
                                 const std::string variantModel = pool->models[i];
-                                if (voices == USVoices || voices == UKVoices)
+                                if (voices == USVoices || voices == GUKVoices.classLines)
                                 {
                                     stock << USFacesLine(variantModel);
                                 }
@@ -35758,7 +35821,8 @@ void SetupMod(CLI::App& gr)
                         // Spetsnaz (the saboteurs) switch weapons the West's way: the
                         // rifle dropped across the chest, not put on the back
                         const bool spetsnaz = std::string(east.className).rfind("SoldierESaboteur", 0) == 0;
-                        replace(east, RussianVoices, spetsnaz ? "CfgMovesGRW" : "CfgMovesGR");
+                        replace(east, GRUVoices.built ? GRUVoices.classLines : RussianVoices,
+                                spetsnaz ? "CfgMovesGRW" : "CfgMovesGR");
                     }
                     // US infantry -> Ghost Recon US soldiers.
                     for (const auto& west : WestSoldiers)
@@ -35768,7 +35832,7 @@ void SetupMod(CLI::App& gr)
                     // the British special forces (new classes)
                     for (const auto& uk : UKSoldiers)
                     {
-                        replace(uk, GUKVoicesBuilt ? UKVoices : USVoices, "CfgMovesGRW");
+                        replace(uk, GUKVoices.built ? GUKVoices.classLines : USVoices, "CfgMovesGRW");
                     }
                     // the German special forces (new classes; the US voices till they have their own)
                     for (const auto& de : DESoldiers)
@@ -37560,10 +37624,10 @@ void SetupMod(CLI::App& gr)
                             final << "\tclass gr_m60: Default\n\t{\n\t\tsections[]={\"cislo\",\"grupa\",\"side\",\"sektor\",\"clan\",\"podsvit pristroju\",\"poskozeni\",\"l svetlo\",\"p svetlo\",\"zasleh\",\"zadni svetlo\",\"brzdove svetlo\",\"pruh\"};\n\t};\n";
                         }
                         final << "};\n";
-                        // the British voices' radio words (CfgVoice is the stock's)
-                        if (!GUKRadioVoices.empty())
+                        // the recorded voices' radio words (CfgVoice is the stock's)
+                        if (!GRecordedRadioVoices.empty())
                         {
-                            final << "class CfgVoice\n{\n" << GUKRadioVoices << "};\n";
+                            final << "class CfgVoice\n{\n" << GRecordedRadioVoices << "};\n";
                         }
                         std::ofstream(bin / "config-final.cpp") << TwoFragsTwoSmokes(final.str());
                     }
