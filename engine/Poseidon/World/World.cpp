@@ -18,6 +18,7 @@
 #include <Poseidon/World/Entities/Infantry/MoveActions.hpp>
 #include <Poseidon/Graphics/Rendering/Effects/EffectTuning.hpp>
 #include <Poseidon/Graphics/Rendering/Effects/HeatHaze.hpp>
+#include <Poseidon/World/Entities/Weapons/CookOff.hpp>
 #include <Poseidon/Input/CheatCode.hpp>
 #include <Poseidon/Graphics/Rendering/Lighting/Lights.hpp>
 #include <Poseidon/Graphics/Rendering/Frame/WorldFrameObserver.hpp>
@@ -365,12 +366,12 @@ void World::AddHotBarrels()
         return;
     }
     const Vector3 cam = _scene.GetCamera()->Position();
-    auto add = [](Vector3Par at, float radius, float strength, float rise)
+    auto add = [](Vector3Par at, float radius, float strength, float rise, float blur = 0)
     {
         if (strength > 0.01f)
         {
             const float pos[3] = {at.X(), at.Y(), at.Z()};
-            Poseidon::HeatHaze::AddFrame(pos, radius, strength, rise);
+            Poseidon::HeatHaze::AddFrame(pos, radius, strength, rise, blur);
         }
     };
     for (int i = 0; i < _vehicles.Size(); i++)
@@ -390,7 +391,10 @@ void World::AddHotBarrels()
             }
             const int w = man->SelectedWeapon();
             const WeaponType* weapon = w >= 0 && w < man->NMagazineSlots() ? man->GetMagazineSlot(w)._weapon.GetRef() : nullptr;
-            const float shimmer = weapon ? man->BarrelShimmerOf(weapon) : 0.0f;
+            // (its rounds about to cook off: shimmering in full, and the view through it softened)
+            const float nearness = weapon ? man->CookOffNearness(weapon, CookOff::WarnFrom) : 0.0f;
+            const float blur = Poseidon::HeatHaze::CookOffBlur(nearness);
+            const float shimmer = weapon ? std::max(man->BarrelShimmerOf(weapon), nearness) : 0.0f;
             if (shimmer <= 0.01f)
             {
                 continue;
@@ -407,8 +411,8 @@ void World::AddHotBarrels()
                 add(muzzle - dir * 0.95f, 0.2f, shimmer * 0.8f, 3.0f);
                 continue;
             }
-            add(muzzle - dir * 0.1f, 0.11f, Poseidon::HeatHaze::BarrelShimmer(shimmer, false, true), 3.5f);
-            add(muzzle - dir * 0.33f, 0.13f, Poseidon::HeatHaze::BarrelShimmer(shimmer, shielded, false), 3.0f);
+            add(muzzle - dir * 0.1f, 0.11f, Poseidon::HeatHaze::BarrelShimmer(shimmer, false, true), 3.5f, blur);
+            add(muzzle - dir * 0.33f, 0.13f, Poseidon::HeatHaze::BarrelShimmer(shimmer, shielded, false), 3.0f, blur);
             continue;
         }
         if (range2 > Square(500.0f))

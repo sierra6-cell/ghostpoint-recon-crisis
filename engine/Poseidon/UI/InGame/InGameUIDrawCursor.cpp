@@ -1,4 +1,5 @@
 
+#include <Poseidon/AI/QuickCommand.hpp>
 #include <Poseidon/AI/SquadControl.hpp>
 #include <Poseidon/Core/Config/UserConfig.hpp>
 #include <Poseidon/World/World.hpp>
@@ -1161,7 +1162,7 @@ void InGameUI::DrawHUD(const Camera& camera, EntityAI* vehicle, CameraType cam)
             snprintf(text, sizeof(text), "%d m", static_cast<int>(range));
             const float size = 0.035f;
             const float w = GEngine->GetTextWidth(size, _font24, text);
-            GEngine->DrawText(Point2DFloat(0.5f - 0.5f * w, 0.92f), size, _font24, PackedColor(Color(0.85f, 0.95f, 0.85f, 0.9f)),
+            GEngine->DrawText(Point2DFloat(0.5f - 0.5f * w, 0.92f), size, _font24, PackedColor(110, 215, 100, 230),
                               text);
         }
     }
@@ -1177,6 +1178,7 @@ void InGameUI::DrawHUD(const Camera& camera, EntityAI* vehicle, CameraType cam)
             UserAction action;
             const char* what;
             const char* key = nullptr; // (its keys written out, several actions': "WASD")
+            PackedColor color = PackedColor(110, 215, 100, 230); // the menus' green (GreenTheme::Ink)
         };
         Hint hints[12];
         int n = 0;
@@ -1184,7 +1186,10 @@ void InGameUI::DrawHUD(const Camera& camera, EntityAI* vehicle, CameraType cam)
         {
             if (n < 12)
             {
-                hints[n++] = {action, what, key};
+                hints[n].action = action;
+                hints[n].what = what;
+                hints[n].key = key;
+                n++;
             }
         };
         // only what is particular to where he is and what he holds (the owner 11-22):
@@ -1225,13 +1230,22 @@ void InGameUI::DrawHUD(const Camera& camera, EntityAI* vehicle, CameraType cam)
             }
             if (AIGroup* group = unit->GetGroup(); group && group->Leader() == unit && group->NUnits() > 1)
             {
+                add(UALockTargets, "Order menu");
                 add(UATeamAlpha, "Team Alpha");
                 add(UATeamBravo, "Team Bravo");
                 add(UATeamHold, "Hold");
                 add(UATeamAdvance, "Advance");
                 add(UATeamBound, "Bound");
                 add(UATeamRegroup, "Regroup");
-                add(UATeamRules, "Rules of engagement");
+                // (the rules the selected team is under, in their colour)
+                const Squad::Rules rules = Squad::TeamOrders(Squad::SelectedTeam()).rules;
+                const bool hold = rules == Squad::Rules::Recon, engage = rules == Squad::Rules::Assault;
+                add(UATeamRules, hold     ? "ROE: Recon (hold fire)"
+                                 : engage ? "ROE: Assault (fire at will)"
+                                          : "ROE: Aggressive");
+                hints[n - 1].color = hold     ? PackedColor(80, 230, 80, 240)
+                                     : engage ? PackedColor(245, 215, 60, 240)
+                                              : PackedColor(240, 70, 50, 240);
             }
         }
         else
@@ -1299,10 +1313,14 @@ void InGameUI::DrawHUD(const Camera& camera, EntityAI* vehicle, CameraType cam)
             {
                 add(UAZoomIn, "Zoom");
             }
+            if (AIGroup* group = unit->GetGroup(); group && group->Leader() == unit && group->NUnits() > 1)
+            {
+                add(UALockTargets, "Order menu (hold)");
+            }
             add(UAAction, "Action menu");
         }
         const float size = 0.026f, lineH = 0.03f;
-        const PackedColor keyColor(Color(1.0f, 0.85f, 0.45f, 0.85f)), textColor(Color(0.85f, 0.9f, 0.85f, 0.7f));
+        const PackedColor keyColor(170, 255, 140, 240); // (GreenTheme::Accent)
         float y = 0.97f - lineH * n;
         for (int i = 0; i < n; i++, y += lineH)
         {
@@ -1340,9 +1358,14 @@ void InGameUI::DrawHUD(const Camera& camera, EntityAI* vehicle, CameraType cam)
             const float wText = GEngine->GetTextWidth(size, _font24, hints[i].what);
             const float wKey = GEngine->GetTextWidth(size, _font24, key);
             const float right = 0.985f;
-            GEngine->DrawText(Point2DFloat(right - wText, y), size, _font24, textColor, hints[i].what);
+            GEngine->DrawText(Point2DFloat(right - wText, y), size, _font24, hints[i].color, hints[i].what);
             GEngine->DrawText(Point2DFloat(right - wText - wKey - 0.008f, y), size, _font24, keyColor, key);
         }
+    }
+
+    if (!isMap)
+    {
+        QuickCommand::Draw(_font24);
     }
 
     if (GetNetworkManager().IsControlsPaused())
@@ -1791,7 +1814,7 @@ void InGameUI::DrawHUD(const Camera& camera, EntityAI* vehicle, CameraType cam)
                         texture = GPreloadedTextures.New(CursorWeapon);
                     }
                     DrawCursor(camera, vehicle, vehicle->GetWeaponDirection(weapon), -1, texture, mouseScrW, mouseScrH,
-                               cursorColor, td);
+                               PackedColor(110, 215, 100, cursorColor.A8()), td); // the menus' green
                 }
             }
         }

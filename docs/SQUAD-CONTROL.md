@@ -79,6 +79,27 @@ come from the Ghost Recon mod's string table).
   selected there. Unit position has a crouched setting (`setUnitPos
   "Middle"`) besides up and down.
 
+## Order menu (Tab)
+
+`Tab` (the next target key) opens a wheel of orders at the right of the view
+for the squad's leader. In a vehicle, or with a weapon that locks on, hold it;
+tapped, it is still the next target.
+
+- The marker in the middle, a ring with a bracket on each side, shows where the
+  orders go, with the distance. It turns red, with the enemy's name, when a
+  known enemy is within 4 degrees of it.
+- The mouse picks an order; a left click gives it, as does letting go of the
+  key after holding it. Hold the right button to look round meanwhile. A click
+  with nothing picked, or `Tab` again, closes it.
+- The mouse wheel, or the teams' own keys, change the team it orders.
+- Orders: move, assault (at the double, engaging what they see), suppress,
+  regroup, hold, fall back, and pages for the rules of engagement and for the
+  stance and speed. On an enemy, assault becomes engage, and suppress is on
+  him; on a vehicle with room, fall back becomes get in; with the team aboard
+  one, get out.
+
+Code: `AI/QuickCommand.*`; the wheel's sums in `QuickCommandWheel.hpp`.
+
 ## Squad panel (map)
 
 The map (M) has a squad panel at the bottom right, for the squad leader:
@@ -122,7 +143,8 @@ B2..., with an arrow where a facing is set. The team walks the route as one
 unit; at a waypoint with a facing it looks that way as it passes, and at the
 last one it holds, facing as ordered (hint "Alpha: in position"). Each leg is a
 radio move order. The order keys (hold, advance, regroup, bound) replace the
-route; with the whole squad selected a click is the usual move order.
+route; with the whole squad selected a click is the usual move order. With
+nobody selected a click orders nobody.
 
 ## Scripts
 

@@ -439,6 +439,8 @@ void NotePlayerImpact(const EntityAI* shooter, Vector3Par pos);
 float VehicleFaceArmor(const EntityAI* vehicle, Vector3Par modelDir, bool heat = false);
 // whether a round is a shaped charge (HEAT, a missile's, a rocket's; config shapedCharge)
 bool IsShapedCharge(const AmmoType* ammo);
+// A howitzer's high explosive shell (EffectTuning::HeavyShellHit and up).
+bool IsHeavyShell(const AmmoType* ammo);
 // What a round goes through where it strikes now, mm of rolled steel: its
 // ammunition's armourPenetration (at armourPenetrationRange m; a rod's or a
 // bullet's falling off as it slows), else reckoned from its hit

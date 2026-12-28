@@ -1082,11 +1082,21 @@ bool Poseidon::IsShapedCharge(const AmmoType* ammo)
            name.find("heat") != std::string::npos;
 }
 
+bool Poseidon::IsHeavyShell(const AmmoType* ammo)
+{
+    return ammo && ammo->explosive && ammo->_simulation == AmmoShotShell && !IsShapedCharge(ammo) &&
+           ammo->indirectHit >= EffectTuning::HeavyShellHit;
+}
+
 float Poseidon::RoundPenetration(const Shot* shot, const AmmoType* ammo)
 {
     if (!ammo)
     {
         return 0;
+    }
+    if (IsHeavyShell(ammo))
+    {
+        return ammo->hit * EffectTuning::HeavyShellContact;
     }
     const ParamEntry& par = ammo->GetParamEntry();
     const ShotShell* shell = dyn_cast<const ShotShell>(shot);
@@ -1218,8 +1228,15 @@ Poseidon::ArmourGate Poseidon::BlastArmour(const EntityAI* vehicle, const AmmoTy
         const ParamEntry& par = ammo->GetParamEntry();
         pen = par.FindEntry("blastPenetration") ? static_cast<float>(par >> "blastPenetration") : ammo->indirectHit * 0.1f;
     }
-    const float range = std::max(ammo->indirectHitRange, 0.1f);
+    float range = std::max(ammo->indirectHitRange, 0.1f);
     const float d = std::max(vehicle->Position().Distance(burst) - vehicle->GetRadius() * 0.5f, 0.0f);
+    if (IsHeavyShell(ammo))
+    {
+        const bool touching = d <= EffectTuning::HeavyShellTouch;
+        pen = touching ? ammo->hit * EffectTuning::HeavyShellContact : ammo->indirectHit * EffectTuning::HeavyShellFragments;
+        range *= EffectTuning::HeavyShellClose;
+        gate.structural = touching ? EffectTuning::HeavyShellCrush : 1.0f;
+    }
     if (d > range)
     {
         pen *= Square(range / d);

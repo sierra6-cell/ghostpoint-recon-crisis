@@ -18,7 +18,12 @@ Missions.
    frame and icon) for our team and for what intel says about the enemy
    (red diamonds; dashed frame when the report is vague; the number is the
    estimated strength), and the missions on offer. Pick one to see its
-   insertion point, objective and mission area, then **Start mission**.
+   insertion point, objective and mission area, then **Plan mission** (or
+   double-click it): the mission's area up close, with the plan drawn on it (our
+   teams, the way in, the enemy and what he may do, in NATO symbols), its
+   options, **Squad and gear**, and **Back to the island map**. From the gear
+   screen he comes back to the plan, and starts the mission there: **Start
+   mission**.
    **New campaign** starts over (asks first).
 2. **The first mission is the landing**, and where it goes in is the
    player's choice: up to five landing zones round the main island's coast
@@ -182,9 +187,14 @@ campaign begun before gets them when it is next opened. Neither sails.
 - **The missile ship** ties up from turn 4 and is reported at once. While it is
   in, no helicopter of ours comes within 4 km of it: no Black Hawk insertion, no
   Cobra, no UH-60, AH-1 or AH-64 close air support. The A-10 still comes.
-  A raid goes aboard by its jetty and gangway: satchel charges on the deck sink
-  it, or its papers are taken (they pin down his garrisons near by, and leave
-  it afloat).
+  A raid goes aboard by its jetty and gangway: one satchel charge aboard
+  cripples it (its missiles out for 8 turns), a second sinks it, or its papers
+  are taken (they pin down his garrisons near by, and leave it afloat). Two of
+  the battery's shells on it sink it as well.
+- Its two missile launchers, one along each side, have hit boxes of their own
+  (`NoteBurst`): an anti-tank round on one, or a satchel charge by it, knocks it
+  out for 5 turns. One out, its reach is 2 km; both, our helicopters go where
+  they like. What was knocked out in any mission counts, not only in the raid.
 - **The submarine** is in from turn 7 and has to be found by a recon of its
   site. The team then calls the battery's fire on it (three fire missions,
   given, not bought), or an A-10 bought for the mission. Three heavy rounds on
@@ -195,6 +205,13 @@ campaign begun before gets them when it is next opened. Neither sails.
 
 The ship and the jetty are placed at the sea's height as the mission starts;
 they do not follow the tide during it.
+
+## The battery's shells
+
+The M198's 155 mm high explosive (`GR_M795HE`, and the enemy D-30's shell) is a
+"heavy shell" (`IsHeavyShell`, `EffectTuning::HeavyShell...`). On a tank or
+against its hull it goes through the roof and wrecks it; within about 12 m its
+fragments go through light armour, and take a tank's tracks and what is outside.
 
 ## The enemy digs in
 
@@ -329,7 +346,8 @@ hours it is not refreshed.
   the **armory** on the campaign screen, each
   item once the task force holds enough sites: double magazines (100, no
   site), reflex sights (100, 1 site), the CCO (and the M4 with it; 150, 1),
-  the ACOG (200, 2), suppressors (300, 1), the M240 and MG3 for the gunners
+  the ACOG and the machine guns' ELCAN (200, 2), rifle suppressors (300, 1; a
+  pistol's are free from the start), the M240 and MG3 for the gunners
   (150, 1), the sniper class (300, 1), then the SR-25 (250 more, 1) and the
   M82 (300 more, 2), night vision scopes on every weapon that takes them
   (200, 2), the Carl Gustaf (200, 2), the Stinger (200, 3). Until bought,

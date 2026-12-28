@@ -100,6 +100,9 @@ class InputSubsystem
     float ConsumeCursorDeltaX();
     float ConsumeCursorDeltaY();
     float ConsumeCursorScroll();
+    // The left button for a menu over the game: whether it was pressed this
+    // frame, then up for everything after, till it is pressed again.
+    bool TakeMouseLeft();
 
     // Cursor position reset
     void ResetCursorPosition();

@@ -2823,6 +2823,10 @@ void WeaponType::Init(const char* name)
     _heatRate = entry ? std::clamp(static_cast<float>(*entry), 0.1f, 5.0f) : 1.0f;
     entry = cls.FindEntry("foulRate");
     _foulRate = entry ? std::clamp(static_cast<float>(*entry), 0.1f, 5.0f) : 1.0f;
+    entry = cls.FindEntry("cookOffHeat");
+    _cookOffHeat = entry ? std::clamp(static_cast<float>(*entry), 0.0f, 5.0f) : 0.0f;
+    entry = cls.FindEntry("openBolt");
+    _openBolt = entry && static_cast<int>(*entry) != 0;
     entry = cls.FindEntry("feedCoverAngle");
     _feedCoverAngle = entry ? static_cast<float>(*entry) : 0.0f;
     entry = cls.FindEntry("foregripPoint");

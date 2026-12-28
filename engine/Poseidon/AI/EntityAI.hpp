@@ -9,6 +9,7 @@
 #include <Poseidon/AI/EntityAIType.hpp>
 #include <Poseidon/World/Entities/Weapons/Weapons.hpp>
 #include <Poseidon/World/Entities/Weapons/Recoil.hpp>
+#include <vector>
 #include <Poseidon/Game/UiActions.hpp>
 #include <Poseidon/AI/TargetId.hpp>
 #include <Poseidon/Game/UIActionType.hpp>
@@ -725,10 +726,22 @@ class EntityAI: public Entity
 	// (FLIR) its main gun's barrel warmed by firing (0..1), cooling over minutes;
 	// its engine's warmth, up to 1 running, cooling off
 	float _barrelHeat = 0, _barrelHeatAt = 0;
-	// rounds through his weapons this mission (their fouling), and his last shot's time
-	// (the rate he fires at): StoppageChance
-	int _roundsThrough = 0;
+	// each of his weapons' wear this mission (the one he puts away stays hot): its fouling,
+	// in rounds, its heat when last changed (0..1), and its chamber's, which goes on past 1
+	// (CookOff); and his last shot's time (the rate he fires at): StoppageChance
+	struct WeaponWear
+	{
+		const WeaponType *weapon = nullptr;
+		float fouling = 0, heat = 0, chamber = 0, at = 0;
+	};
+	std::vector<WeaponWear> _weaponWear;
 	float _stoppageShotAt = -1;
+	WeaponWear &WearOf(const WeaponType *weapon); // (made if it has none yet)
+	float FoulingOf(const WeaponType *weapon) const;
+	float WeaponHeatOf(const WeaponType *weapon) const; // (now: cooled since)
+	float ChamberHeatOf(const WeaponType *weapon) const;
+	// how near its rounds are to cooking off, 0..1 (CookOff::Nearness)
+	float CookOffNearness(const WeaponType *weapon, float from) const;
 	mutable float _engineHeat = 0.4f, _engineHeatAt = -1;
 	float BarrelHeat() const;
 	// (heat haze, the owner 12-19) each of its guns' barrel temperature (C): warmed by
@@ -746,9 +759,9 @@ class EntityAI: public Entity
 	float BarrelTemperatureOf(const WeaponType *weapon) const;
 	float BarrelShimmerOf(const WeaponType *weapon) const;
 	static float AirTemperature();
-	// his gun's fouling and heat, and the campaign's supply, as StoppageChance has them
-	// (not his rate of fire): a gas-regulated gun slowed by them
-	float CyclingWear(float foulRate = 1) const; // (`foulRate`: the weapon's, WeaponType::_foulRate)
+	// a gas-regulated gun's rate of fire against its clean one's: slowed by its heat, its
+	// fouling and the campaign's supply (StoppageChance::HeatSlowed, FoulSlowed); any other's 1
+	float CyclingRate(const WeaponType *weapon, const WeaponModeType *mode) const;
 	float EngineHeat() const;
 
 	Vector3 ExternalCameraPosition( CameraType camType ) const override;

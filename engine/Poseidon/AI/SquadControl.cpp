@@ -2,6 +2,7 @@
 #include <Poseidon/Game/Campaign/StockRequisition.hpp>
 
 #include <Poseidon/AI/CrewServed.hpp>
+#include <Poseidon/AI/QuickCommand.hpp>
 
 #include <Poseidon/AI/AI.hpp>
 #include <Poseidon/AI/UnderFire.hpp>
@@ -2469,6 +2470,11 @@ void StopPlans(Team team)
     }
 }
 
+Vector3 AimedPoint()
+{
+    return LookPoint();
+}
+
 void Update()
 {
     Campaign::Update(); // the dynamic campaign's running mission
@@ -2524,6 +2530,7 @@ void Update()
 
     // Orders only from the squad leader (the player is made leader on every switch).
     const bool leader = group->Leader() && group->Leader()->GetPerson() == GWorld->PlayerOn();
+    QuickCommand::Update(group, leader && squadPlay);
     if (!leader)
     {
         return;

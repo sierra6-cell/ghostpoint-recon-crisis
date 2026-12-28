@@ -142,7 +142,6 @@ constexpr int MaxAssaultEstimate = 12; // the player's team plus one AI squad
 constexpr int PlayerTeam = 4;
 constexpr float MaxReach = 3000;             // missions go at most this far from a base
 constexpr int64_t PlanningMinutes = 120;     // orders, kit and moving up after the last mission
-constexpr int64_t RestAfterAssault = 4 * 60; // consolidating a taken site
 constexpr int64_t RestAfterRecon = 2 * 60;   // debriefing the team
 constexpr float HourlyIntelDecay = 0.985f;   // about a sixth less sure every 12 hours
 constexpr size_t MaxLandings = 5;
@@ -1124,9 +1123,14 @@ std::vector<MissionOffer> Offers(const CampaignState& state)
         if (a.kind == AssetKind::MissileShip)
         {
             o.brief = "His missile ship is tied up by " + site->name + ", with " + round + " enemy ashore and sentries on "
-                      "its deck. While it is there our helicopters stay " + std::to_string(int(ShipAaRange / 1000)) +
-                      " km away: no Black Hawk brings a team in and only the A-10 can support one. Go aboard by the "
-                      "jetty and the gangway. Set satchel charges on its deck to sink it, or take the papers from its "
+                      "its deck. " +
+                      (ShipLaunchersOut(state) >= ShipLaunchers
+                           ? std::string("Its missile launchers are out of action for now, but he is repairing them. ")
+                           : "While it is there our helicopters stay " + std::to_string(int(ShipAaReach(state) / 1000)) +
+                                 " km away: no Black Hawk brings a team in and only the A-10 can support one. ") +
+                      "Go aboard by the jetty and the gangway. One satchel charge on board cripples it and a second sinks "
+                      "it, as an accurate artillery strike does. An anti-tank rocket or a satchel on one of the missile "
+                      "launchers along its sides knocks that one out for several missions. Or take the papers from its "
                       "deckhouse, which give away his garrisons near it but leave it afloat. Then get back to the "
                       "insertion point.";
         }
@@ -3522,6 +3526,23 @@ std::vector<std::string> Apply(CampaignState& state, const MissionOffer& offer, 
             lines.insert(lines.end(), l.begin(), l.end());
         }
     }
+    // his ship still afloat, but hurt: its missiles out for a while
+    if (!result.enemyShipHit && MissileShipIn(state) && (result.enemyShipCrippled || result.enemyShipLaunchers > 0))
+    {
+        const int before = ShipLaunchersOut(state);
+        state.shipLaunchersOut = result.enemyShipCrippled ? ShipLaunchers
+                                                          : std::min(ShipLaunchers, before + result.enemyShipLaunchers);
+        const int repaired = state.turn + 1 + (result.enemyShipCrippled ? ShipCrippledRepair : ShipLauncherRepair);
+        state.shipRepairedTurn = before > 0 ? std::max(state.shipRepairedTurn, repaired) : repaired;
+        const std::string turns = std::to_string(state.shipRepairedTurn - state.turn - 1);
+        lines.push_back(result.enemyShipCrippled ? "Papa Bear: his missile ship is crippled. None of its missiles will fly for " +
+                                                       turns + " turns: our helicopters are free to go near it."
+                        : state.shipLaunchersOut >= ShipLaunchers
+                            ? "Papa Bear: both of his missile ship's launchers are out. Our helicopters are free to go near "
+                              "it for " + turns + " turns."
+                            : "Papa Bear: one of his missile ship's launchers is out. For " + turns +
+                                  " turns it keeps our helicopters only " + std::to_string(int(ShipAaRange / 2000)) + " km away.");
+    }
     // General Guba taken or killed: a heavy blow to the East (the owner 11-28)
     if (result.commander != 0 && state.gubaFate == 0)
     {
@@ -5826,9 +5847,19 @@ std::optional<CampaignState::Berth> FindSubBerth(const Site& site, const std::fu
     return FindBerth(site, height, clear, SubHalfLength, 7, 2.5f, 75, 300, false, &off);
 }
 
+int ShipLaunchersOut(const CampaignState& state)
+{
+    return state.turn < state.shipRepairedTurn ? std::clamp(state.shipLaunchersOut, 0, ShipLaunchers) : 0;
+}
+
+float ShipAaReach(const CampaignState& state)
+{
+    return ShipAaRange * float(ShipLaunchers - ShipLaunchersOut(state)) / float(ShipLaunchers);
+}
+
 bool ShipKeepsHelicoptersOut(const CampaignState& state, Pos p)
 {
-    return MissileShipIn(state) && Distance(state.shipBerth.pos, p) < ShipAaRange;
+    return MissileShipIn(state) && Distance(state.shipBerth.pos, p) < ShipAaReach(state);
 }
 
 bool ShipKeepsHelicoptersOut(const CampaignState& state, const MissionOffer& offer)
@@ -7574,6 +7605,10 @@ std::string Save(const CampaignState& s)
               << b.shore.z << " " << (b.sunk ? 1 : 0) << " " << (s.shipReported ? 1 : 0) << "\n";
         }
     }
+    if (s.shipLaunchersOut > 0)
+    {
+        o << "shiplaunchers " << s.shipLaunchersOut << " " << s.shipRepairedTurn << "\n";
+    }
     o << "air " << s.westAir << " " << s.eastAir << " " << s.eastAlertUntil << "\n";
     o << "rank " << s.rank << " " << s.rankPoints << " " << s.promotedTo << "\n";
     // (how the war ends: hard mode, and the outcome once decided; older saves have neither)
@@ -7871,6 +7906,10 @@ bool Load(const std::string& text, CampaignState& out)
             ls >> b.siteId >> b.pos.x >> b.pos.z >> b.facing >> b.shore.x >> b.shore.z >> sunk >> told;
             b.sunk = sunk != 0;
             s.shipReported = told != 0;
+        }
+        else if (key == "shiplaunchers")
+        {
+            ls >> s.shipLaunchersOut >> s.shipRepairedTurn;
         }
         else if (key == "supportkits")
         {
@@ -8276,14 +8315,16 @@ const std::vector<ArmoryItem>& Armory()
         // the magnifying and night optics: class by class
         {"acog_rifleman", "ACOG (riflemen)", "The 4x ACOG on the riflemen's rifles.", 250, 2, "", {}, {"ACOG"}, {},
          "Rifleman"},
-        {"acog_support", "ACOG (gunners)", "The 4x ACOG on the gunners' machine guns.", 250, 2, "", {}, {"ACOG"}, {},
+        // (theirs the ELCAN M145, its id from when it was the ACOG: the saves')
+        {"acog_support", "ELCAN (gunners)", "The 3.4x ELCAN on the gunners' machine guns.", 250, 2, "", {}, {"ACOG", "ELCAN"}, {},
          "Support"},
         {"acog_specialist", "ACOG (demolitions)", "The 4x ACOG on the demolitions men's rifles.", 250, 2, "", {},
          {"ACOG"}, {}, "Specialist"},
         {"acog_sniper", "ACOG (snipers)", "The 4x ACOG on the snipers' rifles.", 250, 2, "sniper", {}, {"ACOG"}, {},
          "Sniper"},
-        {"suppressors", "Suppressors", "Suppressed MP5s and pistols, and the suppressor attachments.", 300, 1, "",
-         {"GR_MP5SD", "GR_M92FSSD", "GR_Glock17SD", "GR_UziSD"}, {"Suppress"}, {}},
+        // (the pistols' are free: OptionAllowed's `pistol`)
+        {"suppressors", "Rifle suppressors", "Suppressors for the rifles and submachine guns, and the suppressed MP5s.", 300, 1, "",
+         {"GR_MP5SD", "GR_UziSD"}, {"Suppress"}, {}},
         {"m240", "M240 for the gunners", "The M240G in the gunner's kit: 7.62 mm belts, 100 a box.",
          150, 1, "", {"GR_M240"}, {}, {}},
         {"sniper", "Snipers", "The sniper class on the gear screen: the M24 and the M21.", 300, 1, "",
@@ -8455,8 +8496,13 @@ bool WeaponAllowed(const CampaignState& state, const std::string& weaponClass)
     return true;
 }
 
-bool OptionAllowed(const CampaignState& state, const std::string& label, const std::string& kit)
+bool OptionAllowed(const CampaignState& state, const std::string& label, const std::string& kit, bool pistol)
 {
+    // a pistol's suppressor: from the start
+    if (pistol && label.find("Suppress") != std::string::npos)
+    {
+        return true;
+    }
     // special forces only (the team is not; the mod also keeps it to Black Ops)
     if (label.find("MasterKey") != std::string::npos)
     {

@@ -807,6 +807,13 @@ TEST_CASE("Campaign: requisition buys from the armory, as the sites held allow",
     CHECK_FALSE(WeaponAllowed(s, "gr_m240nv"));
     CHECK_FALSE(OptionAllowed(s, "AN/PVS-4"));
     CHECK_FALSE(OptionAllowed(s, "Suppressed"));
+    CHECK_FALSE(OptionAllowed(s, "Suppressor", "Rifleman"));
+    // (a pistol's suppressor: from the start)
+    CHECK(OptionAllowed(s, "Suppressor", "Rifleman", true));
+    CHECK(OptionAllowed(s, "Suppressor (KAC)", "", true));
+    CHECK(WeaponAllowed(s, "GR_M92FSSD"));
+    CHECK(WeaponAllowed(s, "GR_Glock17SD"));
+    CHECK_FALSE(WeaponAllowed(s, "GR_MP5SD"));
     CHECK_FALSE(WeaponAllowed(s, "GR_M4CCO"));
     CHECK_FALSE(WeaponAllowed(s, "GR_M4_c"));
     CHECK(OptionAllowed(s, "Reflex")); // (from the start)
@@ -1743,6 +1750,7 @@ TEST_CASE("Campaign: the ACOG and the night scope are bought class by class", "[
     REQUIRE(Unlock(s, "acog_rifleman"));
     CHECK(OptionAllowed(s, "ACOG", "Rifleman"));
     CHECK_FALSE(OptionAllowed(s, "ACOG", "Support"));
+    CHECK_FALSE(OptionAllowed(s, "ELCAN", "Support")); // (the machine guns')
     CHECK_FALSE(OptionAllowed(s, "ACOG", "Sniper"));
     CHECK(CannotUnlock(s, "acog_sniper") == "needs Snipers first");
     CHECK_FALSE(OptionAllowed(s, "AN/PVS-4", "Rifleman"));
@@ -3104,6 +3112,53 @@ TEST_CASE("Campaign: the submarine is struck by fire the team calls, once a reco
     Apply(s, found[0], r);
     CHECK(s.subBerth.sunk);
     CHECK_FALSE(s.shipBerth.sunk);
+}
+
+TEST_CASE("Campaign: the missile ship's launchers knocked out, its reach is less till they are repaired",
+          "[campaign][moorings]")
+{
+    CampaignState s = WithMoorings();
+    REQUIRE(MissileShipIn(s));
+    const Pos near = {s.shipBerth.pos.x + 0.25f * ShipAaRange, s.shipBerth.pos.z};
+    const Pos far = {s.shipBerth.pos.x + 0.75f * ShipAaRange, s.shipBerth.pos.z};
+    CHECK(ShipKeepsHelicoptersOut(s, near));
+    CHECK(ShipKeepsHelicoptersOut(s, far));
+    const MissionOffer offer = Offers(s).front();
+    MissionResult r;
+    r.friendlyStart = 4;
+    r.enemyShipLaunchers = 1;
+    Apply(s, offer, r);
+    REQUIRE_FALSE(s.shipBerth.sunk);
+    CHECK(ShipLaunchersOut(s) == 1);
+    CHECK(ShipAaReach(s) == ShipAaRange / 2);
+    // kept in the save
+    CampaignState back;
+    REQUIRE(Load(Save(s), back));
+    CHECK(ShipLaunchersOut(back) == 1);
+    CHECK(back.shipRepairedTurn == s.shipRepairedTurn);
+    // the other one too: nothing left to fire, for several turns, then repaired
+    CampaignState both = s;
+    both.shipLaunchersOut = 2;
+    CHECK_FALSE(ShipKeepsHelicoptersOut(both, both.shipBerth.pos));
+    both.turn = both.shipRepairedTurn - 1;
+    CHECK_FALSE(ShipKeepsHelicoptersOut(both, both.shipBerth.pos));
+    both.turn = both.shipRepairedTurn;
+    CHECK(ShipKeepsHelicoptersOut(both, both.shipBerth.pos));
+    CHECK(both.shipRepairedTurn - s.turn >= ShipLauncherRepair);
+}
+
+TEST_CASE("Campaign: a charge aboard the missile ship silences it, afloat", "[campaign][moorings]")
+{
+    CampaignState s = WithMoorings();
+    const MissionOffer offer = Offers(s).front();
+    MissionResult r;
+    r.friendlyStart = 4;
+    r.enemyShipCrippled = true;
+    Apply(s, offer, r);
+    CHECK_FALSE(s.shipBerth.sunk);
+    CHECK(ShipLaunchersOut(s) == ShipLaunchers);
+    CHECK(ShipAaReach(s) == 0);
+    CHECK(s.shipRepairedTurn - s.turn >= ShipCrippledRepair);
 }
 
 TEST_CASE("Campaign: the berths are kept in the save", "[campaign][moorings]")

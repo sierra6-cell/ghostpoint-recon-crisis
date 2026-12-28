@@ -748,6 +748,16 @@ void CStaticMapMain::DrawTeamRoutes(AIGroup* myGroup)
     }
 }
 
+namespace
+{
+// Neither a fire team nor the whole squad picked (the panel's Team buttons, or
+// a team's key): the map gives no orders.
+bool NobodySelected()
+{
+    return Squad::SelectedTeam() == TeamMain && !Squad::WholeSquadSelected();
+}
+} // namespace
+
 // With a fire team selected (; or '), a click on the map gives that team a
 // waypoint: a new route, or with Shift the next waypoint of its route. Alt
 // faces the team at the end of its route towards the click. Returns true
@@ -809,6 +819,10 @@ bool CStaticMapMain::TeamMapClick(float x, float y)
         _teamPointIndex = index;
         _teamPointCount = Squad::Route(team).size();
         return true;
+    }
+    if (NobodySelected())
+    {
+        return false; // no order: a click is only a click (a marker with a double click)
     }
     if (team == TeamMain && !input.IsKeyDown(SDL_SCANCODE_LALT) && !input.IsKeyDown(SDL_SCANCODE_RALT))
     {
@@ -1421,7 +1435,7 @@ void CStaticMapMain::DrawSquadPanel(AIGroup* myGroup)
     }
     else
     {
-        snprintf(title, sizeof(title), "%s orders", Squad::TeamName(team));
+        snprintf(title, sizeof(title), NobodySelected() ? "Select a team or Squad" : "%s orders", Squad::TeamName(team));
     }
     GEngine->DrawText(Point2DFloat(l.x + 0.006f, l.titleY + 0.004f), h, Rect2DFloat(_x, _y, _w, _h), _font, teamColor,
                       title);
@@ -1484,18 +1498,20 @@ void CStaticMapMain::DrawSquadPanel(AIGroup* myGroup)
             default:
                 break;
         }
+        const bool noTeam = !other && !point && b.row != PanelRow::Team && NobodySelected();
+        on = on && !noTeam;
         const char* label = b.label;
         PackedColor color = b.row != PanelRow::Team         ? teamColor
                             : b.value >= OtherSquadButton   ? OtherSquadColor(b.value - OtherSquadButton)
                             : b.value == OtherAlphaButton   ? TeamColor(TeamMain)
                                                             : TeamColor(Team(b.value));
-        bool disabled = false;
+        bool disabled = noTeam;
         if (b.row == PanelRow::Order && b.value == GunButton)
         {
             const CrewServed::TeamGunState gun = CrewServed::TeamGun(team);
             label = GunButtonLabel(gun);
             on = gun == CrewServed::TeamGunState::Busy;
-            disabled = gun == CrewServed::TeamGunState::None;
+            disabled = noTeam || gun == CrewServed::TeamGunState::None;
         }
         if (disabled)
         {
@@ -1619,6 +1635,13 @@ bool CStaticMapMain::SquadPanelClick(float x, float y)
             // pressed again: deselected
             Squad::ToggleOrderTeam(myGroup, Team(b.value));
             _teamPointIndex = -1;
+        }
+        else if (NobodySelected() && !TeamPointSelected())
+        {
+            if (GWorld->UI())
+            {
+                GWorld->UI()->ShowHint("Select a team or the squad first");
+            }
         }
         else if (b.row == PanelRow::Rules && b.value == RetreatButton)
         {

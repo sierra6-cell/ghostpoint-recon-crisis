@@ -49,7 +49,7 @@ void AddFlame(const float pos[3], float radius, float strength)
     s_draw.push_back(s);
 }
 
-void AddFrame(const float pos[3], float radius, float strength, float rise)
+void AddFrame(const float pos[3], float radius, float strength, float rise, float blur)
 {
     if (!Enabled())
         return;
@@ -61,6 +61,7 @@ void AddFrame(const float pos[3], float radius, float strength, float rise)
     s.radius = radius;
     s.strength = strength;
     s.rise = rise;
+    s.blur = blur;
     s.seed = SeedOf(pos);
     s_frame.push_back(s);
 }

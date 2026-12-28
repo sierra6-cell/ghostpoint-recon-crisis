@@ -3,6 +3,7 @@
 // left hand alone (ExtraGesture). The gestures of the config, and playing them:
 // SoldierOldSimProxy.cpp.
 
+#include <Poseidon/Graphics/Rendering/Effects/EffectTuning.hpp>
 #include <Poseidon/Input/InputSubsystem.hpp>
 #include <Poseidon/World/Entities/Infantry/SoldierOldCommon.hpp>
 #include <Poseidon/World/Entities/Infantry/ClothFlutter.hpp>
@@ -3188,6 +3189,76 @@ void Man::SimulateClearing(float deltaT)
     if (_gestureElapsed >= StoppageClear::Time(kind))
     {
         _gestureAction = -1;
+    }
+}
+
+// The player's weapon, too hot: its rounds going off by themselves (CookOff), as if he held the
+// trigger, until it is empty, reloaded, or its handle held back; its chamber cooling while it is
+// open. Not the AI's: they would empty their guns about their own men.
+void Man::SimulateCookOff(float deltaT)
+{
+    const bool inHand = GWorld->PlayerOn() == this && !_isDead && _currentWeapon >= 0 &&
+                        _currentWeapon < NMagazineSlots() && IsPrimaryWeaponInMove();
+    const WeaponType* weapon = inHand ? GetMagazineSlot(_currentWeapon)._weapon.GetRef() : nullptr;
+    if (!weapon || weapon->_cookOffHeat <= 0 || weapon->_muzzles.Size() == 0 ||
+        GetMagazineSlot(_currentWeapon)._muzzle != weapon->_muzzles[0])
+    {
+        _cookOff = CookOff::Gun();
+        _cookOffWeapon = nullptr;
+        return;
+    }
+    if (weapon != _cookOffWeapon)
+    {
+        _cookOff = CookOff::Gun();
+        _cookOffWeapon = weapon;
+    }
+    const Magazine* magazine = GetMagazineSlot(_currentWeapon)._magazine;
+    // (its handle back, and held there as long as the key is)
+    const bool handleBack = ClearingStoppage() && ClearPulled(weapon) > ClearTravel(weapon) * 0.5f;
+    const bool reloading = IsActionInProgress(MFReload) || (magazine && magazine->_reloadMagazine > 0);
+    const bool loaded = magazine && magazine->_ammo > 0 && !magazine->_uncycled;
+    const bool goesOff = _cookOff.Update(ChamberHeatOf(weapon), weapon->_cookOffHeat, weapon->_openBolt, loaded,
+                                         ClearingStoppage() || reloading, deltaT);
+    if (handleBack || (reloading && _cookOff.airing))
+    {
+        WeaponWear& wear = WearOf(weapon);
+        const float heat = WeaponHeatOf(weapon), chamber = ChamberHeatOf(weapon);
+        wear.heat = CookOff::Aired(heat, deltaT);
+        wear.chamber = CookOff::Aired(chamber, deltaT);
+        wear.at = Glob.time.toFloat();
+    }
+    if (goesOff && GetWeaponLoaded(_currentWeapon) && !WeaponsDisabled() && !DisableWeaponsLong())
+    {
+        FireWeapon(_currentWeapon, nullptr);
+    }
+}
+
+// Wisps rising off a hot barrel, more and thicker as its rounds come nearer to cooking off.
+void Man::SimulateBarrelSmoke(float deltaT)
+{
+    if (_currentWeapon < 0 || _currentWeapon >= NMagazineSlots() || !IsPrimaryWeaponInMove())
+    {
+        return;
+    }
+    const WeaponType* weapon = GetMagazineSlot(_currentWeapon)._weapon;
+    const float near_ = CookOffNearness(weapon, CookOff::SmokeFrom);
+    if (near_ <= 0 || weapon->_muzzles.Size() == 0 || GetMagazineSlot(_currentWeapon)._muzzle != weapon->_muzzles[0])
+    {
+        return;
+    }
+    using namespace EffectTuning;
+    _barrelSmokeNext = std::min(_barrelSmokeNext, BarrelSmokeSlow) - deltaT;
+    if (_barrelSmokeNext > 0)
+    {
+        return;
+    }
+    _barrelSmokeNext = BarrelSmokeSlow + (BarrelSmokeFast - BarrelSmokeSlow) * near_;
+    const Vector3 muzzle = PositionModelToWorld(GetWeaponPoint(_currentWeapon));
+    const Vector3 at = muzzle - GetWeaponDirection(_currentWeapon) * (BarrelSmokeLength * GRandGen.RandomValue());
+    _barrelSmoke.SetAlpha(BarrelSmokeThin + (BarrelSmokeThick - BarrelSmokeThin) * near_);
+    if (Cloudlet* wisp = _barrelSmoke.Drop(at, Speed() * 0.5f + VUp * BarrelSmokeRise))
+    {
+        GLOB_WORLD->AddCloudlet(wisp);
     }
 }
 

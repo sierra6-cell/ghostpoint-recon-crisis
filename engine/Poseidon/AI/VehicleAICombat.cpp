@@ -1,6 +1,7 @@
 #include <Poseidon/Core/Application.hpp>
 #include <Poseidon/AI/CrewServed.hpp>
 #include <Poseidon/AI/StoppageChance.hpp>
+#include <Poseidon/World/Entities/Weapons/CookOff.hpp>
 #include <Poseidon/Game/Campaign/Campaign.hpp>
 #include <Poseidon/AI/VehicleAI.hpp>
 #include <Poseidon/World/Entities/Infantry/SoldierOld.hpp>
@@ -1210,10 +1211,68 @@ void EntityAI::StartRecoilFF()
 
 void EntityAI::OnRecoilAbort() {}
 
-float EntityAI::CyclingWear(float foulRate) const
+EntityAI::WeaponWear& EntityAI::WearOf(const WeaponType* weapon)
 {
-    return StoppageChance::Wear(static_cast<int>(_roundsThrough * foulRate), BarrelHeat(), StoppageChance::RapidGap) *
-           std::max(Campaign::StoppageFactor(GetTargetSide() == TWest), 0.0f);
+    for (WeaponWear& wear : _weaponWear)
+    {
+        if (wear.weapon == weapon)
+        {
+            return wear;
+        }
+    }
+    _weaponWear.push_back(WeaponWear{weapon});
+    return _weaponWear.back();
+}
+
+float EntityAI::FoulingOf(const WeaponType* weapon) const
+{
+    for (const WeaponWear& wear : _weaponWear)
+    {
+        if (wear.weapon == weapon)
+        {
+            return wear.fouling;
+        }
+    }
+    return 0;
+}
+
+float EntityAI::WeaponHeatOf(const WeaponType* weapon) const
+{
+    for (const WeaponWear& wear : _weaponWear)
+    {
+        if (wear.weapon == weapon)
+        {
+            return StoppageChance::Cooled(wear.heat, Glob.time.toFloat() - wear.at);
+        }
+    }
+    return 0;
+}
+
+float EntityAI::ChamberHeatOf(const WeaponType* weapon) const
+{
+    for (const WeaponWear& wear : _weaponWear)
+    {
+        if (wear.weapon == weapon)
+        {
+            return StoppageChance::Cooled(wear.chamber, Glob.time.toFloat() - wear.at);
+        }
+    }
+    return 0;
+}
+
+float EntityAI::CookOffNearness(const WeaponType* weapon, float from) const
+{
+    return weapon ? CookOff::Nearness(ChamberHeatOf(weapon), weapon->_cookOffHeat, from) : 0.0f;
+}
+
+float EntityAI::CyclingRate(const WeaponType* weapon, const WeaponModeType* mode) const
+{
+    if (!weapon || !mode || mode->_gasEnergy <= 0)
+    {
+        return 1;
+    }
+    return StoppageChance::HeatSlowed(WeaponHeatOf(weapon), Campaign::StoppageFactor(GetTargetSide() == TWest)) *
+           StoppageChance::FoulSlowed(FoulingOf(weapon), mode->_gasEnergy);
 }
 
 float EntityAI::GetRecoilFactor() const
@@ -2938,9 +2997,9 @@ void EntityAI::FireWeaponEffects(int weapon, const Magazine* magazine, EntityAI*
         float volume = sound->vol;
         float freq = sound->freq * rndFreq;
         // (a gas-regulated gun's looped burst as slow as its wear makes it)
-        if (mode && continuous && mode->_gasEnergy > 0)
+        if (continuous)
         {
-            freq *= StoppageChance::Slowed(CyclingWear());
+            freq *= CyclingRate(slot._weapon, mode);
         }
         _weaponFired.Access(weapon);     // playing sound of the weapon
         _weaponFiredTime.Access(weapon); // playing sound of the weapon
@@ -3108,10 +3167,7 @@ bool EntityAI::FireWeapon(int weapon, TargetType* target)
     }
     magazine->_reload += overran;
     // (a gas-regulated gun slowed by its wear: StoppageChance)
-    if (mode->_gasEnergy > 0)
-    {
-        magazine->_reload /= StoppageChance::Slowed(CyclingWear(slot._weapon ? slot._weapon->_foulRate : 1.0f));
-    }
+    magazine->_reload /= CyclingRate(slot._weapon, mode);
 
     magazine->_burstLeft--; // count shots in burst
 
@@ -3147,6 +3203,21 @@ bool EntityAI::FireWeapon(int weapon, TargetType* target)
             }
         }
     }
+    // the weapon's own wear: its heat and its fouling, more behind a suppressor (StoppageChance)
+    if (slot._weapon && (slot._weapon->_stoppageRounds > 0 || slot._weapon->_cookOffHeat > 0) && mode->_ammo &&
+        mode->_ammo->_simulation == AmmoShotBullet)
+    {
+        const StoppageChance::Suppressor sd =
+            StoppageChance::SuppressorWear(slot._weapon->_suppressed, magazine->_type->_initSpeed);
+        WeaponWear& wear = WearOf(slot._weapon);
+        const float heat = WeaponHeatOf(slot._weapon), chamber = ChamberHeatOf(slot._weapon);
+        const float warmed =
+            burst * sd.heat * StoppageChance::HeatPerRound(mode->_ammo->hit, slot._weapon->_heatRate, mode->_gasEnergy);
+        wear.fouling += burst * sd.foul * StoppageChance::FoulPerRound(heat, slot._weapon->_foulRate);
+        wear.heat = std::min(1.0f, heat + warmed);
+        wear.chamber = std::min(CookOff::Hottest(slot._weapon->_cookOffHeat), chamber + warmed);
+        wear.at = Glob.time.toFloat();
+    }
     // a subsonic round fired without the suppressor: too little gas to cycle
     // the action, so the next is not chambered until he reloads
     if (magazine->_type->_cyclesSuppressedOnly && slot._weapon && !slot._weapon->_suppressed && magazine->_ammo > 0)
@@ -3161,14 +3232,13 @@ bool EntityAI::FireWeapon(int weapon, TargetType* target)
         const float now = Glob.time.toFloat();
         const float gap = _stoppageShotAt >= 0 ? now - _stoppageShotAt : 10.0f;
         _stoppageShotAt = now;
-        _roundsThrough += burst;
+        const float fouling = FoulingOf(slot._weapon), heat = WeaponHeatOf(slot._weapon);
+        const float campaign = Campaign::StoppageFactor(GetTargetSide() == TWest);
         const float chance =
             mode->_gasEnergy > 0
-                ? StoppageChance::PerShotGas(slot._weapon->_stoppageRounds, burst, CyclingWear(slot._weapon->_foulRate),
-                                             gap, mode->_gasEnergy)
-                : StoppageChance::PerShot(slot._weapon->_stoppageRounds, burst,
-                                          static_cast<int>(_roundsThrough * slot._weapon->_foulRate), BarrelHeat(), gap,
-                                          Campaign::StoppageFactor(GetTargetSide() == TWest));
+                ? StoppageChance::PerShotGas(slot._weapon->_stoppageRounds, burst, fouling, heat, gap, campaign,
+                                             mode->_gasEnergy)
+                : StoppageChance::PerShot(slot._weapon->_stoppageRounds, burst, fouling, heat, gap, campaign);
         if (GRandGen.RandomValue() < chance)
         {
             magazine->_uncycled = true;
@@ -3183,7 +3253,9 @@ bool EntityAI::FireWeapon(int weapon, TargetType* target)
             if (GWorld->PlayerOn() != this)
             {
                 Man* man = dynamic_cast<Man*>(this);
-                if (!(man && weapon == _currentWeapon && man->CanClearStoppage() && man->ClearStoppage()))
+                // (a belt gun by its own drill: a reload)
+                if (!(man && weapon == _currentWeapon && !slot._weapon->HasFeedCover() && man->CanClearStoppage() &&
+                      man->ClearStoppage()))
                 {
                     AutoReload(weapon);
                 }

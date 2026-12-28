@@ -723,6 +723,7 @@ Man::Man(VehicleType* name, bool fullCreate)
         EffectTuning::TuneGunSmoke(vent);
     }
     EffectTuning::SetupMuzzleFlash(_muzzleFlash);
+    EffectTuning::SetupBarrelSmoke(_barrelSmoke);
     _mGunFireFrames = 0;
     _mGunFireTime = UITIME_MIN;
     _lastBulletTime = UITIME_MIN;

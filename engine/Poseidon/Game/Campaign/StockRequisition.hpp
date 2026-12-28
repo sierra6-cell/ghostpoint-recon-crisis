@@ -32,7 +32,7 @@ void MissionEnded(bool won);
 
 // The gear screen's filters while Active (as the dynamic campaign's).
 bool WeaponAllowed(const char* weaponClass);
-bool OptionAllowed(const char* kit, const char* label);
+bool OptionAllowed(const char* kit, const char* label, bool pistol);
 bool KitAllowed(const char* kit);
 // The gear screen's panel: points, the last mission's, the armory. True when
 // something was bought this frame (the screen opens again with it).

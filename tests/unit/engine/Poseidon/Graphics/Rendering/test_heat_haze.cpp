@@ -148,3 +148,19 @@ TEST_CASE("Heat haze: a far shockwave is kept when hot air that far is not, and 
     REQUIRE(out.size() == 1);
     CHECK(out[0].shock >= 0);
 }
+
+TEST_CASE("heat haze: a barrel near to cooking its rounds off softens the view a little", "[heathaze]")
+{
+    using namespace Poseidon::HeatHaze;
+    CHECK(CookOffBlur(0) == 0);
+    CHECK(CookOffBlur(0.5f) > 0);
+    CHECK(CookOffBlur(1) < 0.45f); // (less than over a fire)
+
+    BeginFrame(0);
+    const float at[3] = {0, 1, 1}, cam[3] = {0, 1, 0};
+    AddFrame(at, 0.11f, 1, 3.5f, CookOffBlur(1));
+    const std::vector<Source> spots = Take(cam, 0, 64);
+    REQUIRE(spots.size() == 1);
+    CHECK(spots[0].blur == CookOffBlur(1));
+    BeginFrame(0);
+}

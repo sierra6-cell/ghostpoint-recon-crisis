@@ -175,8 +175,8 @@ UIActions::UIActions()
     _textColor = PackedColor(Color(0.8, 0.8, 0.8, 1));
     _selColor = PackedColor(Color(0.9, 0.8, 0, 1));
 
-    static FontID tahomaB24Font = GetFontID("tahomaB24");
-    _font = GEngine->LoadFont(tahomaB24Font);
+    static FontID menuFont = GetFontID("gpmenu24"); // (the campaign screens')
+    _font = GEngine->LoadFont(menuFont);
     //	_size = _font->Height();
     _size = 0.02;
 

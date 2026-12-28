@@ -158,7 +158,7 @@ bool s_fireMortar = false;
 int s_mortarLeft = 0;
 void OpenFire(bool mortar = false);
 void UpdateFire();
-void FireRound(Pos at, Round round, bool mortar);
+void FireRound(Pos at, Round round, bool mortar, bool howitzer = false);
 void ResetContactReports();
 void DrawFire();
 // close air support: the CAS request's form, the aircraft sent this mission
@@ -415,6 +415,10 @@ OLink<EntityAI> s_hqPost, s_hqRecon, s_hqScud;
 OLink<EntityAI> s_ship, s_sub;
 Matrix4 s_shipAt, s_subAt;
 float s_shipSinking = -1, s_subSinking = -1;
+bool s_shipLauncherOut[ShipLaunchers] = {}; // its launchers knocked out this mission: its left side's, its right's
+int s_shipCharges = 0, s_shipShells = 0;     // satchel charges set off aboard, heavy shells that struck it
+// Heavy shells that sink it; satchel charges (the first cripples it).
+constexpr int ShipShellsToSink = 2, ShipChargesToSink = 2;
 int s_subHits = 0;
 constexpr int SubHitsToSink = 3;
 // his radar BRM-1K in the area (the owner 12-08): the vehicle, its crew, where;
@@ -5355,7 +5359,7 @@ void UpdateMoorings()
         for (const float along : {-20.f, 0.f, 20.f})
         {
             const Pos p{b.pos.x + std::sin(b.facing) * along, b.pos.z + std::cos(b.facing) * along};
-            FireRound(p, Round::HE, false);
+            FireRound(p, Round::HE, false, true);
             HeavyRoundAt(p);
         }
         LOG_INFO(Mission, "Campaign: the A-10's bombs on the submarine");
@@ -5828,6 +5832,8 @@ void BuildMission()
     s_ship = nullptr;
     s_sub = nullptr;
     s_shipSinking = s_subSinking = -1;
+    s_shipLauncherOut[0] = s_shipLauncherOut[1] = false;
+    s_shipCharges = s_shipShells = 0;
     s_subHits = 0;
     s_guba = nullptr;
     s_gubaGuards.clear();
@@ -8792,6 +8798,8 @@ void Finish(bool won)
     r.radarDestroyed = !s_radarCaptured && s_radar && s_radar->IsDammageDestroyed();
     r.enemyScudHit = s_hqScud && s_hqScud->IsDammageDestroyed();
     r.enemyShipHit = s_ship && s_ship->IsDammageDestroyed();
+    r.enemyShipLaunchers = int(s_shipLauncherOut[0]) + int(s_shipLauncherOut[1]);
+    r.enemyShipCrippled = s_shipCharges > 0;
     r.enemySubHit = s_sub && s_sub->IsDammageDestroyed();
     r.commander = s_gubaTaken ? 1 : s_gubaSpawned && !Alive(s_guba) ? 2 : 0; // (General Guba)
     r.alerted = s_alerted;
@@ -9178,10 +9186,16 @@ void CloseFire()
 
 // One round in: HE a shell from high above, smoke a canister, illumination a
 // flare high over the target.
-void FireRound(Pos at, Round round, bool mortar)
+void FireRound(Pos at, Round round, bool mortar, bool howitzer)
 {
     Person* owner = GWorld ? GWorld->PlayerOn() : nullptr;
-    const char* magazine = round == Round::HE ? (mortar ? "Mortar" : "Shell125") : round == Round::Smoke ? "SmokeShell" : "Flare";
+    // (the battery's HE: the M198's own 155 mm shell, where the mod has it; a
+    // tank's round has next to no blast)
+    static const bool has155 = (Pars >> "CfgMagazines").FindEntry("GR_M198_HE") || (Pars >> "CfgWeapons").FindEntry("GR_M198_HE");
+    const bool big = howitzer && round == Round::HE && has155;
+    const char* magazine = round == Round::HE ? (mortar ? "Mortar" : big ? "GR_M198_HE" : "Shell125")
+                           : round == Round::Smoke ? "SmokeShell"
+                                                   : "Flare";
     Ref<MagazineType> type = MagazineTypes.New(magazine);
     const AmmoType* ammo = type && type->_modes.Size() > 0 ? type->_modes[0]->_ammo.GetRef() : nullptr;
     if (!ammo || !owner || !GLandscape)
@@ -9206,7 +9220,7 @@ void FireRound(Pos at, Round round, bool mortar)
         candle->SetCandle(110.0f, 3.5f);
     }
     // (the artillery's and the mortars' HE: a heavy shell's burst, fire and smoke)
-    if (Shot* fired = dynamic_cast<Shot*>(shot); fired && round == Round::HE)
+    if (Shot* fired = dynamic_cast<Shot*>(shot); fired && round == Round::HE && !big)
     {
         fired->SetBigBlast(true);
     }
@@ -9240,7 +9254,7 @@ void UpdateFire()
             const float a = 6.2831853f * GRandGen.RandomValue();
             const float r = f.mission.spread * std::sqrt(GRandGen.RandomValue());
             const Pos at{f.mission.target.x + r * std::cos(a), f.mission.target.z + r * std::sin(a)};
-            FireRound(at, f.mission.round, f.mortar);
+            FireRound(at, f.mission.round, f.mortar, !f.mortar);
             if (f.mission.round == Round::HE && !f.mortar)
             {
                 HeavyRoundAt(at);
@@ -12542,6 +12556,13 @@ void UpdateRunning()
             Hint("You have the ship's papers. Sink it with satchel charges if you can, then get back to the insertion point.");
             RadioHq("GP_HqGreatWork");
         }
+        // (one charge aboard cripples it, which will do)
+        else if (!hit && ship && s_shipCharges > 0)
+        {
+            hit = true;
+            ObjectiveStatus(0, "DONE");
+            RadioHq("GP_HqGreatWork");
+        }
         else if (hit && Distance(at, s_mission.insertion) < 75)
         {
             Finish(true);
@@ -12603,8 +12624,12 @@ struct MapView
 {
     ImVec2 min;
     float size = 1;
-    float world = 12800;
-    ImVec2 To(Pos p) const { return ImVec2(min.x + p.x / world * size, min.y + (1 - p.z / world) * size); }
+    float world = 12800; // metres across
+    Pos origin;          // the south-west corner (0, 0: the whole island)
+    ImVec2 To(Pos p) const
+    {
+        return ImVec2(min.x + (p.x - origin.x) / world * size, min.y + (1 - (p.z - origin.z) / world) * size);
+    }
     float Metres(float m) const { return m / world * size; }
 };
 
@@ -12741,28 +12766,19 @@ void Blend(std::vector<uint8_t>& img, int x, int y, Rgb c, float alpha)
     p[2] = uint8_t(p[2] + (c.b - p[2]) * alpha);
 }
 
-void BuildIslandMap()
+// The ground `size` metres square from `origin` (its south-west corner) as a
+// picture, contours every `contour` metres (heavier every fifth).
+std::vector<uint8_t> MapPicture(Pos origin, float size, float contour)
 {
-    const std::string world = (const char*)Glob.header.worldname;
-    if (!GLandscape || !s_makeTexture || (s_mapTexture && s_mapWorld == world))
-    {
-        return;
-    }
-    if (s_mapTexture && s_freeTexture)
-    {
-        s_freeTexture(s_mapTexture);
-    }
-    s_mapTexture = 0;
     const int n = MapPixels;
-    const float size = LandSize;
     const float m = size / n; // metres per pixel
-    // pixel (x, y): world (x, size - y), row 0 the north edge
+    // pixel (x, y): origin + (x, size - y), row 0 the north edge
     std::vector<float> h(size_t(n) * n);
     for (int y = 0; y < n; y++)
     {
         for (int x = 0; x < n; x++)
         {
-            h[size_t(y) * n + x] = GLandscape->SurfaceY((x + 0.5f) * m, size - (y + 0.5f) * m);
+            h[size_t(y) * n + x] = GLandscape->SurfaceY(origin.x + (x + 0.5f) * m, origin.z + size - (y + 0.5f) * m);
         }
     }
     auto H = [&](int x, int y) { return h[size_t(std::clamp(y, 0, n - 1)) * n + std::clamp(x, 0, n - 1)]; };
@@ -12794,15 +12810,14 @@ void BuildIslandMap()
                 const float north = (H(x, y - 1) - H(x, y + 1)) / (2 * m);
                 const float shade = std::clamp(1 - (east - north) * 1.6f, 0.6f, 1.35f);
                 c = {c.r * shade, c.g * shade, c.b * shade};
-                // contours every 20 m, heavier every 100 m
                 auto crosses = [&](float step)
                 {
                     const int band = int(std::floor(height / step));
                     return band != int(std::floor(H(x + 1, y) / step)) || band != int(std::floor(H(x, y + 1) / step));
                 };
-                if (crosses(20))
+                if (crosses(contour))
                 {
-                    const float k = crosses(100) ? 0.62f : 0.8f;
+                    const float k = crosses(5 * contour) ? 0.62f : 0.8f;
                     c = {c.r * k, c.g * k, c.b * k};
                 }
             }
@@ -12817,14 +12832,18 @@ void BuildIslandMap()
     const float grid = LandGrid;
     const float cell = grid / m; // pixels per square
     const Rgb forest{40, 70, 38}, road{176, 146, 100}, building{196, 186, 168};
-    for (int cz = 0; cz < range; cz++)
+    // (a building's and a tree's half width; a road's strokes side by side)
+    const int house = std::max(1, int(6 / m)), tree = m < 5 ? 1 : 0, lanes = std::max(1, int(6 / m));
+    const int firstX = std::max(0, int(origin.x / grid)), lastX = std::min(range - 1, int((origin.x + size) / grid));
+    const int firstZ = std::max(0, int(origin.z / grid)), lastZ = std::min(range - 1, int((origin.z + size) / grid));
+    for (int cz = firstZ; cz <= lastZ; cz++)
     {
-        for (int cx = 0; cx < range; cx++)
+        for (int cx = firstX; cx <= lastX; cx++)
         {
             const GeographyInfo g = GLandscape->GetGeography(cx, cz);
             if (g.u.forestInner || g.u.forestOuter)
             {
-                const int x0 = int(cx * cell), y0 = int(n - (cz + 1) * cell);
+                const int x0 = int((cx * grid - origin.x) / m), y0 = int(n - ((cz + 1) * grid - origin.z) / m);
                 for (int y = y0; y < int(y0 + cell + 0.5f); y++)
                 {
                     for (int x = x0; x < int(x0 + cell + 0.5f); x++)
@@ -12852,10 +12871,16 @@ void BuildIslandMap()
                     {
                         const float t = float(s) / steps;
                         const float wx = b.X() + (e.X() - b.X()) * t, wz = b.Z() + (e.Z() - b.Z()) * t;
-                        const int px = int(wx / m), py = int((size - wz) / m);
-                        Blend(img, px, py, road, 0.9f);
-                        Blend(img, px + 1, py, road, 0.5f);
-                        Blend(img, px, py + 1, road, 0.5f);
+                        const int px = int((wx - origin.x) / m), py = int((origin.z + size - wz) / m);
+                        for (int dy = 0; dy < lanes; dy++)
+                        {
+                            for (int dx = 0; dx < lanes; dx++)
+                            {
+                                Blend(img, px + dx, py + dy, road, 0.9f);
+                            }
+                        }
+                        Blend(img, px + lanes, py, road, 0.5f);
+                        Blend(img, px, py + lanes, road, 0.5f);
                     }
                     continue;
                 }
@@ -12873,12 +12898,28 @@ void BuildIslandMap()
                     case MapFortress:
                     {
                         const Vector3 at = obj->Position();
-                        const int px = int(at.X() / m), py = int((size - at.Z()) / m);
-                        for (int dy = -1; dy <= 1; dy++)
+                        const int px = int((at.X() - origin.x) / m), py = int((origin.z + size - at.Z()) / m);
+                        for (int dy = -house; dy <= house; dy++)
                         {
-                            for (int dx = -1; dx <= 1; dx++)
+                            for (int dx = -house; dx <= house; dx++)
                             {
-                                Blend(img, px + dx, py + dy, building, dx == 0 && dy == 0 ? 1.f : 0.6f);
+                                const bool edge = std::max(std::abs(dx), std::abs(dy)) == house;
+                                Blend(img, px + dx, py + dy, building, edge ? 0.6f : 1.f);
+                            }
+                        }
+                        break;
+                    }
+                    case MapTree:
+                    case MapSmallTree:
+                    {
+                        // (single trees: only on the close map)
+                        const Vector3 at = obj->Position();
+                        const int px = int((at.X() - origin.x) / m), py = int((origin.z + size - at.Z()) / m);
+                        for (int dy = 0; dy <= tree; dy++)
+                        {
+                            for (int dx = 0; dx <= tree; dx++)
+                            {
+                                Blend(img, px + dx, py + dy, forest, tree ? 0.6f : 0.f);
                             }
                         }
                         break;
@@ -12889,9 +12930,25 @@ void BuildIslandMap()
             }
         }
     }
-    s_mapTexture = s_makeTexture(img.data(), n, n);
+    return img;
+}
+
+// The whole island's, once per island.
+void BuildIslandMap()
+{
+    const std::string world = (const char*)Glob.header.worldname;
+    if (!GLandscape || !s_makeTexture || (s_mapTexture && s_mapWorld == world))
+    {
+        return;
+    }
+    if (s_mapTexture && s_freeTexture)
+    {
+        s_freeTexture(s_mapTexture);
+    }
+    const float size = LandSize;
+    s_mapTexture = s_makeTexture(MapPicture({0, 0}, size, 20).data(), MapPixels, MapPixels);
     s_mapWorld = world;
-    LOG_INFO(Mission, "Campaign: island map of {} made ({} px, {:.1f} m per px)", world, n, m);
+    LOG_INFO(Mission, "Campaign: island map of {} made ({} px, {:.1f} m per px)", world, MapPixels, size / MapPixels);
 }
 
 // Text with a dark outline, readable on the map.
@@ -12902,6 +12959,45 @@ void MapText(ImDrawList* d, ImVec2 at, ImU32 col, const char* text)
     d->AddText(ImVec2(at.x - 1, at.y), shadow, text);
     d->AddText(at, col, text);
 }
+
+// Keeps the map's symbols readable: one that would cover a town's name or
+// another symbol goes a little higher, with a line down to where it is.
+struct SymbolPlacer
+{
+    struct Box
+    {
+        ImVec2 a, b;
+        bool Overlaps(const Box& o) const { return a.x < o.b.x && o.a.x < b.x && a.y < o.b.y && o.a.y < b.y; }
+    };
+    ImDrawList* d;
+    std::vector<Box> taken; // town names and symbols already drawn
+
+    void Name(ImVec2 p, const std::string& name)
+    {
+        const ImVec2 size = ImGui::CalcTextSize(name.c_str());
+        taken.push_back({ImVec2(p.x - 6, p.y - 9), ImVec2(p.x + 8 + size.x, p.y - 7 + size.y)});
+    }
+    ImVec2 Clear(ImVec2 want)
+    {
+        ImVec2 at = want;
+        for (int tries = 0; tries < 8; tries++)
+        {
+            const Box box{ImVec2(at.x - 20, at.y - 28), ImVec2(at.x + 20, at.y + 30)};
+            if (std::none_of(taken.begin(), taken.end(), [&](const Box& r) { return r.Overlaps(box); }))
+            {
+                break;
+            }
+            at.y -= 30;
+        }
+        if (at.y != want.y)
+        {
+            d->AddLine(want, ImVec2(at.x, at.y + 15), IM_COL32(0, 0, 0, 220), 1.5f);
+            d->AddCircleFilled(want, 3, IM_COL32(0, 0, 0, 220));
+        }
+        taken.push_back({ImVec2(at.x - 20, at.y - 28), ImVec2(at.x + 20, at.y + 30)});
+        return at;
+    }
+};
 
 void DrawMap(const MapView& v, const MissionOffer* offer)
 {
@@ -13127,41 +13223,13 @@ void DrawMap(const MapView& v, const MissionOffer* offer)
         }
     }
 
-    // what the West believes about the enemy, and our units. A symbol that
-    // would cover a town's name or another symbol goes a little higher, with
-    // a line down to where it is.
-    struct Box
-    {
-        ImVec2 a, b;
-        bool Overlaps(const Box& o) const { return a.x < o.b.x && o.a.x < b.x && a.y < o.b.y && o.a.y < b.y; }
-    };
-    std::vector<Box> taken; // town names and symbols already drawn
+    // what the West believes about the enemy, and our units
+    SymbolPlacer placer{d, {}};
     for (const Site& site : s_state.sites)
     {
-        const ImVec2 p = v.To(site.pos);
-        const ImVec2 size = ImGui::CalcTextSize(site.name.c_str());
-        taken.push_back({ImVec2(p.x - 6, p.y - 9), ImVec2(p.x + 8 + size.x, p.y - 7 + size.y)});
+        placer.Name(v.To(site.pos), site.name);
     }
-    auto clearOf = [&](ImVec2 want)
-    {
-        ImVec2 at = want;
-        for (int tries = 0; tries < 8; tries++)
-        {
-            const Box box{ImVec2(at.x - 20, at.y - 28), ImVec2(at.x + 20, at.y + 30)};
-            if (std::none_of(taken.begin(), taken.end(), [&](const Box& r) { return r.Overlaps(box); }))
-            {
-                break;
-            }
-            at.y -= 30;
-        }
-        if (at.y != want.y)
-        {
-            d->AddLine(want, ImVec2(at.x, at.y + 15), IM_COL32(0, 0, 0, 220), 1.5f);
-            d->AddCircleFilled(want, 3, IM_COL32(0, 0, 0, 220));
-        }
-        taken.push_back({ImVec2(at.x - 20, at.y - 28), ImVec2(at.x + 20, at.y + 30)});
-        return at;
-    };
+    auto clearOf = [&](ImVec2 want) { return placer.Clear(want); };
     for (const Intel& i : s_state.intel)
     {
         std::string label =
@@ -13353,9 +13421,9 @@ void DrawRankHeader()
     ImGui::Spacing();
 }
 
-bool ArmoryOption(const char* kit, const char* label)
+bool ArmoryOption(const char* kit, const char* label, bool pistol)
 {
-    return OptionAllowed(s_state, label, kit ? kit : "");
+    return OptionAllowed(s_state, label, kit ? kit : "", pistol);
 }
 
 // The roster: the gear screen starts each man on what he had last mission,
@@ -13737,6 +13805,7 @@ void OpenGear(int selectSquadId)
                                                                                                 : nullptr);
     WeaponSelect::SelectUnit(selectSquadId);
     WeaponSelect::OpenFor(s_playerGroup, ArmoryWeapon, ArmoryOption, nullptr);
+    WeaponSelect::SetDoneLabel("Back to the plan");
 }
 
 // The armory on the campaign screen: each item with what it costs, bought
@@ -14384,6 +14453,7 @@ void DrawReport()
 // not run while a camera effect is on; Draw watches for gpcutdone.)
 float s_cutStart = 0;
 void OpenScreen(); // (below)
+void BackToPlan();
 constexpr float CutsceneTimeout = 75; // s: a script that never ends is given up on
 
 // Shared by every cutscene: the black fade in and out, the camera made and
@@ -14440,7 +14510,7 @@ _c camSetTarget _h1
 gpcuttrack = _h1
 _c camCommit 0
 titleCut ["", "BLACK IN", 2]
-titleText [format ["%1. The landing force comes ashore.", gpcuttext], "PLAIN DOWN"]
+titleText [format ["%2 - Task Force Cobalt arrives at LZ %1.", gpcuttext, gpcutclock1], "PLAIN DOWN"]
 ~12
 ?gpcutg12: _c camSetPos [gpcutc2x, gpcutc2z, gpcutc2h]
 _c camCommit 8
@@ -14470,7 +14540,7 @@ _c camSetTarget [_bx - 10, _bz - 5, 2]
 gpcuttrack = objNull
 _c camCommit 0
 titleCut ["", "BLACK IN", 1]
-titleText ["Hour 2. Troops and stores come off the Chinooks.", "PLAIN DOWN"]
+titleText [format ["%1 - Stores unloaded.", gpcutclock2], "PLAIN DOWN"]
 ~9
 titleCut ["", "BLACK OUT", 1]
 ~1.1
@@ -14494,7 +14564,7 @@ _c camSetTarget [_bx, _bz, 0]
 gpcuttrack = objNull
 _c camCommit 0
 titleCut ["", "BLACK IN", 1]
-titleText [format ["Hour 12. Our base of operations at %1.", gpcuttext], "PLAIN DOWN"]
+titleText [format ["%1 - Task Force Cobalt HQ operational.", gpcutclock3], "PLAIN DOWN"]
 ?gpcutg12: _c camSetPos [gpcutc2x, gpcutc2z, gpcutc2h]
 _c camCommit 14
 ~14
@@ -15103,6 +15173,11 @@ void StartCutscene(const Cutscene& given)
          "; gpcutc2x = " + Num(c2.x) + "; gpcutc2z = " + Num(c2.z) + "; gpcutc2h = " + Num(h2) +
          "; gpcutc3x = " + Num(c3.x) + "; gpcutc3z = " + Num(c3.z) + "; gpcutc3h = " + Num(h3) +
          "; gpcutg12 = " + (g12 ? "true" : "false") + "; gpcutg13 = " + (g13 ? "true" : "false") +
+         // (the campaign's clock at each step of the beachhead: from an hour
+         // after the assault ended to now)
+         "; gpcutclock1 = " + quoted(ClockText(s_state, s_state.minutes - RestAfterAssault + 60)) +
+         "; gpcutclock2 = " + quoted(ClockText(s_state, s_state.minutes - RestAfterAssault + 180)) +
+         "; gpcutclock3 = " + quoted(ClockText(s_state, s_state.minutes)) +
          "; gpcutg32 = " + (g32 ? "true" : "false") + "; gpcutg31 = " + (g31 ? "true" : "false") +
          "; [] exec \"" + script + "\"");
     HqSays(own, radio);
@@ -15177,6 +15252,427 @@ void StartRunning()
               0);
 }
 
+// --- the mission planning screen ------------------------------------------------
+
+// The offer's plan (the owner 12-28): where each team goes, worked out as
+// BuildMission does it, the orders, and the ground round it as a picture of
+// its own. Worked out again when the offer or what is sent with it changes.
+struct PlanTeam
+{
+    std::string name;
+    Pos at;
+    bool woods = false;
+};
+struct MissionPlan
+{
+    int offerId = -1, support = -1, delta = -1; // what it was made for
+    std::vector<PlanTeam> teams; // Bravo, Charlie: their step-off points
+    bool deltaOverlooks = false; // Delta fires on the objective from deltaAt (the M2, the TOW)
+    Pos deltaAt;
+    InsertionPlan ride;
+    Orders orders;
+    Pos corner;         // the map's south-west corner
+    float size = 0;     // ... and how far across, metres
+    unsigned int texture = 0;
+};
+MissionPlan s_plan;
+bool s_planning = false; // the plan of s_offers[s_selected] is up (Phase::Choosing), not the island
+bool s_geared = false;   // the squad's gear has been picked for it
+
+// The fire teams that go with it (Delta in place of one of them, if so).
+int PlannedSupport(const MissionOffer& o)
+{
+    return o.m2Team && o.m2DropsTeam ? std::max(0, o.friendlySupport - FireTeam) : o.friendlySupport;
+}
+
+void MakePlan(const MissionOffer& o)
+{
+    const int support = PlannedSupport(o), delta = o.m2Team ? o.deltaKind : -1;
+    if (s_plan.offerId == o.id && s_plan.support == support && s_plan.delta == delta)
+    {
+        return;
+    }
+    const bool sameGround = s_plan.offerId == o.id && s_plan.texture;
+    s_plan.offerId = o.id;
+    s_plan.support = support;
+    s_plan.delta = delta;
+    s_plan.teams.clear();
+    s_plan.ride = MissionInsertion(o);
+    MissionOffer going = o;
+    going.friendlySupport = support;
+    s_plan.orders = OrdersFor(s_state, going);
+    if (support > 0 && o.type != MissionType::Defend)
+    {
+        std::vector<Pos> taken;
+        int side = 0;
+        for (int t = 0; t < std::max(1, support / FireTeam); t++)
+        {
+            const Flank flank = FlankPosition(o.objective, o.insertion, -side, taken);
+            side = side == 0 ? flank.side : side;
+            taken.push_back(flank.at);
+            s_plan.teams.push_back({FireTeamCallsign(t), flank.at, flank.woods});
+        }
+    }
+    s_plan.deltaOverlooks = false;
+    if (o.m2Team)
+    {
+        const DeltaKind kind = DeltaKind(o.deltaKind);
+        s_plan.deltaOverlooks = kind == DeltaKind::M2 || kind == DeltaKind::TOW;
+        if (s_plan.deltaOverlooks)
+        {
+            // (it keeps clear of the fire teams, which are not there yet)
+            std::vector<Squad> running;
+            running.swap(s_squads);
+            for (const PlanTeam& t : s_plan.teams)
+            {
+                Squad squad;
+                squad.position = t.at;
+                s_squads.push_back(std::move(squad));
+            }
+            s_plan.deltaAt = SupportByFirePosition(o.objective, o.insertion);
+            s_squads.swap(running);
+        }
+        else
+        {
+            const bool mortar = kind == DeltaKind::Mortar;
+            s_plan.deltaAt =
+                Nearest(Away(o.insertion, o.objective, mortar ? 300.f : 120.f), mortar ? 150.f : 100.f, StandingGround);
+        }
+    }
+    if (sameGround)
+    {
+        return;
+    }
+    // the map: the mission's area, and everything the plan has in it
+    float half = std::max(600.f, o.boundary);
+    auto cover = [&](Pos p)
+    { half = std::max({half, std::fabs(p.x - o.centre.x) + 100, std::fabs(p.z - o.centre.z) + 100}); };
+    cover(o.insertion);
+    cover(o.objective);
+    if (o.secondaryUnitId >= 0)
+    {
+        cover(o.secondary);
+    }
+    for (int id : o.stages)
+    {
+        if (const Site* s = s_state.FindSite(id))
+        {
+            cover(s->pos);
+        }
+    }
+    half *= 1.08f;
+    s_plan.corner = {o.centre.x - half, o.centre.z - half};
+    s_plan.size = 2 * half;
+    if (s_plan.texture && s_freeTexture)
+    {
+        s_freeTexture(s_plan.texture);
+    }
+    s_plan.texture = 0;
+    if (GLandscape && s_makeTexture)
+    {
+        s_plan.texture = s_makeTexture(MapPicture(s_plan.corner, s_plan.size, 10).data(), MapPixels, MapPixels);
+    }
+    LOG_INFO(Mission, "Campaign: plan of '{}': {:.0f} m across, {} fire teams, Delta {}", o.title, s_plan.size,
+             s_plan.teams.size(), delta);
+}
+
+// A line from `a` to `b` with an arrow head, `dash` pixels on and off (0: solid);
+// stops `shy` pixels short of b.
+void PlanArrow(ImDrawList* d, ImVec2 a, ImVec2 b, ImU32 col, float width, float dash = 0, float shy = 18, bool head = true)
+{
+    const float len = std::hypot(b.x - a.x, b.y - a.y);
+    if (len < shy + 6)
+    {
+        return;
+    }
+    const ImVec2 u((b.x - a.x) / len, (b.y - a.y) / len);
+    const ImVec2 tip(b.x - u.x * shy, b.y - u.y * shy);
+    const float end = len - shy - (head ? 8.f : 0.f);
+    const ImU32 shadow = IM_COL32(0, 0, 0, 170);
+    for (const auto& [c, w] : {std::pair<ImU32, float>{shadow, width + 2}, {col, width}})
+    {
+        for (float t = 0; t < end; t += dash > 0 ? 2 * dash : end)
+        {
+            const float t2 = dash > 0 ? std::min(end, t + dash) : end;
+            d->AddLine(ImVec2(a.x + u.x * t, a.y + u.y * t), ImVec2(a.x + u.x * t2, a.y + u.y * t2), c, w);
+        }
+    }
+    if (head)
+    {
+        const ImVec2 base(tip.x - u.x * 12, tip.y - u.y * 12);
+        d->AddTriangleFilled(tip, ImVec2(base.x - u.y * 7, base.y + u.x * 7), ImVec2(base.x + u.y * 7, base.y - u.x * 7), shadow);
+        d->AddTriangleFilled(ImVec2(tip.x - u.x, tip.y - u.y), ImVec2(base.x - u.y * 5, base.y + u.x * 5),
+                             ImVec2(base.x + u.y * 5, base.y - u.x * 5), col);
+    }
+}
+
+// The mission area with the plan on it: our teams, their ways in and what each
+// does there; the enemy as intel has him, and where he is expected to go.
+void DrawPlanMap(const MapView& v, const MissionOffer& o)
+{
+    ImDrawList* d = ImGui::GetWindowDrawList();
+    const ImVec2 max(v.min.x + v.size, v.min.y + v.size);
+    if (s_plan.texture)
+    {
+        d->AddImage(static_cast<ImTextureID>(s_plan.texture), v.min, max);
+    }
+    else
+    {
+        d->AddRectFilled(v.min, max, IM_COL32(14, 18, 14, 255));
+    }
+    d->PushClipRect(v.min, max, true);
+    const Pos far{v.origin.x + v.world, v.origin.z + v.world};
+    auto shown = [&](Pos p, float margin = 0)
+    { return p.x > v.origin.x - margin && p.z > v.origin.z - margin && p.x < far.x + margin && p.z < far.z + margin; };
+    // the grid: every 100 m finely, every kilometre with its number
+    const float island = GLandscape ? float(LandSize) : 12800.f;
+    for (int k = std::max(0, int(std::ceil(v.origin.x / 100))); k * 100.f < std::min(far.x, island); k++)
+    {
+        const float x = v.To({k * 100.f, 0}).x;
+        d->AddLine(ImVec2(x, v.min.y), ImVec2(x, max.y), IM_COL32(0, 0, 0, k % 10 ? 26 : 130));
+    }
+    for (int k = std::max(0, int(std::ceil(v.origin.z / 100))); k * 100.f < std::min(far.z, island); k++)
+    {
+        const float y = v.To({0, k * 100.f}).y;
+        d->AddLine(ImVec2(v.min.x, y), ImVec2(max.x, y), IM_COL32(0, 0, 0, k % 10 ? 26 : 130));
+    }
+    char label[48];
+    for (int k = std::max(0, int(v.origin.x / 1000)); k * 1000.f < std::min(far.x, island); k++)
+    {
+        snprintf(label, sizeof label, "%02d", k);
+        MapText(d, ImVec2(v.To({k * 1000.f, 0}).x + 3, v.min.y + 2), IM_COL32(230, 230, 210, 220), label);
+    }
+    for (int k = std::max(0, int(v.origin.z / 1000)); k * 1000.f < std::min(far.z, island); k++)
+    {
+        snprintf(label, sizeof label, "%02d", k);
+        MapText(d, ImVec2(v.min.x + 3, v.To({0, k * 1000.f}).y - 15), IM_COL32(230, 230, 210, 220), label);
+    }
+
+    // the mission area's edge
+    d->AddCircle(v.To(o.centre), v.Metres(o.boundary), IM_COL32(0, 0, 0, 150), 96, 4);
+    d->AddCircle(v.To(o.centre), v.Metres(o.boundary), Accent, 96, 1.5f);
+
+    SymbolPlacer placer{d, {}};
+    const ImU32 place = IM_COL32(240, 236, 220, 255);
+    for (const Site& site : s_state.sites)
+    {
+        if (!shown(site.pos))
+        {
+            continue;
+        }
+        const ImVec2 p = v.To(site.pos);
+        MapText(d, ImVec2(p.x + 14, p.y + 12), site.owner == Side::West ? Friendly : place, site.name.c_str());
+        placer.Name(ImVec2(p.x + 7, p.y + 20), site.name);
+    }
+
+    // the enemy: his field positions and radars we know of, his units as intel
+    // has them, and which way each is expected to move
+    const ImU32 moves = IM_COL32(255, 96, 80, 235);
+    for (const FieldPosition& f : s_state.positions)
+    {
+        const bool ours = f.side == Side::West;
+        if ((!ours && !f.known) || !shown(f.pos))
+        {
+            continue;
+        }
+        const ImVec2 p = v.To(f.pos);
+        const ImU32 col = ours ? Friendly : Hostile;
+        const float a = f.facing / 57.29578f - 1.5707963f;
+        d->PathArcTo(p, 9, a - 1.4f, a + 1.4f);
+        d->PathStroke(IM_COL32(0, 0, 0, 200), 0, 5.f);
+        d->PathArcTo(p, 9, a - 1.4f, a + 1.4f);
+        d->PathStroke(col, 0, 2.5f);
+        MapText(d, ImVec2(p.x + 12, p.y - 6), col, PositionName(f.kind));
+    }
+    for (const Radar& r : s_state.radars)
+    {
+        if (r.reported && RadarActive(s_state, r) && shown(r.pos))
+        {
+            const ImVec2 p = v.To(r.pos);
+            d->AddQuad(ImVec2(p.x, p.y - 8), ImVec2(p.x + 8, p.y), ImVec2(p.x, p.y + 8), ImVec2(p.x - 8, p.y), Hostile, 2.5f);
+            MapText(d, ImVec2(p.x + 11, p.y - 6), Hostile, "radar BRM-1K");
+        }
+    }
+    const bool attack = o.type == MissionType::Assault || o.type == MissionType::Raid;
+    for (const Intel& i : s_state.intel)
+    {
+        const Unit* u = s_state.FindUnit(i.unitId);
+        if (!u || u->side != Side::East || u->strength <= 0)
+        {
+            continue;
+        }
+        const ImVec2 p = v.To(i.pos);
+        const Site* guarded = u->guards >= 0 ? s_state.FindSite(u->guards) : nullptr;
+        switch (u->kind)
+        {
+            case UnitKind::Patrol:
+                // its road, there and back; in to the objective once it is attacked
+                if (Distance(u->pos, u->route) > 1)
+                {
+                    PlanArrow(d, p, v.To(u->route), moves, 1.5f, 6, 4);
+                    PlanArrow(d, p, v.To(u->pos), moves, 1.5f, 6, 4);
+                }
+                if (attack && shown(i.pos, 1000) && Distance(i.pos, o.objective) > 150)
+                {
+                    PlanArrow(d, p, v.To(o.objective), moves, 2, 3, 26);
+                }
+                break;
+            case UnitKind::Counterattack:
+            case UnitKind::Scout:
+                if (guarded && i.unitId != -1)
+                {
+                    PlanArrow(d, p, v.To(guarded->pos), moves, u->kind == UnitKind::Counterattack ? 4.f : 2.f, 9, 26);
+                }
+                break;
+            case UnitKind::Spetsnaz:
+                PlanArrow(d, p, v.To(u->route), moves, 2, 9, 26);
+                break;
+            case UnitKind::Reserve:
+                PlanArrow(d, p, v.To(guarded ? guarded->pos : o.objective), moves, 3, 9, 26);
+                break;
+            default:
+                break;
+        }
+        if (!shown(i.pos))
+        {
+            continue;
+        }
+        snprintf(label, sizeof label, i.low == i.high ? "%d" : "%d-%d", i.low, i.high);
+        Symbol(d, placer.Clear(p), false, i.kind, EchelonFor(i.high), i.confidence < 0.6f, label);
+    }
+
+    // the objectives
+    auto objective = [&](Pos at, const char* text)
+    {
+        const ImVec2 p = v.To(at);
+        d->AddCircle(p, 22, IM_COL32(0, 0, 0, 190), 0, 5);
+        d->AddCircle(p, 22, Accent, 0, 2.5f);
+        MapText(d, ImVec2(p.x + 25, p.y - 7), Accent, text);
+    };
+    objective(o.objective, o.type == MissionType::Defend ? "Hold here" : o.type == MissionType::Recon ? "OBJ: observe" : "OBJ");
+    for (size_t k = 1; k < o.stages.size(); k++)
+    {
+        const Site* from = s_state.FindSite(o.stages[k - 1]);
+        const Site* s = s_state.FindSite(o.stages[k]);
+        if (from && s)
+        {
+            PlanArrow(d, v.To(from->pos), v.To(s->pos), Friendly, 3, 0, 26);
+            snprintf(label, sizeof label, "OBJ %d", int(k) + 1);
+            objective(s->pos, label);
+        }
+    }
+    if (o.secondaryUnitId >= 0)
+    {
+        const ImVec2 p = v.To(o.secondary);
+        d->AddCircle(p, 16, Accent, 0, 1.5f);
+        MapText(d, ImVec2(p.x + 19, p.y - 7), Accent, "secondary");
+    }
+
+    // ours: in by the insertion point, each team to its place, then the attack
+    const ImVec2 in = v.To(o.insertion), obj = v.To(o.objective);
+    if (o.boat || s_plan.ride.ride != Ride::Foot)
+    {
+        // (the ride in: from the sea, or from our side of it)
+        const ImVec2 from = v.To(o.boat ? o.seaward : Away(o.insertion, o.objective, 3300));
+        const float len = std::max(1.f, std::hypot(from.x - in.x, from.y - in.y)), show = std::min(len, 130.f);
+        PlanArrow(d, ImVec2(in.x + (from.x - in.x) / len * show, in.y + (from.y - in.y) / len * show), in, Friendly, 2, 5, 20);
+    }
+    d->AddCircle(in, 12, IM_COL32(0, 0, 0, 190), 0, 5);
+    d->AddCircle(in, 12, Friendly, 0, 2.5f);
+    MapText(d, ImVec2(in.x + 15, in.y + 6), Friendly,
+            o.boat ? "beach" : s_plan.ride.ride == Ride::Blackhawk ? "LZ" : "insertion");
+    for (const PlanTeam& t : s_plan.teams)
+    {
+        const ImVec2 at = v.To(t.at);
+        PlanArrow(d, in, at, Friendly, 2, 6, 18);
+        if (attack)
+        {
+            PlanArrow(d, at, obj, Friendly, 3, 0, 26);
+        }
+        Symbol(d, placer.Clear(at), true, UnitKind::Infantry, Echelon::Team, false, t.name);
+    }
+    if (o.m2Team)
+    {
+        const ImVec2 at = v.To(s_plan.deltaAt);
+        if (s_plan.deltaOverlooks)
+        {
+            // its fire: two lines onto either side of the objective
+            const float len = std::max(1.f, std::hypot(obj.x - at.x, obj.y - at.y));
+            const ImVec2 n(-(obj.y - at.y) / len * 20, (obj.x - at.x) / len * 20);
+            const ImU32 fire = IM_COL32(255, 214, 90, 220);
+            d->AddLine(at, ImVec2(obj.x + n.x, obj.y + n.y), fire, 1.5f);
+            d->AddLine(at, ImVec2(obj.x - n.x, obj.y - n.y), fire, 1.5f);
+        }
+        static const char* const what[DeltaKindCount] = {" (M2)", " (mortar)", " (Stingers)", " (TOW)"};
+        Symbol(d, placer.Clear(at), true, UnitKind::Infantry, Echelon::Team, false,
+               M2Callsign + std::string(what[std::clamp(o.deltaKind, 0, DeltaKindCount - 1)]));
+    }
+    // the player's team: straight at it on an attack, to watch it on a recon (and back)
+    const bool recon = o.type == MissionType::Recon;
+    if (o.type != MissionType::Defend)
+    {
+        PlanArrow(d, in, obj, Accent, recon ? 2.5f : 3.5f, recon ? 8.f : 0.f, recon ? 60.f : 26.f);
+    }
+    Symbol(d, placer.Clear(o.type == MissionType::Defend ? obj : in), true, recon ? UnitKind::Recon : UnitKind::Infantry,
+           EchelonFor(TeamMen()), false, "Alpha (you)");
+    d->PopClipRect();
+    d->AddRect(v.min, max, Dim);
+}
+
+// Beside the plan: what the map shows, in words.
+void DrawPlanText(const MissionOffer& o)
+{
+    auto paragraph = [](const char* head, const std::string& body)
+    {
+        if (body.empty())
+        {
+            return;
+        }
+        ImGui::Spacing();
+        ImGui::TextColored(ImColor(Accent), "%s", head);
+        ImGui::PushTextWrapPos();
+        ImGui::TextColored(ImColor(Text), "%s", body.c_str());
+        ImGui::PopTextWrapPos();
+    };
+    ImGui::Spacing();
+    ImGui::Separator();
+    paragraph("ENEMY", s_plan.orders.enemy);
+    paragraph("FRIENDLY FORCES", s_plan.orders.friendly);
+    paragraph("MISSION", s_plan.orders.mission);
+    paragraph("EXECUTION", s_plan.orders.execution);
+    for (const PlanTeam& t : s_plan.teams)
+    {
+        ImGui::TextColored(ImColor(Friendly), "%s: step-off %s, %d m from the objective", t.name.c_str(),
+                           t.woods ? "in the woods" : "on the open flank", int(Distance(t.at, o.objective)));
+    }
+    if (o.m2Team)
+    {
+        ImGui::TextColored(ImColor(Friendly), "%s: %s, %d m from the objective", M2Callsign,
+                           s_plan.deltaOverlooks ? "overlooks the objective" : "stays by the insertion point",
+                           int(Distance(s_plan.deltaAt, o.objective)));
+    }
+    paragraph("SUPPORT", s_plan.orders.support);
+    ImGui::Spacing();
+    ImGui::Separator();
+    ImGui::PushTextWrapPos();
+    ImGui::TextColored(ImColor(Dim), "Map: blue rectangles are ours, red diamonds the enemy. A dashed diamond is only suspected; the "
+                                     "number is how many are believed there. Red dashed arrows: where he is expected to move. "
+                                     "Fine grid: 100 m.");
+    ImGui::PopTextWrapPos();
+}
+
+// The gear picked: back to the plan, to start from there.
+void BackToPlan()
+{
+    s_phase = Phase::Choosing;
+    s_planning = true;
+    s_geared = true;
+    if (GEngine)
+    {
+        GEngine->SetMouseGrab(false);
+    }
+}
+
 void OpenScreen()
 {
     s_phase = Phase::Choosing;
@@ -15223,6 +15719,8 @@ void OpenScreen()
         s_selected = s_offers[i].id == s_restartOffer ? int(i) : s_selected;
     }
     s_restartOffer = -1;
+    s_planning = s_geared = false;
+    s_plan.offerId = -1; // (the offers are new, whatever their numbers)
     s_confirmNew = false;
     s_savedGrab = GEngine && GEngine->IsMouseGrabbed();
     if (GEngine)
@@ -15504,12 +16002,11 @@ void Update()
         NextCutsceneOrScreen();
         return;
     }
-    // the gear picked: now the mission is built
+    // the gear picked: back to the plan, the mission started from there
     if (s_phase == Phase::Gear && !WeaponSelect::IsOpen())
     {
-        s_phase = Phase::Running;
         KeepRoster();
-        StartRunning();
+        BackToPlan();
     }
     if (s_phase == Phase::Running)
     {
@@ -15662,6 +16159,248 @@ void OrderSquadPace(int i, int pace)
     }
 }
 
+// The offer in words: its brief, what speaks for and against it, when and how
+// it goes in.
+void DrawOfferBrief(const MissionOffer& o)
+{
+    ImGui::TextColored(ImColor(Dim), "%s", o.brief.c_str());
+    for (const std::string& note : o.notes)
+    {
+        const char mark = note.empty() ? ' ' : note[0];
+        const ImU32 col = mark == '+' ? IM_COL32(150, 220, 130, 255)
+                          : mark == '-' ? Hostile
+                                        : Text;
+        ImGui::TextColored(ImColor(col), "%s %s", mark == '+' ? "+" : mark == '-' ? "-" : " ",
+                           note.size() > 1 ? note.c_str() + 1 : "");
+    }
+    ImGui::TextColored(
+        ImColor(Text), "Goes in %s, %s%s", ClockText(s_state, o.start).c_str(),
+        WeatherText(WeatherAt(s_state, o.start)).c_str(),
+        o.start > s_state.minutes + 4 * 60
+            ? (o.type == MissionType::Recon ? " (waiting for dark)" : " (waiting for first light)")
+            : "");
+    ImGui::TextColored(ImColor(Dim), "Insertion %d m from the objective; mission area %d m across.",
+                       int(Distance(o.insertion, o.objective)), int(o.boundary * 2));
+    ImGui::TextColored(ImColor(Text), "%s.", InsertionText(MissionInsertion(o), TeamMen()).c_str());
+}
+
+// What may be sent or bought for the offer: Delta, a vehicle, the battery,
+// aircraft.
+void DrawOfferOptions(int i)
+{
+    const MissionOffer& o = s_offers[i];
+    ImGui::PushTextWrapPos();
+    // the M2 team, sent for this mission only
+    if (o.m2Available)
+    {
+        bool m2 = o.m2Team;
+        const std::string label = std::string("Send ") + M2Callsign + ", the support team (" +
+                                  std::to_string(M2TeamCost) + " manpower" +
+                                  (o.m2DropsTeam ? ", in place of a fire team" : "") + "), with";
+        if (ImGui::Checkbox(label.c_str(), &m2))
+        {
+            s_offers[i].m2Team = m2;
+        }
+        // (as which: the M2 from a position overlooking the
+        // objective, a mortar on call, or Stingers over the team)
+        static const char* const kinds[DeltaKindCount] = {"the M2: support by fire",
+                                                          "a mortar: fire missions on call",
+                                                          "Stingers: air defence",
+                                                          "a TOW: anti-tank, overlooking the objective"};
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(260);
+        // (all of them Delta's from the start; the owner 12-07: only the
+        // player's own team buys the mortar and the TOW)
+        if (ImGui::BeginCombo("##deltakind", kinds[std::clamp(s_offers[i].deltaKind, 0, DeltaKindCount - 1)]))
+        {
+            for (int k = 0; k < DeltaKindCount; k++)
+            {
+                if (ImGui::Selectable(kinds[k], k == s_offers[i].deltaKind))
+                {
+                    s_offers[i].deltaKind = k;
+                }
+            }
+            ImGui::EndCombo();
+        }
+    }
+    // a Master Sergeant's vehicle with Bravo or Charlie
+    if (s_state.rank >= SquadVehicleRank && o.friendlySupport > 0 && !o.landing)
+    {
+        std::vector<std::string> labels = {"no vehicle"};
+        for (int v = 0; v < SquadVehicleCount; v++)
+        {
+            labels.push_back(std::string(SquadVehicleName(SquadVehicle(v))) + " (" +
+                             std::to_string(SquadVehicleCost(SquadVehicle(v))) + " requisition)");
+        }
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextColored(ImColor(Text), "Attach");
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(260);
+        ImGui::PushID(3000);
+        if (ImGui::BeginCombo("##sqveh", labels[o.squadVehicle + 1].c_str()))
+        {
+            for (int v = -1; v < SquadVehicleCount; v++)
+            {
+                const bool afford = v < 0 || s_state.requisition >= SquadVehicleCost(SquadVehicle(v));
+                ImGui::BeginDisabled(!afford);
+                if (ImGui::Selectable(labels[v + 1].c_str(), v == o.squadVehicle))
+                {
+                    s_offers[i].squadVehicle = v;
+                }
+                ImGui::EndDisabled();
+            }
+            ImGui::EndCombo();
+        }
+        if (o.squadVehicle >= 0 && o.friendlySupport / FireTeam > 1)
+        {
+            ImGui::SameLine();
+            ImGui::TextColored(ImColor(Text), "to");
+            ImGui::SameLine();
+            ImGui::SetNextItemWidth(110);
+            const char* squads[] = {"Bravo", "Charlie"};
+            int which = o.squadVehicleFor;
+            if (ImGui::Combo("##sqvehfor", &which, squads, 2))
+            {
+                s_offers[i].squadVehicleFor = which;
+            }
+        }
+        ImGui::PopID();
+        ImGui::TextColored(ImColor(Dim), "  (lost, it costs twice as much again, and %d manpower)",
+                           SquadVehicleLossManpower);
+    }
+    // a Sergeant's artillery, bought for this mission only
+    if (o.artilleryAvailable)
+    {
+        bool arty = o.artillery;
+        const std::string label = "Buy the battery's support (" + std::to_string(ArtilleryCost) +
+                                  " requisition): " + std::to_string(ArtilleryMissions) +
+                                  " fire missions, called on the map's radio";
+        if (ImGui::Checkbox(label.c_str(), &arty))
+        {
+            s_offers[i].artillery = arty;
+        }
+    }
+    // a Sergeant's close air support, each aircraft bought for this mission
+    for (int a = 0; a < CasAircraftCount; a++)
+    {
+        if (!((o.casAvailable >> a) & 1))
+        {
+            continue;
+        }
+        bool buy = (o.casBought >> a) & 1;
+        const std::string label = std::string("Buy CAS: ") + CasName(CasAircraft(a)) + " (" +
+                                  std::to_string(CasCost(CasAircraft(a))) +
+                                  " requisition), called on the map's radio";
+        ImGui::PushID(1000 + a);
+        if (ImGui::Checkbox(label.c_str(), &buy))
+        {
+            s_offers[i].casBought = o.casBought ^ (1u << a); // (ticked or not)
+        }
+        ImGui::PopID();
+    }
+    // a Cobra, sent for this mission only
+    if (o.airAvailable)
+    {
+        bool air = o.airSupport;
+        const std::string label = "Send a Cobra (" + std::to_string(AirSupportCost) + " manpower; " +
+                                  std::to_string(s_state.westAir) +
+                                  " with the task force): it comes in when the assault opens";
+        if (ImGui::Checkbox(label.c_str(), &air))
+        {
+            s_offers[i].airSupport = air;
+        }
+    }
+    ImGui::PopTextWrapPos();
+}
+
+// The boxes of the ship's missile launchers, one along each side (model space,
+// as `gr mod` builds it: BuildMissileShip; the other side's mirrored).
+struct LauncherBox
+{
+    float x0 = 2.95f, x1 = 5.05f, y0 = 5.1f, y1 = 10.0f, z0 = -13.3f, z1 = -1.2f;
+};
+
+void NoteBurst(const AmmoType* ammo, Vector3Par pos)
+{
+    if (s_phase != Phase::Running || !s_ship || !ammo || !ammo->explosive || s_ship->IsDammageDestroyed())
+    {
+        return;
+    }
+    // (the game centres a model as it loads it, and may turn it round: put back by
+    // where the AA man's point is, which the builder has at 0, 7.4, 24.5)
+    const Shape* memory = s_ship->GetShape()->MemoryLevel();
+    if (!memory || memory->FindNamedSel("gp_sam") < 0)
+    {
+        return;
+    }
+    const Vector3 sam = s_ship->GetShape()->MemoryPoint("gp_sam");
+    const float bow = sam.Z() < 0 ? -1.f : 1.f; // (his point is towards the bow)
+    const Vector3 shift(sam.X(), sam.Y() - 7.4f, sam.Z() - bow * 24.5f);
+    const Vector3 in = s_ship->PositionWorldToModel(pos) - shift;
+    const Vector3 at(in.X() * bow, in.Y(), in.Z() * bow);
+    const bool charge = ammo->_simulation == AmmoShotPipeBomb || ammo->_simulation == AmmoShotTimeBomb;
+    const bool shell = ammo->_simulation == AmmoShotShell && (IsHeavyShell(ammo) || (ammo->indirectHit >= 100 && ammo->hit >= 180));
+    const bool antiTank = IsShapedCharge(ammo) && ammo->hit >= 100;
+    if (!charge && !shell && !antiTank)
+    {
+        return;
+    }
+    auto ship = [](const std::string& script)
+    {
+        GWorld->GetGameState()->VarSet("gpcampship", GameValueExt(static_cast<Object*>(s_ship.GetLink())));
+        Exec(script);
+    };
+    // the launchers: any anti-tank round on one, a charge or a shell by it
+    const LauncherBox box;
+    for (int side = 0; side < ShipLaunchers; side++)
+    {
+        const float x = side == 0 ? -at.X() : at.X();
+        const float dx = std::max({box.x0 - x, x - box.x1, 0.f}), dy = std::max({box.y0 - at.Y(), at.Y() - box.y1, 0.f}),
+                    dz = std::max({box.z0 - at.Z(), at.Z() - box.z1, 0.f});
+        const float reach = antiTank ? 1.0f : 3.5f;
+        if (s_shipLauncherOut[side] || dx * dx + dy * dy + dz * dz > reach * reach)
+        {
+            continue;
+        }
+        s_shipLauncherOut[side] = true;
+        const Vector3 middle = s_ship->PositionModelToWorld(
+            shift + Vector3((side == 0 ? -0.5f : 0.5f) * bow * (box.x0 + box.x1), box.y1, 0.5f * bow * (box.z0 + box.z1)));
+        Exec("gpcampfire1 = \"Fire\" createVehicle [" + Num(middle.X()) + ", " + Num(middle.Z()) + ", 0]; gpcampfire1 setPosASL [" +
+             Num(middle.X()) + ", " + Num(middle.Z()) + ", " + Num(middle.Y()) + "]");
+        const bool both = s_shipLauncherOut[0] && s_shipLauncherOut[1];
+        Hint(both ? "Both of the ship's missile launchers are destroyed." : "One of the ship's missile launchers is destroyed.");
+        LOG_INFO(Mission, "Campaign: the ship's launcher {} knocked out by {}", side, static_cast<const char*>(ammo->GetName()));
+    }
+    // the ship itself: a charge aboard, a howitzer's shell on it
+    if (std::fabs(at.Z()) > ShipHalfLength + 2 || std::fabs(at.X()) > 8)
+    {
+        return;
+    }
+    if (charge)
+    {
+        s_shipCharges++;
+        LOG_INFO(Mission, "Campaign: a charge aboard the ship ({} of {})", s_shipCharges, ShipChargesToSink);
+        if (s_shipCharges >= ShipChargesToSink)
+        {
+            ship("gpcampship setDammage 1");
+        }
+        else
+        {
+            ship("gpcampship setDammage " + Num(std::max(0.6f, s_ship->GetTotalDammage())));
+            Hint("The ship is crippled: nothing on it will fire for a long while. One more charge sinks it.");
+        }
+    }
+    else if (shell)
+    {
+        s_shipShells++;
+        LOG_INFO(Mission, "Campaign: a heavy shell on the ship ({} of {})", s_shipShells, ShipShellsToSink);
+        if (s_shipShells >= ShipShellsToSink)
+        {
+            ship("gpcampship setDammage 1");
+        }
+    }
+}
+
 bool IsScreenOpen()
 {
     return s_phase == Phase::Choosing || s_phase == Phase::Debrief || s_reportOpen || s_fireOpen || s_casOpen;
@@ -15738,7 +16477,18 @@ void Draw()
     {
         shown = &s_mission;
     }
-    DrawMap(view, shown);
+    const bool planning = s_phase == Phase::Choosing && s_planning && shown;
+    if (planning)
+    {
+        MakePlan(*shown);
+        view.origin = s_plan.corner;
+        view.world = s_plan.size;
+        DrawPlanMap(view, *shown);
+    }
+    else
+    {
+        DrawMap(view, shown);
+    }
     ImGui::Dummy(ImVec2(view.size, view.size));
     ImGui::SameLine(0, io.DisplaySize.x * 0.02f);
 
@@ -15791,6 +16541,19 @@ void Draw()
             s_canRestart = false; // (the result stands)
             DisplayMission::RequestAbort();
         }
+    }
+    else if (planning)
+    {
+        ImGui::SetWindowFontScale(1.3f);
+        ImGui::PushTextWrapPos();
+        ImGui::TextColored(ImColor(Accent), "%s", shown->title.c_str());
+        ImGui::SetWindowFontScale(1.0f);
+        ImGui::Spacing();
+        DrawOfferBrief(*shown);
+        ImGui::PopTextWrapPos();
+        ImGui::Spacing();
+        DrawOfferOptions(s_selected);
+        DrawPlanText(*shown);
     }
     else
     {
@@ -15863,154 +16626,19 @@ void Draw()
             const MissionOffer& o = s_offers[i];
             ImGui::PushID(i);
             const bool selected = i == s_selected;
-            if (ImGui::Selectable(o.title.c_str(), selected))
+            if (ImGui::Selectable(o.title.c_str(), selected, ImGuiSelectableFlags_AllowDoubleClick))
             {
                 s_selected = i;
+                // (a double click: straight to its plan)
+                s_planning = ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left);
             }
             ImGui::PopID();
             if (selected)
             {
                 ImGui::Indent();
                 ImGui::PushTextWrapPos();
-                ImGui::TextColored(ImColor(Dim), "%s", o.brief.c_str());
-                for (const std::string& note : o.notes)
-                {
-                    const char mark = note.empty() ? ' ' : note[0];
-                    const ImU32 col = mark == '+' ? IM_COL32(150, 220, 130, 255)
-                                      : mark == '-' ? Hostile
-                                                    : Text;
-                    ImGui::TextColored(ImColor(col), "%s %s", mark == '+' ? "+" : mark == '-' ? "-" : " ",
-                                       note.size() > 1 ? note.c_str() + 1 : "");
-                }
-                ImGui::TextColored(
-                    ImColor(Text), "Goes in %s, %s%s", ClockText(s_state, o.start).c_str(),
-                    WeatherText(WeatherAt(s_state, o.start)).c_str(),
-                    o.start > s_state.minutes + 4 * 60
-                        ? (o.type == MissionType::Recon ? " (waiting for dark)" : " (waiting for first light)")
-                        : "");
-                ImGui::TextColored(ImColor(Dim), "Insertion %d m from the objective; mission area %d m across.",
-                                   int(Distance(o.insertion, o.objective)), int(o.boundary * 2));
-                ImGui::TextColored(ImColor(Text), "%s.", InsertionText(MissionInsertion(o), TeamMen()).c_str());
-                // the M2 team, sent for this mission only
-                if (o.m2Available)
-                {
-                    bool m2 = o.m2Team;
-                    const std::string label = std::string("Send ") + M2Callsign + ", the support team (" +
-                                              std::to_string(M2TeamCost) + " manpower" +
-                                              (o.m2DropsTeam ? ", in place of a fire team" : "") + "), with";
-                    if (ImGui::Checkbox(label.c_str(), &m2))
-                    {
-                        s_offers[i].m2Team = m2;
-                    }
-                    // (as which: the M2 from a position overlooking the
-                    // objective, a mortar on call, or Stingers over the team)
-                    static const char* const kinds[DeltaKindCount] = {"the M2: support by fire",
-                                                                      "a mortar: fire missions on call",
-                                                                      "Stingers: air defence",
-                                                                      "a TOW: anti-tank, overlooking the objective"};
-                    ImGui::SameLine();
-                    ImGui::SetNextItemWidth(260);
-                    // (all of them Delta's from the start; the owner 12-07: only the
-                    // player's own team buys the mortar and the TOW)
-                    if (ImGui::BeginCombo("##deltakind", kinds[std::clamp(s_offers[i].deltaKind, 0, DeltaKindCount - 1)]))
-                    {
-                        for (int k = 0; k < DeltaKindCount; k++)
-                        {
-                            if (ImGui::Selectable(kinds[k], k == s_offers[i].deltaKind))
-                            {
-                                s_offers[i].deltaKind = k;
-                            }
-                        }
-                        ImGui::EndCombo();
-                    }
-                }
-                // a Master Sergeant's vehicle with Bravo or Charlie
-                if (s_state.rank >= SquadVehicleRank && o.friendlySupport > 0 && !o.landing)
-                {
-                    std::vector<std::string> labels = {"no vehicle"};
-                    for (int v = 0; v < SquadVehicleCount; v++)
-                    {
-                        labels.push_back(std::string(SquadVehicleName(SquadVehicle(v))) + " (" +
-                                         std::to_string(SquadVehicleCost(SquadVehicle(v))) + " requisition)");
-                    }
-                    ImGui::AlignTextToFramePadding();
-                    ImGui::TextColored(ImColor(Text), "Attach");
-                    ImGui::SameLine();
-                    ImGui::SetNextItemWidth(260);
-                    ImGui::PushID(3000);
-                    if (ImGui::BeginCombo("##sqveh", labels[o.squadVehicle + 1].c_str()))
-                    {
-                        for (int v = -1; v < SquadVehicleCount; v++)
-                        {
-                            const bool afford = v < 0 || s_state.requisition >= SquadVehicleCost(SquadVehicle(v));
-                            ImGui::BeginDisabled(!afford);
-                            if (ImGui::Selectable(labels[v + 1].c_str(), v == o.squadVehicle))
-                            {
-                                s_offers[i].squadVehicle = v;
-                            }
-                            ImGui::EndDisabled();
-                        }
-                        ImGui::EndCombo();
-                    }
-                    if (o.squadVehicle >= 0 && o.friendlySupport / FireTeam > 1)
-                    {
-                        ImGui::SameLine();
-                        ImGui::TextColored(ImColor(Text), "to");
-                        ImGui::SameLine();
-                        ImGui::SetNextItemWidth(110);
-                        const char* squads[] = {"Bravo", "Charlie"};
-                        int which = o.squadVehicleFor;
-                        if (ImGui::Combo("##sqvehfor", &which, squads, 2))
-                        {
-                            s_offers[i].squadVehicleFor = which;
-                        }
-                    }
-                    ImGui::PopID();
-                    ImGui::TextColored(ImColor(Dim), "  (lost, it costs twice as much again, and %d manpower)",
-                                       SquadVehicleLossManpower);
-                }
-                // a Sergeant's artillery, bought for this mission only
-                if (o.artilleryAvailable)
-                {
-                    bool arty = o.artillery;
-                    const std::string label = "Buy the battery's support (" + std::to_string(ArtilleryCost) +
-                                              " requisition): " + std::to_string(ArtilleryMissions) +
-                                              " fire missions, called on the map's radio";
-                    if (ImGui::Checkbox(label.c_str(), &arty))
-                    {
-                        s_offers[i].artillery = arty;
-                    }
-                }
-                // a Sergeant's close air support, each aircraft bought for this mission
-                for (int a = 0; a < CasAircraftCount; a++)
-                {
-                    if (!((o.casAvailable >> a) & 1))
-                    {
-                        continue;
-                    }
-                    bool buy = (o.casBought >> a) & 1;
-                    const std::string label = std::string("Buy CAS: ") + CasName(CasAircraft(a)) + " (" +
-                                              std::to_string(CasCost(CasAircraft(a))) +
-                                              " requisition), called on the map's radio";
-                    ImGui::PushID(1000 + a);
-                    if (ImGui::Checkbox(label.c_str(), &buy))
-                    {
-                        s_offers[i].casBought = o.casBought ^ (1u << a); // (ticked or not)
-                    }
-                    ImGui::PopID();
-                }
-                // a Cobra, sent for this mission only
-                if (o.airAvailable)
-                {
-                    bool air = o.airSupport;
-                    const std::string label = "Send a Cobra (" + std::to_string(AirSupportCost) + " manpower; " +
-                                              std::to_string(s_state.westAir) +
-                                              " with the task force): it comes in when the assault opens";
-                    if (ImGui::Checkbox(label.c_str(), &air))
-                    {
-                        s_offers[i].airSupport = air;
-                    }
-                }
+                DrawOfferBrief(o);
+                // (what goes with it is chosen on its plan)
                 ImGui::PopTextWrapPos();
                 ImGui::Unindent();
                 ImGui::Spacing();
@@ -16047,7 +16675,38 @@ void Draw()
         static bool autoStarted = false; // (automated tests: GP_CAMPAIGN_AUTOSTART presses it once)
         const bool autoStart = !autoStarted && getenv("GP_CAMPAIGN_AUTOSTART") && !s_offers.empty();
         autoStarted = autoStarted || autoStart;
-        if (!s_offers.empty() && (ImGui::Button("Start mission", ImVec2(w * 0.3f, 0)) || autoStart))
+        // the island: on to the plan of the mission picked; the plan: the squad's
+        // gear, then the start (once it is picked), or back to the island
+        bool gear = autoStart, start = false;
+        if (planning)
+        {
+            if (!s_geared)
+            {
+                gear = ImGui::Button("Squad and gear", ImVec2(w * 0.3f, 0)) || gear;
+            }
+            else
+            {
+                // (automated tests: the gear closed, straight on)
+                start = ImGui::Button("Start mission", ImVec2(w * 0.3f, 0)) || autoStarted;
+                ImGui::SameLine();
+                gear = ImGui::Button("Squad and gear", ImVec2(w * 0.2f, 0));
+            }
+            ImGui::SameLine();
+            if (ImGui::Button("Back to the island map", ImVec2(w * 0.2f, 0)))
+            {
+                s_planning = false;
+            }
+            if (!s_geared)
+            {
+                ImGui::SameLine();
+                ImGui::TextColored(ImColor(Dim), "Pick the squad and gear, then start from here.");
+            }
+        }
+        else if (!s_offers.empty() && ImGui::Button("Plan mission", ImVec2(w * 0.3f, 0)))
+        {
+            s_planning = true;
+        }
+        if (gear || start)
         {
             if (const char* delta = getenv("GP_TEST_DELTA"); autoStart && delta && s_offers[s_selected].m2Available)
             {
@@ -16086,25 +16745,38 @@ void Draw()
             }
             s_mission = s_offers[s_selected];
             // (Delta in place of a fire team: the manpower for one or the other)
-            if (s_mission.m2Team && s_mission.m2DropsTeam)
-            {
-                s_mission.friendlySupport = std::max(0, s_mission.friendlySupport - FireTeam);
-            }
+            s_mission.friendlySupport = PlannedSupport(s_mission);
             CloseScreen(true);
+        }
+        if (start)
+        {
+            s_phase = Phase::Running;
+            s_planning = s_geared = false;
+            StartRunning();
+        }
+        else if (gear)
+        {
             // the team's gear picked first (the mission waits), on soldiers
             // still standing where the mission began: built once it closes
             // (picked aboard the Black Hawk, the picks did not stay)
             // (each man starts on his class and weapons from the last mission)
             SyncSquad();
             OpenGear(0);
-            s_phase = WeaponSelect::IsOpen() ? Phase::Gear : Phase::Running;
-            if (s_phase == Phase::Running)
+            if (WeaponSelect::IsOpen())
             {
-                StartRunning();
+                s_phase = Phase::Gear;
+            }
+            else
+            {
+                BackToPlan(); // (no gear screen: automated tests)
             }
         }
         ImGui::SameLine();
-        if (!s_confirmNew)
+        if (planning)
+        {
+            // (the island's own buttons are there)
+        }
+        else if (!s_confirmNew)
         {
             if (ImGui::Button("New campaign", ImVec2(w * 0.2f, 0)))
             {
@@ -16131,11 +16803,11 @@ void Draw()
         // out to the main menu; everything up to the last mission is in the
         // save, and the campaign mission picks it up again
         ImGui::SameLine();
-        if (ImGui::Button("Exit", ImVec2(w * 0.12f, 0)))
+        if (!planning && ImGui::Button("Exit", ImVec2(w * 0.12f, 0)))
         {
             s_confirmExit = true;
         }
-        if (s_confirmExit)
+        if (s_confirmExit && !planning)
         {
             ImGui::SameLine();
             ImGui::TextColored(ImColor(Text), "Exit to the main menu? Your progress is saved.");

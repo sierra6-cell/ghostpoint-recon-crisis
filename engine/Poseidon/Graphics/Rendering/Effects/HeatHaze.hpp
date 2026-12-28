@@ -114,9 +114,18 @@ inline float BarrelShimmer(float shimmer, bool shielded, bool muzzleEnd)
     return std::clamp(shimmer, 0.0f, 1.0f) * (shielded && !muzzleEnd ? 0.3f : 1.0f);
 }
 
+// How much the air over a barrel softens the view through it too, `nearness` 0..1 its rounds
+// are to cooking off (EntityAI::CookOffNearness): a little, under a fire's 0.45.
+constexpr float kCookOffBlur = 0.4f;
+inline float CookOffBlur(float nearness)
+{
+    return kCookOffBlur * std::clamp(nearness, 0.0f, 1.0f);
+}
+
 // the registry the game fills and the renderer takes from (HeatHaze.cpp)
 void AddFlame(const float pos[3], float radius, float strength);
-void AddFrame(const float pos[3], float radius, float strength, float rise);
+// (`blur` softens the view through it: a gun near to cooking its rounds off, CookOff)
+void AddFrame(const float pos[3], float radius, float strength, float rise, float blur = 0);
 // (a blast's, or a rocket motor's exhaust behind it: `blur` softens the view
 // through it, `rise` how far up it reaches)
 void AddBlast(const float pos[3], float radius, float strength, float seconds, float now, float blur = 0,
