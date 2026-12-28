@@ -1249,6 +1249,12 @@ float EntityAI::WeaponHeatOf(const WeaponType* weapon) const
 
 float EntityAI::ChamberHeatOf(const WeaponType* weapon) const
 {
+    // (testing: every weapon this near to cooking off, 1 its threshold, whether fired or not)
+    static const char* const preset = std::getenv("GP_TEST_HEAT");
+    if (preset && weapon && weapon->_cookOffHeat > 0)
+    {
+        return static_cast<float>(std::atof(preset)) * weapon->_cookOffHeat;
+    }
     for (const WeaponWear& wear : _weaponWear)
     {
         if (wear.weapon == weapon)
