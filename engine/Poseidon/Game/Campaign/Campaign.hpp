@@ -26,6 +26,9 @@ void Start();
 void Update();
 // The campaign screen is up (the mission waits).
 bool IsScreenOpen();
+// A round or a charge burst at `pos` (from Landscape::ExplosionDammage): what
+// it does to his missile ship, beyond the usual damage.
+void NoteBurst(const AmmoType* ammo, Vector3Par pos);
 // Draws the screen (ImGui, between NewFrame and Render) while it is open.
 void Draw();
 // The player restarts the mission (its end screen's or the pause menu's Retry):

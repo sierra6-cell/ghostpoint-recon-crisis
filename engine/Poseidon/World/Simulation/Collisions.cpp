@@ -28,6 +28,7 @@ using Poseidon::Foundation::MStorage;
 #include <Poseidon/World/Scene/Scene.hpp>
 #include <Poseidon/World/World.hpp>
 #include <Poseidon/World/Entities/Vehicles/Vehicle.hpp>
+#include <Poseidon/Game/Campaign/Campaign.hpp>
 #include <Poseidon/World/Entities/Weapons/Shots.hpp>
 #include <Poseidon/World/Scene/Camera/Camera.hpp>
 #include <Poseidon/AI/VehicleAI.hpp>
@@ -1183,6 +1184,10 @@ void Landscape::ExplosionDammage(EntityAI* owner, Shot* shot, Object* directHit,
         {
             UnderFire::ArtilleryBlast(pos, type->indirectHitRange);
         }
+    }
+    if (type)
+    {
+        Campaign::NoteBurst(type, pos);
     }
     bool enemyDammage = false;
 

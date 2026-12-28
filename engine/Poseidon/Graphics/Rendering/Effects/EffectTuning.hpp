@@ -775,6 +775,19 @@ constexpr float MetalStrikeSmokeTime = 5.0f; // seconds each puff takes to fade
 // sine); on a little off course (radians, about), slowed by what it spent
 constexpr float ManPenetration = 4.0f;
 constexpr float ArmorTopAngle = 0.6f;
+// A howitzer's high explosive shell (indirectHit HeavyShellHit and up: the
+// M198's, the D-30's) against armour, whatever penetration it inherited from
+// the mortar bomb it is made from: on contact its hit times HeavyShellContact
+// mm of steel (through any tank's roof and sides), its fragments its indirect
+// hit times HeavyShellFragments out to HeavyShellClose of its blast's radius,
+// falling off as the square past it. Burst against the hull (within
+// HeavyShellTouch m) the structure takes HeavyShellCrush times its share.
+constexpr float HeavyShellHit = 200;
+constexpr float HeavyShellContact = 0.5f;
+constexpr float HeavyShellFragments = 0.15f;
+constexpr float HeavyShellClose = 0.4f;
+constexpr float HeavyShellTouch = 1.5f;
+constexpr float HeavyShellCrush = 2.5f;
 constexpr float PenetrationDeflect = 0.08f;
 // a vehicle's parts struck inside: their hit points' points, this much round them
 constexpr float HitBoxPad = 0.15f; // metres

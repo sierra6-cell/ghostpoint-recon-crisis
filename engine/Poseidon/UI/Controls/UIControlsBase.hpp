@@ -431,6 +431,7 @@ public:
 	void SetBgColor(PackedColor color) {_bgColor = color;}
 	PackedColor GetFtColor() {return _ftColor;}
 	void SetFtColor(PackedColor color) {_ftColor = color;}
+	void SetFont(Font *font) {_font = font;}
 
 	int NLines() const;
 	float GetTextHeight() const;

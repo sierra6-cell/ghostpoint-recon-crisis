@@ -253,5 +253,7 @@ AIUnit* TeamLeaderOf(AIGroup* group, Team team);
 // player's group. Orders go to the team last selected with its key (pressing
 // it again goes back to the whole squad).
 void Update();
+// Where the player is looking: the ground under the view's middle, up to 300 m.
+Vector3 AimedPoint();
 } // namespace Squad
 } // namespace Poseidon

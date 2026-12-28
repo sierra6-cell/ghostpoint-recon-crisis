@@ -127,17 +127,28 @@ const GlyphMetrics* FontRenderer::RasterizeGlyph(uint32_t codepoint, int pixelSi
     if (!_face)
         return nullptr;
 
-    ::FT_Set_Pixel_Sizes(_face, 0, static_cast<FT_UInt>(pixelSize));
-    FT_UInt glyphIndex = ::FT_Get_Char_Index(_face, codepoint);
+    FT_Face face = _face;
+    FT_UInt glyphIndex = ::FT_Get_Char_Index(face, codepoint);
+    if (glyphIndex == 0 && codepoint != 0 && _fallback && _fallback->_face)
+    {
+        // a character this face hasn't: the fallback's glyph, kept in this atlas
+        const FT_UInt other = ::FT_Get_Char_Index(_fallback->_face, codepoint);
+        if (other != 0)
+        {
+            face = _fallback->_face;
+            glyphIndex = other;
+        }
+    }
     if (glyphIndex == 0 && codepoint != 0)
-        glyphIndex = ::FT_Get_Char_Index(_face, 0xFFFD);
+        glyphIndex = ::FT_Get_Char_Index(face, 0xFFFD);
+    ::FT_Set_Pixel_Sizes(face, 0, static_cast<FT_UInt>(pixelSize));
 
     // TARGET_LIGHT: vertical-only grid fit preserves horizontal outline metrics.
     // NORMAL's 2-axis snap ghosts the top strokes of condensed display faces.
-    if (::FT_Load_Glyph(_face, glyphIndex, FT_LOAD_FORCE_AUTOHINT | FT_LOAD_TARGET_LIGHT) != 0)
+    if (::FT_Load_Glyph(face, glyphIndex, FT_LOAD_FORCE_AUTOHINT | FT_LOAD_TARGET_LIGHT) != 0)
         return nullptr;
 
-    FT_GlyphSlot slot = _face->glyph;
+    FT_GlyphSlot slot = face->glyph;
     bool hasOutline = slot->format == FT_GLYPH_FORMAT_OUTLINE && slot->outline.n_points > 0;
     if (hasOutline)
     {

@@ -108,6 +108,8 @@ class FontRenderer
     // expected to scope this to a renderer dedicated to this strength
     // (font.cpp uses #bold:X cache keys) so cached glyphs match the setting.
     void SetSyntheticBold(float strengthPx);
+    // The face a character missing from this one is drawn from (not owned; null: none).
+    void SetFallback(const FontRenderer* fallback) { _fallback = fallback; }
 
     // Check if a font is loaded
     bool IsLoaded() const { return _face != nullptr; }
@@ -156,6 +158,7 @@ class FontRenderer
     // Snapshotted once per renderer; per-glyph values use a separate
     // cache-keyed renderer (see font.cpp GetOrCreateRenderer).
     float _syntheticBoldPx = 0.0f;
+    const FontRenderer* _fallback = nullptr;
 };
 
 } // namespace ui

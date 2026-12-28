@@ -45,7 +45,7 @@ void CloseFromBriefing();
 // another kit class the filter passes; his own always); false when there is
 // nothing to pick or it is open.
 using WeaponFilter = bool (*)(const char* weaponClass);
-using OptionFilter = bool (*)(const char* kit, const char* label); // (the soldier's class)
+using OptionFilter = bool (*)(const char* kit, const char* label, bool pistol); // (the soldier's class; on his sidearm)
 using KitFilter = bool (*)(const char* kit);
 // Drawn at the top of the squad list (the campaign: the player's rank
 // insignia and name); null: nothing.
@@ -75,6 +75,9 @@ void ApplyAndClose();                        // the picks applied, the screen cl
 // for each frame; null: none.
 using SquadNote = std::string (*)();
 void SetSquadNote(SquadNote note);
+// The main button's words while the screen opened last is up (a string that
+// stays; null: "Start mission").
+void SetDoneLabel(const char* label);
 // Drawn (ImGui) under the team panel: the other squads' kit (null: none).
 void SetSupportPanel(void (*draw)());
 // The soldier given `weapon` (with `magazines` of it) instead of his own

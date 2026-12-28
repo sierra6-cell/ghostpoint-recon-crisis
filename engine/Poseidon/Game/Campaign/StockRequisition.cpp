@@ -304,9 +304,9 @@ bool WeaponAllowed(const char* weaponClass)
     return Campaign::WeaponAllowed(AsCampaign(), weaponClass ? weaponClass : "");
 }
 
-bool OptionAllowed(const char* kit, const char* label)
+bool OptionAllowed(const char* kit, const char* label, bool pistol)
 {
-    return Campaign::OptionAllowed(AsCampaign(), label ? label : "", kit ? kit : "");
+    return Campaign::OptionAllowed(AsCampaign(), label ? label : "", kit ? kit : "", pistol);
 }
 
 bool KitAllowed(const char* kit)

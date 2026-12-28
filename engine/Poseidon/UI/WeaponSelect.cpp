@@ -1104,6 +1104,14 @@ SquadNote s_squadNote = nullptr;
 void (*s_supportPanel)() = nullptr;
 }
 
+// (null: "Start mission")
+const char* s_doneLabel = nullptr;
+
+void SetDoneLabel(const char* label)
+{
+    s_doneLabel = label;
+}
+
 void SetSquadNote(SquadNote note)
 {
     s_squadNote = note;
@@ -1493,7 +1501,7 @@ CrateGear GearOf(const EntityAI* crate)
 // The crate's attachment options: never the AN/PVS-4; suppressors and night
 // sights only in a special forces crate (the owner 11-30)
 bool s_crateSpecial = false;
-bool CrateOption(const char* /*kit*/, const char* label)
+bool CrateOption(const char* /*kit*/, const char* label, bool /*pistol*/)
 {
     const std::string l = Lower(label ? label : "");
     if (l == "an/pvs-4")
@@ -2348,7 +2356,7 @@ void Draw()
                 const AttachmentSlot& row = family.slots[s];
                 return choice[s] == static_cast<int>(o) ||
                        (AllowedFor(row.allowed[o], s_side, entry.kit) &&
-                        (!s_options || s_options(entry.kit.c_str(), row.labels[o].c_str())));
+                        (!s_options || s_options(entry.kit.c_str(), row.labels[o].c_str(), Kinds[s_attachKind].mask == MaskSlotHandGun)));
             };
             // an option's button; true when it was picked
             auto option = [&](size_t s, size_t o, ImVec2 at)
@@ -2606,7 +2614,10 @@ void Draw()
     ImGui::PushStyleColor(ImGuiCol_Button, GreenTheme::ButtonOn);
     ImGui::PushStyleColor(ImGuiCol_ButtonHovered, GreenTheme::ButtonOnHover);
     // from the briefing: back to it (the picks kept, or not); at the start: on to the mission
-    bool start = ImGui::Button(s_crate ? "Take" : s_fromBriefing ? "Back to briefing" : "Start mission",
+    bool start = ImGui::Button(s_crate          ? "Take"
+                               : s_fromBriefing ? "Back to briefing"
+                               : s_doneLabel    ? s_doneLabel
+                                                : "Start mission",
                                ImVec2(220, ImGui::GetFrameHeight() * 1.3f));
     ImGui::PopStyleColor(2);
     // (Enter starts it, but not from the attachment menu)
@@ -2628,6 +2639,7 @@ void Draw()
     if (start || keep)
     {
         Close(start);
+        s_doneLabel = nullptr;
         s_freeIconsNext = true; // (next frame: this one still draws them)
         s_selected = 0;
         s_pickTeam = 0;

@@ -977,6 +977,15 @@ float InputSubsystem::ConsumeCursorDeltaY()
     return val;
 }
 
+bool InputSubsystem::TakeMouseLeft()
+{
+    const bool pressed = GInput.mouse.buttonsToDo[0];
+    GInput.mouse.buttons[0] = false;
+    GInput.mouse.buttonsToDo[0] = GInput.mouse.buttonsDoubleToDo[0] = GInput.mouse.buttonsDoubleActive[0] = false;
+    GInput.mouse.left = GInput.mouse.leftToDo = false;
+    return pressed;
+}
+
 float InputSubsystem::ConsumeCursorScroll()
 {
     float val = GInput.cursor.aimDeltaZ;

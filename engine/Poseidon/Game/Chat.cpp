@@ -310,7 +310,7 @@ void ChatList::OnDraw()
 
     if (!_font)
     {
-        _font = GEngine->LoadFont(GetFontID("tahomaB24"));
+        _font = GEngine->LoadFont(GetFontID("gpmenu24"));
         PoseidonAssert(_font);
         _size = 0.02;
     }

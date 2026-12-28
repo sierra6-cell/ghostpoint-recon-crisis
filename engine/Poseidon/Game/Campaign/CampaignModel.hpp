@@ -404,6 +404,8 @@ struct MissionResult
     bool enemyReconHit = false;    // his HQ's BRM-1K destroyed
     bool enemyScudHit = false;     // his Scud launcher destroyed
     bool enemyShipHit = false;     // his missile ship sunk
+    int enemyShipLaunchers = 0;    // ... its missile launchers knocked out (0 to 2), afloat or not
+    bool enemyShipCrippled = false; // ... a satchel charge aboard: afloat, nothing on it works
     bool enemySubHit = false;      // his submarine sunk
     int commander = 0;             // General Guba: 1 taken alive, 2 killed
     // his radar BRM-1K in the area (MissionOffer::radarId): its guards saw the
@@ -696,6 +698,8 @@ struct CampaignState
         bool sunk = false;
     };
     Berth shipBerth, subBerth;
+    // the ship's missile launchers out of action, till they are repaired
+    int shipLaunchersOut = 0, shipRepairedTurn = -1;
     bool shipReported = false; // (its coming in told once)
     // his armour (CounterattackVehicles): what he has, what is being
     // repaired (kind, the turn it is back), what is lost for good and what
@@ -812,6 +816,7 @@ struct DateTime
     int year = 0, month = 0, day = 0, hour = 0, minute = 0;
 };
 DateTime ClockAt(const CampaignState& state, int64_t minutes);
+constexpr int64_t RestAfterAssault = 4 * 60; // minutes, consolidating a taken site
 // "18 Jul 1999 05:10"
 std::string ClockText(const CampaignState& state, int64_t minutes);
 
@@ -1050,6 +1055,11 @@ std::vector<Asset> OurAssets(const CampaignState& state);
 // submarine: in from SubArriveTurn, found by a recon of its site.
 constexpr int ShipArriveTurn = 4, SubArriveTurn = 7;
 constexpr float ShipAaRange = 4000;
+// One of its two launchers knocked out: half the reach; both, or a satchel
+// charge set off aboard: none. Repaired after so many turns.
+constexpr int ShipLaunchers = 2, ShipLauncherRepair = 5, ShipCrippledRepair = 8;
+int ShipLaunchersOut(const CampaignState& state);
+float ShipAaReach(const CampaignState& state); // metres, as it is now
 constexpr int EnemyShipReward = 120, EnemySubReward = 150;
 bool MissileShipIn(const CampaignState& state);
 bool SubmarineIn(const CampaignState& state);
@@ -1405,8 +1415,10 @@ bool WeaponAllowed(const CampaignState& state, const std::string& weaponClass);
 // A saved loadout's weapon as the mod has it now: itself, or what replaced a
 // weapon taken out of it (the owner 12-12).
 std::string CurrentWeaponClass(const std::string& weaponClass);
-// (for a soldier of class `kit`; "": every class's items needed)
-bool OptionAllowed(const CampaignState& state, const std::string& label, const std::string& kit = "");
+// (for a soldier of class `kit`; "": every class's items needed; `pistol`: on
+// his sidearm, whose suppressor is there from the start)
+bool OptionAllowed(const CampaignState& state, const std::string& label, const std::string& kit = "",
+                   bool pistol = false);
 bool KitAllowed(const CampaignState& state, const std::string& kit);
 
 // --- insertion -------------------------------------------------------------------

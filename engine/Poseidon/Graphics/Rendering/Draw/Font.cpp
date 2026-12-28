@@ -31,6 +31,11 @@
 #include <Poseidon/Foundation/Types/Pointers.hpp>
 #include <Poseidon/Foundation/platform.hpp>
 
+#ifdef DebugLog
+#undef DebugLog
+#endif
+#include <imgui.h>
+
 namespace Poseidon
 {
 
@@ -43,7 +48,15 @@ namespace Poseidon
 // Per-row tuning (renderPx / widthScale / baselineOffset / syntheticBold /
 // letterSpacing) is editable live via the F8 ImGui tuner; commit values from
 // triFontDump back into this table when satisfied.
+//
+// "gpmenu": the campaign, armory and gear screens' own font (ImGui's default,
+// in its scalable cut), from the program itself: for the HUD, the radio text
+// and the key hints. Characters it hasn't come from the body face.
+constexpr char MenuFontPath[] = "<menu font>";
+constexpr char MenuFontFallback[] = "Fonts\\cwr_body.ttf";
+
 static FreeTypeFontMapping s_fontTable[] = {
+    {"gpmenu", MenuFontPath, 12, 11, 1.000f, false, 0.0f, 0.0f, 0.0f},
     {"cwrtitle", "Fonts\\cwr_title.ttf", 59, 46, 0.628f, false, -6.0f, -1.5f, 0.0f},
     {"cwrbody", "Fonts\\cwr_body.ttf", 12, 10, 1.000f, false, 0.0f, 0.0f, 0.0f},
     {"cwrmono", "Fonts\\cwr_mono.ttf", 29, 28, 0.800f, false, 0.0f, -0.6f, 0.0f},
@@ -239,8 +252,33 @@ void ClearFreeTypeCaches()
     // invalidating existing Font objects.
 }
 
+static ui::FontRenderer* GetOrCreateRenderer(const char* ttfPath, bool syntheticOblique, float syntheticBold);
+
+// The menus' font, from ImGui (which has it built in).
+static ui::FontRenderer* MenuFontRenderer()
+{
+    auto& renderers = GetFTRenderers();
+    if (auto it = renderers.find(MenuFontPath); it != renderers.end())
+        return it->second.get();
+    ImFontAtlas atlas;
+    const ImFont* font = atlas.AddFontDefaultVector();
+    if (!font || font->Sources.empty() || !font->Sources[0]->FontData)
+        return nullptr;
+    auto renderer = std::make_unique<ui::FontRenderer>();
+    if (!renderer->LoadFontFromMemory(static_cast<const uint8_t*>(font->Sources[0]->FontData),
+                                      static_cast<size_t>(font->Sources[0]->FontDataSize)))
+        return nullptr;
+    renderer->SetFallback(GetOrCreateRenderer(MenuFontFallback, false, 0.0f));
+    auto* ptr = renderer.get();
+    renderers[MenuFontPath] = std::move(renderer);
+    return ptr;
+}
+
 static ui::FontRenderer* GetOrCreateRenderer(const char* ttfPath, bool syntheticOblique, float syntheticBold)
 {
+    if (strcmp(ttfPath, MenuFontPath) == 0)
+        return MenuFontRenderer();
+
     std::string resolvedPath = ResolveMappedFontPath(ttfPath);
     if (resolvedPath.empty())
         return nullptr;

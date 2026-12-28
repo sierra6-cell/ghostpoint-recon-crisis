@@ -1,3 +1,4 @@
+#include <Poseidon/AI/QuickCommand.hpp>
 #include <Poseidon/Core/Application.hpp>
 #include <Poseidon/Core/Config/UserConfig.hpp>
 #include <Poseidon/World/World.hpp>
@@ -1243,7 +1244,7 @@ void InGameUI::SimulateHUD(const Camera& camera, EntityAI* vehicle, CameraType c
 
     if (IsManual(vehicle, unit))
     {
-        if (input.GetActionToDo(UALockTargets))
+        if (input.GetActionToDo(UALockTargets) || QuickCommand::TargetTapped())
         {
             // switch target - use target list (tactical display)
             if (input.IsKeyDown(SDL_SCANCODE_LSHIFT) || input.GetKey(SDL_SCANCODE_RSHIFT))

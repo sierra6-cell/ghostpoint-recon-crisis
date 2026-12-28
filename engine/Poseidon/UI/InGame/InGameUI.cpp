@@ -71,8 +71,9 @@ using Poseidon::Foundation::UITime;
 
 // #include "win.h"
 
-#define FontS "tahomaB24"
-#define FontM "tahomaB36"
+// (the campaign and gear screens' font)
+#define FontS "gpmenu24"
+#define FontM "gpmenu36"
 
 namespace
 {
@@ -479,6 +480,16 @@ void DisplayUnitInfo::Reload(const ParamEntry& clsEntry)
     Init();
     InitControls();
     Load(clsEntry);
+    // the HUD's text in the menus' font, whatever the config names
+    Ref<Font> font = GLOB_ENGINE->LoadFont(GetFontID(FontS));
+    for (CStatic* text : {static_cast<CStatic*>(time), date, name, unit, vehicle, formation, combatMode, speed, alt,
+                          cargoMan, cargoFuel, cargoRepair, cargoAmmo, weapon, ammo})
+    {
+        if (text)
+        {
+            text->SetFont(font);
+        }
+    }
 }
 
 Control* DisplayUnitInfo::OnCreateCtrl(int type, int idc, const ParamEntry& cls)
@@ -558,6 +569,10 @@ DisplayHint::DisplayHint(ControlsContainer* parent) : Display(parent)
     if (!_background || !_hint)
     {
         LOG_WARN(UI, "DisplayHint: missing RscHint controls in RscInGameUI");
+    }
+    if (_hint)
+    {
+        _hint->SetFont(GLOB_ENGINE->LoadFont(GetFontID(FontS)));
     }
 }
 
