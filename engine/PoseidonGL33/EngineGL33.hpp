@@ -993,6 +993,7 @@ class EngineGL33 : public Engine
     // Run accumulation: Scene adds model-to-world transforms; the engine
     // converts (camera-relative GfxMatrix) and uploads on BeginInstancedRunUpload.
     void InstancedRunReset() override { _instPending = 0; }
+    void SetDepthOnly(bool on) override;
     bool InstancedRunAdd(const Matrix4& modelToWorld) override;
     int InstancedRunPending() const { return _instPending; }
     void BeginInstancedRunUpload() override;
@@ -1118,6 +1119,7 @@ class EngineGL33 : public Engine
     void DoSelectPixelShader(PixelShaderID ps, PixelShaderMode mode, PixelShaderSpecular spec);
 
     void InitVertexShaders();
+    bool _depthOnly = false; // (SetDepthOnly)
     void DeinitVertexShaders();
     void InitGpuTiming(); // tests: GPDBG_GPU_TIME (EngineGL33_GpuTime.cpp)
     void DeinitGpuTiming();

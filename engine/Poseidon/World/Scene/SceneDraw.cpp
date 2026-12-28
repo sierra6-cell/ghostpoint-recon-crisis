@@ -27,6 +27,7 @@
 using Poseidon::Foundation::IsOutOfMemory;
 using Poseidon::Foundation::MStorage;
 using Poseidon::Foundation::Time;
+#include <Poseidon/World/MapTypes.hpp>
 #include <Poseidon/World/Scene/Scene.hpp>
 #include <Poseidon/World/Terrain/Precipitation.hpp>
 #include <Poseidon/Foundation/Platform/AppConfig.hpp>
@@ -1662,6 +1663,33 @@ void Scene::DrawObjectsAndShadowsPass1()
         // scene, and a tight distance band so the head's constant-fog value
         // is representative for the whole batch.
         const bool noLocalLights = NLights() == 0;
+        // (a test, off: the depth of the forest within this many metres first,
+        // so that of a block's many layers of leaves only the front one is
+        // shaded. Twice the vertices; whether it pays is to be measured)
+        static const float leafDepthFirst = [] {
+            const char* e = std::getenv("GPDBG_LEAF_PREPASS");
+            return e ? static_cast<float>(std::atof(e)) : 0.0f;
+        }();
+        if (leafDepthFirst > 0)
+        {
+            GEngine->SetDepthOnly(true);
+            GSectionFilter = SectionClassFilter::OpaqueAndCutout;
+            const float reach2 = Square(std::min(leafDepthFirst, 0.75f * ENGINE_CONFIG.objectsZ));
+            for (int i = 0; i < _drawMergers.Size(); i++)
+            {
+                SortObject* oi = _drawMergers[i];
+                const LODShape* shape = oi->object->GetShape();
+                const MapType type = shape->GetMapType();
+                const bool forest = type == MapForestBorder || type == MapForestTriangle || type == MapForestSquare;
+                if (forest && oi->drawLOD != LOD_INVISIBLE && oi->passNum <= 1 && oi->distance2 < reach2 &&
+                    oi->object->Static())
+                {
+                    DrawSortObject(oi);
+                }
+            }
+            GSectionFilter = SectionClassFilter::All;
+            GEngine->SetDepthOnly(false);
+        }
         for (int i = 0; i < _drawMergers.Size();)
         {
             SortObject* oi = _drawMergers[i];
