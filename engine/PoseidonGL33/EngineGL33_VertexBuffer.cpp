@@ -28,6 +28,12 @@ using namespace Poseidon::Dev;
 #include <vector>
 
 
+namespace Poseidon
+{
+extern int GPerfVertexUploads;
+extern int GPerfVertexSame;
+} // namespace Poseidon
+
 // Index range per mesh section.
 struct VBSectionInfo
 {
@@ -49,6 +55,7 @@ class VertexBufferGL33 : public VertexBuffer
     GLuint _vboCloth = 0; // (a tent's, a net's, a cover's: which way each point may move: attribute 5)
     std::vector<std::pair<int, int>> _middles; // (the points its cloth was cut finer by: ClothMesh)
     bool _dynamic = false;
+    std::vector<SVertex> _sent; // (a dynamic one's: what the graphics card has now)
     int _vertexCount = 0;
     int _indexCount = 0;
     AutoArray<VBSectionInfo> _sections;
@@ -63,6 +70,7 @@ class VertexBufferGL33 : public VertexBuffer
 
   private:
     void CopyVertices(const Shape& src);
+    void MakeVertices(const Shape& src, SVertex* sData, SVertex* made) const;
     void SetupVertexAttribs();
 };
 
@@ -91,29 +99,9 @@ void VertexBufferGL33::SetupVertexAttribs()
     Poseidon::render::vao::SetupSVertexLayout();
 }
 
-void VertexBufferGL33::CopyVertices(const Shape& src)
+// (made: where the points start, to look back at for those in between)
+void VertexBufferGL33::MakeVertices(const Shape& src, SVertex* sData, SVertex* made) const
 {
-    if (_vertexCount <= 0)
-        return;
-
-    glBindBuffer(GL_ARRAY_BUFFER, _vbo);
-    // The map-flag combination is selected by the named helper.  There
-    // is no API exposed by `Poseidon::render::buf` that maps a static buffer with
-    // INVALIDATE (B-028) or a dynamic buffer without it — picking the
-    // wrong helper is the only way to land in the bug class, and the
-    // helper name makes the mistake glaring.  See
-    // `engine/Poseidon/Graphics/Core/GLBufferMap.hpp`.
-    void* mapped = _dynamic ? Poseidon::render::buf::MapDynamicWriteInvalidate(GL_ARRAY_BUFFER, 0, _vertexCount * sizeof(SVertex))
-                            : Poseidon::render::buf::MapStaticWriteOnce(GL_ARRAY_BUFFER);
-    // (never read back from the buffer: the points in between come from these)
-    std::vector<SVertex> made(_middles.empty() || !mapped ? 0 : _vertexCount);
-    SVertex* sData = made.empty() ? static_cast<SVertex*>(mapped) : made.data();
-    if (!sData)
-    {
-        LOG_ERROR(Graphics, "GL33: VBO map failed");
-        return;
-    }
-
     const UVPair* uv = &src.UV(0);
     const Vector3* pos = &src.Pos(0);
     const Vector3* norm = &src.Norm(0);
@@ -128,22 +116,67 @@ void VertexBufferGL33::CopyVertices(const Shape& src)
         uv++;
         sData++;
     }
-    if (!made.empty())
+    for (const auto& [a, b] : _middles)
     {
-        for (const auto& [a, b] : _middles)
-        {
-            const SVertex &p = made[a], &q = made[b];
-            sData->pos = Vector3P((p.pos.X() + q.pos.X()) * 0.5f, (p.pos.Y() + q.pos.Y()) * 0.5f, (p.pos.Z() + q.pos.Z()) * 0.5f);
-            const float x = p.norm.X() + q.norm.X(), y = p.norm.Y() + q.norm.Y(), z = p.norm.Z() + q.norm.Z();
-            const float size = std::sqrt(x * x + y * y + z * z);
-            sData->norm = size > 1e-3f ? Vector3P(x / size, y / size, z / size) : p.norm;
-            sData->t0.u = (p.t0.u + q.t0.u) * 0.5f, sData->t0.v = (p.t0.v + q.t0.v) * 0.5f;
-            sData++;
-        }
-        memcpy(mapped, made.data(), made.size() * sizeof(SVertex));
+        const SVertex &p = made[a], &q = made[b];
+        sData->pos = Vector3P((p.pos.X() + q.pos.X()) * 0.5f, (p.pos.Y() + q.pos.Y()) * 0.5f, (p.pos.Z() + q.pos.Z()) * 0.5f);
+        const float x = p.norm.X() + q.norm.X(), y = p.norm.Y() + q.norm.Y(), z = p.norm.Z() + q.norm.Z();
+        const float size = std::sqrt(x * x + y * y + z * z);
+        sData->norm = size > 1e-3f ? Vector3P(x / size, y / size, z / size) : p.norm;
+        sData->t0.u = (p.t0.u + q.t0.u) * 0.5f, sData->t0.v = (p.t0.v + q.t0.v) * 0.5f;
+        sData++;
     }
+}
 
-    glUnmapBuffer(GL_ARRAY_BUFFER);
+void VertexBufferGL33::CopyVertices(const Shape& src)
+{
+    if (_vertexCount <= 0)
+        return;
+
+    // Models that may bend (many trees among them) come here each time they are
+    // drawn, mostly unbent: what the card has already is not sent again. Sending
+    // it could make the processor wait for the card to be done with the old one.
+    static const bool sendAll = std::getenv("GPDBG_SEND_ALL") != nullptr; // tests: always sent, as before
+    static std::vector<SVertex> made;
+    const bool staged = _dynamic || !_middles.empty();
+    if (staged)
+    {
+        made.assign(_vertexCount, SVertex{});
+        MakeVertices(src, made.data(), made.data());
+        if (_dynamic && !sendAll && _sent.size() == made.size() &&
+            memcmp(_sent.data(), made.data(), made.size() * sizeof(SVertex)) == 0)
+        {
+            GPerfVertexSame += _vertexCount;
+            return;
+        }
+    }
+    GPerfVertexUploads += _vertexCount;
+
+    glBindBuffer(GL_ARRAY_BUFFER, _vbo);
+    // The map-flag combination is selected by the named helper.  There
+    // is no API exposed by `Poseidon::render::buf` that maps a static buffer with
+    // INVALIDATE (B-028) or a dynamic buffer without it — picking the
+    // wrong helper is the only way to land in the bug class, and the
+    // helper name makes the mistake glaring.  See
+    // `engine/Poseidon/Graphics/Core/GLBufferMap.hpp`.
+    void* mapped = _dynamic ? Poseidon::render::buf::MapDynamicWriteInvalidate(GL_ARRAY_BUFFER, 0, _vertexCount * sizeof(SVertex))
+                            : Poseidon::render::buf::MapStaticWriteOnce(GL_ARRAY_BUFFER);
+    if (!mapped)
+    {
+        LOG_ERROR(Graphics, "GL33: VBO map failed");
+        _sent.clear();
+        return;
+    }
+    if (staged)
+        memcpy(mapped, made.data(), made.size() * sizeof(SVertex));
+    else
+        MakeVertices(src, static_cast<SVertex*>(mapped), nullptr);
+    // (false: the card lost it, to be sent again next time)
+    const bool kept = glUnmapBuffer(GL_ARRAY_BUFFER) == GL_TRUE;
+    if (_dynamic && kept)
+        _sent.swap(made);
+    else
+        _sent.clear();
 }
 
 namespace
@@ -398,16 +431,11 @@ bool VertexBufferGL33::Init(const Shape& src, VBType type)
     return true;
 }
 
-namespace Poseidon
-{
-extern int GPerfVertexUploads;
-}
 void VertexBufferGL33::Update(const Shape& src, bool dynamic)
 {
     if (_dynamic || dynamic || bufferDirty)
     {
         CopyVertices(src);
-        GPerfVertexUploads += _vertexCount;
         bufferDirty = false;
     }
 }

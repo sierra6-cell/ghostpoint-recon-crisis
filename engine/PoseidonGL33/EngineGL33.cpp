@@ -398,6 +398,8 @@ EngineGL33::EngineGL33(int width, int height, bool windowed, int bpp)
         return;
     }
 
+    InitGpuTiming();
+
     // VSync ON by default.  The options menu's GraphicsConfig::vsync
     // setting can override this at runtime via SetSwapInterval /
     // GetSwapInterval.
@@ -477,6 +479,7 @@ EngineGL33::~EngineGL33()
 
     DebugOverlay::Shutdown();
 
+    DeinitGpuTiming();
     ShutdownGL();
 
     _eventWindow.Detach();

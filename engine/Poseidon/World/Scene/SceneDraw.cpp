@@ -70,6 +70,7 @@ namespace Poseidon
 extern bool EnableObjOcc;
 SRef<Occlusion>& GetOcclusions();
 extern int GPerfVertexUploads;
+extern int GPerfVertexSame;
 } // namespace Poseidon
 
 typedef Ref<SortObject> SortObjectItem;
@@ -1514,6 +1515,7 @@ void Scene::DrawObjectsAndShadowsPass1()
     static const bool noObjOcc = std::getenv("GPDBG_NO_OBJ_OCC") != nullptr;
     GetOcclusions()->ResetCounts();
     GPerfVertexUploads = 0;
+    GPerfVertexSame = 0;
     if (EnableObjOcc && !noObjOcc)
     {
         // sort only what needs to checked/drawn for occlusion

@@ -109,6 +109,7 @@ namespace Poseidon
 {
 SRef<Occlusion>& GetOcclusions();
 extern int GPerfVertexUploads;
+extern int GPerfVertexSame;
 } // namespace Poseidon
 using Poseidon::Foundation::LoggingSystem;
 using Poseidon::Foundation::MemoryUsed;
@@ -425,7 +426,7 @@ GameValue TriPerfStats(const GameState* /*state*/, GameValuePar /*arg*/)
         return GameValue("FAIL:no_frames");
     const auto total = perf.TotalStats();
     const auto draw = perf.DrawStats();
-    char buf[768];
+    char buf[2048];
     int off = snprintf(buf, sizeof(buf), "fps=%.1f frame=%.2f/%.2f/%.2f setup=%.2f/%.2f draw=%.2f/%.2f", perf.AvgFps(),
                        total.avgMs, total.p95Ms, total.maxMs, perf.Stats(Dev::FrameProfiler::PhaseSetup).avgMs,
                        perf.Stats(Dev::FrameProfiler::PhaseSetup).p95Ms, draw.avgMs, draw.p95Ms);
@@ -442,9 +443,20 @@ GameValue TriPerfStats(const GameState* /*state*/, GameValuePar /*arg*/)
         off +=
             snprintf(buf + off, sizeof(buf) - off, " %s=%.2f/%.2f", Dev::FrameProfiler::PhaseName(p), s.avgMs, s.p95Ms);
     }
-    // the last frame's occluders (parts met / drawn) and vertices sent again
-    snprintf(buf + off, sizeof(buf) - off, " occparts=%d/%d uploads=%d", GetOcclusions()->PartsMet(),
-             GetOcclusions()->PartsDrawn(), GPerfVertexUploads);
+    // the last frame's occluders (parts met / drawn) and the vertices of
+    // bent models sent to the card again / left there, being the same
+    off += snprintf(buf + off, sizeof(buf) - off, " occparts=%d/%d uploads=%d/%d", GetOcclusions()->PartsMet(),
+             GetOcclusions()->PartsDrawn(), GPerfVertexUploads, GPerfVertexSame);
+    // the graphics card's own time, and how far behind the processor it was
+    if (perf.GpuFrameCount() > 0)
+    {
+        off += snprintf(buf + off, sizeof(buf) - off, " gpuframes=%d", perf.GpuFrameCount());
+        for (int p = 0; p < Dev::FrameProfiler::PhaseCount; p++)
+        {
+            off += snprintf(buf + off, sizeof(buf) - off, " gpu:%s=%.2f/behind%.2f", Dev::FrameProfiler::PhaseName(p),
+                            perf.GpuAvgMs(p), perf.GpuAvgBehindMs(p));
+        }
+    }
     LOG_INFO(Core, "[tri] triPerfStats {}", buf);
     return GameValue(buf);
 }

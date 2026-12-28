@@ -60,6 +60,31 @@ class FrameProfiler
         float maxMs = 0.f;
     };
 
+    // The graphics card's side, when a backend measures it: its own time in
+    // each phase, and how far it was behind the processor at the phase's end.
+    struct GpuRecord
+    {
+        std::array<float, PhaseCount> ms{};
+        std::array<float, PhaseCount> behindMs{};
+    };
+
+    static constexpr int kFrameBegin = -1; // what OnMark gets from BeginFrame
+    using OnMark = void (*)(int phase);
+    void SetOnMark(OnMark f) { _onMark = f; }
+
+    void AddGpu(const GpuRecord& r)
+    {
+        for (int p = 0; p < PhaseCount; p++)
+        {
+            _gpuSum.ms[p] += r.ms[p];
+            _gpuSum.behindMs[p] += r.behindMs[p];
+        }
+        ++_gpuCount;
+    }
+    int GpuFrameCount() const { return _gpuCount; }
+    float GpuAvgMs(int p) const { return _gpuCount ? _gpuSum.ms[p] / _gpuCount : 0.f; }
+    float GpuAvgBehindMs(int p) const { return _gpuCount ? _gpuSum.behindMs[p] / _gpuCount : 0.f; }
+
     static constexpr int kRingSize = 256;
 
     void BeginFrame()
@@ -67,6 +92,8 @@ class FrameProfiler
         _frameStart = Clock::now();
         _lastMark = _frameStart;
         _current = FrameRecord{};
+        if (_onMark)
+            _onMark(kFrameBegin);
     }
 
     void Mark(Phase p)
@@ -74,6 +101,8 @@ class FrameProfiler
         const TimePoint now = Clock::now();
         _current.ms[p] += DurMs(_lastMark, now);
         _lastMark = now;
+        if (_onMark)
+            _onMark(p);
     }
 
     void EndFrame(int drawCalls)
@@ -130,6 +159,8 @@ class FrameProfiler
     {
         _head = 0;
         _count = 0;
+        _gpuSum = GpuRecord{};
+        _gpuCount = 0;
     }
 
   private:
@@ -167,6 +198,9 @@ class FrameProfiler
 
     std::array<FrameRecord, kRingSize> _ring{};
     FrameRecord _current{};
+    GpuRecord _gpuSum{}; // since the last Reset
+    int _gpuCount = 0;
+    OnMark _onMark = nullptr;
     TimePoint _frameStart{};
     TimePoint _lastMark{};
     int _head = 0;

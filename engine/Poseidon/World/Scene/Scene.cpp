@@ -822,6 +822,8 @@ bool EnableObjOcc = true;
 // vertices sent to the graphics card again since the last object pass began
 // (a model bent or animated on the CPU), for the performance tests
 int GPerfVertexUploads = 0;
+// and those left there, being the same as last time
+int GPerfVertexSame = 0;
 } // namespace Poseidon
 
 #include <Poseidon/World/Terrain/Occlusion.hpp>
