@@ -821,3 +821,61 @@ TEST_CASE("ShadowMath tiered: SelectShadowTier priority (omni by dist, frustum b
     // frustum tier still catches it (the shader then bounds-fallthrough-refines).
     REQUIRE(SelectShadowTier(200.0f, 30.0f, omniRadius, omniCount, splitViewDist, count) == 2);
 }
+
+TEST_CASE("ShadowMath tiered: a caster is left out of a tier only when the tier would clip all of it",
+          "[Graphics][ShadowMath]")
+{
+    CascadeBuildParams p;
+    p.camPos = {12000.0f, 80.0f, 9000.0f};
+    p.forward = {0.0f, 0.0f, 1.0f};
+    p.right = {1.0f, 0.0f, 0.0f};
+    p.up = {0.0f, 1.0f, 0.0f};
+    p.tanHalfX = 0.9f;
+    p.tanHalfY = 0.5f;
+    p.nearD = 0.1f;
+    p.farD = 500.0f;
+    p.sunDir = {0.4f, -0.8f, 0.3f};
+    p.count = 4;
+    p.omniCount = 2;
+    p.omniCoef[0] = 0.08f;
+    p.omniCoef[1] = 0.2f;
+    p.resolution = 2048;
+    p.zPad = 50.0f;
+    const CascadeSet cs = BuildShadowCascadesTiered(p);
+
+    int leftOut = 0, onlyFar = 0;
+    for (int gx = -12; gx <= 12; gx++)
+    {
+        for (int gz = -12; gz <= 12; gz++)
+        {
+            const Vec3 c{gx * 45.0f, (gx + gz) * 2.0f, gz * 45.0f};
+            const float r = 5.0f + static_cast<float>((gx * gx + gz) & 31);
+            const unsigned mask = CascadeMaskForSphere(cs, c, r);
+            REQUIRE((mask >> cs.count) == 0);
+            for (int t = 0; t < cs.count; t++)
+            {
+                // points all through the sphere: none may fall in a tier it was left out of
+                bool inside = false;
+                for (int i = 0; i < 400 && !inside; i++)
+                {
+                    const float y = 1.0f - 2.0f * (i + 0.5f) / 400.0f, a = i * 2.399963f;
+                    const float s = std::sqrt(1.0f - y * y), rr = r * ((i % 4) + 1) / 4.0f;
+                    const Vec3 q = TransformPoint(
+                        cs.camRelVP[t], c + Vec3{std::cos(a) * s, y, std::sin(a) * s} * rr);
+                    inside = std::fabs(q.x) <= 1.0f && std::fabs(q.y) <= 1.0f && q.z >= 0.0f && q.z <= 1.0f;
+                }
+                if (inside)
+                {
+                    REQUIRE(((mask >> t) & 1u) == 1u);
+                }
+            }
+            leftOut += mask == 0 ? 1 : 0;
+            onlyFar += mask != 0 && (mask & 1u) == 0 ? 1 : 0;
+        }
+    }
+    // and it does save something: some reach no tier, many not the nearest
+    REQUIRE(leftOut > 0);
+    REQUIRE(onlyFar > 0);
+    // round the camera: in every omni tier
+    REQUIRE((CascadeMaskForSphere(cs, {0.0f, 0.0f, 0.0f}, 1.0f) & 3u) == 3u);
+}

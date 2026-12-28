@@ -637,6 +637,30 @@ Mat4 CascadeLightVPStable(const std::array<Vec3, 8>& corners, float t0, float t1
     return Mul(Ortho(minX, maxX, minY, maxY, -zMax, -zMin), lv);
 }
 
+unsigned CascadeMaskForSphere(const CascadeSet& set, const Vec3& center, float radius)
+{
+    unsigned mask = 0;
+    for (int c = 0; c < set.count && c < 4; c++)
+    {
+        const Mat4& m = set.camRelVP[c];
+        bool reaches = true;
+        for (int row = 0; row < 3 && reaches; row++)
+        {
+            const Vec3 axis{m.at(row, 0), m.at(row, 1), m.at(row, 2)};
+            const float at = Dot(axis, center) + m.at(row, 3);
+            // (a hair wider than the sphere: rounding must never cut a caster)
+            const float reach = std::sqrt(Dot(axis, axis)) * radius * 1.001f + 1e-4f;
+            const float lo = row == 2 ? 0.0f : -1.0f; // (clip depth runs 0..1)
+            reaches = at + reach >= lo && at - reach <= 1.0f;
+        }
+        if (reaches)
+        {
+            mask |= 1u << c;
+        }
+    }
+    return mask;
+}
+
 int SelectCascade(float eyeDepth, const float* splitViewDistances, int count)
 {
     for (int i = 0; i < count; i++)

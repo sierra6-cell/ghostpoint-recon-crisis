@@ -1095,6 +1095,14 @@ class Engine : public IGraphicsEngine
         int vertexCount = 0;
     };
 
+    /// A run of caster vertices and the cascades it reaches (bit c = cascade c).
+    struct ShadowCasterRange
+    {
+        int firstVertex = 0;
+        int vertexCount = 0;
+        unsigned cascades = ~0u;
+    };
+
     /// Casters for one shadow depth pass: opaque triangles rendered solid, plus
     /// alpha-cutout triangles grouped into per-texture batches rendered with a
     /// texture-alpha discard so foliage casts its real silhouette, not a blob.
@@ -1106,6 +1114,13 @@ class Engine : public IGraphicsEngine
         int alphaVertexCount = 0;
         const ShadowCasterBatch* alphaBatches = nullptr;
         int alphaBatchCount = 0;
+        /// Optional: the same vertices split by the cascades they reach, in vertex
+        /// order (an alpha range never crosses a batch's end). Null = draw all of
+        /// them into every cascade.
+        const ShadowCasterRange* solidRanges = nullptr;
+        int solidRangeCount = 0;
+        const ShadowCasterRange* alphaRanges = nullptr;
+        int alphaRangeCount = 0;
     };
 
     /// Render the caster set from the light into the cascade depth array —

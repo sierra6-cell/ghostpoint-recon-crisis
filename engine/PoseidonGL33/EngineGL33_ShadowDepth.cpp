@@ -345,6 +345,39 @@ bool RenderDepthFBO(void* glContext, const float* lightVP16, const float* triXYZ
     return true;
 }
 
+using CasterRange = Poseidon::Engine::ShadowCasterRange;
+
+// Draw the part of [first, first + count) that reaches the cascade: neighbouring
+// runs joined, all in one call. `next` walks the ranges along with the batches,
+// which are in the same order. No ranges: the whole run.
+void DrawCascadeCasters(const CasterRange* ranges, int rangeCount, int& next, int first, int count, int cascade)
+{
+    if (!ranges)
+    {
+        glDrawArrays(GL_TRIANGLES, first, count);
+        return;
+    }
+    static std::vector<GLint> firsts;
+    static std::vector<GLsizei> counts;
+    firsts.clear();
+    counts.clear();
+    for (; next < rangeCount && ranges[next].firstVertex < first + count; next++)
+    {
+        const CasterRange& r = ranges[next];
+        if (((r.cascades >> cascade) & 1u) == 0 || r.vertexCount < 3)
+            continue;
+        if (!firsts.empty() && firsts.back() + counts.back() == r.firstVertex)
+        {
+            counts.back() += r.vertexCount;
+            continue;
+        }
+        firsts.push_back(r.firstVertex);
+        counts.push_back(r.vertexCount);
+    }
+    if (!firsts.empty())
+        glMultiDrawArrays(GL_TRIANGLES, firsts.data(), counts.data(), static_cast<GLsizei>(firsts.size()));
+}
+
 // Render the casters into each cascade layer of the depth array, once per cascade
 // with that cascade's light-VP: solid triangles with the depth-only program, then
 // the alpha-cutout batches with the texture-alpha-discard program (one bind per
@@ -352,7 +385,8 @@ bool RenderDepthFBO(void* glContext, const float* lightVP16, const float* triXYZ
 // stay green; ApplyPipeline re-owns depth/cull/texture on the next draw.
 bool RenderCascadeArray(void* glContext, const float* lightVPs, int numCascades, int res, const float* solidXYZ,
                         int solidVertCount, const float* alphaXYZUV, int alphaVertCount,
-                        const ResolvedAlphaBatch* batches, int batchCount)
+                        const ResolvedAlphaBatch* batches, int batchCount, const CasterRange* solidRanges,
+                        int solidRangeCount, const CasterRange* alphaRanges, int alphaRangeCount)
 {
     const bool haveSolid = solidXYZ && solidVertCount >= 3;
     const bool haveAlpha = alphaXYZUV && alphaVertCount >= 3 && batches && batchCount > 0;
@@ -414,7 +448,8 @@ bool RenderCascadeArray(void* glContext, const float* lightVPs, int numCascades,
             glUseProgram(s_prog);
             glUniformMatrix4fv(s_locVP, 1, GL_FALSE, lightVPs + i * 16);
             GL33Bind::Vao(s_vao);
-            glDrawArrays(GL_TRIANGLES, 0, solidVertCount);
+            int next = 0;
+            DrawCascadeCasters(solidRanges, solidRangeCount, next, 0, solidVertCount, i);
         }
         if (haveAlpha)
         {
@@ -424,13 +459,15 @@ bool RenderCascadeArray(void* glContext, const float* lightVPs, int numCascades,
             glUniform1i(s_alphaLocTex, 0);
             GL33Bind::ActiveUnit(0);
             GL33Bind::Vao(s_alphaVao);
+            int next = 0;
             for (int b = 0; b < batchCount; b++)
             {
                 if (batches[b].vertexCount < 3)
                     continue;
                 GL33Bind::Tex2D(0, batches[b].handle);
                 glUniform1f(s_alphaLocLeaf, batches[b].leafLoss);
-                glDrawArrays(GL_TRIANGLES, batches[b].firstVertex, batches[b].vertexCount);
+                DrawCascadeCasters(alphaRanges, alphaRangeCount, next, batches[b].firstVertex, batches[b].vertexCount,
+                                   i);
             }
         }
     }
@@ -480,7 +517,9 @@ void EngineGL33::RenderShadowDepthScene(const float* lightVPs, const float* spli
     const bool rendered = numCascades >= 1 &&
                           RenderCascadeArray(_glContext, lightVPs, numCascades, res, casters.solidXYZ,
                                              casters.solidVertexCount, casters.alphaXYZUV, casters.alphaVertexCount,
-                                             resolved.data(), static_cast<int>(resolved.size()));
+                                             resolved.data(), static_cast<int>(resolved.size()),
+                                             casters.solidRanges, casters.solidRangeCount, casters.alphaRanges,
+                                             casters.alphaRangeCount);
     if (numCascades >= 1)
     {
         // The cascade loop writes cull::Front/None directly and RenderCascadeArray

@@ -15,6 +15,7 @@
 #include <unordered_map>
 #include <unordered_set>
 #include <algorithm>
+#include <iterator>
 #include <Poseidon/World/Terrain/Landscape.hpp>
 #include <Poseidon/World/Entities/Infantry/SoldierOld.hpp>
 
@@ -72,12 +73,56 @@ struct StaticCasterCache
     };
     std::vector<AlphaChunk> alphaChunks;
     std::vector<float> alphaWorld; // xyzuv world
+    Vector3 center = VZero; // a sphere round all of the above
+    float radius = 0;
+    unsigned lastUsed = 0; // the pass that last drew it
 };
 std::unordered_map<Object*, StaticCasterCache> s_staticCasterCache;
-// Bound the cache footprint: typical shadow range holds a few hundred statics;
-// long camera travel accumulates stale entries — drop everything and let the
-// next frame rebuild what it actually uses.
+// Bound the cache footprint: long camera travel accumulates stale entries. Over
+// the cap, what no recent pass drew goes; what is in use stays, however much it
+// is (dropping everything made a view of over 1024 statics rebuild them all every
+// frame). The cap then moves up to twice what was left, so that a big view isn't
+// searched every frame.
 constexpr size_t kStaticCasterCacheCap = 1024;
+constexpr unsigned kStaticCasterKeepPasses = 120;
+size_t s_staticCasterCacheCap = kStaticCasterCacheCap;
+unsigned s_casterPass = 0;
+
+// Caster vertices with the runs of them that reach the same cascades
+struct CasterStream
+{
+    std::vector<float> verts;
+    std::vector<Engine::ShadowCasterRange> ranges;
+
+    void Clear()
+    {
+        verts.clear();
+        ranges.clear();
+    }
+    // the vertices added from `from` (a float index) on reach `cascades`
+    void Mark(size_t from, int floatsPerVertex, unsigned cascades)
+    {
+        const int first = static_cast<int>(from) / floatsPerVertex;
+        const int count = static_cast<int>(verts.size()) / floatsPerVertex - first;
+        if (count <= 0)
+        {
+            return;
+        }
+        if (!ranges.empty() && ranges.back().cascades == cascades)
+        {
+            ranges.back().vertexCount += count;
+            return;
+        }
+        ranges.push_back({first, count, cascades});
+    }
+};
+
+// (tests: GPDBG_NO_SHADOW_CULL: every caster into every cascade, as before)
+bool ShadowCullOff()
+{
+    static const bool off = std::getenv("GPDBG_NO_SHADOW_CULL") != nullptr;
+    return off;
+}
 } // namespace
 
 // Shadow-map depth pass — extracted from Scene::DrawObjectsAndShadowsPass2 so
@@ -90,27 +135,37 @@ void Scene::RenderShadowMapDepthPass(int nDraw, bool sunShadows, bool rainCover)
     extern bool gPerfDumpShadowsOnce;
     extern int gSmDepthCachedCasters;
     const auto depthT0 = std::chrono::steady_clock::now();
-    int censusCasters = 0, censusRebuilds = 0, censusCached = 0;
+    int censusCasters = 0, censusRebuilds = 0, censusCached = 0, censusCulled = 0;
     [[maybe_unused]] int rainExtraCasters = 0;
     static std::unordered_set<Object*> s_castThisFrame; // (what the rain's cover still needs)
     // Solid casters (opaque) → xyz; alpha-cutout casters (foliage) → xyz+uv
     // grouped per texture so the depth pass can alpha-discard on the caster
     // texture and cast a leaf silhouette instead of a solid quad blob.
-    static std::vector<float> smVerts;                                    // solid: 3 floats/vert
+    static CasterStream s_solid;                                          // solid: 3 floats/vert
+    std::vector<float>& smVerts = s_solid.verts;
     static std::vector<float> smAlphaVerts;                               // alpha: 5 floats/vert (xyz+uv)
     static std::vector<Engine::ShadowCasterBatch> smAlphaBatches;         // per-texture ranges
-    static std::unordered_map<Texture*, std::vector<float>> s_alphaByTex; // scratch, reused
-    smVerts.clear();
+    static std::vector<Engine::ShadowCasterRange> smAlphaRanges;          // the same, by the cascades reached
+    static std::unordered_map<Texture*, CasterStream> s_alphaByTex;       // scratch, reused
+    constexpr unsigned kAllCascades = ~0u;
+    s_solid.Clear();
+    smAlphaRanges.clear();
     smAlphaVerts.clear();
     smAlphaBatches.clear();
     g_lastShadowProxyVerts = 0;
     for (auto& kv : s_alphaByTex)
     {
-        kv.second.clear();
+        kv.second.Clear();
     }
-    if (s_staticCasterCache.size() > kStaticCasterCacheCap)
+    s_casterPass++;
+    if (s_staticCasterCache.size() > s_staticCasterCacheCap)
     {
-        s_staticCasterCache.clear();
+        for (auto it = s_staticCasterCache.begin(); it != s_staticCasterCache.end();)
+        {
+            it = s_casterPass - it->second.lastUsed > kStaticCasterKeepPasses ? s_staticCasterCache.erase(it)
+                                                                              : std::next(it);
+        }
+        s_staticCasterCacheCap = std::max(kStaticCasterCacheCap, s_staticCasterCache.size() * 2);
     }
     const int kSkipMask = NoShadow | ShadowDisabled | IsHidden | IsHiddenProxy;
     const int kAlphaMask = IsAlpha | IsTransparent;
@@ -126,6 +181,42 @@ void Scene::RenderShadowMapDepthPass(int nDraw, bool sunShadows, bool rainCover)
         smCap.maxRange > 0 ? floatMin(ENGINE_CONFIG.shadowsZ, smCap.maxRange) : ENGINE_CONFIG.shadowsZ;
     const float smShadowFar = smCamNear + smCap.distanceCoef * (smShadowsZ - smCamNear);
     const float smCasterMaxDist2 = Square(smShadowFar);
+
+    // Cascaded shadow maps fit in camera-relative space, snapped to a world grid
+    // (ShadowMath::BuildShadowCascadesTiered, proven by [ShadowMath] unit tests), so
+    // the shadow stays world-anchored (no crawl/jump) while the casters stay
+    // camera-relative. Built before the casters are gathered: each is then drawn
+    // only into the tiers it reaches.
+    const Engine::ShadowMapTuning& tune = smCap;
+    const int smRes = tune.resolution;
+    const Camera* cam = GetCamera();
+    Vector3Val cF = cam->Direction();
+    Vector3Val cR = cam->DirectionAside();
+    Vector3Val cU = cam->DirectionUp();
+    Vector3Val sd = _mainLight->ShadowDirection();
+
+    sm::CascadeBuildParams bp;
+    bp.camPos = {camPos.X(), camPos.Y(), camPos.Z()};
+    bp.forward = {cF.X(), cF.Y(), cF.Z()};
+    bp.right = {cR.X(), cR.Y(), cR.Z()};
+    bp.up = {cU.X(), cU.Y(), cU.Z()};
+    bp.tanHalfX = cam->Left(); // tan(hfov/2)
+    bp.tanHalfY = cam->Top();  // tan(vfov/2)
+    bp.nearD = cam->ClipNear();
+    // Pair the cascade reach with the shadow visibility distance (Game-menu Shadows
+    // slider, clamped to the object distance), not the camera far-clip: the frustum
+    // tiers cover exactly as far as shadows are meant to render.
+    bp.farD = tune.maxRange > 0 ? floatMin(ENGINE_CONFIG.shadowsZ, tune.maxRange) : ENGINE_CONFIG.shadowsZ;
+    bp.sunDir = {sd.X(), sd.Y(), sd.Z()};
+    bp.count = tune.cascadeCount;
+    bp.distanceCoef = tune.distanceCoef;
+    bp.splitCoef = tune.splitCoef;
+    bp.resolution = smRes;
+    bp.zPad = 50.0f;
+    bp.omniCount = tune.omniCount;
+    bp.omniCoef[0] = tune.omniCoef0;
+    bp.omniCoef[1] = tune.omniCoef1;
+    const sm::CascadeSet cs = sm::BuildShadowCascadesTiered(bp);
 
     // Walk one shape's faces in WORLD space, dispatching triangles to the emit
     // callbacks. Used for live (camera-relative stream) and cache (world-space
@@ -173,14 +264,18 @@ void Scene::RenderShadowMapDepthPass(int nDraw, bool sunShadows, bool rainCover)
             smVerts.push_back(w.Y() - camPos.Y());
             smVerts.push_back(w.Z() - camPos.Z());
         };
+        const size_t from = smVerts.size();
         push(w0);
         push(wa);
         push(wb);
+        s_solid.Mark(from, 3, kAllCascades);
     };
     auto liveAlpha =
         [&](Texture* tex, Shape* s, const Vector3& w0, int i0, const Vector3& wa, int ia, const Vector3& wb, int ib)
     {
-        std::vector<float>& buf = s_alphaByTex[tex];
+        CasterStream& stream = s_alphaByTex[tex];
+        std::vector<float>& buf = stream.verts;
+        const size_t from = buf.size();
         auto push = [&](const Vector3& w, int vi)
         {
             buf.push_back(w.X() - camPos.X());
@@ -192,6 +287,7 @@ void Scene::RenderShadowMapDepthPass(int nDraw, bool sunShadows, bool rainCover)
         push(w0, i0);
         push(wa, ia);
         push(wb, ib);
+        stream.Mark(from, 5, kAllCascades);
     };
     auto collectShape = [&](Shape* s, const FrameBase& frame) { walkShape(s, frame, liveSolid, liveAlpha); };
 
@@ -239,6 +335,25 @@ void Scene::RenderShadowMapDepthPass(int nDraw, bool sunShadows, bool rainCover)
             e.alphaChunks.back().count += 3;
         };
         walkShape(s, *obj, cacheSolid, cacheAlpha);
+        // the sphere from the vertices themselves (a forest block's matrix is
+        // skewed, so its model's own radius wouldn't do)
+        Vector3 lo(1e10f, 1e10f, 1e10f), hi(-1e10f, -1e10f, -1e10f);
+        auto grow = [&](const std::vector<float>& v, size_t stride)
+        {
+            for (size_t i = 0; i + 3 <= v.size(); i += stride)
+            {
+                for (int k = 0; k < 3; k++)
+                {
+                    lo[k] = std::min(lo[k], v[i + k]);
+                    hi[k] = std::max(hi[k], v[i + k]);
+                }
+            }
+        };
+        grow(e.solidWorld, 3);
+        grow(e.alphaWorld, 5);
+        const bool any = lo.X() <= hi.X();
+        e.center = any ? (lo + hi) * 0.5f : obj->Position();
+        e.radius = any ? lo.Distance(hi) * 0.5f : 0.0f;
     };
     const float camX = camPos.X(), camY = camPos.Y(), camZ = camPos.Z();
     // The rain's cover map has casters of its own: only what stands still (a
@@ -259,38 +374,59 @@ void Scene::RenderShadowMapDepthPass(int nDraw, bool sunShadows, bool rainCover)
     {
         kv.second.clear();
     }
-    auto emitCachedEntryTo = [&](const StaticCasterCache& e, std::vector<float>& solidOut,
-                                 std::unordered_map<Texture*, std::vector<float>>& alphaOut)
+    // world to camera-relative, `count` vertices of `stride` floats (xyz first)
+    auto appendRelative = [&](const float* src, size_t count, size_t stride, std::vector<float>& out)
     {
-        const size_t base = solidOut.size();
-        solidOut.resize(base + e.solidWorld.size());
-        const float* src = e.solidWorld.data();
-        float* dst = solidOut.data() + base;
-        for (size_t i = 0; i < e.solidWorld.size(); i += 3)
+        const size_t base = out.size();
+        out.resize(base + count * stride);
+        float* dst = out.data() + base;
+        for (size_t i = 0; i < count; i++, src += stride, dst += stride)
         {
-            dst[i] = src[i] - camX;
-            dst[i + 1] = src[i + 1] - camY;
-            dst[i + 2] = src[i + 2] - camZ;
-        }
-        for (const StaticCasterCache::AlphaChunk& chunk : e.alphaChunks)
-        {
-            std::vector<float>& buf = alphaOut[chunk.tex];
-            const size_t b2 = buf.size();
-            buf.resize(b2 + static_cast<size_t>(chunk.count) * 5);
-            const float* asrc = e.alphaWorld.data() + static_cast<size_t>(chunk.first) * 5;
-            float* adst = buf.data() + b2;
-            for (int i = 0; i < chunk.count; i++, asrc += 5, adst += 5)
+            dst[0] = src[0] - camX;
+            dst[1] = src[1] - camY;
+            dst[2] = src[2] - camZ;
+            for (size_t k = 3; k < stride; k++)
             {
-                adst[0] = asrc[0] - camX;
-                adst[1] = asrc[1] - camY;
-                adst[2] = asrc[2] - camZ;
-                adst[3] = asrc[3];
-                adst[4] = asrc[4];
+                dst[k] = src[k];
             }
         }
     };
+    auto emitCachedEntryTo = [&](const StaticCasterCache& e, std::vector<float>& solidOut,
+                                 std::unordered_map<Texture*, std::vector<float>>& alphaOut)
+    {
+        appendRelative(e.solidWorld.data(), e.solidWorld.size() / 3, 3, solidOut);
+        for (const StaticCasterCache::AlphaChunk& chunk : e.alphaChunks)
+        {
+            appendRelative(e.alphaWorld.data() + static_cast<size_t>(chunk.first) * 5,
+                           static_cast<size_t>(chunk.count), 5, alphaOut[chunk.tex]);
+        }
+    };
 
-    auto emitCachedEntry = [&](const StaticCasterCache& e) { emitCachedEntryTo(e, smVerts, s_alphaByTex); };
+    auto emitCachedEntry = [&](const StaticCasterCache& e)
+    {
+        unsigned reached = kAllCascades;
+        if (!ShadowCullOff())
+        {
+            const Vector3 c = e.center - camPos;
+            reached = sm::CascadeMaskForSphere(cs, {c.X(), c.Y(), c.Z()}, e.radius);
+            if (reached == 0)
+            {
+                censusCulled++;
+                return;
+            }
+        }
+        const size_t from = smVerts.size();
+        appendRelative(e.solidWorld.data(), e.solidWorld.size() / 3, 3, smVerts);
+        s_solid.Mark(from, 3, reached);
+        for (const StaticCasterCache::AlphaChunk& chunk : e.alphaChunks)
+        {
+            CasterStream& stream = s_alphaByTex[chunk.tex];
+            const size_t alphaFrom = stream.verts.size();
+            appendRelative(e.alphaWorld.data() + static_cast<size_t>(chunk.first) * 5,
+                           static_cast<size_t>(chunk.count), 5, stream.verts);
+            stream.Mark(alphaFrom, 5, reached);
+        }
+    };
     for (int i = 0; i < nDraw; i++)
     {
         SortObject* oi = _drawMergers[i];
@@ -361,6 +497,7 @@ void Scene::RenderShadowMapDepthPass(int nDraw, bool sunShadows, bool rainCover)
             {
                 censusCached++;
             }
+            e.lastUsed = s_casterPass;
             emitCachedEntry(e);
             if (rainStatic)
             {
@@ -487,6 +624,7 @@ void Scene::RenderShadowMapDepthPass(int nDraw, bool sunShadows, bool rainCover)
                     {
                         buildStaticEntry(e, obj, lod, cs);
                     }
+                    e.lastUsed = s_casterPass;
                     emitCachedEntryTo(e, s_rainVerts, s_rainAlphaByTex);
                     rainExtraCasters++;
                 }
@@ -498,59 +636,31 @@ void Scene::RenderShadowMapDepthPass(int nDraw, bool sunShadows, bool rainCover)
     // Flatten the per-texture alpha buckets into one buffer + batch ranges.
     for (auto& kv : s_alphaByTex)
     {
-        if (kv.second.empty())
+        const std::vector<float>& v = kv.second.verts;
+        if (v.empty())
         {
             continue;
         }
         Engine::ShadowCasterBatch batch;
         batch.texture = kv.first;
         batch.firstVertex = static_cast<int>(smAlphaVerts.size() / 5);
-        batch.vertexCount = static_cast<int>(kv.second.size() / 5);
-        smAlphaVerts.insert(smAlphaVerts.end(), kv.second.begin(), kv.second.end());
+        batch.vertexCount = static_cast<int>(v.size() / 5);
+        smAlphaVerts.insert(smAlphaVerts.end(), v.begin(), v.end());
+        for (const Engine::ShadowCasterRange& r : kv.second.ranges)
+        {
+            smAlphaRanges.push_back({batch.firstVertex + r.firstVertex, r.vertexCount, r.cascades});
+        }
         smAlphaBatches.push_back(batch);
     }
-    // Cascaded shadow maps fit in camera-relative space, snapped to a world grid
-    // (ShadowMath::BuildShadowCascadesTiered, proven by [ShadowMath] unit tests), so
-    // the shadow stays world-anchored (no crawl/jump) while the casters stay
-    // camera-relative.
-    const Engine::ShadowMapTuning tune = GEngine->GetShadowMapTuning();
-    const int smRes = tune.resolution;
-    const Camera* cam = GetCamera();
-    Vector3Val cF = cam->Direction();
-    Vector3Val cR = cam->DirectionAside();
-    Vector3Val cU = cam->DirectionUp();
-    Vector3Val sd = _mainLight->ShadowDirection();
-
-    sm::CascadeBuildParams bp;
-    bp.camPos = {camPos.X(), camPos.Y(), camPos.Z()};
-    bp.forward = {cF.X(), cF.Y(), cF.Z()};
-    bp.right = {cR.X(), cR.Y(), cR.Z()};
-    bp.up = {cU.X(), cU.Y(), cU.Z()};
-    bp.tanHalfX = cam->Left(); // tan(hfov/2)
-    bp.tanHalfY = cam->Top();  // tan(vfov/2)
-    bp.nearD = cam->ClipNear();
-    // Pair the cascade reach with the shadow visibility distance (Game-menu Shadows
-    // slider, clamped to the object distance), not the camera far-clip: the frustum
-    // tiers cover exactly as far as shadows are meant to render.
-    bp.farD = tune.maxRange > 0 ? floatMin(ENGINE_CONFIG.shadowsZ, tune.maxRange) : ENGINE_CONFIG.shadowsZ;
-    bp.sunDir = {sd.X(), sd.Y(), sd.Z()};
-    bp.count = tune.cascadeCount;
-    bp.distanceCoef = tune.distanceCoef;
-    bp.splitCoef = tune.splitCoef;
-    bp.resolution = smRes;
-    bp.zPad = 50.0f;
-    bp.omniCount = tune.omniCount;
-    bp.omniCoef[0] = tune.omniCoef0;
-    bp.omniCoef[1] = tune.omniCoef1;
-    const sm::CascadeSet cs = sm::BuildShadowCascadesTiered(bp);
     if (gPerfDumpShadowsOnce)
     {
         const double collectMs =
             std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - depthT0).count();
         LOG_INFO(Graphics,
-                 "PERF smdepth: {} casters ({} cached, {} rebuilt), {} solid + {} alpha verts collected in {:.2f} "
-                 "ms CPU",
-                 censusCasters, censusCached, censusRebuilds, (int)(smVerts.size() / 3), (int)(smAlphaVerts.size() / 5),
+                 "PERF smdepth: {} casters ({} cached, {} rebuilt, {} outside every cascade), {} solid + {} alpha verts "
+                 "collected in {:.2f} ms CPU",
+                 censusCasters, censusCached, censusRebuilds, censusCulled, (int)(smVerts.size() / 3),
+                 (int)(smAlphaVerts.size() / 5),
                  collectMs);
         gPerfDumpShadowsOnce = false;
     }
@@ -568,6 +678,10 @@ void Scene::RenderShadowMapDepthPass(int nDraw, bool sunShadows, bool rainCover)
     casterSet.alphaVertexCount = static_cast<int>(smAlphaVerts.size() / 5);
     casterSet.alphaBatches = smAlphaBatches.data();
     casterSet.alphaBatchCount = static_cast<int>(smAlphaBatches.size());
+    casterSet.solidRanges = s_solid.ranges.data();
+    casterSet.solidRangeCount = static_cast<int>(s_solid.ranges.size());
+    casterSet.alphaRanges = smAlphaRanges.data();
+    casterSet.alphaRangeCount = static_cast<int>(smAlphaRanges.size());
     if (sunShadows)
     {
         GEngine->RenderShadowDepthScene(vps, cs.splitViewDist, camFwd, cs.count, cs.omniCount, smRes, casterSet);
