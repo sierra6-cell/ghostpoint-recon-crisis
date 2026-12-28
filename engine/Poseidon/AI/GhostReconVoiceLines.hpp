@@ -111,9 +111,9 @@ const SentenceLines* Find(const SentenceLines (&table)[N], const char* sentence)
 // it, so the radio words do.
 inline bool IsReportOrQuestion(const char* sentence)
 {
-    return StartsWithAny(sentence, {"SentNotify", "SentFuel", "SentAmmo", "SentReport", "SentIsLeader",
-                                    "SentWhereAreYou", "SentRepeatCommand", "SentFireNegative", "SentFireReady",
-                                    "SentSupport"});
+    return StartsWithAny(sentence,
+                         {"SentNotify", "SentFuel", "SentAmmo", "SentReport", "SentIsLeader", "SentWhereAreYou",
+                          "SentRepeatCommand", "SentFireNegative", "SentFireReady", "SentSupport"});
 }
 
 // The lines for one of the player's orders with none of its own.

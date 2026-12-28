@@ -19369,9 +19369,13 @@ struct RecordedVoices
     const char* classLines;
     bool built = false; // both there (BuildVoices)
 };
-RecordedVoices GUKVoices = {"British", "voices_uk", {"ukg", "ukl"},
+RecordedVoices GUKVoices = {"British",
+                            "voices_uk",
+                            {"ukg", "ukl"},
                             "\t\tgrVoices[]={\"ukg\",\"ukl\"};\n\t\tgrLeaderVoices[]={\"ukg\",\"ukl\"};\n"};
-RecordedVoices GRUVoices = {"Russian", "voices_ru", {"ru1", "ru2"},
+RecordedVoices GRUVoices = {"Russian",
+                            "voices_ru",
+                            {"ru1", "ru2"},
                             "\t\tgrVoices[]={\"ru1\",\"ru2\"};\n\t\tgrLeaderVoices[]={\"ru1\",\"ru2\"};\n"};
 fs::path GVoiceFolder; // the mod's
 // their CfgVoice classes (in config-final: CfgVoice is the stock's)
@@ -19467,7 +19471,8 @@ std::string BuildVoices(const fs::path& grDir, const fs::path& staging)
         side->built = true;
         for (const char* name : side->names)
         {
-            side->built = side->built && fs::is_directory(folder / name / "lines") && fs::is_directory(folder / name / "words");
+            side->built =
+                side->built && fs::is_directory(folder / name / "lines") && fs::is_directory(folder / name / "words");
         }
         if (!side->built)
         {
@@ -35816,7 +35821,8 @@ void SetupMod(CLI::App& gr)
                         // Spetsnaz (the saboteurs) switch weapons the West's way: the
                         // rifle dropped across the chest, not put on the back
                         const bool spetsnaz = std::string(east.className).rfind("SoldierESaboteur", 0) == 0;
-                        replace(east, GRUVoices.built ? GRUVoices.classLines : RussianVoices, spetsnaz ? "CfgMovesGRW" : "CfgMovesGR");
+                        replace(east, GRUVoices.built ? GRUVoices.classLines : RussianVoices,
+                                spetsnaz ? "CfgMovesGRW" : "CfgMovesGR");
                     }
                     // US infantry -> Ghost Recon US soldiers.
                     for (const auto& west : WestSoldiers)
