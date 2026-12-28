@@ -6019,7 +6019,9 @@ const std::map<std::string, int> StoppageRounds = {
     {"glock17sd", 8000}, {"mk23", 10000}, {"cz75", 5000}, {"makarov", 4000}, {"tt33", 2000}, {"aug", 6000},
     {"l1a1", 5000},   {"l2a1", 4000},
     // (the roller-delayed HKs' good name; the G36's trials, before its barrels' heat troubles)
-    {"g3", 6000},     {"psg1", 6000},  {"hk21", 4000},  {"g36", 5000},
+    {"g3", 6000},     {"psg1", 6000},  {"g36", 5000},
+    // (the HK21E, 12-28: its two-stage feed and longer receiver, surer than the first HK21's 4000)
+    {"hk21", 6000},
     // (the MG3's long service record: 12-25)
     {"mg3", 6000},
     // (the HK53 and HK51: the same action, its short barrel's harder cycling)
@@ -6628,8 +6630,9 @@ bool HasBoltCatch(const std::string& source)
 
 // The M60's rate of fire (rounds a minute; the M240's data is faster).
 constexpr float M60Rate = 550;
-// The HK21's rounds a minute.
+// The HK21E's rounds a minute (the first HK21's 900), and its burst.
 constexpr float Hk21Rate = 800;
+constexpr int Hk21Burst = 3;
 
 // Base of the pistols (Cold War Assault has no hand gun), defined by the mod.
 constexpr const char* PistolBase = "GR_PistolBase";
@@ -6659,12 +6662,14 @@ const WeaponPlan WeaponPlans[] = {
     // 7.62 mm NATO rifle's report and points), the G3 single shots or full auto from its
     // 20-round magazines at 800 m/s, the PSG-1 single shots from 5-round ones, its heavy
     // barrel's match rounds at 868 m/s; the HK21 on the MG3's data (its belt and report),
-    // 800 rounds a minute, single shots or full auto, its bipod always on
+    // 800 rounds a minute, its bipod always on;
+    // an HK21E since 12-28 (the owner): single shots, bursts of three or full auto, 840 m/s from its
+    // 560 mm barrel, a softer recoil (its longer receiver) than the first HK21's
     {"fn-fal.gun", "GR_G3", "AK47", "G3A3", true, GR::SightKind::MP5, nullptr, nullptr, nullptr, 20, 800},
     {"fn-fal.gun", "GR_PSG1", "AK47", "PSG-1", true, GR::SightKind::ZF6, nullptr, nullptr,
      nullptr, 5, 868},
-    {"MG3.gun", "GR_HK21", "M60", "HK21", true, GR::SightKind::MG3, nullptr, nullptr,
-     "\t\tbipod=1;\n\t\thandheldSwayCoef=1.2;\n\t\thandheldRecoilCoef=1.1;\n\t\tproneUp=0.03;\n", 100, 800},
+    {"MG3.gun", "GR_HK21", "M60", "HK21E", true, GR::SightKind::MG3, nullptr, nullptr,
+     "\t\tbipod=1;\n\t\thandheldSwayCoef=1.2;\n\t\thandheldRecoilCoef=1.0;\n\t\trecoilAutoCoef=0.85;\n\t\tproneUp=0.03;\n", 100, 840},
     // the MG3 (the user's MG-3.blend of 12-25): a belt-fed machine gun like the M240, on its own
     // data, 100-round belts at 820 m/s, 1,200 rounds a minute; iron sights only
     {"MG3.gun", "GR_MG3", "M60", "MG3", true, GR::SightKind::MG3, nullptr, nullptr,
@@ -7332,7 +7337,7 @@ std::string NewSoldierLines(const std::string& className)
         {"GR_SoldierUKSFMarksman", "British SF marksman"},
         {"GR_SoldierDE", "German SF rifleman"},
         {"GR_SoldierDEGrenadier", "German SF grenadier (AG36)"},
-        {"GR_SoldierDEMG", "German SF machine gunner (HK21)"},
+        {"GR_SoldierDEMG", "German SF machine gunner (HK21E)"},
         {"GR_SoldierDEMarksman", "German SF marksman (G3)"},
         {"GR_SoldierDESniper", "German SF sniper (PSG-1)"}};
     const auto found = names.find(className);
@@ -7996,7 +8001,8 @@ SightMarks SightMarksFor(GR::SightKind kind, const std::string& weapon)
         {"mg3", 820, -0.00091f, {"GR_MG3"}},
         {"m14", 850, -0.00091f, {"GR_M14"}},
         {"fal", 838, -0.00091f, {"GR_L1A1", "GR_L2A1"}},
-        {"g3", 800, -0.00091f, {"GR_G3", "GR_HK21"}},
+        {"g3", 800, -0.00091f, {"GR_G3"}},
+        {"hk21", 840, -0.00091f, {"GR_HK21"}},
         {"psg1", 868, -0.00069f, {"GR_PSG1"}},
         {"g36", 920, M855Drag, {"GR_G36"}},
         {"hk53", 750, M855Drag, {"GR_HK53"}},
@@ -22975,7 +22981,7 @@ float BareWeight(const std::string& weapon)
         {"GR_M16", 3.8f},       {"GR_M4", 3.2f},      {"GR_M4CCO", 3.6f},   {"GR_M16GL", 5.6f},   {"GR_SA80", 4.6f}, {"GR_AUG", 4.1f},
         {"GR_C7", 3.9f},        {"GR_C7A1", 3.8f},    {"GR_C8", 3.2f},      {"GR_C8A1", 3.1f},
         {"GR_Minimi", 9.4f},    {"GR_GPMG", 15.2f},   {"GR_L1A1", 5.0f},    {"GR_L2A1", 7.35f},
-        {"GR_G3", 4.9f},        {"GR_PSG1", 7.4f},    {"GR_HK21", 9.5f},    {"GR_G36", 3.95f}, {"GR_MG3", 14.0f},
+        {"GR_G3", 4.9f},        {"GR_PSG1", 7.4f},    {"GR_HK21", 10.9f},    {"GR_G36", 3.95f}, {"GR_MG3", 14.0f},
         // (the HK53 3.05 kg empty, the HK51 about 3.6, each with a full magazine)
         {"GR_HK53", 3.5f},      {"GR_HK51", 4.4f},
         {"GR_AK47", 3.9f},      {"GR_AK74", 3.6f},    {"GR_AK74GL", 5.3f},  {"GR_AKS74U", 3.0f},  {"GR_RPK74", 5.5f},
@@ -24160,6 +24166,85 @@ bool WriteSuppressedReport(const fs::path& in, const fs::path& out)
     std::ofstream(out, std::ios::binary).write(reinterpret_cast<const char*>(data.data()),
                                                static_cast<std::streamsize>(data.size()));
     return true;
+}
+
+// A burst's report: a weapon's single shot (16-bit PCM WAV) `rounds` times over, `interval`
+// seconds apart (the engine plays a burst's sound once, on its first round). False when the
+// file is not a WAV this reads.
+bool WriteBurstReport(const fs::path& in, const fs::path& out, int rounds, float interval)
+{
+    if (!fs::exists(in) || rounds < 1)
+    {
+        return false;
+    }
+    const std::vector<uint8_t> data = ReadFile(in);
+    auto u16 = [&](size_t at) { return static_cast<uint32_t>(data[at] | data[at + 1] << 8); };
+    auto u32 = [&](size_t at) { return u16(at) | u16(at + 2) << 16; };
+    if (data.size() < 44 || std::memcmp(data.data(), "RIFF", 4) != 0 || std::memcmp(data.data() + 8, "WAVE", 4) != 0)
+    {
+        return false;
+    }
+    uint32_t channels = 0, bits = 0, rate = 0;
+    size_t samples = 0, length = 0;
+    for (size_t at = 12; at + 8 <= data.size();)
+    {
+        const uint32_t size = u32(at + 4);
+        if (std::memcmp(data.data() + at, "fmt ", 4) == 0 && at + 24 <= data.size())
+        {
+            if (u16(at + 8) != 1)
+            {
+                return false; // not PCM
+            }
+            channels = u16(at + 10);
+            rate = u32(at + 12);
+            bits = u16(at + 22);
+        }
+        else if (std::memcmp(data.data() + at, "data", 4) == 0)
+        {
+            samples = at + 8;
+            length = std::min<size_t>(size, data.size() - samples);
+        }
+        at += 8 + static_cast<size_t>(size) + (size & 1);
+    }
+    if (bits != 16 || channels < 1 || rate == 0 || samples == 0 || length < channels * 2)
+    {
+        return false;
+    }
+    const size_t frames = length / (2 * channels), step = static_cast<size_t>(interval * rate);
+    std::vector<float> mix((frames + step * (rounds - 1)) * channels);
+    for (int shot = 0; shot < rounds; shot++)
+    {
+        for (size_t i = 0; i < frames * channels; i++)
+        {
+            mix[shot * step * channels + i] += static_cast<int16_t>(u16(samples + i * 2));
+        }
+    }
+    // (as loud as the one shot, not clipped where the shots run into each other)
+    float peak = 1;
+    for (const float x : mix)
+    {
+        peak = std::max(peak, std::fabs(x));
+    }
+    const float level = std::min(1.0f, 32767.0f / peak);
+    std::ofstream o(out, std::ios::binary);
+    auto put32 = [&o](uint32_t x) { o.write(reinterpret_cast<const char*>(&x), 4); };
+    auto put16 = [&o](uint32_t x)
+    {
+        const auto v = static_cast<uint16_t>(x);
+        o.write(reinterpret_cast<const char*>(&v), 2);
+    };
+    const auto bytes = static_cast<uint32_t>(mix.size() * 2);
+    o.write("RIFF", 4);
+    put32(36 + bytes);
+    o.write("WAVEfmt ", 8);
+    put32(16), put16(1), put16(channels), put32(rate), put32(rate * channels * 2), put16(channels * 2), put16(16);
+    o.write("data", 4);
+    put32(bytes);
+    for (const float x : mix)
+    {
+        put16(static_cast<uint32_t>(static_cast<int32_t>(x * level)));
+    }
+    return o.good();
 }
 
 // The VSS / AS Val's report (the owner 11-30: as quiet as the MP5SD, but its own and
@@ -30830,16 +30915,28 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
         }
         else if (std::string(plan.className) == "GR_HK21" && !InheritedValue(gameConfig, plan.base, "ammo").empty())
         {
-            // The HK21's selector: safe, single shots (E) and full auto (F); no burst, which
-            // came with the HK21E. Full auto first: how it is taken up, and what soldiers fire.
+            // The HK21E's selector: safe, single shots, bursts of three and full auto. Full
+            // auto first: how it is taken up, and what soldiers fire.
             // Its base, the M60, has no mode classes: the M4's as the template, with the M60's
             // own round, recoil and use by soldiers.
             FireOption automatic = fire.empty() ? FireOption{} : fire.front();
             automatic.rateOfFire = Hk21Rate;
+            automatic.rounds = 1;
             FireOption single = automatic;
             single.fullAuto = false;
             // (a report of its own: the full auto's is a burst looped)
             single.sound = g3Report.empty() ? "{\"Weapons\\M60mgun\",3.16228,1}" : g3Report;
+            // (its burst from that single shot: the engine plays it once; without it, the full auto's)
+            FireOption burst = automatic;
+            burst.rounds = Hk21Burst;
+            if (const size_t name = g3Report.rfind('\\'), quote = g3Report.find('"', name);
+                name != std::string::npos && quote != std::string::npos &&
+                WriteBurstReport(staging / "s" / g3Report.substr(name + 1, quote - name - 1),
+                                 staging / "s" / "hk21_burst.wav", Hk21Burst, 60.0f / Hk21Rate))
+            {
+                burst.fullAuto = false;
+                burst.sound = "{\"\\gr\\s\\hk21_burst.wav\"" + g3Report.substr(quote + 1);
+            }
             const std::vector<std::string> body = InheritedBody(gameConfig, "M4", "FullAuto");
             const struct
             {
@@ -30847,7 +30944,9 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
                 const char* label;
                 const FireOption& option;
                 bool autoFire;
-            } settings[] = {{"FullAuto", " (auto)", automatic, true}, {"Single", "", single, false}};
+            } settings[] = {{"FullAuto", " (auto)", automatic, true},
+                            {"Burst", " (burst)", burst, false},
+                            {"Single", "", single, false}};
             for (const auto& setting : settings)
             {
                 auto values = modeValues(setting.option, plan.displayName + std::string(setting.label), true);
@@ -30859,13 +30958,13 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
                     }
                 }
                 values.push_back({"multiplier", "1"});
-                values.push_back({"burst", "1"});
+                values.push_back({"burst", std::to_string(setting.option.rounds)});
                 values.push_back({"autoFire", setting.autoFire ? "1" : "0"});
                 cfg << "\t\tclass " << setting.mode << "\n\t\t{\n";
                 WriteBody(cfg, body, values, "\t\t\t");
                 cfg << "\t\t};\n";
             }
-            cfg << "\t\tmodes[]={\"FullAuto\",\"Single\"};\n";
+            cfg << "\t\tmodes[]={\"FullAuto\",\"Burst\",\"Single\"};\n";
         }
         else
         {
