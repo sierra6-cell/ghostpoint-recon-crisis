@@ -1792,7 +1792,7 @@ static void HoldPrimary(Person* man, const WeaponType* weapon)
 // Russian squad's AK-74s with the same furniture): a weapon listed there is
 // swapped for one of its looks[], the same pick for the whole squad.
 // The Spetsnaz' weapons (CfgGRSpetsnaz day[], night[]): each man's own pick,
-// its magazines his (AKM: GR_AK47, AKS-74U: GR_AKS74U, Bizon: its own).
+// its magazines his (AKM: GR_AK47, AKS-74U: GR_AKS74U, Bizon: its own, AEK-971 and AN-94: the AK-74's).
 static void ApplySpetsnazWeapon(Person* man)
 {
     const ParamEntry* table = Pars.FindEntry("CfgGRSpetsnaz");
@@ -1814,6 +1814,8 @@ static void ApplySpetsnazWeapon(Person* man)
                               : !strnicmp(weapon, "GR_VSS", 6)  ? "GR_VSS"
                               : !strnicmp(weapon, "GR_AK47", 7) ? "GR_AK47"
                               : !strnicmp(weapon, "GR_Bizon", 8) ? "GR_Bizon"
+                              : !strnicmp(weapon, "GR_AEK971", 9) ? "GR_AK74"
+                              : !strnicmp(weapon, "GR_AN94", 7)   ? "GR_AK74"
                                                                  : "GR_AKS74U";
     int count = 0;
     for (int w = man->NWeaponSystems() - 1; w >= 0; w--)
@@ -1845,6 +1847,55 @@ static void ApplySpetsnazWeapon(Person* man)
     HoldPrimary(man, added >= 0 && added < man->NWeaponSystems() ? man->GetWeaponSystem(added) : nullptr);
 }
 
+// The Resistance's rifles (CfgGRResistance, the Ghost Recon mod: a kind of soldier and, by the
+// rifle his kit has, the rifles[] each man of that kind gets one of, the owner 12-29: the AKM or
+// the vz. 58): each man's own pick, his magazines of the old rifle's (its own class) now the new's.
+static void ApplyResistanceRifle(Person* man)
+{
+    const ParamEntry* table = Pars.FindEntry("CfgGRResistance");
+    const ParamEntry* kind = table ? table->FindEntry("kind") : nullptr;
+    const auto* soldier = kind ? VehicleTypes.New(RStringB(*kind)) : nullptr;
+    if (!soldier || !man->GetType()->IsKindOf(soldier))
+    {
+        return;
+    }
+    for (int w = man->NWeaponSystems() - 1; w >= 0; w--)
+    {
+        const WeaponType* held = man->GetWeaponSystem(w);
+        const RStringB name = held->GetName();
+        const ParamEntry* entry = (held->_weaponType & MaskSlotPrimary) ? table->FindEntry(name) : nullptr;
+        const ParamEntry* rifles = entry ? entry->FindEntry("rifles") : nullptr;
+        if (!rifles || !rifles->IsArray() || rifles->GetSize() == 0)
+        {
+            continue;
+        }
+        const int n = rifles->GetSize();
+        const RStringB rifle = (*rifles)[std::min(n - 1, static_cast<int>(GRandGen.RandomValue() * n))];
+        if (stricmp(rifle, name) == 0)
+        {
+            return;
+        }
+        int count = 0;
+        for (int m = man->NMagazines() - 1; m >= 0; m--)
+        {
+            Magazine* magazine = man->GetMagazine(m);
+            if (magazine && magazine->_type && stricmp(magazine->_type->GetName(), name) == 0)
+            {
+                man->RemoveMagazine(magazine);
+                count++;
+            }
+        }
+        man->RemoveWeapon(held);
+        for (int m = 0; m < count; m++)
+        {
+            man->AddMagazine(rifle, true);
+        }
+        const int added = man->AddWeapon(rifle, true);
+        HoldPrimary(man, added >= 0 && added < man->NWeaponSystems() ? man->GetWeaponSystem(added) : nullptr);
+        return;
+    }
+}
+
 void ApplySquadWeaponLooks(AIGroup* grp)
 {
     for (int id = 1; id <= MAX_UNITS_PER_GROUP; id++)
@@ -1853,6 +1904,7 @@ void ApplySquadWeaponLooks(AIGroup* grp)
         if (Person* man = unit ? unit->GetPerson() : nullptr)
         {
             ApplySpetsnazWeapon(man);
+            ApplyResistanceRifle(man);
         }
     }
     const ParamEntry* table = Pars.FindEntry("CfgGRSquadWeapons");

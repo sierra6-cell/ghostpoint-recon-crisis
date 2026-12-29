@@ -157,6 +157,9 @@ public:
 	RStringB _recoilName;
 	bool _autoFire = false;
 	float _gasEnergy = 0; // (a gas-regulated gun's setting, against its normal one: StoppageChance)
+	// a burst fired as one (the AN-94's two rounds at 1,800 a minute: burstRecoilOnce): the gun
+	// kicks once, as its last round leaves, and the rounds before fly along the first's line
+	bool _burstRecoilOnce = false;
 	// a gun that spins up before it fires: how long, and its motor's sounds then and
 	// once it stops (spinUpTime, soundSpinUp, soundSpinDown)
 	float _spinUpTime = 0;
