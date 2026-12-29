@@ -1177,6 +1177,20 @@ class Engine : public IGraphicsEngine
     /// With `depthNear` (the view's near plane, m), what is near is blurred more than
     /// what is far, by the frame's depth, and all of it more than without.
     virtual void CaptureScopeBackground(float /*depthNear*/ = 0) {}
+    /// Tests (GPDBG_GPU_OBJ=1): what is drawn from here on is counted as this kind
+    /// (the card's time, pixels shaded and kept, points), logged every 5 s.
+    enum class GpuKind
+    {
+        None = -1,
+        DepthFirst,
+        NearForest,
+        FarForest,
+        Plants,
+        Other,
+        Count
+    };
+    virtual bool CountsGpu() const { return false; }
+    virtual void CountGpu(GpuKind /*kind*/) {}
     /// From now until CaptureScopeBackground the frame is drawn at half its size
     /// per axis: that copy is a quarter of it, blurred.
     virtual void BeginSmallView() {}

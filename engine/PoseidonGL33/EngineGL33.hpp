@@ -1130,6 +1130,8 @@ class EngineGL33 : public Engine
     void DeinitVertexShaders();
     void InitGpuTiming(); // tests: GPDBG_GPU_TIME (EngineGL33_GpuTime.cpp)
     void DeinitGpuTiming();
+    bool CountsGpu() const override;
+    void CountGpu(GpuKind kind) override;
     void SelectVertexShader(VertexShaderID vs);
     void UploadVSScreenConstants();
     void UploadVSProjection(const FrameState& frame);

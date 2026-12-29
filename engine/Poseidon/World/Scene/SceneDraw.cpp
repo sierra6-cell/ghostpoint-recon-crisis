@@ -1672,6 +1672,17 @@ static bool IsForestBlock(const SortObject* oi)
     return type == MapForestBorder || type == MapForestTriangle || type == MapForestSquare;
 }
 
+// (tests: GPDBG_GPU_OBJ)
+static Engine::GpuKind GpuKindOf(const SortObject* oi)
+{
+    if (IsForestBlock(oi))
+    {
+        return oi->distance2 < Square(100) ? Engine::GpuKind::NearForest : Engine::GpuKind::FarForest;
+    }
+    const MapType type = oi->object->GetShape()->GetMapType();
+    return type == MapTree || type == MapSmallTree || type == MapBush ? Engine::GpuKind::Plants : Engine::GpuKind::Other;
+}
+
 // The forest DrawForestDepth draws, reach2 metres squared about the camera
 static bool LeavesDepthFirst(const SortObject* oi, float reach2)
 {
@@ -1696,6 +1707,7 @@ void Scene::DrawForestDepth()
     GSectionFilter = SectionClassFilter::OpaqueAndCutout;
     // (not where objects begin to dissolve towards the end of their range)
     const float reach2 = Square(std::min(reach, 0.75f * ENGINE_CONFIG.objectsZ));
+    GEngine->CountGpu(Engine::GpuKind::DepthFirst);
     for (int i = 0; i < _drawMergers.Size(); i++)
     {
         if (LeavesDepthFirst(_drawMergers[i], reach2))
@@ -1703,6 +1715,7 @@ void Scene::DrawForestDepth()
             DrawSortObject(_drawMergers[i]);
         }
     }
+    GEngine->CountGpu(Engine::GpuKind::None);
     GSectionFilter = SectionClassFilter::All;
 }
 
@@ -1741,6 +1754,8 @@ void Scene::DrawObjectsAndShadowsPass1()
             }
             return GEngine->InstancedRunAdd(at, rise, line, SeasonOwnOf(oi->object) - headOwn);
         };
+        const bool counted = GEngine->CountsGpu();
+        Engine::GpuKind counting = Engine::GpuKind::None;
         for (int i = 0; i < _drawMergers.Size();)
         {
             SortObject* oi = _drawMergers[i];
@@ -1802,6 +1817,14 @@ void Scene::DrawObjectsAndShadowsPass1()
             }
 
             const int runLen = runEnd - i;
+            if (counted)
+            {
+                const Engine::GpuKind kind = GpuKindOf(oi);
+                if (kind != counting)
+                {
+                    GEngine->CountGpu(counting = kind);
+                }
+            }
             GSectionFilter = SectionClassFilter::OpaqueAndCutout;
             if (headBatchable && runLen >= 4)
             {
@@ -1829,6 +1852,10 @@ void Scene::DrawObjectsAndShadowsPass1()
             Opaque.Count(shape->Name());
 #endif
             i = runEnd;
+        }
+        if (counted)
+        {
+            GEngine->CountGpu(Engine::GpuKind::None);
         }
     }
 #endif
