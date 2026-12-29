@@ -22559,8 +22559,9 @@ AttachmentFamily AttachmentFamilies[] = { // (OfferDoubleMagazine adds to them)
      {{"r", {GR::SightKind::OKP7, "okp7"}}, {"p", {GR::SightKind::Kashtan, "1p78"}}, {"n", {GR::SightKind::PN58, "1pn58"}}},
      true},
     // The AN-94 (the user's AN-94.blend, 12-29): the AK-74's Russian optics on its side rail and
-    // the GP-25 (no suppressor fits its muzzle device; his model has no flashlight); its AK-74M
-    // magazine, canted in the model as on the real rifle
+    // the GP-25 (no suppressor fits its muzzle device); a flashlight on its right side, white, red
+    // or infrared, with the GP-25 or without (the owner's 12-29 model, its lens Flashlight_Origin:
+    // prepan94.py); its AK-74M magazine, canted in the model as on the real rifle
     {"GR_AN94",
      "i",
      "receiver",
@@ -22570,7 +22571,12 @@ AttachmentFamily AttachmentFamilies[] = { // (OfferDoubleMagazine adds to them)
         {"p", "1P78", {"sight_1p78"}, NoSightRange},
         {"n", "1PN58", {"sight_1pn58"}, NoSightRange},
         {"q", "PSO-1", {"sight_pso-1"}, SightRange1000}}},
-      {"Underbarrel", {{"", "None", {}}, {"g", "GP-25", {"gp25"}}}}},
+      {"Underbarrel", {{"", "None", {}}, {"g", "GP-25", {"gp25"}}}},
+      {"Light",
+       {{"", "None", {}},
+        {"w", "Flashlight", {"flashlight"}, "\t\tflashlight=1;\n"},
+        {"e", "Flashlight (red)", {"flashlight"}, "\t\tflashlight=2;\n"},
+        {"j", "Flashlight (IR)", {"flashlight"}, "\t\tflashlight=3;\n"}}}},
      {},
      {},
      true,
@@ -22582,7 +22588,10 @@ AttachmentFamily AttachmentFamilies[] = { // (OfferDoubleMagazine adds to them)
     // paratrooper stock, which holds a little less steady; one magazine or two taped (less steady
     // prone, as the FAL's longer ones); and its own 40 mm launcher, the M203's rounds, in its
     // palm rest's place (the launcher's own palm rest), aimed by eye: no sight on it. Its barrel
-    // swings out to the left to load, about the owner's pivot (Launcher_Pivot).
+    // swings out to the left to load, about the owner's pivot (Launcher_Pivot). Or a flashlight
+    // clamped round the standard palm rest, white, red or infrared (the owner 12-29: the file's
+    // Flashlight, its lens Flashlight_Origin from prepvz58.py): the launcher's place, so one or
+    // the other.
     {"GR_VZ58",
      "i",
      "rifle",
@@ -22595,7 +22604,11 @@ AttachmentFamily AttachmentFamilies[] = { // (OfferDoubleMagazine adds to them)
         {"x", "Paratrooper", {"stock_paratrooper"},
          "\t\thandheldRecoilCoef=0.92;\n\t\trecoilAutoCoef=0.94;\n\t\thandheldSwayCoef=1.05;\n"}}},
       {"Underbarrel",
-       {{"", "None", {"palmrest_standard"}}, {"g", "Grenade launcher", {"palmrest_gl", "gl_m203_barrel"}}}},
+       {{"", "None", {"palmrest_standard"}},
+        {"g", "Grenade launcher", {"palmrest_gl", "gl_m203_barrel"}},
+        {"w", "Flashlight", {"palmrest_standard", "flashlight"}, "\t\tflashlight=1;\n"},
+        {"e", "Flashlight (red)", {"palmrest_standard", "flashlight"}, "\t\tflashlight=2;\n"},
+        {"j", "Flashlight (IR)", {"palmrest_standard", "flashlight"}, "\t\tflashlight=3;\n"}}},
       {"Magazine",
        {{"", "Single", {"magazine"}},
         {"d", "Double", {"magazine_doublemag_position1", "magazine_doublemag_position2"}, "\t\tproneSwayCoef=1.15;\n"}}}},
@@ -22606,7 +22619,7 @@ AttachmentFamily AttachmentFamilies[] = { // (OfferDoubleMagazine adds to them)
      "M203Muzzle",
      {{"n", {GR::SightKind::PN58, "1pn58"}}}},
     // The AEK-971 (the user's AEK-971.blend, 12-29): the AK-74's Russian optics on its side rail,
-    // the PBS-1 and the GP-25 (his model has no flashlight); its AK-74M magazine, single or
+    // the PBS-1 and the GP-25 (its file has no flashlight); its AK-74M magazine, single or
     // taped (OfferDoubleMagazine)
     {"GR_AEK971",
      "i",
