@@ -672,6 +672,16 @@ vec3 GpWet(vec3 c, vec3 p, vec3 nGeo, vec3 nFace, vec3 nrm, float sunVis, int cl
     if (dist > 900.0) return c;
     vec3 wp = p + vec3(skyWorld.x, skyCam.x, skyWorld.y);
     if (wp.y < skyCam.w - 0.05) return c; // (under the sea)
+    // (a forest block's trees: their textures are named for the forest (les...), as
+    // the ground's are, so they were wetted as ground, with puddles and what
+    // those mirror, on every layer of leaves: 15 ms of a thaw's or late fall's
+    // frame inside a forest. As leaves. GPDBG_WETCUT 268435456: as before)
+    if ((WC & 268435456) == 0) {
+        if (cls == 8 && seasonObj.x > 0.5 && seasonObj.w > 0.5) { cls = 5; ground = false; }
+        // (only puddles standing, all else dry: nothing to do where none can)
+        if (max(skyRain.x, skyRain2.z) <= 0.002 && skyRain.z <= 0.002 &&
+            !((ground || cls == 1 || cls == 3 || cls == 8) && nGeo.y > 0.94)) return c;
+    }
     // (grass and leaves past 20 m, most of the overdraw: darker as they wet, no
     // cover test, no glints; out in the rain anyway, and dripping under trees)
     if ((cls == 4 || cls == 5) && dist > 20.0) {
@@ -942,8 +952,6 @@ float GpSnowCover(vec3 p, vec3 nGeo, vec3 nrm, int cls, bool ground, float lum, 
     // (and men and vehicles by their texture as they move)
     bool plant = seasonObj.x > 0.5 && !moving;
     vec2 q = plant ? uv * 9.0 + GpOwn() * 37.0 : moving ? uv * 9.0 : wp.xz;
-    float nz = gpNoise(q * 0.35) * 0.6 + gpNoise(q * 2.7 + 3.0) * 0.4; // 0..1
-    float up = mix(nGeo.y, nrm.y, 0.4);
     // (needles and leaves: clumps on the branches' tops)
     // (any tree's or bush's leaves, whatever its texture is called: a flat card of
     // them facing up took a whole sheet of snow; the owner 12-02)
@@ -953,6 +961,8 @@ float GpSnowCover(vec3 p, vec3 nGeo, vec3 nrm, int cls, bool ground, float lum, 
         if (plant) clump *= smoothstep(0.2, 0.6, gpNoise(q * 2.3 + 1.7)) * 0.8;
         return smoothstep(0.1, 0.6, moving && rest ? restUp : nGeo.y) * clump * smoothstep(0.05, 0.5, S + accum) * 0.85 * snowK * (1.0 - inside);
     }
+    float nz = gpNoise(q * 0.35) * 0.6 + gpNoise(q * 2.7 + 3.0) * 0.4; // 0..1
+    float up = mix(nGeo.y, nrm.y, 0.4);
     float Sup = min(1.0, S + accum); // (what faces up: the settled snow too)
     float thr = mix(0.80, 0.42, Sup); // (thin snow: to about 35 degrees; deep: about 65)
     float slope = smoothstep(thr - 0.05, thr + 0.07, up + (nz - 0.5) * 0.14);
