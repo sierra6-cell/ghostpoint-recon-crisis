@@ -1073,6 +1073,12 @@ float GpSnowCover(vec3 p, vec3 nGeo, vec3 nrm, int cls, bool ground, float lum, 
     // (thin: in patches, the texture's dark hollows first; deep: all over)
     float depth = smoothstep(0.0, 0.3, (moving ? max(Sup, Slow) : Sup) * 1.25 + (nz - 0.5) * 0.5 - (lum - 0.4) * 0.25);
     float cov = slope * depth;
+    // (GPDBG_WETCUT 64, a test: the snow drawn as the rain's cover map, one
+    // sharp tap, white where open; shows the shapes the cover holds)
+    if ((GP_WETCUT & 64) != 0 && !plant && !moving) {
+        float occ;
+        return GpRainExposure(p + nGeo * 0.05, false, occ);
+    }
     if (cov <= 0.0) return 0.0;
     // (roads: driven and walked on, the snow packed down and broken by tracks)
     if (cls == 1) cov *= 0.45 + 0.35 * smoothstep(0.3, 0.7, gpNoise(wp.xz * vec2(0.6, 0.6) + 7.0));
