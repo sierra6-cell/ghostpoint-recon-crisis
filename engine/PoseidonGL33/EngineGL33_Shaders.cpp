@@ -3328,6 +3328,15 @@ bool SnowCoverFixed()
     return season.on && season.snow > 0.01f && (season.snowPrecip || GpRainNow() < 0.02f);
 }
 
+// snow lies (rain falling on it or not): the trees' and fences' cut-outs kept
+// out of the rain's cover. In the rain they had sheltered the lying snow too,
+// a forest's canopy cards over it in stepped square blocks along its edge
+bool SnowLies()
+{
+    const Poseidon::SeasonState& season = Poseidon::Season();
+    return season.on && season.snow > 0.01f;
+}
+
 void GpRainFallDirection(float out3[3])
 {
     // (the drops' own fall: EngineGL33_Rain's uFall)

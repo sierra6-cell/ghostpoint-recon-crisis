@@ -624,6 +624,7 @@ namespace Poseidon
 bool GpRainWanted();
 void GpRainFallDirection(float out3[3]);
 bool SnowCoverFixed();
+bool SnowLies();
 void GpBindRainCover(bool drops);
 void GpSetRainCover(const float* vp16, float bias, bool on);
 bool GpUpdateWetMap(void* context, GLuint coverTex, GLuint coverCmpSampler, const float* coverVP, float bias,
@@ -891,7 +892,10 @@ void EngineGL33::RenderRainCover(const ShadowCasterSet& casters, const ShadowCas
     // left out, their lacy shelter in the snow looked wrong (snow falls from
     // every side) and cost the most; only what is solid overhead keeps it
     // off, softly; the owner 12-02)
-    const bool snowCover = Poseidon::SnowCoverFixed() && !std::getenv("GHOSTPOINT_SNOW_LEAF_COVER");
+    // (and in the rain on lying snow too: the cut-outs had sheltered it in
+    // stepped square blocks under a forest's canopy cards. GPDBG_WETCUT 2048
+    // in the shader still leaves the cover out of the snow, a test)
+    const bool snowCover = Poseidon::SnowLies() && !std::getenv("GHOSTPOINT_SNOW_LEAF_COVER");
     if (haveAlpha && !noAlpha && !snowCover)
     {
         glUseProgram(s_alphaProg);
