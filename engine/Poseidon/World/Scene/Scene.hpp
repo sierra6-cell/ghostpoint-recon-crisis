@@ -222,7 +222,6 @@ class Scene
 
   private:
     bool _pass1Prepared = false;
-    float _forestDepthReach2 = 0; // how far DrawForestDepth went for this Pass 1 (squared; 0: not at all)
     mutable SortObjectList _drawMergers;
 
     mutable ShadowCache _shadowCache;
@@ -294,6 +293,7 @@ class Scene
 
     // Select light affecting given object
     const LightList& SelectLights(Matrix4Par objPos, const Object* object, int level, LightList& work);
+    bool UnlitByLamps(const Object* object, int level);
     const LightList& SelectLightsImpl(Matrix4Par objPos, const Object* object, int level, LightList& work, const char*& why);
 
     LightSun* MainLight() const { return _mainLight; }

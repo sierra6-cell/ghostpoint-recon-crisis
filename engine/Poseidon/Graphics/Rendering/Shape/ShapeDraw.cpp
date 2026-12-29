@@ -297,6 +297,17 @@ int SeasonKindOf(const Poseidon::LODShape* lod)
 }
 } // namespace
 
+// a tree's or bush's own number (Engine::SetDrawSeason), by where it stands (0: no plant)
+float SeasonOwnOf(const Poseidon::Object* obj)
+{
+    if (!obj->GetShape() || SeasonKindOf(obj->GetShape()) == 0)
+    {
+        return 0;
+    }
+    const Vector3 pos = obj->Position();
+    const float h = std::sin(pos.X() * 12.9898f + pos.Z() * 78.233f) * 43758.5453f;
+    return h - std::floor(h);
+}
 
 extern bool DisableTextures;
 
@@ -427,13 +438,7 @@ void Shape::Draw(class IAnimator* matSource, const LightList& lights, ClipFlags 
                 const Object* obj = dynamic_cast<const Object*>(matSource);
                 const LODShape* lod = obj ? obj->GetShape() : nullptr;
                 const int kind = lod ? SeasonKindOf(lod) : 0;
-                float own = 0;
-                if (obj && kind > 0)
-                {
-                    const Vector3 pos = obj->Position();
-                    const float h = std::sin(pos.X() * 12.9898f + pos.Z() * 78.233f) * 43758.5453f;
-                    own = h - std::floor(h);
-                }
+                const float own = obj ? SeasonOwnOf(obj) : 0;
                 // (the ground's own meshes have no object: they take the snow too;
                 // what moves (vehicles, men) takes it too, men a little, by its
                 // texture's pattern, its lowest part caked (wheels, tracks, boots),

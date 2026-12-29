@@ -54,7 +54,21 @@ void EngineGL33::SetDepthOnly(bool on)
     UploadPSConstant(PSConstants::SlotObjFade, _psConstants.objFade);
 }
 
-bool EngineGL33::InstancedRunAdd(const Matrix4& modelToWorld)
+bool EngineGL33::FoldsOnGround() const
+{
+    static const bool off = std::getenv("GPDBG_CPU_FOLD") != nullptr; // tests: bent point by point, as before
+    return !off;
+}
+
+// (in the matrix's last row, else 0 0 0 1: the vertex shader takes them out)
+static void PutFold(GfxMatrix& m, float rise, double line, const float cameraPos[3], float own)
+{
+    m._14 = rise;
+    m._24 = rise != 0 ? static_cast<float>(line - cameraPos[0] - cameraPos[2]) : 0.0f;
+    m._34 = own;
+}
+
+bool EngineGL33::InstancedRunAdd(const Matrix4& modelToWorld, float rise, double line, float own)
 {
     if (_instPending >= 256)
         return false;
@@ -63,6 +77,7 @@ bool EngineGL33::InstancedRunAdd(const Matrix4& modelToWorld)
     m._41 -= _frameState.cameraPos[0];
     m._42 -= _frameState.cameraPos[1];
     m._43 -= _frameState.cameraPos[2];
+    PutFold(m, rise, line, _frameState.cameraPos, own);
     ++_instPending;
     return true;
 }
@@ -94,6 +109,7 @@ void EngineGL33::PrepareMeshTLImpl(const FrameState& frame, const Matrix4& model
     worldMatrix._41 += _meshCorrection[0];
     worldMatrix._42 += _meshCorrection[1];
     worldMatrix._43 += _meshCorrection[2];
+    PutFold(worldMatrix, _drawFoldRise, _drawFoldLine, frame.cameraPos, 0);
 
     _currentDrawItem = DrawItem{};
     _currentDrawItem.worldMatrix = worldMatrix;

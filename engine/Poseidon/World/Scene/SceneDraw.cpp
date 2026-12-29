@@ -74,6 +74,8 @@ extern int GPerfVertexUploads;
 extern int GPerfVertexSame;
 } // namespace Poseidon
 
+float SeasonOwnOf(const Poseidon::Object* obj); // (ShapeDraw.cpp)
+
 typedef Ref<SortObject> SortObjectItem;
 
 static int CmpRevDistObj(const SortObjectItem* p1, const SortObjectItem* p0)
@@ -473,7 +475,7 @@ void Scene::DrawRain()
 
 void Scene::DrawHeatHaze()
 {
-    if (!Poseidon::HeatHaze::Enabled() || !GetCamera() || !GEngine)
+    if (!Poseidon::HeatHaze::Enabled() || !GetCamera() || !GEngine || GWorld->IsDrawingPlainSurroundings())
     {
         return;
     }
@@ -1653,6 +1655,17 @@ void Scene::PrepareObjectsPass1()
     QSort(_drawMergers.Data(), _drawMergers.Size(), CmpShapeObj);
 }
 
+// No lamp, fire or flash lights it (all a batch's objects get the first one's light)
+bool Scene::UnlitByLamps(const Object* object, int level)
+{
+    if (_aLights.Size() == 0 || (MainLight()->NightEffect() < 0.01 && !_anyDayLights))
+    {
+        return true;
+    }
+    LightList work(true);
+    return SelectLights(object->Transform(), object, level, work).Size() == 0;
+}
+
 static bool IsForestBlock(const SortObject* oi)
 {
     const MapType type = oi->object->GetShape()->GetMapType();
@@ -1682,10 +1695,10 @@ void Scene::DrawForestDepth()
     }
     GSectionFilter = SectionClassFilter::OpaqueAndCutout;
     // (not where objects begin to dissolve towards the end of their range)
-    _forestDepthReach2 = Square(std::min(reach, 0.75f * ENGINE_CONFIG.objectsZ));
+    const float reach2 = Square(std::min(reach, 0.75f * ENGINE_CONFIG.objectsZ));
     for (int i = 0; i < _drawMergers.Size(); i++)
     {
-        if (LeavesDepthFirst(_drawMergers[i], _forestDepthReach2))
+        if (LeavesDepthFirst(_drawMergers[i], reach2))
         {
             DrawSortObject(_drawMergers[i]);
         }
@@ -1700,14 +1713,6 @@ void Scene::DrawObjectsAndShadowsPass1()
         PrepareObjectsPass1();
     }
     _pass1Prepared = false;
-    // A batch draws every block as its first one is: bent to that one's ground
-    // (a square's corners each follow the ground, on the shape they share), its
-    // leaves fallen as that one's. So not for a block whose own depth is already
-    // there, which would leave gaps of bare sky, nor for one that is bent.
-    const float depthReach2 = _forestDepthReach2;
-    _forestDepthReach2 = 0;
-    const auto drawnAlone = [depthReach2](const SortObject* oi)
-    { return LeavesDepthFirst(oi, depthReach2) || (IsForestBlock(oi) && oi->object->IsAnimated(oi->drawLOD)); };
     // first of all draw non-alpha objects
 
 #if DRAW_OBJS
@@ -1717,10 +1722,25 @@ void Scene::DrawObjectsAndShadowsPass1()
         // the head once inside Begin/EndInstancedRun — every TL section then
         // renders all K instances from the WorldInstances matrix array. The
         // predicate keeps per-object state out of batches: static, proxy-free,
-        // not OnSurface/IsColored, equal obj-special, no local lights in the
-        // scene, and a tight distance band so the head's constant-fog value
-        // is representative for the whole batch.
-        const bool noLocalLights = NLights() == 0;
+        // not OnSurface/IsColored, equal obj-special, not lit by any lamp or
+        // fire, its own shape as made (undamaged), and a tight distance band so
+        // the head's constant-fog value is representative for the whole batch.
+        // Its place, fold on the ground and season's number go along with each.
+        // (GPDBG_BATCH_BY_SCENE: none at all while the mission has a light
+        // anywhere, an unlit campfire's too, as before: every campaign mission)
+        static const bool byScene = std::getenv("GPDBG_BATCH_BY_SCENE") != nullptr;
+        const bool mayBatch = !byScene || NLights() == 0;
+        const auto addToRun = [this](const SortObject* oi, float headOwn)
+        {
+            Matrix4 at;
+            float rise;
+            double line;
+            if (!oi->object->DrawnInRun(oi->drawLOD, at, rise, line) || !UnlitByLamps(oi->object, oi->drawLOD))
+            {
+                return false;
+            }
+            return GEngine->InstancedRunAdd(at, rise, line, SeasonOwnOf(oi->object) - headOwn);
+        };
         for (int i = 0; i < _drawMergers.Size();)
         {
             SortObject* oi = _drawMergers[i];
@@ -1746,14 +1766,16 @@ void Scene::DrawObjectsAndShadowsPass1()
             int runEnd = i + 1;
             const int headSpecial = sShape->Special() | oi->object->GetObjSpecial();
             const render::LegacySpec headSpec = render::SplitLegacy(headSpecial);
-            const bool headBatchable = noLocalLights && oi->object->Static() && sShape->NProxies() == 0 &&
+            const bool headBatchable = mayBatch && oi->object->Static() && sShape->NProxies() == 0 &&
                                        !render::Has(headSpec.routing, render::Routing::OnSurface) &&
                                        !render::Has(headSpec.routing, render::Routing::IsColored) &&
-                                       oi->object != GWorld->CameraOn() && !drawnAlone(oi);
+                                       oi->object != GWorld->CameraOn();
             if (headBatchable)
             {
                 GEngine->InstancedRunReset();
-                if (GEngine->InstancedRunAdd(oi->object->Transform()))
+                const float headOwn = SeasonOwnOf(oi->object);
+                const float headHeat = oi->object->ThermalHeat();
+                if (addToRun(oi, headOwn))
                 {
                     // Fog band: keep members within ~5% of the head's distance so
                     // the head's per-object constant fog approximates all of them.
@@ -1765,11 +1787,12 @@ void Scene::DrawObjectsAndShadowsPass1()
                         if (oj->object->GetShape() != shape || oj->drawLOD != oi->drawLOD ||
                             oj->passNum != oi->passNum || !oj->object->Static() ||
                             (sShape->Special() | oj->object->GetObjSpecial()) != headSpecial || oj->distance2 < d2lo ||
-                            oj->distance2 > d2hi || drawnAlone(oj))
+                            oj->distance2 > d2hi || oj->object == GWorld->CameraOn() ||
+                            (GEngine->ThermalScene() && oj->object->ThermalHeat() != headHeat))
                         {
                             break;
                         }
-                        if (!GEngine->InstancedRunAdd(oj->object->Transform()))
+                        if (!addToRun(oj, headOwn))
                         {
                             break;
                         }
@@ -1918,7 +1941,11 @@ void Scene::DrawObjectsAndShadowsPass2()
             GEngine->SetShadowMapSunFactor(sunFactor);
             // (in rain, or while the world is still wet, the casters also make the rain's cover map)
             const bool rainCover = GEngine->WantRainCover();
-            if (sunFactor > 0.01f || rainCover)
+            // (not for the blurred view round a scope: the scope's own view then
+            // drew them all again, each kept shape made anew for the other's
+            // detail; that view has the last one's, as it had before)
+            const bool aroundScope = GWorld->IsDrawingPlainSurroundings();
+            if ((sunFactor > 0.01f || rainCover) && !aroundScope)
             {
                 RenderShadowMapDepthPass(nDraw, sunFactor > 0.01f, rainCover);
             }

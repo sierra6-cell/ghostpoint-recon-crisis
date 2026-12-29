@@ -393,6 +393,12 @@ class Engine : public IGraphicsEngine
     {
         _drawSway[0] = baseY, _drawSway[1] = invHeight, _drawSway[2] = amplitude, _drawSway[3] = frequency;
     }
+    // What is drawn follows the ground by folding on a cell's diagonal
+    // (GroundFold.hpp), in the vertex shader. 0: not folded
+    float _drawFoldRise = 0;
+    double _drawFoldLine = 0;
+    void SetDrawFold(float rise, double line) { _drawFoldRise = rise, _drawFoldLine = line; }
+    virtual bool FoldsOnGround() const { return false; }
     // Tents, nets and truck covers (ClothMesh): how hard the air works what is
     // drawn, how much of it the quick flapping, the time (s, round a minute), its own phase
     float _drawCloth[4] = {0, 0, 0, 0};
@@ -603,7 +609,13 @@ class Engine : public IGraphicsEngine
     // once with K instances. Defaults keep unsupporting backends scalar
     // (InstancedRunAdd refusing = the scene never arms a batch).
     virtual void InstancedRunReset() {}
-    virtual bool InstancedRunAdd(const Matrix4& /*modelToWorld*/) { return false; }
+    // (rise, line: its fold on the ground, as SetDrawFold; own: its own number
+    // against the first one's, for the season)
+    virtual bool InstancedRunAdd(const Matrix4& /*modelToWorld*/, float /*rise*/ = 0, double /*line*/ = 0,
+                                 float /*own*/ = 0)
+    {
+        return false;
+    }
     virtual void BeginInstancedRunUpload() {}
     virtual bool EndInstancedRun() { return true; }
 
@@ -1165,6 +1177,9 @@ class Engine : public IGraphicsEngine
     /// With `depthNear` (the view's near plane, m), what is near is blurred more than
     /// what is far, by the frame's depth, and all of it more than without.
     virtual void CaptureScopeBackground(float /*depthNear*/ = 0) {}
+    /// From now until CaptureScopeBackground the frame is drawn at half its size
+    /// per axis: that copy is a quarter of it, blurred.
+    virtual void BeginSmallView() {}
     /// Night vision goggles: the naked-eye night round the tube made from the
     /// goggles' own frame (no second scene pass): the frame drawn so far, its
     /// light scaled by `scale` (1 / the tube's gain), desaturated and blurred

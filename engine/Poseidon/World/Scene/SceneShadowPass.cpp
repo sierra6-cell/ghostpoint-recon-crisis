@@ -5,6 +5,7 @@
 #include <Poseidon/Graphics/Core/Engine.hpp>
 #include <Poseidon/Graphics/Rendering/Lighting/Lights.hpp>
 #include <Poseidon/World/Scene/Object.hpp>
+#include <Poseidon/World/Scene/ObjectClasses.hpp>
 #include <Poseidon/World/Scene/Camera/Camera.hpp>
 #include <Poseidon/World/Simulation/FrameInv.hpp>
 #include <Poseidon/Graphics/Rendering/Primitives/Poly.hpp>
@@ -334,7 +335,20 @@ void Scene::RenderShadowMapDepthPass(int nDraw, bool sunShadows, bool rainCover)
             push(wb, ib);
             e.alphaChunks.back().count += 3;
         };
+        // (a forest block bent to its own ground: its shape is as made, or as the
+        // last one to ask left it)
+        const ForestPlain* forest = dyn_cast<ForestPlain>(obj);
+        const bool folded = forest && forest->Folded();
+        if (folded)
+        {
+            obj->Animate(geomLOD);
+        }
         walkShape(s, *obj, cacheSolid, cacheAlpha);
+        if (folded)
+        {
+            s->RestoreOriginalPos();
+            s->RestoreMinMax();
+        }
         // the sphere from the vertices themselves (a forest block's matrix is
         // skewed, so its model's own radius wouldn't do)
         Vector3 lo(1e10f, 1e10f, 1e10f), hi(-1e10f, -1e10f, -1e10f);

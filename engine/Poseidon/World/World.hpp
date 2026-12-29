@@ -339,6 +339,7 @@ class World
     bool _nightSightOn = false;
     bool _nightSightWas = false;
     bool _scopeSurroundingsPass = false;
+    bool _plainSurroundings = false;
     // an armoured vehicle's gunner down his sight (GHPC's way): the mouse moves a
     // stick (-1..1, right and up of the sight's centre, drawn there), the gun
     // traversing and elevating at a rate by how far it is out
@@ -659,6 +660,9 @@ class World
     void ToggleNightSight() { _nightSightOn = !_nightSightOn; }
     bool NightSightOn() const { return _nightSightAvailable && _nightSightOn; }
     bool IsDrawingScopeSurroundings() const { return _scopeSurroundingsPass; }
+    // the blurred view round a scope, without what the blur hides
+    // (GPDBG_SCOPE_FULL=1: all of it, at full size, as before)
+    bool IsDrawingPlainSurroundings() const { return _plainSurroundings; }
     void PerformAI(float deltaT, float noAccDeltaT);
     void ProcessNetwork();
     void SimulateAllVehicles(float deltaT, float noAccDeltaT, Entity* cameraVehicle);

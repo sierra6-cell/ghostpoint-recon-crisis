@@ -617,6 +617,18 @@ void World::DrawScopeSurroundings(Object* camInsideVehicle, bool nightVision, bo
         _scene.MainLightChanged();
     }
 
+    // Shown a quarter of the frame's size, blurred: so drawn at half its size, and
+    // without the fine shading, the copy for reflections, the shimmer of hot air
+    // and shadow maps of its own (its shadows are the scope view's last ones, as
+    // they were: the maps are drawn after what they fall on). At full size, with
+    // all of that, it cost as much as the scope's own view.
+    static const bool full = std::getenv("GPDBG_SCOPE_FULL") != nullptr;
+    _plainSurroundings = !full && !nightVision;
+    if (_plainSurroundings)
+    {
+        GEngine->BeginSmallView();
+    }
+
     _scene.BeginObjects();
     _scene.SelectActiveLights(camInsideVehicle);
     CollectObjectsForDrawing(camInsideVehicle);
@@ -626,6 +638,7 @@ void World::DrawScopeSurroundings(Object* camInsideVehicle, bool nightVision, bo
     _scene.ObjectsDrawn(); // the scope overlay is skipped in this pass (Man::Draw)
     GEngine->FlushQueues();
     GEngine->CaptureScopeBackground(nightVision ? 0.0f : WideNear);
+    _plainSurroundings = false;
     if (!nightVision)
     {
         DrawScopeRifle();

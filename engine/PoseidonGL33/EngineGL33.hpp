@@ -455,6 +455,8 @@ class EngineGL33 : public Engine
     // when SSAA is active, else the window.  Every glViewport/glScissor that
     // addresses the frame target derives from this.
     void RenderTargetSize(int& w, int& h) const;
+    bool _smallView = false; // (BeginSmallView: the frame's lower left quarter is drawn in)
+    void BeginSmallView() override;
     void ApplyPendingRenderScale();
     void DestroySSAATarget();
     // Resolve + downsample the scaled target into the default framebuffer and
@@ -998,7 +1000,8 @@ class EngineGL33 : public Engine
     // converts (camera-relative GfxMatrix) and uploads on BeginInstancedRunUpload.
     void InstancedRunReset() override { _instPending = 0; }
     void SetDepthOnly(bool on) override;
-    bool InstancedRunAdd(const Matrix4& modelToWorld) override;
+    bool InstancedRunAdd(const Matrix4& modelToWorld, float rise = 0, double line = 0, float own = 0) override;
+    bool FoldsOnGround() const override;
     int InstancedRunPending() const { return _instPending; }
     void BeginInstancedRunUpload() override;
     int _instCount = 0;

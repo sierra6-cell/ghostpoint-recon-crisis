@@ -446,13 +446,14 @@ void EngineGL33::ShrinkFrame(int w, int h, unsigned int target, int sw, int sh)
         source = _ssaaResolveFbo;
     }
     const int hw = std::max(1, w / 2), hh = std::max(1, h / 2);
-    if (hw != _halfW || hh != _halfH)
+    const bool byHalves = hw > sw || hh > sh; // (else half of it is what is asked for)
+    if (byHalves && (hw != _halfW || hh != _halfH))
     {
         const bool ready = MakeTarget(_halfTex, _halfFbo, hw, hh);
         _halfW = ready ? hw : 0;
         _halfH = ready ? hh : 0;
     }
-    if (_halfW)
+    if (byHalves && _halfW)
     {
         glBindFramebuffer(GL_READ_FRAMEBUFFER, source);
         glBindFramebuffer(GL_DRAW_FRAMEBUFFER, _halfFbo);
@@ -571,8 +572,11 @@ void EngineGL33::CaptureScopeCopy(bool clearAfter, float scale, float depthNear)
     _rifleTaken = false;
     _nearTaken = false;
     int w, h;
-    RenderTargetSize(w, h);
-    const int sw = std::max(1, w / ScopeDownscale), sh = std::max(1, h / ScopeDownscale);
+    RenderTargetSize(w, h); // (what was drawn: half the frame each way in a small view)
+    _smallView = false;
+    int fullW, fullH;
+    RenderTargetSize(fullW, fullH);
+    const int sw = std::max(1, fullW / ScopeDownscale), sh = std::max(1, fullH / ScopeDownscale);
     if (PrepareScopeTargets(sw, sh))
     {
         if (depthNear <= 0)
@@ -633,7 +637,7 @@ void EngineGL33::CaptureScopeCopy(bool clearAfter, float scale, float depthNear)
     // back to the frame, cleared for the zoomed pass (same clear colour as the
     // frame); the goggles' own frame is kept
     BindFrameRenderTarget();
-    glViewport(0, 0, w, h);
+    glViewport(0, 0, fullW, fullH);
     if (clearAfter)
         Poseidon::render::clear::WithMask(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
     _pixelShaderSel = PSNone;

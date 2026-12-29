@@ -220,10 +220,15 @@ void main() {
         slope -= normal * dot(slope, normal);
         madeNormal = normalize(normal - slope);
     }
-    vec4 worldPos    = worldArr[gl_InstanceID] * vec4(madePos, 1.0);
+    mat4 placed = worldArr[gl_InstanceID];
+    // (its last row: how a forest block folds on the ground (GroundFold.hpp) and
+    // its own number for the season against the batch's first one's)
+    vec3 fold = vec3(placed[0].w, placed[1].w, placed[2].w);
+    vec4 worldPos    = vec4((placed * vec4(madePos, 1.0)).xyz, 1.0);
+    worldPos.y += fold.x * max(worldPos.x + worldPos.z - fold.y, 0.0);
     // (a model with no normal on some faces, zero (the ZSU's muzzle flash): up,
     // not normalize(0)'s NaN, which drew them black)
-    vec3 worldNormal = mat3(worldArr[gl_InstanceID]) * madeNormal;
+    vec3 worldNormal = mat3(placed) * madeNormal;
     worldNormal = dot(worldNormal, worldNormal) > 1e-12 ? normalize(worldNormal) : vec3(0.0, 1.0, 0.0);
     // the near sea's grid (round the camera, flat in pos.xz): at sea level,
     // raised and lowered by the simulated waves, calmer in the shallows and
@@ -279,7 +284,7 @@ void main() {
     litColor.rgb = emissive.rgb + ambient.rgb * sunEn.x;
     vNormal = worldNormal;
     vSnowRest = snowRest;
-    vSnowBody = snowBody;
+    vSnowBody = vec4(snowBody.x + fold.z, snowBody.yzw); // (a tree has no knees: GpOwn)
     // (the sea carries its ground's height in the normal's x, see GpWater;
     // z = 1 marks the near grid's own pixels)
     if (seaGrid.x > 0.5)
@@ -824,6 +829,8 @@ vec3 GpRetint(vec3 c, vec3 t) {
 }
 // how green a texel is (leaves and grass against twigs, bark and soil)
 float GpGreenness(vec3 c) { return smoothstep(0.012, 0.07, c.g - 0.5 * (c.r + c.b)); }
+// a tree's own number, 0 to 1 (drawn in a batch: the first one's, and how far from it)
+float GpOwn() { return seasonObj.y + vSnowBody.x; }
 // Leaves through the year: fresh in spring, turning in the fall (by the kind of
 // tree, and each tree at its own pace), then falling leaf by leaf (twigs and
 // branches stay). False: this texel's leaf has fallen.
@@ -832,7 +839,7 @@ bool GpSeasonFoliage(inout vec3 c, vec2 uv, int cls) {
     int kind = int(seasonObj.x + 0.5);
     if (GpNeedles() || kind == 1) return true;
     if (kind == 0) kind = 5;
-    float own = seasonObj.y;
+    float own = GpOwn();
     // (the flowering cherry (7): its picture pink all over; its leaves green
     // but in its blossom (seasonObj.x's fraction), mid April to early May,
     // when its leaves aren't out yet; the owner 12-02)
@@ -934,7 +941,7 @@ float GpSnowCover(vec3 p, vec3 nGeo, vec3 nrm, int cls, bool ground, float lum, 
     // which move with it, not by where it is in the world)
     // (and men and vehicles by their texture as they move)
     bool plant = seasonObj.x > 0.5 && !moving;
-    vec2 q = plant ? uv * 9.0 + seasonObj.y * 37.0 : moving ? uv * 9.0 : wp.xz;
+    vec2 q = plant ? uv * 9.0 + GpOwn() * 37.0 : moving ? uv * 9.0 : wp.xz;
     float nz = gpNoise(q * 0.35) * 0.6 + gpNoise(q * 2.7 + 3.0) * 0.4; // 0..1
     float up = mix(nGeo.y, nrm.y, 0.4);
     // (needles and leaves: clumps on the branches' tops)
@@ -2941,7 +2948,7 @@ void main() {
     vNextFrame = 0.0;
     vSnowRest = vec4(0.0);
     vSnowBody = vec4(0.0);
-    vec4 worldPos = worldArr[gl_InstanceID] * vec4(pos, 1.0);
+    vec4 worldPos = vec4((worldArr[gl_InstanceID] * vec4(pos, 1.0)).xyz, 1.0);
     gl_Position   = proj * view * worldPos;
     vColor        = diffuse;        // unlit — direct from material.diffuse
     vSpecColor    = vec4(0.0);
@@ -5254,7 +5261,9 @@ bool EngineGL33::CopyWaterRefractionDepth(const int* vp, int drawFbo)
     }
     if (off || units < 19 || s_refrDepFailed)
         return false;
-    if (!s_refrDepTex || s_refrDepW != vp[2] || s_refrDepH != vp[3])
+    // (the small view round a scope takes a corner of the full one's)
+    const bool corner = _smallView && vp[2] <= s_refrDepW && vp[3] <= s_refrDepH;
+    if (!s_refrDepTex || (!corner && (s_refrDepW != vp[2] || s_refrDepH != vp[3])))
     {
         if (!s_refrDepTex)
             glGenTextures(1, &s_refrDepTex);
@@ -5292,7 +5301,7 @@ bool EngineGL33::CopyWaterRefractionDepth(const int* vp, int drawFbo)
     }
     glBindFramebuffer(GL_READ_FRAMEBUFFER, static_cast<GLuint>(drawFbo));
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, s_refrDepFbo);
-    glBlitFramebuffer(vp[0], vp[1], vp[0] + vp[2], vp[1] + vp[3], 0, 0, s_refrDepW, s_refrDepH,
+    glBlitFramebuffer(vp[0], vp[1], vp[0] + vp[2], vp[1] + vp[3], 0, 0, vp[2], vp[3],
                       GL_DEPTH_BUFFER_BIT, GL_NEAREST);
     const bool blitOk = glGetError() == GL_NO_ERROR;
     if (scissor)
@@ -5340,7 +5349,8 @@ void EngineGL33::CopyWaterRefraction()
     glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &readFbo);
 
     GL33Bind::ActiveUnit(0);
-    if (!s_refrTex || s_refrW != vp[2] || s_refrH != vp[3])
+    const bool corner = _smallView && vp[2] <= s_refrW && vp[3] <= s_refrH;
+    if (!s_refrTex || (!corner && (s_refrW != vp[2] || s_refrH != vp[3])))
     {
         if (!s_refrTex)
             glGenTextures(1, &s_refrTex);
@@ -5368,7 +5378,7 @@ void EngineGL33::CopyWaterRefraction()
     }
     glBindFramebuffer(GL_READ_FRAMEBUFFER, static_cast<GLuint>(drawFbo));
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, s_refrFbo);
-    glBlitFramebuffer(vp[0], vp[1], vp[0] + vp[2], vp[1] + vp[3], 0, 0, s_refrW, s_refrH, GL_COLOR_BUFFER_BIT,
+    glBlitFramebuffer(vp[0], vp[1], vp[0] + vp[2], vp[1] + vp[3], 0, 0, vp[2], vp[3], GL_COLOR_BUFFER_BIT,
                       GL_NEAREST);
     const bool depthOk = CopyWaterRefractionDepth(vp, drawFbo);
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, static_cast<GLuint>(drawFbo));
@@ -5383,8 +5393,8 @@ void EngineGL33::CopyWaterRefraction()
     // distance; W2 0 when there is no depth copy)
     const float* P = reinterpret_cast<const float*>(&_frameState.projection);
     const bool perspective = depthOk && P[11] != 0.0f && P[15] == 0.0f;
-    const float screen[8] = {1.0f / static_cast<float>(vp[2]),
-                             1.0f / static_cast<float>(vp[3]),
+    const float screen[8] = {1.0f / static_cast<float>(s_refrW),
+                             1.0f / static_cast<float>(s_refrH),
                              static_cast<float>(vp[0]),
                              static_cast<float>(vp[1]),
                              1.0f,
@@ -5685,6 +5695,15 @@ const float* UpdateOcean(void* context, float windX, float windZ, float overcast
     // time; the first frame waits for it)
     static float lastT = -1.0f;
     auto& job = s_ocean.job;
+    // (a scope's or a screen's picture of the same moment, or the game paused:
+    // the same sea; working it out again made that picture wait for it)
+    if (s_ocean.tex && t == lastT)
+    {
+        glActiveTexture(GL_TEXTURE12);
+        glBindTexture(GL_TEXTURE_2D_ARRAY, s_ocean.tex);
+        glActiveTexture(GL_TEXTURE0);
+        return s_ocean.ubo;
+    }
 
     // the wind at the sea: the game's (m/s), but at least a fresh breeze's
     // worth of waves (the open sea is seldom glassy; the clear-weather wind is 2), rougher under heavy cloud

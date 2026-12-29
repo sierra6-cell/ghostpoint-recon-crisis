@@ -675,12 +675,29 @@ void EngineGL33::RenderTargetSize(int& w, int& h) const
     {
         w = _ssaaW;
         h = _ssaaH;
-        return;
     }
-    w = _w;
-    h = _h;
-    if (_sdlWindow)
-        SDL_GetWindowSizeInPixels(_sdlWindow, &w, &h);
+    else
+    {
+        w = _w;
+        h = _h;
+        if (_sdlWindow)
+            SDL_GetWindowSizeInPixels(_sdlWindow, &w, &h);
+    }
+    if (_smallView)
+    {
+        w = std::max(1, w / 2);
+        h = std::max(1, h / 2);
+    }
+}
+
+void EngineGL33::BeginSmallView()
+{
+    if (!_glContext || _scopeUnavailable)
+        return; // (nothing would take the copy and end it)
+    FlushQueues();
+    _smallView = true;
+    BindFrameRenderTarget();
+    ApplyWorldViewport();
 }
 
 void EngineGL33::DestroySSAATarget()

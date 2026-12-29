@@ -1,5 +1,6 @@
 #pragma once
 
+#include <Poseidon/World/Scene/GroundFold.hpp>
 #include <Poseidon/IO/ParamFile/ParamFile.hpp>
 
 #include <Poseidon/World/Scene/Object.hpp>
@@ -191,6 +192,13 @@ class ForestPlain: public Object
 	float ViewDensity() const override;
 
 	void Draw( int forceLOD, ClipFlags clipFlags, const FrameBase &pos ) override;
+
+	// a square block on its ground, bent by the renderer (GroundFold.hpp)
+	bool Folded() const;
+	GroundFold Fold() const;
+	void AnimatedMinMax( int level, Vector3 *minMax ) override;
+	void AnimatedBSphere( int level, Vector3 &bCenter, float &bRadius, bool isAnimated ) override;
+	bool DrawnInRun( int level, Matrix4 &transform, float &rise, double &line ) const override;
 
 	#if !FOREST_PROXY_ENABLE
 	// disabled proxies

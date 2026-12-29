@@ -274,6 +274,7 @@ list(APPEND POSEIDON_TEST_SOURCES
     World/test_terrain.cpp
     World/test_ground_clutter_model.cpp
     World/test_grass_strips.cpp
+    World/test_ground_fold.cpp
     World/test_landscape_object_ids.cpp
     World/test_occlusion_can_add.cpp
     World/test_occlusion_contour.cpp

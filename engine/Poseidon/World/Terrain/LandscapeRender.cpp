@@ -1673,9 +1673,13 @@ void Landscape::DrawRect(Scene& scene, const LandBegEnd& bigRect)
     }
     GEngine->FlushQueues();
     // corners and contact darkened, before the alpha objects and smoke
-    GEngine->ApplyAmbientOcclusion();
-    // (and the scene so far kept for next frame's reflections in the sea and puddles)
-    GEngine->CaptureReflections();
+    // (and the scene so far kept for next frame's reflections in the sea and puddles;
+    // neither for the blurred view round a scope)
+    if (!GWorld->IsDrawingPlainSurroundings())
+    {
+        GEngine->ApplyAmbientOcclusion();
+        GEngine->CaptureReflections();
+    }
 
     // draw alpha objects and shadows
     scene.DrawObjectsAndShadowsPass2();

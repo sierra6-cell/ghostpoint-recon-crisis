@@ -840,7 +840,6 @@ SRef<Occlusion>& GetOcclusions()
 void Scene::BeginObjects()
 {
     _pass1Prepared = false;
-    _forestDepthReach2 = 0;
     // mark all objects and not in list:
     for (int i = 0; i < _drawObjects.Size(); i++)
     {
