@@ -1792,7 +1792,7 @@ static void HoldPrimary(Person* man, const WeaponType* weapon)
 // Russian squad's AK-74s with the same furniture): a weapon listed there is
 // swapped for one of its looks[], the same pick for the whole squad.
 // The Spetsnaz' weapons (CfgGRSpetsnaz day[], night[]): each man's own pick,
-// its magazines his (AKM: GR_AK47, AKS-74U: GR_AKS74U, Bizon: its own).
+// its magazines his (AKM: GR_AK47, AKS-74U: GR_AKS74U, Bizon: its own, AEK-971: the AK-74's).
 static void ApplySpetsnazWeapon(Person* man)
 {
     const ParamEntry* table = Pars.FindEntry("CfgGRSpetsnaz");
@@ -1814,6 +1814,7 @@ static void ApplySpetsnazWeapon(Person* man)
                               : !strnicmp(weapon, "GR_VSS", 6)  ? "GR_VSS"
                               : !strnicmp(weapon, "GR_AK47", 7) ? "GR_AK47"
                               : !strnicmp(weapon, "GR_Bizon", 8) ? "GR_Bizon"
+                              : !strnicmp(weapon, "GR_AEK971", 9) ? "GR_AK74"
                                                                  : "GR_AKS74U";
     int count = 0;
     for (int w = man->NWeaponSystems() - 1; w >= 0; w--)
