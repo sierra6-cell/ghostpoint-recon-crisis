@@ -533,6 +533,9 @@ class EngineGL33 : public Engine
     void DrawBlastHalos(const Poseidon::BlastHalo::Spot* spots, int n) override; // (EngineGL33_BlastHalo.cpp)
     bool PaintScopeBackground() override;
     void CaptureScopeRifle() override;
+    bool HasScopeRifle() const override { return _rifleTaken; }
+    void MaskOutsideScope(float centreX, float centreY, float radius) override;
+    unsigned int _scopeMaskProgram = 0;
     bool BeginScopeEyepiece(float centreX, float centreY, float glass, float lensWarp = -1,
                             float edgeBlur = 0) override;
     void DrawScopeEyepiece(float centreX, float centreY, float glass, float rim,

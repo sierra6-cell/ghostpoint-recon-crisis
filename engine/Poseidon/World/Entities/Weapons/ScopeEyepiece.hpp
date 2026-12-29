@@ -368,6 +368,16 @@ inline Eyepiece FindFixed(const Vector3* points, int n, const Vector3& back, flo
     return corners >= 12 ? found : Eyepiece();
 }
 
+// How far from the middle of the scope's picture the view under it is looked at (screen
+// heights), for nothing past it to be drawn: its lens (`warp` < 0: the engine's own;
+// EngineGL33_Scope.cpp's LensWarp, LensWarpGain) shows more than its circle at the
+// rim, blurred by `blur`, and a little over for what looks at its neighbours.
+inline float SeenRadius(float radius, float warp, float blur)
+{
+    const float bend = warp < 0 ? 0.08f : warp * 1.35f;
+    return radius * (1 + 1.4f * bend + 0.004f) + blur + 0.02f;
+}
+
 // Half the view's height at the distance 1, for the eyepiece to show `ring` large.
 inline float ViewHalfHeight(float radius, float ring)
 {

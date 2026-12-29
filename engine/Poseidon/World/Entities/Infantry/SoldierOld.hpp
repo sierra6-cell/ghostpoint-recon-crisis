@@ -1272,6 +1272,9 @@ class Man : public Person
     float _toSights = 0;
     void DrawScopeWeapon();
     float ScopeHalfHeight() const { return _scopeHalfHeight; }
+    // The circle of the view his scope's picture shows (off the middle of the screen and
+    // radius, screen heights); false: none, or not known.
+    bool ScopeCircle(float& right, float& up, float& radius);
     void PoseWeapon(const WeaponType* weapon, LODShapeWithShadow* pshape, int pLevel,
                     const AnimationAnimatedTexture* animFire) const;
     bool _scopeAimed = false;

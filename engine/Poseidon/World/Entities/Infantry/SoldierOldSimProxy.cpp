@@ -1562,6 +1562,42 @@ bool Man::HasMagnifiedScope() const
     return muzzle && muzzle->_opticsModel && muzzle->_opticsZoomMin <= WeaponHandling::ScopeZoomMax;
 }
 
+namespace
+{
+// A sight's own glass (opticsLens[]: warp at the rim, softness).
+void SightLens(const WeaponType* sight, float& warp, float& blur)
+{
+    warp = -1, blur = 0;
+    const ParamEntry* lens = sight ? sight->_parClass->FindEntry("opticsLens") : nullptr;
+    if (lens && lens->IsArray() && lens->GetSize() >= 2)
+    {
+        warp = (*lens)[0];
+        blur = (*lens)[1];
+    }
+}
+} // namespace
+
+bool Man::ScopeCircle(float& right, float& up, float& radius)
+{
+    // (as Man::Draw has it: only where it is sure to draw the scope's picture)
+    if (!HasMagnifiedScope() || BinocularSelected() || !GetOpticsModel(this) || (Brain() && Brain()->GetVehicleIn()))
+    {
+        return false;
+    }
+    float warp, blur;
+    SightLens(GetCurrentWeaponType(), warp, blur);
+    if (_scopeAimed && GEngine->HasScopeRifle())
+    {
+        right = _scopeAt[0], up = _scopeAt[1];
+        // (its edge a little past the glass: EngineGL33::BeginScopeEyepiece)
+        radius = ScopeEyepiece::SeenRadius(GetMagazineSlot(_currentWeapon)._weapon->_scopeGlass * 1.012f, warp, blur);
+        return true;
+    }
+    right = up = 0;
+    radius = ScopeEyepiece::SeenRadius(ScopeApertureRadius + ScopeApertureFade, warp, blur);
+    return true;
+}
+
 // (debug: where his weapon is in his view, and the angles it comes from, every
 // frame, to motion_trace.csv beside the player's other files; only with a file
 // motion_trace.on there. To find what shakes.)
@@ -1755,15 +1791,8 @@ void Man::Draw(int level, ClipFlags clipFlags, const FrameBase& pos)
                     {
                         pictureScale = std::max(muzzle->_opticsZoomMax / GWorld->GetOpticsFov(), 1.0f);
                     }
-                    // a sight's own glass (opticsLens[]: warp at the rim, softness)
-                    float lensWarp = -1, edgeBlur = 0;
-                    const WeaponType* sight = GetCurrentWeaponType();
-                    const ParamEntry* lens = sight ? sight->_parClass->FindEntry("opticsLens") : nullptr;
-                    if (lens && lens->IsArray() && lens->GetSize() >= 2)
-                    {
-                        lensWarp = (*lens)[0];
-                        edgeBlur = (*lens)[1];
-                    }
+                    float lensWarp, edgeBlur;
+                    SightLens(GetCurrentWeaponType(), lensWarp, edgeBlur);
                     const float aspect = GEngine->Width() / static_cast<float>(GEngine->Height());
                     // (in the eyepiece of the scope's model, which goes about before
                     // the eye; the view in it and its reticle stay on the point of aim)

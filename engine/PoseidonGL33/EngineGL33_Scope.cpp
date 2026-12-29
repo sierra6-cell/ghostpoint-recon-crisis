@@ -110,6 +110,25 @@ void main()
 }
 )";
 
+// All outside a circle, as a ring of triangles: whole ones, nothing thrown away
+// pixel by pixel, so that the card's coarse depth knows of it too.
+const char* s_vsScopeMaskGLSL = R"(#version 330 core
+uniform vec4 ring; // the centre, the inner radius (-1..1 up the screen), its width / height
+void main()
+{
+    const int Sides = 64;
+    float turn = 6.2831853 / float(Sides);
+    float a = turn * float((gl_VertexID / 2) % Sides);
+    // (the flat sides' middles on the circle; the outer ones past any corner)
+    float r = (gl_VertexID & 1) == 0 ? ring.z / cos(0.5 * turn) : 8.0;
+    vec2 p = vec2(cos(a), sin(a)) * r;
+    gl_Position = vec4(ring.x + p.x / ring.w, ring.y + p.y, 0.0, 1.0);
+}
+)";
+const char* s_psScopeMaskGLSL = R"(#version 330 core
+void main() {}
+)";
+
 // The scope's shadow in binoculars: dark where neither eye's disc is.
 const char* s_psEyeShadowGLSL = R"(#version 330 core
 uniform vec2 centre;  // pixels
@@ -327,9 +346,9 @@ GLuint Compile(GLenum type, const char* source, const char* name)
     return shader;
 }
 
-GLuint Build(const char* fsSource, const char* name)
+GLuint Build(const char* fsSource, const char* name, const char* vsSource = s_vsScopeGLSL)
 {
-    GLuint vs = Compile(GL_VERTEX_SHADER, s_vsScopeGLSL, name);
+    GLuint vs = Compile(GL_VERTEX_SHADER, vsSource, name);
     GLuint fs = Compile(GL_FRAGMENT_SHADER, fsSource, name);
     GLuint program = 0;
     if (vs && fs)
@@ -395,6 +414,7 @@ bool EngineGL33::PrepareScopeTargets(int w, int h)
         _haloProgram = Build(s_psHaloGLSL, "nvHalo"); // optional
         _scopeEyepieceProgram = Build(s_psScopeEyepieceGLSL, "scopeEyepiece"); // optional
         _scopeNearProgram = Build(s_psScopeNearGLSL, "scopeNear");             // optional
+        _scopeMaskProgram = Build(s_psScopeMaskGLSL, "scopeMask", s_vsScopeMaskGLSL); // optional
         _eyeShadowProgram = Build(s_psEyeShadowGLSL, "eyeShadow");             // optional
         if (!_scopeBlurProgram || !_scopeCompositeProgram)
         {
@@ -698,6 +718,40 @@ void EngineGL33::CaptureScopeRifle()
     }
     BindFrameRenderTarget();
     Poseidon::render::clear::WithMask(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
+    _pixelShaderSel = PSNone;
+    GL33Bind::Invalidate();
+    InvalidatePipelineCache();
+}
+
+// The scope's circle is a third of the frame or so; the rest of the zoomed view was
+// drawn, ground, forest and all, only for the blurred view and the rifle to go over
+// it. The nearest depth there first: the card leaves it out before shading it.
+// GPDBG_NO_LENS_MASK=1: as before.
+void EngineGL33::MaskOutsideScope(float centreX, float centreY, float radius)
+{
+    static const bool off = std::getenv("GPDBG_NO_LENS_MASK") != nullptr;
+    if (off || !_glContext || _scopeUnavailable || !_scopeMaskProgram || GetThermal() != 0)
+        return; // (a thermal sight stretches its picture by the whole frame's)
+    BeginScreenPass();
+    int w, h;
+    RenderTargetSize(w, h);
+    BindFrameRenderTarget();
+    Poseidon::render::depthstencil::Disabled(/*hasStencil*/ false);
+    glDepthMask(GL_TRUE);
+    glDisable(GL_CULL_FACE);
+    glDisable(GL_SCISSOR_TEST);
+    glDisable(GL_BLEND);
+    glViewport(0, 0, w, h);
+    glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
+    glDepthRange(0.0, 0.0);
+    glUseProgram(_scopeMaskProgram);
+    glUniform4f(glGetUniformLocation(_scopeMaskProgram, "ring"), 2.0f * centreX * h / w - 1.0f, 1.0f - 2.0f * centreY,
+                2.0f * radius, static_cast<float>(w) / h);
+    glBindVertexArray(_scopeVao);
+    glDrawArrays(GL_TRIANGLE_STRIP, 0, 130);
+    glDepthRange(0.0, 1.0);
+    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    glDepthMask(GL_FALSE);
     _pixelShaderSel = PSNone;
     GL33Bind::Invalidate();
     InvalidatePipelineCache();

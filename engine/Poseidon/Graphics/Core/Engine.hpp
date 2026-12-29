@@ -1211,6 +1211,10 @@ class Engine : public IGraphicsEngine
     /// height).
     virtual bool PaintScopeBackground() { return false; }
     virtual void CaptureScopeRifle() {}
+    virtual bool HasScopeRifle() const { return false; }
+    /// Before the zoomed pass: nothing is drawn further than this from the centre
+    /// (fractions of the screen height), where the scope's surroundings go over it.
+    virtual void MaskOutsideScope(float /*centreX*/, float /*centreY*/, float /*radius*/) {}
     /// Before it, and before the reticle is drawn:
     /// `BeginScopeEyepiece` puts the zoomed view in that circle, as its lens bends it.
     virtual bool BeginScopeEyepiece(float /*centreX*/, float /*centreY*/, float /*glass*/, float /*lensWarp*/ = -1,

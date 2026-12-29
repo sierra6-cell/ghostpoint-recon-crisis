@@ -642,6 +642,11 @@ void World::DrawScopeSurroundings(Object* camInsideVehicle, bool nightVision, bo
     if (!nightVision)
     {
         DrawScopeRifle();
+        float right, up, radius;
+        if (Man* man = dyn_cast<Man>(CameraOn()); man && man->ScopeCircle(right, up, radius))
+        {
+            GEngine->MaskOutsideScope(0.5f * GEngine->Width() / GEngine->Height() + right, 0.5f - up, radius);
+        }
     }
     if (nightVision || noGain)
     {
