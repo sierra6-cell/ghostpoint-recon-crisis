@@ -495,27 +495,6 @@ float GpRainExposure(vec3 p, bool soft, out float occ) {
         // (filtered taps round it, spread wider the higher the cover: soft edges,
         // a roof right overhead still fairly sharp, a house's lee very soft)
         float rad = clamp((1.5 + occ * 0.9) * gpCoverSoft, 1.5 * gpCoverSoft, 14.0 * gpCoverSoft) * ts;
-        if (gpCoverSoft > 1.5 && (GP_WETCUT & 2048) == 0) {
-            // (the snow's, its taps metres apart: five showed as stepped copies of
-            // a crown's cover, square blocks along the snow's edge in the rain;
-            // thirteen on two rings, turned by a smooth noise fixed to the
-            // ground so the pattern neither steps nor crawls as the eye moves.
-            // GPDBG_WETCUT 2048: the five as before)
-            vec3 wp = p + vec3(skyWorld.x, skyCam.x, skyWorld.y);
-            float a = gpNoise(wp.xz * 0.7) * 6.2831853;
-            vec2 r0 = vec2(cos(a), sin(a));
-            vec2 r1 = vec2(-r0.y, r0.x);
-            float sum = texture(rainCoverCmp, vec3(uv, ref));
-            for (int k = 0; k < 6; k++) {
-                float t = float(k) * 1.0471976;
-                vec2 d = vec2(cos(t), sin(t));
-                vec2 o = (r0 * d.x + r1 * d.y);
-                vec2 oi = (r0 * (d.x * 0.866 - d.y * 0.5) + r1 * (d.x * 0.5 + d.y * 0.866)) * 0.5;
-                sum += texture(rainCoverCmp, vec3(uv + o * rad, ref));
-                sum += texture(rainCoverCmp, vec3(uv + oi * rad, ref));
-            }
-            return mix(1.0, sum / 13.0, clamp(min(edge.x, edge.y) * 25.0, 0.0, 1.0));
-        }
         e = texture(rainCoverCmp, vec3(uv, ref)) * 0.8;
         e += texture(rainCoverCmp, vec3(uv + vec2(0.81, 0.31) * rad, ref)) * 0.8;
         e += texture(rainCoverCmp, vec3(uv + vec2(-0.31, 0.81) * rad, ref)) * 0.8;
@@ -1099,7 +1078,8 @@ float GpSnowCover(vec3 p, vec3 nGeo, vec3 nrm, int cls, bool ground, float lum, 
     if (cls == 1) cov *= 0.45 + 0.35 * smoothstep(0.3, 0.7, gpNoise(wp.xz * vec2(0.6, 0.6) + 7.0));
     // (under a roof none; under a tree's crown, thinner; a tree's own crown is
     // in that cover map, and as it sways it would flicker in and out: not trees)
-    if (!plant && !moving) {
+    // (GPDBG_WETCUT 2048, a test: the rain's cover left out of the snow)
+    if (!plant && !moving && (GP_WETCUT & 2048) == 0) {
         float occ;
         gpCoverSoft = 3.0;
         float expo = GpRainExposure(p + nGeo * 0.05, true, occ);
