@@ -4,6 +4,7 @@
 #include "ConfigCommand.hpp"
 #include "PboCommand.hpp"
 
+#include <Poseidon/Asset/Formats/GhostRecon/ConfigDuplicates.hpp>
 #include <Poseidon/Asset/Formats/GhostRecon/GhostReconCamo.hpp>
 #include <Poseidon/Asset/Formats/GhostRecon/GhostReconConvert.hpp>
 #include <Poseidon/Asset/Formats/GhostRecon/GhostReconFormats.hpp>
@@ -25518,6 +25519,9 @@ std::string BuildAttachmentFamilies(const fs::path& staging, const std::vector<s
                 {
                     cfg << "\t\thandling=\"rifleAttached\";\n";
                 }
+                // (its firing modes once, with each change made to the same text: a suppressor's reports and a
+                // barrel's wider spread, the SA80's compact one and its suppressor, written twice until 12-29)
+                std::string ownModes;
                 if (chose("s"))
                 {
                     // fired from the suppressor's end, quietly (the MP5SD's report)
@@ -25581,7 +25585,7 @@ std::string BuildAttachmentFamilies(const fs::path& staging, const std::vector<s
                         }
                         modes.replace(from, end - from, sd);
                     }
-                    cfg << modes;
+                    ownModes = modes;
                 }
                 for (const AttachmentOption* o : pick)
                 {
@@ -25600,9 +25604,10 @@ std::string BuildAttachmentFamilies(const fs::path& staging, const std::vector<s
                     }
                     if (o->spread != 1)
                     {
-                        cfg << WiderSpread(GModeText[weapon], o->spread);
+                        ownModes = WiderSpread(ownModes.empty() ? GModeText[weapon] : ownModes, o->spread);
                     }
                 }
+                cfg << ownModes;
                 if (chose("f"))
                 {
                     cfg << "\t\trecoilAutoCoef=" << ForegripRecoil << ";\n\t\tforegrip=1;\n";
@@ -38096,6 +38101,18 @@ void SetupMod(CLI::App& gr)
                     {
                         throw std::runtime_error("cannot write the mod's bin\\config.bin");
                     }
+                }
+
+                // (each class's members once: the engine keeps one of two and logs the other)
+                {
+                    std::ifstream in(staging / "config.cpp", std::ios::binary);
+                    const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+                    const std::vector<std::string> twice = GR::DuplicateMembers(text);
+                    for (const std::string& member : twice)
+                    {
+                        std::cout << "  WARNING config.cpp: " << member << " written twice\n";
+                    }
+                    std::cout << "  config.cpp: " << twice.size() << " members written twice\n";
                 }
 
                 fs::create_directories(mod / "AddOns");
