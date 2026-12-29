@@ -554,6 +554,11 @@ void EngineGL33::UseScopeComposite(float centreX, float centreY, float inner, fl
     glBindVertexArray(_scopeVao);
 }
 
+namespace Poseidon
+{
+void GpSetPlainView(bool on); // (EngineGL33_Shaders.cpp)
+}
+
 void EngineGL33::CaptureScopeBackground(float depthNear)
 {
     CaptureScopeCopy(true, 0, depthNear);
@@ -573,6 +578,8 @@ void EngineGL33::CaptureScopeCopy(bool clearAfter, float scale, float depthNear)
     _nearTaken = false;
     int w, h;
     RenderTargetSize(w, h); // (what was drawn: half the frame each way in a small view)
+    if (_smallView)
+        Poseidon::GpSetPlainView(false);
     _smallView = false;
     int fullW, fullH;
     RenderTargetSize(fullW, fullH);

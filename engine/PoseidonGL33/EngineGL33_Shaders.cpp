@@ -341,31 +341,34 @@ uniform sampler2DShadow rainCoverCmp; // unit 15: the same, filtered and compare
 uniform sampler2D rainWetMap; // unit 7: how wet the ground has got so far (EngineGL33_WetMap.cpp)
 // (an integer hash of the float's bits: a fract() hash loses all its precision
 // at world coordinates in the tens of thousands, and every cell gets one value)
-float gpHash(vec2 p) {
-    uvec2 u = floatBitsToUint(p);
-    uint h = u.x * 0x9e3779b9u ^ (u.y + 0x7f4a7c15u) * 0x85ebca6bu;
+uint gpHashEnd(uint h) {
     h ^= h >> 16; h *= 0x7feb352du;
     h ^= h >> 15; h *= 0x846ca68bu;
-    h ^= h >> 16;
-    return float(h >> 8) * (1.0 / 16777216.0);
+    return h ^ (h >> 16);
 }
+float gpHash(vec2 p) {
+    uvec2 u = floatBitsToUint(p);
+    return float(gpHashEnd(u.x * 0x9e3779b9u ^ (u.y + 0x7f4a7c15u) * 0x85ebca6bu) >> 8) * (1.0 / 16777216.0);
+}
+// (a cell's corners share their columns' and rows' halves of the hash: the
+// multiplications are what it costs)
+uvec4 gpHashX(vec4 x) { return floatBitsToUint(x) * 0x9e3779b9u; }
+uvec4 gpHashY(vec4 y) { return (floatBitsToUint(y) + 0x7f4a7c15u) * 0x85ebca6bu; }
+float gpHashOf(uint x, uint y) { return float(gpHashEnd(x ^ y) >> 8) * (1.0 / 16777216.0); }
 float gpNoise(vec2 p) {
     vec2 i = floor(p), f = fract(p);
     f = f * f * (3.0 - 2.0 * f);
-    return mix(mix(gpHash(i), gpHash(i + vec2(1.0, 0.0)), f.x),
-               mix(gpHash(i + vec2(0.0, 1.0)), gpHash(i + vec2(1.0, 1.0)), f.x), f.y);
+    uvec2 x = floatBitsToUint(vec2(i.x, i.x + 1.0)) * 0x9e3779b9u;
+    uvec2 y = (floatBitsToUint(vec2(i.y, i.y + 1.0)) + 0x7f4a7c15u) * 0x85ebca6bu;
+    return mix(mix(gpHashOf(x.x, y.x), gpHashOf(x.y, y.x), f.x),
+               mix(gpHashOf(x.x, y.y), gpHashOf(x.y, y.y), f.x), f.y);
 }
 // gradient noise with its gradient (quintic fade): x the value (about -0.7..0.7),
 // yz d/dp (value noise's gradient was blocky: its cells showed in the sheen
-// as flat rectangles)
-vec3 gpNoiseD(vec2 p) {
-    vec2 i = floor(p), f = p - i;
+// as flat rectangles); ga..gd the corners' gradients
+vec3 gpNoiseOf(vec2 f, vec2 ga, vec2 gb, vec2 gc, vec2 gd) {
     vec2 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
     vec2 du = 30.0 * f * f * (f * (f - 2.0) + 1.0);
-    vec2 ga = vec2(gpHash(i), gpHash(i + vec2(31.7, 11.3))) * 2.0 - 1.0;
-    vec2 gb = vec2(gpHash(i + vec2(1.0, 0.0)), gpHash(i + vec2(32.7, 11.3))) * 2.0 - 1.0;
-    vec2 gc = vec2(gpHash(i + vec2(0.0, 1.0)), gpHash(i + vec2(31.7, 12.3))) * 2.0 - 1.0;
-    vec2 gd = vec2(gpHash(i + vec2(1.0, 1.0)), gpHash(i + vec2(32.7, 12.3))) * 2.0 - 1.0;
     float va = dot(ga, f), vb = dot(gb, f - vec2(1.0, 0.0));
     float vc = dot(gc, f - vec2(0.0, 1.0)), vd = dot(gd, f - vec2(1.0, 1.0));
     float k = va - vb - vc + vd;
@@ -373,6 +376,30 @@ vec3 gpNoiseD(vec2 p) {
                 ga + u.x * (gb - ga) + u.y * (gc - ga) + u.x * u.y * (ga - gb - gc + gd) +
                     du * (u.yx * k + vec2(vb, vc) - va));
 }
+vec3 gpNoiseD(vec2 p) {
+    vec2 i = floor(p);
+    uvec4 x = gpHashX(vec4(i.x, i.x + 1.0, i.x + 31.7, i.x + 32.7));
+    uvec4 y = gpHashY(vec4(i.y, i.y + 1.0, i.y + 11.3, i.y + 12.3));
+    return gpNoiseOf(p - i, vec2(gpHashOf(x.x, y.x), gpHashOf(x.z, y.z)) * 2.0 - 1.0,
+                     vec2(gpHashOf(x.y, y.x), gpHashOf(x.w, y.z)) * 2.0 - 1.0,
+                     vec2(gpHashOf(x.x, y.y), gpHashOf(x.z, y.w)) * 2.0 - 1.0,
+                     vec2(gpHashOf(x.y, y.y), gpHashOf(x.w, y.w)) * 2.0 - 1.0);
+}
+// (the same kind of noise, both of a corner's numbers out of one hash: for
+// the fine relief, up to five of these a pixel. GPDBG_WETCUT 536870912: gpNoiseD)
+vec2 gpHash2Of(uint x, uint y) {
+    uint h = gpHashEnd(x ^ y);
+    return vec2(float(h >> 16), float(h & 65535u)) * (2.0 / 65536.0) - 1.0;
+}
+vec3 gpNoiseQ(vec2 p) {
+    if ((GP_WETCUT & 536870912) != 0) return gpNoiseD(p);
+    vec2 i = floor(p);
+    uvec2 x = floatBitsToUint(vec2(i.x, i.x + 1.0)) * 0x9e3779b9u;
+    uvec2 y = (floatBitsToUint(vec2(i.y, i.y + 1.0)) + 0x7f4a7c15u) * 0x85ebca6bu;
+    return gpNoiseOf(p - i, gpHash2Of(x.x, y.x), gpHash2Of(x.y, y.x), gpHash2Of(x.x, y.y), gpHash2Of(x.y, y.y));
+}
+// (the blurred view round a scope: without the finest things (EngineGL33::BeginSmallView))
+bool GpPlainView() { return skyRain2.y < -0.5; }
 // Fine relief made up in the world, not from the texture: asphalt's grain of
 // stones and its cracks, the grit and lumps of bare ground, laid on what faces
 // up near by. Each size fades before it is under ~3 pixels (no shimmer).
@@ -381,7 +408,7 @@ vec3 gpNoiseD(vec2 p) {
 int gpRelDbg = 0;          // (test tint: 1 its class left out, 2 too far or not facing up, 3 laid on)
 vec3 gpRelDelta = vec3(0.0); // (test tint: how far it tilted the normal)
 vec3 GpMicroRelief(vec3 nrm, vec3 p, float px, int cls) {
-    if ((GP_WETCUT & 16777216) != 0) return nrm;
+    if ((GP_WETCUT & 16777216) != 0 || GpPlainView()) return nrm;
     // (the face itself, not its smoothed normal: an object's sides can carry
     // normals turned up for its lighting, a garden wall's faces among them)
     vec3 fn = cross(dFdx(p), dFdy(p));
@@ -408,7 +435,7 @@ vec3 GpMicroRelief(vec3 nrm, vec3 p, float px, int cls) {
         float keep = 1.0 - (asphalt ? smoothstep(0.22, 0.42, px * fq[o]) : smoothstep(0.18, 0.33, px * fq[o]));
         if (keep <= 0.0) { acc = rot * acc; continue; }
         vec2 q = acc * w * fq[o] + float(o) * 17.3;
-        vec3 n = gpNoiseD(q);
+        vec3 n = gpNoiseQ(q);
         // (asphalt's stones: sharper tops, the grain of rolled aggregate)
         // (asphalt's stones: the finest two as rounded tops, |n|, the rolled aggregate)
         vec2 gq = asphalt && o < 2 ? n.yz * sign(n.x) * 1.6 : n.yz * 1.4;
@@ -417,7 +444,7 @@ vec3 GpMicroRelief(vec3 nrm, vec3 p, float px, int cls) {
     }
     if (asphalt && px * 3.0 < 1.0) {
         // cracks: thin dark lines where a slow noise crosses its middle
-        vec3 c1 = gpNoiseD(w * 0.9 + 3.7);
+        vec3 c1 = gpNoiseQ(w * 0.9 + 3.7);
         float lineW = 0.025;
         float t = c1.x / lineW;
         float keep = 1.0 - smoothstep(0.12, 0.3, px / (lineW / max(length(c1.yz) * 0.9, 1e-3)));
@@ -695,7 +722,7 @@ vec3 GpWet(vec3 c, vec3 p, vec3 nGeo, vec3 nFace, vec3 nrm, float sunVis, int cl
     float occ;
     // (grass and leaves, most of the overdraw: one filtered tap, and low down as the ground)
     bool foliage = cls == 4 || cls == 5;
-    float expo = GpRainExposure(p + nGeo * (abs(up) < 0.6 ? 0.35 : 0.05), dist < 25.0 && !foliage && (WC & 1) == 0, occ);
+    float expo = GpRainExposure(p + nGeo * (abs(up) < 0.6 ? 0.35 : 0.05), dist < 25.0 && !foliage && (WC & 1) == 0 && !GpPlainView(), occ);
     float expoRain = expo; // (where drops really land)
     if ((WC & 1024) != 0) return c * (1.0 - 0.4 * expo * skyRain.x);
     if ((WC & 1) == 0) expo = GpWetHistory(p, wp, wp.xz + (abs(up) < 0.6 ? nGeo.xz * 0.35 : vec2(0.0)), ground || cls == 4, expo);
@@ -765,12 +792,15 @@ vec3 GpWet(vec3 c, vec3 p, vec3 nGeo, vec3 nFace, vec3 nrm, float sunVis, int cl
         // sharp edge as stair-stepped outlines a metre across; GPDBG_WETCUT
         // 67108864 the old mask)
         float m;
+        float th = 1.0 - skyRain.y * 0.5;
         if ((GP_WETCUT & 67108864) != 0)
             m = gpNoise(wp.xz * 0.21) * 0.65 + (dist < 60.0 ? gpNoise(wp.xz * 1.3 + 3.7) * 0.35 : 0.175);
-        else
-            m = (gpNoiseD(wp.xz * 0.21).x * 0.75 + 0.5) * 0.65 +
-                (dist < 60.0 ? (gpNoiseD(wp.xz * 1.3 + 3.7).x * 0.75 + 0.5) * 0.35 : 0.175);
-        float th = 1.0 - skyRain.y * 0.5;
+        else {
+            m = (gpNoiseD(wp.xz * 0.21).x * 0.75 + 0.5) * 0.65;
+            // (the finer noise adds 0.4375 at the most: not where that makes no puddle)
+            if (dist >= 60.0 || GpPlainView()) m += 0.175;
+            else if (m + 0.44 > th) m += (gpNoiseD(wp.xz * 1.3 + 3.7).x * 0.75 + 0.5) * 0.35;
+        }
         puddle = smoothstep(th, th + 0.08, m) * expo * smoothstep(0.94, 0.985, up);
     }
     // the surface's normal under the water: rings where drops land (while it rains, near)
@@ -799,7 +829,7 @@ vec3 GpWet(vec3 c, vec3 p, vec3 nGeo, vec3 nFace, vec3 nrm, float sunVis, int cl
     vec3 sky = (dist < 60.0 && (WC & 16) == 0 ? GpSkyColor(normalize(vec3(r.x, max(r.y, 0.03), r.z)), fogColor.rgb) : fogColor.rgb) * (0.35 + 0.65 * smoothstep(0.0, 0.35, r.y));
     // standing water mirrors what stands round it (screen-space; the sky where
     // the ray finds nothing on screen)
-    if (skySsr.y > 0.5 && puddle > 0.05 && dist < 60.0 && r.y > 0.0) {
+    if (skySsr.y > 0.5 && puddle > 0.05 && dist < 60.0 && r.y > 0.0 && !GpPlainView()) {
         float conf;
         vec3 hit = GpSsr(p + nGeo * 0.03, r, 0.1 + dist * 0.004, 30.0 + dist * 0.5, 10, 0.0, conf);
         sky = mix(sky, hit, conf * smoothstep(0.05, 0.4, puddle) * (1.0 - smoothstep(40.0, 60.0, dist)));
@@ -1243,7 +1273,7 @@ layout(std140) uniform SkyConstants {
     vec4 skyTherm2; // the air's temperature, the sun's (lagged: thick things), contrast, 1 = on
     mat4 skyRainVP; // the rain's cover map (unit 14): camera-relative world to its depth
     vec4 skyRain;   // how wet the world is 0..1, how full its puddles 0..1, rain falling now 0..1, 1 = cover map on
-    vec4 skyRain2;  // cover map depth bias (under cover past it), GPDBG_WETLAMP, walls' wetness (dries slower), 1 = wet map on (unit 7)
+    vec4 skyRain2;  // cover map depth bias (under cover past it), GPDBG_WETLAMP (-1: the blurred view round a scope), walls' wetness (dries slower), 1 = wet map on (unit 7)
     mat4 skySsrVP;  // reflections: camera-relative world (now) to last frame's clip space
     vec4 skySsr;    // 1 = the sea's reflections on, 1 = puddles' on, 0, 0
     vec4 skySsrZ;   // last frame's projection: A, B, W2, W3 (depth back to view distance)
@@ -1997,20 +2027,13 @@ void main() {
         fragColor = vec4(0.0, 0.0, 0.0, cov); // (alpha-to-coverage: the same part of the pixel)
         return;
     }
-    // (tests, to find what a forest's shading costs: GPDBG_WETCUT 536870912 leaves
-    // and twigs one flat colour from here on, 1073741824 no shadows on them)
-    if ((GP_WETCUT & 536870912) != 0 && early && GpCls() == 5) {
-        if (skySeason2.w > 0.5 && !GpSeasonFoliage(t0s.rgb, vUV0, 5)) discard;
-        fragColor = vec4(t0s.rgb * vColor.rgb, cov);
-        return;
-    }
     // (the face as seen, for the snow: which way it really faces, whatever its
     // normals say; taken here, in uniform flow)
     vec3 gpSnowFace = GpFaceNormal(vWorldRel);
     if (dot(gpSnowFace, vWorldRel) > 0.0) gpSnowFace = -gpSnowFace;
     // how much of the sun reaches this pixel
     float sunVis = 1.0;
-    if (shadowCtl.x > 0.5 && ((GP_WETCUT & 1073741824) == 0 || GpCls() != 5)) {
+    if (shadowCtl.x > 0.5) {
         // Tiered shadow maps: the first omniCount tiers are camera-centred spheres
         // (selected by 3D distance, so a caster in ANY direction around the player —
         // including behind the camera — casts into view); the rest are frustum
@@ -3315,6 +3338,16 @@ void GpRainFallDirection(float out3[3])
         out3[i] = f[i] / l;
 }
 
+// skyRain2.y: -1 in the blurred view round a scope; 1 with GPDBG_WETLAMP: wet
+// surfaces show only the lamps' reflections (white) over how many lamps their
+// draw was given (green, 8 = full)
+static bool s_gpPlainView = false;
+static float GpViewFlag()
+{
+    static const float dbgLamp = std::getenv("GPDBG_WETLAMP") ? 1.0f : 0.0f;
+    return s_gpPlainView ? -1.0f : dbgLamp;
+}
+
 void GpSetRainCover(const float* vp16, float bias, bool on)
 {
     if (!s_skyUBO)
@@ -3336,11 +3369,19 @@ void GpSetRainCover(const float* vp16, float bias, bool on)
         const float zero = 0.0f; // (no cover map: no wet map either)
         glBufferSubData(GL_UNIFORM_BUFFER, 71 * sizeof(float), sizeof(float), &zero);
     }
-    // GPDBG_WETLAMP: wet surfaces show only the lamps' reflections (white) over how
-    // many lamps their draw was given (green, 8 = full)
-    static const float dbgLamp = std::getenv("GPDBG_WETLAMP") ? 1.0f : 0.0f;
-    const float ctl2[2] = {bias, dbgLamp};
+    const float ctl2[2] = {bias, GpViewFlag()};
     glBufferSubData(GL_UNIFORM_BUFFER, 68 * sizeof(float), sizeof(ctl2), ctl2);
+}
+
+// the blurred view round a scope (GpPlainView), or not any more
+void GpSetPlainView(bool on)
+{
+    s_gpPlainView = on;
+    if (!s_skyUBO)
+        return;
+    const float flag = GpViewFlag();
+    glBindBuffer(GL_UNIFORM_BUFFER, s_skyUBO);
+    glBufferSubData(GL_UNIFORM_BUFFER, 69 * sizeof(float), sizeof(float), &flag);
 }
 
 // the wet map (EngineGL33_WetMap.cpp) is there this frame, on unit 7

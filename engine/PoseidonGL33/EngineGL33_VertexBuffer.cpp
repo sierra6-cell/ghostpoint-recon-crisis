@@ -690,12 +690,18 @@ void EngineGL33::RenderTargetSize(int& w, int& h) const
     }
 }
 
+namespace Poseidon
+{
+void GpSetPlainView(bool on); // (EngineGL33_Shaders.cpp)
+}
+
 void EngineGL33::BeginSmallView()
 {
     if (!_glContext || _scopeUnavailable)
         return; // (nothing would take the copy and end it)
     FlushQueues();
     _smallView = true;
+    Poseidon::GpSetPlainView(true);
     BindFrameRenderTarget();
     ApplyWorldViewport();
 }
