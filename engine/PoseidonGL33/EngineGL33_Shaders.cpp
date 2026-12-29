@@ -1987,13 +1987,20 @@ void main() {
         fragColor = vec4(0.0, 0.0, 0.0, cov); // (alpha-to-coverage: the same part of the pixel)
         return;
     }
+    // (tests, to find what a forest's shading costs: GPDBG_WETCUT 536870912 leaves
+    // and twigs one flat colour from here on, 1073741824 no shadows on them)
+    if ((GP_WETCUT & 536870912) != 0 && early && GpCls() == 5) {
+        if (skySeason2.w > 0.5 && !GpSeasonFoliage(t0s.rgb, vUV0, 5)) discard;
+        fragColor = vec4(t0s.rgb * vColor.rgb, cov);
+        return;
+    }
     // (the face as seen, for the snow: which way it really faces, whatever its
     // normals say; taken here, in uniform flow)
     vec3 gpSnowFace = GpFaceNormal(vWorldRel);
     if (dot(gpSnowFace, vWorldRel) > 0.0) gpSnowFace = -gpSnowFace;
     // how much of the sun reaches this pixel
     float sunVis = 1.0;
-    if (shadowCtl.x > 0.5) {
+    if (shadowCtl.x > 0.5 && ((GP_WETCUT & 1073741824) == 0 || GpCls() != 5)) {
         // Tiered shadow maps: the first omniCount tiers are camera-centred spheres
         // (selected by 3D distance, so a caster in ANY direction around the player —
         // including behind the camera — casts into view); the rest are frustum
