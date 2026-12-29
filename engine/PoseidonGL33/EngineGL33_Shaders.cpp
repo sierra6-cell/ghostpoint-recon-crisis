@@ -942,17 +942,18 @@ float GpSnowCover(vec3 p, vec3 nGeo, vec3 nrm, int cls, bool ground, float lum, 
     // (and men and vehicles by their texture as they move)
     bool plant = seasonObj.x > 0.5 && !moving;
     vec2 q = plant ? uv * 9.0 + GpOwn() * 37.0 : moving ? uv * 9.0 : wp.xz;
-    float nz = gpNoise(q * 0.35) * 0.6 + gpNoise(q * 2.7 + 3.0) * 0.4; // 0..1
-    float up = mix(nGeo.y, nrm.y, 0.4);
     // (needles and leaves: clumps on the branches' tops)
     // (any tree's or bush's leaves, whatever its texture is called: a flat card of
     // them facing up took a whole sheet of snow; the owner 12-02)
     if (cls == 5 || (plant && cls != 6)) {
         if (plant && int(seasonObj.x + 0.5) == 8) return 0.0; // (a tall narrow crown: its snow its own, GpSeasonFoliage)
+        if ((moving && rest ? restUp : nGeo.y) <= 0.1) return 0.0; // (facing too far down for any)
         float clump = smoothstep(0.35, 0.75, gpNoise(plant ? q * 0.7 : wp.xz * 6.0 + wp.y * 3.0));
         if (plant) clump *= smoothstep(0.2, 0.6, gpNoise(q * 2.3 + 1.7)) * 0.8;
         return smoothstep(0.1, 0.6, moving && rest ? restUp : nGeo.y) * clump * smoothstep(0.05, 0.5, S + accum) * 0.85 * snowK * (1.0 - inside);
     }
+    float nz = gpNoise(q * 0.35) * 0.6 + gpNoise(q * 2.7 + 3.0) * 0.4; // 0..1
+    float up = mix(nGeo.y, nrm.y, 0.4);
     float Sup = min(1.0, S + accum); // (what faces up: the settled snow too)
     float thr = mix(0.80, 0.42, Sup); // (thin snow: to about 35 degrees; deep: about 65)
     float slope = smoothstep(thr - 0.05, thr + 0.07, up + (nz - 0.5) * 0.14);
@@ -1980,10 +1981,14 @@ void main() {
     // (only its depth wanted, its colour not written: SetDepthOnly)
     // (what is dropped further down is dropped here too: the end of its range,
     // fallen leaves)
-    if (early && objFade.z > 0.5 && objFade.y <= 0.0) {
-        vec3 leaf = t0s.rgb;
-        if (skySeason2.w > 0.5 && dot(vWorldRel, vWorldRel) > 0.0 && dot(vNormal, vNormal) > 0.0 &&
-            !GpSeasonFoliage(leaf, vUV0, GpCls())) discard;
+    // (the season's leaves: coloured, and the fallen ones gone, here and not after
+    // the shadows and relief: a bare forest is all fallen leaves, layer on layer.
+    // GPDBG_WETCUT 268435456: below, as before)
+    bool seasonal = skySeason2.w > 0.5 && dot(vWorldRel, vWorldRel) > 0.0 && dot(vNormal, vNormal) > 0.0;
+    bool depthOnly = early && objFade.z > 0.5 && objFade.y <= 0.0;
+    bool leavesDone = early && seasonal && ((GP_WETCUT & 268435456) == 0 || depthOnly);
+    if (leavesDone && !GpSeasonFoliage(t0s.rgb, vUV0, GpCls())) discard;
+    if (depthOnly) {
         fragColor = vec4(0.0, 0.0, 0.0, cov); // (alpha-to-coverage: the same part of the pixel)
         return;
     }
@@ -2121,8 +2126,8 @@ void main() {
         t0s = vec4(mix(t0s.rgb * t0s.a, t1s.rgb * t1s.a, vNextFrame) / max(a, 0.0001), a);
     }
     float snowCov = 0.0;
-    if (skySeason2.w > 0.5 && dot(vWorldRel, vWorldRel) > 0.0 && dot(vNormal, vNormal) > 0.0) {
-        if (!GpSeasonFoliage(t0s.rgb, vUV0, GpCls())) discard;
+    if (seasonal) {
+        if (!leavesDone && !GpSeasonFoliage(t0s.rgb, vUV0, GpCls())) discard;
         t0s.rgb = GpSeasonGrass(t0s.rgb, GpCls());
         snowCov = GpSnowCover(vWorldRel, normalize(vNormal), nrm, GpCls(), bumpCtl.w > 0.0 && bumpCtl.w < 100.0,
                               dot(t0s.rgb, vec3(0.30, 0.59, 0.11)), vUV0, gpSnowFace);
