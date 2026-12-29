@@ -2700,6 +2700,22 @@ bool EntityAI::FireMGun(int weapon, Vector3Par offset, Vector3Par direction, Tar
     }
     float randomX = (gaussX - 1) * dispersion;
     float randomY = (gaussY - 1) * dispersion;
+    // (a burst fired as one, the AN-94's, 12-29: its later rounds leave before the gun has moved,
+    // along the first's line, with a quarter of their own scatter on it)
+    if (mode->_burstRecoilOnce && mode->_burst > 1)
+    {
+        Magazine* held = const_cast<Magazine*>(magazine);
+        if (magazine->_burstLeft > 0)
+        {
+            randomX = held->_burstAimX + randomX * 0.25f;
+            randomY = held->_burstAimY + randomY * 0.25f;
+        }
+        else
+        {
+            held->_burstAimX = randomX;
+            held->_burstAimY = randomY;
+        }
+    }
     if (!QIsManual())
     {
         randomX *= info._aiDispersionCoefX * MovingFireSpread();
@@ -3086,9 +3102,16 @@ void EntityAI::FireWeaponEffects(int weapon, const Magazine* magazine, EntityAI*
 #endif
     }
 
-    RStringB recoilName = mode->_recoilName;
-    Ref<RecoilFunction> recoil = RecoilFunctions.New(recoilName);
-    StartRecoil(recoil, GetRecoilFactor());
+    // (a burst fired as one, the AN-94's: one kick, as its last round leaves; this shot's own
+    // count not yet taken off, FireWeapon)
+    const bool kicks = !mode->_burstRecoilOnce || mode->_burst <= 1 || magazine->_burstLeft == 1 ||
+                       (magazine->_burstLeft <= 0 && magazine->_ammo <= mode->_mult);
+    if (kicks)
+    {
+        RStringB recoilName = mode->_recoilName;
+        Ref<RecoilFunction> recoil = RecoilFunctions.New(recoilName);
+        StartRecoil(recoil, GetRecoilFactor());
+    }
 
     if (IsEventHandler(EEFired))
     {

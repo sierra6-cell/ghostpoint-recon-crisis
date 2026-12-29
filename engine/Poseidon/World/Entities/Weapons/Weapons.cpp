@@ -289,6 +289,8 @@ void WeaponModeType::Init(const ParamEntry& cls)
     }
     const ParamEntry* gas = cls.FindEntry("gasEnergy");
     _gasEnergy = gas ? static_cast<float>(*gas) : 0.0f;
+    const ParamEntry* once = cls.FindEntry("burstRecoilOnce");
+    _burstRecoilOnce = once && static_cast<int>(*once) != 0;
     const ParamEntry* spin = cls.FindEntry("spinUpTime");
     _spinUpTime = spin ? std::clamp(static_cast<float>(*spin), 0.0f, 3.0f) : 0.0f;
     if (const ParamEntry* up = cls.FindEntry("soundSpinUp"))

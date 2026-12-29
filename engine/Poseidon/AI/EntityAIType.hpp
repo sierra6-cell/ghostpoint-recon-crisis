@@ -222,6 +222,9 @@ public:
 	const Ref<MagazineType> _type;
 	Encrypted<int> _ammo;
 	int _burstLeft; // how many shots are there in the burst (auto fired)
+	// (the scatter of a burst's first round, which its later rounds keep when the mode fires
+	// it as one: WeaponModeType::_burstRecoilOnce)
+	float _burstAimX = 0, _burstAimY = 0;
 	float _reload;
 	float _reloadMagazine;
 	// a round that does not cycle the action (subsonic, unsuppressed:
