@@ -226,6 +226,7 @@ list(APPEND POSEIDON_TEST_SOURCES
     # P3D format tests
     Asset/Formats/P3D/test_mlod_loader.cpp
     Asset/Formats/GhostRecon/test_ghost_recon_formats.cpp
+    Asset/Formats/GhostRecon/test_config_duplicates.cpp
 
     # PoseidonFormats C API tests
     Asset/Formats/test_poseidon_formats_capi.cpp
