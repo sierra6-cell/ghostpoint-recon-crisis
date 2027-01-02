@@ -25,6 +25,14 @@ Pos Suggested(const MissionOffer& o)
     return o.suggested ? o.suggestedInsertion : o.insertion;
 }
 
+// The point of a-b nearest `p`.
+Pos OnSegment(Pos a, Pos b, Pos p)
+{
+    const float x = b.x - a.x, z = b.z - a.z, l = x * x + z * z;
+    const float t = l > 0 ? std::clamp(((p.x - a.x) * x + (p.z - a.z) * z) / l, 0.f, 1.f) : 0.f;
+    return {a.x + x * t, a.z + z * t};
+}
+
 // Intel has the enemy within `clear` of `at`.
 bool KnownEnemyWithin(const CampaignState& state, Pos at, float clear)
 {
@@ -201,6 +209,10 @@ bool TeamsPlannable(const MissionOffer& o)
 
 Reach TeamReach(const MissionOffer& o, int team)
 {
+    if (o.teamPlan[std::clamp(team, 0, DeltaTeam)].vehicle >= 0)
+    {
+        return {TeamNearest, 2000};
+    }
     if (team != DeltaTeam)
     {
         return {};
@@ -245,6 +257,97 @@ std::string DeltaStartProblem(const CampaignState& state, const MissionOffer& o,
         return "No more than " + Metres(InsertionFarthest) + " from the objective.";
     }
     return KnownEnemyWithin(state, at, InsertionClear) ? "Too near an enemy position we know of." : "";
+}
+
+std::string NoVehicleTeams(const CampaignState& state, const MissionOffer& o)
+{
+    if (!TeamsPlannable(o) || o.boat)
+    {
+        return "the mission has no way in for them";
+    }
+    return !o.roadIn && SitesHeld(state) < ArmourSitesHeld ? "no road in from our lines" : "";
+}
+
+std::vector<Reinforcement> ReinforcementsExpected(const CampaignState& state, const MissionOffer& o)
+{
+    std::vector<Reinforcement> coming;
+    if (o.type != MissionType::Assault)
+    {
+        return coming;
+    }
+    std::vector<const Unit*> patrols;
+    for (const Intel& i : state.intel)
+    {
+        const Unit* u = state.FindUnit(i.unitId);
+        if (!u || u->side != Side::East || u->strength <= 0 || u->kind != UnitKind::Patrol)
+        {
+            continue;
+        }
+        patrols.push_back(u);
+        // (on its road somewhere: between its nearest to the objective and its
+        // farthest still in reach)
+        const bool road = Distance(u->pos, u->route) > 1;
+        const Pos close = road ? OnSegment(u->pos, u->route, o.objective) : i.pos;
+        const float nearest = Distance(close, o.objective);
+        if (nearest > ReinforceReach || (road && nearest < ReinforceWith))
+        {
+            continue;
+        }
+        const float farthest =
+            road ? std::min(ReinforceReach, std::max(Distance(u->pos, o.objective), Distance(u->route, o.objective))) : nearest;
+        Reinforcement r;
+        r.known = true;
+        r.from = close;
+        r.low = i.low;
+        r.high = i.high;
+        r.soonest = std::max(1, int(nearest / ReinforceSpeed / 60));
+        r.latest = std::max(r.soonest + 1, int(std::ceil(farthest / ReinforceSpeed / 60)) + 1);
+        coming.push_back(r);
+    }
+    std::sort(coming.begin(), coming.end(), [](const Reinforcement& a, const Reinforcement& b) { return a.soonest < b.soonest; });
+    coming.resize(std::min(coming.size(), size_t(ReinforceMost)));
+    // the roads to the objective from his sites with no patrol of his we know of on them
+    for (const RoadLink& l : state.roads)
+    {
+        const Site* other = l.a == o.siteId ? state.FindSite(l.b) : l.b == o.siteId ? state.FindSite(l.a) : nullptr;
+        if (!other || other->owner != Side::East || Distance(other->pos, o.objective) > ReinforceReach ||
+            std::any_of(patrols.begin(), patrols.end(),
+                        [&](const Unit* u) { return Distance(OnSegment(u->pos, u->route, other->pos), other->pos) < 600; }))
+        {
+            continue;
+        }
+        Reinforcement r;
+        r.from = other->pos;
+        const float metres = std::min(ReinforceReach, std::max(l.length, Distance(other->pos, o.objective)));
+        r.soonest = std::max(1, int(metres / 2 / ReinforceSpeed / 60));
+        r.latest = std::max(r.soonest + 1, int(std::ceil(metres / ReinforceSpeed / 60)) + 1);
+        coming.push_back(r);
+    }
+    return coming;
+}
+
+std::string ReinforcementText(const Reinforcement& r)
+{
+    const std::string men = r.low == r.high ? std::to_string(r.high) : std::to_string(r.low) + "-" + std::to_string(r.high);
+    return (r.known ? "infantry, " + men : std::string("possible, strength unknown")) + ", in " + std::to_string(r.soonest) + "-" +
+           std::to_string(r.latest) + " min";
+}
+
+bool EscapeRoute(const CampaignState& state, const MissionOffer& o, Pos& to)
+{
+    const Unit* refuge = o.type == MissionType::Assault ? RefugeFrom(state, o.objective, o.siteId) : nullptr;
+    const Site* site = refuge ? state.FindSite(refuge->siteId) : nullptr;
+    if (!site)
+    {
+        return false;
+    }
+    to = site->pos;
+    return true;
+}
+
+bool GarrisonBreaks(int start, int alive)
+{
+    return start >= RoutFrom && alive > 0 && alive * 4 <= start;
 }
 
 bool TeamGoes(TeamGo go, bool radio, bool opened, bool underFire, bool inPosition)
@@ -368,7 +471,7 @@ int RecallPlan(const CampaignState& state, std::vector<MissionOffer>& offers)
         o.friendlySupport = std::clamp(p.support, 0, o.friendlySupport);
         o.m2Team = o.m2Available && p.delta >= 0;
         o.deltaKind = o.m2Team ? std::clamp(p.delta, 0, DeltaKindCount - 1) : o.deltaKind;
-        const bool vehicle = p.vehicle >= 0 && p.vehicle < SquadVehicleCount && state.rank >= SquadVehicleRank &&
+        const bool vehicle = p.vehicle >= 0 && p.vehicle < SquadVehicleCount && CannotHaveVehicle(state, SquadVehicle(p.vehicle)).empty() &&
                              o.friendlySupport > 0 && !o.landing &&
                              state.requisition >= SquadVehicleCost(SquadVehicle(p.vehicle));
         o.squadVehicle = vehicle ? p.vehicle : -1;
@@ -379,6 +482,14 @@ int RecallPlan(const CampaignState& state, std::vector<MissionOffer>& offers)
         if (TeamsPlannable(o))
         {
             std::copy(std::begin(p.teams), std::end(p.teams), std::begin(o.teamPlan));
+            for (TeamPlan& team : o.teamPlan)
+            {
+                if (team.vehicle >= 0 && (!CannotHaveVehicle(state, SquadVehicle(team.vehicle)).empty() ||
+                                          !NoVehicleTeams(state, o).empty()))
+                {
+                    team.vehicle = -1;
+                }
+            }
         }
         return int(k);
     }

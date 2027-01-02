@@ -1847,7 +1847,7 @@ int ManpowerFor(const MissionOffer& offer, const MissionResult& result)
     }
     delta -= LossManpower(offer, result);
     delta -= CasLossManpower * int(result.casLost.size()); // close air support lost
-    delta -= result.squadVehicleLost ? SquadVehicleLossManpower : 0;
+    delta -= (int(result.squadVehicleLost) + int(result.teamVehiclesLost.size())) * SquadVehicleLossManpower;
     if (IsOffensive(offer))
     {
         const int n = int(offer.stages.size()), taken = std::clamp(result.stagesTaken, 0, n);
@@ -2054,6 +2054,16 @@ Orders OrdersFor(const CampaignState& state, const MissionOffer& offer)
                                    : (offer.friendlySupport > FireTeam ? "attack" : "attacks")) +
                            " with you" +
                            (offer.landing ? ", in the second Black Hawk." : ".");
+    }
+    // (the teams that are vehicles)
+    for (int t = 0; TeamsPlannable(offer) && t < 3; t++)
+    {
+        const int v = offer.teamPlan[t].vehicle;
+        if (v >= 0 && (t == DeltaTeam ? offer.m2Team : offer.friendlySupport >= (t + 1) * FireTeam))
+        {
+            orders.friendly += std::string(" ") + (t == 0 ? "Bravo" : t == 1 ? "Charlie" : "Delta") + " is " +
+                               SquadVehicleName(SquadVehicle(v)) + " and its crew.";
+        }
     }
     if (offer.landing)
     {
@@ -2562,19 +2572,21 @@ std::vector<KitMan> TeamKitMen(TeamType type, int option)
 
 const char* SquadVehicleName(SquadVehicle v)
 {
-    static const char* const names[SquadVehicleCount] = {"an armed jeep", "an M113", "an M2A2", "an M1A1"};
+    static const char* const names[SquadVehicleCount] = {"an armed jeep", "an M113", "an M2A2", "an M1A1",
+                                                           "an M60A3",       "an M1A2",  "an M6 Linebacker"};
     return names[std::clamp(int(v), 0, SquadVehicleCount - 1)];
 }
 
 const char* SquadVehicleClass(SquadVehicle v)
 {
-    static const char* const classes[SquadVehicleCount] = {"JeepMG", "M113", "Bradley", "M1Abrams"};
+    static const char* const classes[SquadVehicleCount] = {"JeepMG", "M113",      "Bradley", "M1Abrams",
+                                                             "M60",    "GR_M1A2", "GR_M6"};
     return classes[std::clamp(int(v), 0, SquadVehicleCount - 1)];
 }
 
 int SquadVehicleCost(SquadVehicle v)
 {
-    static const int costs[SquadVehicleCount] = {60, 100, 150, 250};
+    static const int costs[SquadVehicleCount] = {60, 100, 150, 250, 180, 300, 200};
     return costs[std::clamp(int(v), 0, SquadVehicleCount - 1)];
 }
 
@@ -2889,13 +2901,93 @@ int RequisitionFor(const MissionOffer& offer, const MissionResult& result)
         points -= (offer.casBought >> a) & 1 ? CasCost(CasAircraft(a)) : 0; // the aircraft bought
     }
     points -= CasLossRequisition * int(result.casLost.size()); // and those lost
-    if (offer.squadVehicle >= 0 && !offer.landing)
+    // our vehicles: bought, and twice that again when lost
+    for (const SquadVehicle v : VehiclesGoing(offer))
     {
-        // the MSG's vehicle: bought, and twice that again when lost
-        const int cost = SquadVehicleCost(SquadVehicle(offer.squadVehicle));
-        points -= cost * (result.squadVehicleLost ? 3 : 1);
+        points -= SquadVehicleCost(v);
+    }
+    points -= result.squadVehicleLost && offer.squadVehicle >= 0 ? 2 * SquadVehicleCost(SquadVehicle(offer.squadVehicle)) : 0;
+    for (const int v : result.teamVehiclesLost)
+    {
+        points -= 2 * SquadVehicleCost(SquadVehicle(v));
     }
     return points;
+}
+
+const Unit* RefugeFrom(const CampaignState& state, Pos pos, int siteId)
+{
+    const Unit* refuge = nullptr;
+    for (const Unit& u : state.units)
+    {
+        if (u.side == Side::East && u.strength > 0 && u.siteId >= 0 && u.siteId != siteId &&
+            (!refuge || Distance(u.pos, pos) < Distance(refuge->pos, pos)))
+        {
+            refuge = &u;
+        }
+    }
+    return refuge;
+}
+
+std::string CannotHaveVehicle(const CampaignState& state, SquadVehicle v)
+{
+    struct Needs
+    {
+        int sites;
+        uint32_t features;
+    };
+    static const Needs needs[SquadVehicleCount] = {
+        {1, 0},                             // jeep
+        {2, 0},                             // M113
+        {ArmourSitesHeld, FeatureFuel},     // M2A2
+        {5, FeatureFuel | FeaturePort},     // M1A1
+        {3, FeatureFuel},                   // M60
+        {7, FeatureFuel | FeaturePort},     // M1A2
+        {ArmourSitesHeld, FeatureFuel},     // Linebacker
+    };
+    const Needs& n = needs[std::clamp(int(v), 0, SquadVehicleCount - 1)];
+    std::string why;
+    if (SitesHeld(state) < n.sites)
+    {
+        why = std::to_string(n.sites) + (n.sites == 1 ? " site" : " sites") + " held";
+    }
+    for (const auto& [feature, name] : {std::pair<uint32_t, const char*>{FeatureFuel, "a fuel station"}, {FeaturePort, "a port"}})
+    {
+        bool any = false, ours = false;
+        for (const Site& s : state.sites)
+        {
+            any = any || (s.features & feature);
+            ours = ours || ((s.features & feature) && s.owner == Side::West);
+        }
+        if ((n.features & feature) && any && !ours)
+        {
+            why += (why.empty() ? "" : " and ") + std::string(name);
+        }
+    }
+    return why.empty() ? "" : "needs " + why;
+}
+
+std::vector<SquadVehicle> VehiclesGoing(const MissionOffer& o)
+{
+    std::vector<SquadVehicle> going;
+    if (o.landing)
+    {
+        return going;
+    }
+    if (o.squadVehicle >= 0)
+    {
+        going.push_back(SquadVehicle(o.squadVehicle));
+    }
+    if (TeamsPlannable(o))
+    {
+        for (int t = 0; t < 3; t++)
+        {
+            if (o.teamPlan[t].vehicle >= 0 && (t == DeltaTeam ? o.m2Team : PlannedSupport(o) >= (t + 1) * FireTeam))
+            {
+                going.push_back(SquadVehicle(o.teamPlan[t].vehicle));
+            }
+        }
+    }
+    return going;
 }
 
 void EstimateFromSeen(int seen, UnitKind kind, int& low, int& high)
@@ -2959,25 +3051,17 @@ Unit* NearestGarrison(CampaignState& state, Pos at, int exceptSite)
 // East-held site.
 void TakeSite(CampaignState& state, Site& site, std::vector<std::string>& lines)
 {
+    bool had[SquadVehicleCount];
+    for (int v = 0; v < SquadVehicleCount; v++)
+    {
+        had[v] = CannotHaveVehicle(state, SquadVehicle(v)).empty();
+    }
     if (Unit* garrison = const_cast<Unit*>(state.GarrisonOf(site.id)))
     {
         const int survivors = garrison->strength;
         garrison->strength = 0;
         site.owner = Side::West;
-        Unit* refuge = nullptr;
-        float best = 0;
-        for (Unit& u : state.units)
-        {
-            if (u.side == Side::East && u.strength > 0 && u.siteId >= 0 && u.siteId != site.id)
-            {
-                const float d = Distance(u.pos, site.pos);
-                if (!refuge || d < best)
-                {
-                    refuge = &u;
-                    best = d;
-                }
-            }
-        }
+        Unit* refuge = const_cast<Unit*>(RefugeFrom(state, site.pos, site.id));
         if (refuge && survivors > 0)
         {
             refuge->strength += survivors;
@@ -2995,6 +3079,21 @@ void TakeSite(CampaignState& state, Site& site, std::vector<std::string>& lines)
     if (site.features & FeatureAirfield)
     {
         state.cutscenes.push_back({CutsceneKind::Vehicles, Side::West, site.pos, 1, site.name}); // (our helicopters come in)
+    }
+    // the vehicles this brings the teams: them brought in
+    std::string vehicles;
+    for (int v = 0; v < SquadVehicleCount; v++)
+    {
+        if (!had[v] && CannotHaveVehicle(state, SquadVehicle(v)).empty())
+        {
+            vehicles += (vehicles.empty() ? "" : ", ") + std::string(SquadVehicleName(SquadVehicle(v)));
+        }
+    }
+    if (state.landed && !vehicles.empty())
+    {
+        lines.push_back("Now to be had for the teams: " + vehicles + ".");
+        const Site* base = state.FindSite(state.baseSiteId);
+        state.cutscenes.push_back({CutsceneKind::Vehicles, Side::West, base ? base->pos : site.pos, 0, base ? base->name : site.name});
     }
 }
 
@@ -4227,13 +4326,6 @@ std::vector<std::string> Apply(CampaignState& state, const MissionOffer& offer, 
         {
             state.promotedTo = state.rank;
             lines.push_back(std::string("Promoted to ") + RankName(state.rank) + ".");
-            // (the rank that brings the squads their vehicles: them brought in)
-            if (before < SquadVehicleRank && state.rank >= SquadVehicleRank)
-            {
-                const Site* base = state.FindSite(state.baseSiteId);
-                state.cutscenes.push_back({CutsceneKind::Vehicles, Side::West, base ? base->pos : offer.objective, 0,
-                                           base ? base->name : std::string()});
-            }
         }
     }
 
@@ -4244,7 +4336,7 @@ std::vector<std::string> Apply(CampaignState& state, const MissionOffer& offer, 
         const bool night = hour >= 20 || hour < 6;
         l.reconSpotted += offer.type == MissionType::Recon && result.alerted ? 1 : 0;
         l.nightAssaults += offer.type == MissionType::Assault && night && !offer.landing ? 1 : 0;
-        l.heavyGuns += offer.m2Team && offer.deltaKind == int(DeltaKind::M2) ? 1 : 0;
+        l.heavyGuns += offer.m2Team && offer.deltaKind == int(DeltaKind::M2) && offer.teamPlan[DeltaTeam].vehicle < 0 ? 1 : 0;
         l.counterattacksFailed += offer.type == MissionType::Defend && result.objectiveDone ? 1 : 0;
         for (const MissionResult::AircraftDown& a : result.aircraftDown)
         {
@@ -7888,7 +7980,7 @@ std::string Save(const CampaignState& s)
             o << "planteam " << t << " " << int(team.placed) << " " << team.at.x << " " << team.at.z << " " << team.watch << " "
               << int(team.go) << " " << int(team.role) << " " << int(team.task) << " " << int(team.started) << " "
               << team.start.x << " " << team.start.z << " " << int(team.fire) << " " << int(team.reposition) << " "
-              << team.route.size();
+              << team.vehicle << " " << team.route.size();
             for (const PlanPoint& w : team.route)
             {
                 o << " " << w.at.x << " " << w.at.z << " " << w.pace << " " << w.rules << " " << w.stance;
@@ -8213,13 +8305,14 @@ bool Load(const std::string& text, CampaignState& out)
             int t = -1, go = 0, role = 0, task = 0, fire = 0, points = 0;
             TeamPlan team;
             ls >> t >> team.placed >> team.at.x >> team.at.z >> team.watch >> go >> role >> task >> team.started >>
-                team.start.x >> team.start.z >> fire >> team.reposition >> points;
+                team.start.x >> team.start.z >> fire >> team.reposition >> team.vehicle >> points;
             if (ls && t >= 0 && t < 3)
             {
                 team.go = TeamGo(std::clamp(go, 0, 3));
                 team.role = TeamRole(std::clamp(role, 0, 2));
                 team.task = TeamTask(std::clamp(task, 0, 2));
                 team.fire = FireRule(std::clamp(fire, 0, 2));
+                team.vehicle = std::clamp(team.vehicle, -1, SquadVehicleCount - 1);
                 PlanPoint w;
                 while (int(team.route.size()) < std::min(points, PlanRouteMost) &&
                        ls >> w.at.x >> w.at.z >> w.pace >> w.rules >> w.stance)

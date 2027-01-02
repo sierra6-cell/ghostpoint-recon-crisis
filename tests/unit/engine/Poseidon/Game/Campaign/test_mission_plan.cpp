@@ -132,6 +132,7 @@ TEST_CASE("Mission plan: kept through a save, for the same mission the same turn
     o.teamPlan[0].go = TeamGo::Radio;
     o.teamPlan[0].task = TeamTask::CutOff;
     o.teamPlan[0].route = {{{5800, 5300}, 0, 0, 1}, {{5600, 5300}, 2, 4, 0}};
+    o.teamPlan[1].vehicle = int(SquadVehicle::Jeep);
     o.teamPlan[2].started = true;
     o.teamPlan[2].start = {6000, 5000};
     o.teamPlan[2].fire = FireRule::Area;
@@ -167,6 +168,8 @@ TEST_CASE("Mission plan: kept through a save, for the same mission the same turn
     CHECK(bravo.route[1].pace == 2);
     CHECK(bravo.route[1].rules == 4);
     CHECK_FALSE(offers[1].teamPlan[1].placed);
+    CHECK(loaded.plan.teams[1].vehicle == int(SquadVehicle::Jeep));
+    CHECK(offers[1].teamPlan[1].vehicle == -1); // (no site held: none to be had)
     CHECK(offers[1].teamPlan[2].started);
     CHECK(offers[1].teamPlan[2].fire == FireRule::Area);
     CHECK(offers[1].teamPlan[2].reposition);
@@ -224,4 +227,107 @@ TEST_CASE("Mission plan: a team waits in reach, clear of the enemy we know of", 
     CHECK_FALSE(TeamPlaceProblem(s, o, 0, {obj.x + 430, obj.z}).empty());
     CHECK(TeamPlaceProblem(s, o, 0, {obj.x + 400, obj.z + 150}).empty());
     CHECK_FALSE(DeltaStartProblem(s, o, {obj.x + 400, obj.z + 150}).empty());
+}
+
+TEST_CASE("Mission plan: vehicles come with the campaign's progress, not with rank", "[campaign][plan]")
+{
+    CampaignState s;
+    s.rank = 5;
+    CHECK_FALSE(CannotHaveVehicle(s, SquadVehicle::Jeep).empty());
+    for (int i = 0; i < 8; i++)
+    {
+        Site site;
+        site.id = i + 1;
+        site.owner = i < 4 ? Side::West : Side::East;
+        site.features = i == 4 ? FeatureFuel : i == 5 ? FeaturePort : 0;
+        s.sites.push_back(site);
+    }
+    s.rank = 0;
+    CHECK(CannotHaveVehicle(s, SquadVehicle::Jeep).empty());
+    CHECK(CannotHaveVehicle(s, SquadVehicle::M113).empty());
+    CHECK(CannotHaveVehicle(s, SquadVehicle::M60) == "needs a fuel station");
+    s.sites[4].owner = Side::West;
+    CHECK(CannotHaveVehicle(s, SquadVehicle::M60).empty());
+    CHECK(CannotHaveVehicle(s, SquadVehicle::M2A2).empty());
+    CHECK(CannotHaveVehicle(s, SquadVehicle::M1A1) == "needs a port");
+    // (an island with no port: none asked for)
+    s.sites[5].features = 0;
+    CHECK(CannotHaveVehicle(s, SquadVehicle::M1A1).empty());
+    CHECK(CannotHaveVehicle(s, SquadVehicle::M1A2) == "needs 7 sites held");
+}
+
+TEST_CASE("Mission plan: a team that is a vehicle is paid for, and dearer lost", "[campaign][plan]")
+{
+    MissionOffer o = Assault();
+    o.friendlySupport = 2 * FireTeam;
+    MissionResult r;
+    const int base = RequisitionFor(o, r), men = ManpowerFor(o, r);
+    o.teamPlan[1].vehicle = int(SquadVehicle::M60);
+    CHECK(RequisitionFor(o, r) == base - SquadVehicleCost(SquadVehicle::M60));
+    r.teamVehiclesLost = {int(SquadVehicle::M60)};
+    CHECK(RequisitionFor(o, r) == base - 3 * SquadVehicleCost(SquadVehicle::M60));
+    CHECK(ManpowerFor(o, r) == men - SquadVehicleLossManpower);
+    // (Charlie not going: nor is its vehicle)
+    o.friendlySupport = FireTeam;
+    CHECK(VehiclesGoing(o).empty());
+}
+
+TEST_CASE("Mission plan: his help, by what intel knows, and where his men run", "[campaign][plan]")
+{
+    CampaignState s;
+    const MissionOffer o = Assault();
+    const Pos obj = o.objective;
+    Site target, near, far;
+    target.id = o.siteId;
+    target.pos = obj;
+    near.id = 51;
+    near.pos = {obj.x + 2000, obj.z};
+    far.id = 52;
+    far.pos = {obj.x, obj.z + 5000};
+    target.owner = near.owner = far.owner = Side::East;
+    s.sites = {target, near, far};
+    s.roads = {{o.siteId, 51, 2200}, {o.siteId, 52, 5200}};
+    // a road nobody has looked at: it may bring someone
+    std::vector<Reinforcement> coming = ReinforcementsExpected(s, o);
+    REQUIRE(coming.size() == 1);
+    CHECK_FALSE(coming[0].known);
+    CHECK(coming[0].latest > coming[0].soonest);
+    // a patrol known on it: that one, with its men and when
+    Unit patrol;
+    patrol.id = 60;
+    patrol.side = Side::East;
+    patrol.kind = UnitKind::Patrol;
+    patrol.strength = 5;
+    patrol.pos = {obj.x + 1800, obj.z};
+    patrol.route = {obj.x + 2400, obj.z};
+    s.units.push_back(patrol);
+    Intel i;
+    i.unitId = 60;
+    i.pos = patrol.pos;
+    i.low = 4;
+    i.high = 6;
+    s.intel.push_back(i);
+    coming = ReinforcementsExpected(s, o);
+    REQUIRE(coming.size() == 1);
+    CHECK(coming[0].known);
+    CHECK(coming[0].high == 6);
+    CHECK(coming[0].soonest == int(1800 / ReinforceSpeed / 60));
+    // where they run: the nearest garrison still standing
+    Pos to;
+    CHECK_FALSE(EscapeRoute(s, o, to));
+    for (int id : {51, 52})
+    {
+        Unit g;
+        g.id = 70 + id;
+        g.side = Side::East;
+        g.strength = 8;
+        g.siteId = id;
+        g.pos = id == 51 ? near.pos : far.pos;
+        s.units.push_back(g);
+    }
+    REQUIRE(EscapeRoute(s, o, to));
+    CHECK(Distance(to, near.pos) < 1);
+    CHECK(GarrisonBreaks(12, 3));
+    CHECK_FALSE(GarrisonBreaks(12, 4));
+    CHECK_FALSE(GarrisonBreaks(4, 1));
 }

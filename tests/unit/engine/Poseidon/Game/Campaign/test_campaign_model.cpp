@@ -2083,7 +2083,7 @@ TEST_CASE("Support squads' kit: types, options bought once, each man's class and
     CHECK(back.supportKit[1][1] == 1);
 }
 
-TEST_CASE("MSG's vehicle: bought for the mission, three times its price and manpower when lost", "[campaign]")
+TEST_CASE("A squad's vehicle: bought for the mission, three times its price and manpower when lost", "[campaign]")
 {
     MissionOffer o;
     o.type = MissionType::Assault;

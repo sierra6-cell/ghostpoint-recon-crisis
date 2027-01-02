@@ -53,6 +53,22 @@ Missions.
    move when they see neither the objective nor an enemy for 45 s (packed up and
    set up again within 250 m, three times at most). On an offensive the places are
    for its first objective, the tasks for all.
+   **A team can be a vehicle** instead of men (Teams tab, "Goes"): an armed jeep,
+   M113, M60A3, M2A2, M6 Linebacker, M1A1 or M1A2, for its requisition. What is
+   to be had comes with the campaign, not with rank: a jeep with the first site
+   held, an M113 with 2, an M60A3 with 3, an M2A2 or a Linebacker with 4, an M1A1
+   with 5, an M1A2 with 7; all but the first two also need a fuel station, the M1s
+   a port (where the island has one). It needs a road in or 4 sites held, drives
+   up from behind the insertion point, keeps out of the woods, and sent in stops
+   about 130 m short of the objective. Destroyed or immobilised it costs
+   twice as much again, and manpower.
+   **The enemy's reinforcements** on an attack: a thick red arrow for each patrol we
+   know of that will come, with its size and the minutes from the first shots, a thin
+   dashed one ("possible, strength unknown") for a road from one of his sites nobody
+   has looked at. The two nearest patrols within 3 km come, as the mission does it.
+   **His escape route**: orange chevrons to his nearest other garrison. With a quarter
+   or less of a garrison of 6 or more left, the rest run that way (not from the
+   capital, nor on an offensive); those who get away are among its survivors.
    **New campaign** starts over (asks first).
 2. **The first mission is the landing**, and where it goes in is the
    player's choice: up to five landing zones round the main island's coast

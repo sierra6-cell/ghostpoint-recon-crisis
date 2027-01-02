@@ -258,6 +258,7 @@ struct TeamPlan
     Pos start;
     FireRule fire = FireRule::Both;
     bool reposition = false; // the M2 or TOW moves when it can't see the objective
+    int vehicle = -1;        // the team is this vehicle (SquadVehicle) and its crew
 };
 
 // How the player has the team go in (MissionPlan.hpp); Suggested: as the game picks.
@@ -286,7 +287,7 @@ struct MissionOffer
     bool m2Team = false;       // ... and goes
     bool m2DropsTeam = false;  // ... in place of a fire team (no manpower for both)
     int deltaKind = 0;         // ... as which (DeltaKind)
-    // a Master Sergeant's vehicle with Bravo or Charlie (SquadVehicle; -1: none)
+    // a vehicle with Bravo or Charlie (SquadVehicle; -1: none)
     int squadVehicle = -1;
     int squadVehicleFor = 0; // 0 Bravo, 1 Charlie
     // an assault's secondary objective: a checkpoint intel knows of on the
@@ -485,7 +486,8 @@ struct MissionResult
     int crewCaptured = 0; // a hunt: taken
     int crewKilled = 0;   // either: dead
     std::vector<int> casLost; // close air support lost (CasAircraft)
-    bool squadVehicleLost = false; // the MSG's vehicle with Bravo or Charlie
+    bool squadVehicleLost = false; // the vehicle with Bravo or Charlie
+    std::vector<int> teamVehiclesLost; // the vehicles that were teams themselves (SquadVehicle)
     int stagesTaken = 0;           // an offensive: its objectives taken, in order
     bool reserveCommitted = false; // ... the enemy's reserve sent in
     bool assetLost = false;        // saboteurs: they destroyed what they came for
@@ -609,6 +611,10 @@ struct RoadLink
     int a = -1, b = -1;
     float length = 0;
 };
+
+// Where a garrison beaten at `pos` falls back to: the nearest of his garrisons
+// still standing, but for `siteId`'s own; null: nowhere.
+const Unit* RefugeFrom(const CampaignState& state, Pos pos, int siteId);
 
 // The campaign's cutscenes (the owner 11-28): what happened between missions that
 // is worth seeing, queued as it happens (CampaignState::cutscenes) and played
@@ -1762,8 +1768,9 @@ struct KitMan
 };
 std::vector<KitMan> TeamKitMen(TeamType type, int option);
 
-// A Master Sergeant may send a vehicle with Bravo or Charlie (one squad, not
-// both): an armed jeep, an M113, an M2A2 or an M1A1, each its requisition;
+// A vehicle of ours sent with Bravo or Charlie (one squad, not both), or a team
+// of its own (TeamPlan::vehicle), once the campaign has come far enough for it
+// (CannotHaveVehicle; the owner 12-29: progress, not rank). Each its requisition;
 // lost, it costs twice that and SquadVehicleLossManpower besides.
 enum class SquadVehicle
 {
@@ -1771,13 +1778,21 @@ enum class SquadVehicle
     M113,
     M2A2,
     M1A1,
+    M60,
+    M1A2,
+    Linebacker,
 };
-constexpr int SquadVehicleCount = 4;
-constexpr int SquadVehicleRank = 5; // MSG
+constexpr int SquadVehicleCount = 7;
 constexpr int SquadVehicleLossManpower = 10;
 const char* SquadVehicleName(SquadVehicle v);
 const char* SquadVehicleClass(SquadVehicle v);
 int SquadVehicleCost(SquadVehicle v);
+// What it still takes to have it ("": nothing): sites held, and for the armour
+// a fuel station, for the M1s a port to land them at. What the island has none
+// of is not asked for.
+std::string CannotHaveVehicle(const CampaignState& state, SquadVehicle v);
+// The vehicles the plan takes along, with a squad or as a team.
+std::vector<SquadVehicle> VehiclesGoing(const MissionOffer& offer);
 
 // --- close air support ---------------------------------------------------------------
 

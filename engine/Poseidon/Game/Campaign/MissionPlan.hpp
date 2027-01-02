@@ -78,6 +78,34 @@ std::string DeltaStartProblem(const CampaignState& state, const MissionOffer& of
 // to on foot (not a defence, and the landing's teams fly in).
 bool TeamsPlannable(const MissionOffer& offer);
 
+// Why no team can be a vehicle on this one ("": it can): they come by the way in
+// from our lines, by road or (tracked, later on) across country.
+std::string NoVehicleTeams(const CampaignState& state, const MissionOffer& offer);
+
+// --- what comes after the first shots (the owner 12-29) ---
+
+// His help on its way to the objective once the assault opens, as far as intel
+// knows: the patrols that come in (ReinforceMost of them, the nearest within
+// ReinforceReach), and the roads from his sites nobody has looked at.
+constexpr int ReinforceMost = 2;
+constexpr float ReinforceReach = 3000, ReinforceWith = 1500; // (a road patrol passing nearer is with the garrison already)
+constexpr float ReinforceSpeed = 3.5f;                       // m/s: at a run, with its halts
+struct Reinforcement
+{
+    bool known = false; // else a road that may bring someone: strength unknown
+    Pos from;
+    int low = 0, high = 0;               // men, as intel has them
+    int soonest = 0, latest = 0;         // minutes from the first shots
+};
+// "infantry, 4-6, in 8-12 min" or "possible, strength unknown, in 6-9 min".
+std::string ReinforcementText(const Reinforcement& r);
+std::vector<Reinforcement> ReinforcementsExpected(const CampaignState& state, const MissionOffer& offer);
+// Which way the garrison runs once it is beaten (RefugeFrom); false: nowhere to.
+bool EscapeRoute(const CampaignState& state, const MissionOffer& offer, Pos& to);
+// The garrison breaks: of `start` men this few left.
+constexpr int RoutFrom = 6;
+bool GarrisonBreaks(int start, int alive);
+
 // Whether a team holding goes in now. `radio`: the call was given; `opened`:
 // the assault has opened; `underFire`: it is being fired at.
 bool TeamGoes(TeamGo go, bool radio, bool opened, bool underFire, bool inPosition);

@@ -161,7 +161,7 @@ std::vector<Unattended> PlanUnattended(const CampaignState& state, const Mission
     int aircraft = std::max(0, state.westAir - (taken && taken->airSupport ? 1 : 0));
     const std::optional<Pos> battery = BatteryAt(state);
     bool guns = battery && !(taken && taken->artillery);
-    bool vehicles = state.rank >= SquadVehicleRank && !(taken && taken->squadVehicle >= 0);
+    bool vehicles = CannotHaveVehicle(state, SquadVehicle::M2A2).empty() && !(taken && taken->squadVehicle >= 0);
     for (const FieldPosition& p : state.positions)
     {
         vehicles = vehicles || (p.side == Side::West && p.kind == PositionKind::VehiclePool && p.ready >= 0.5f &&
