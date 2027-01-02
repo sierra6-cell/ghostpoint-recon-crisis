@@ -31,7 +31,11 @@ static IWave* GRRadioOut()
         return nullptr;
     }
     const int i = std::min(toInt(GRandGen.RandomValue() * outs->GetSize() - 0.5f), outs->GetSize() - 1);
-    const RString name = (*outs)[std::max(i, 0)];
+    RString name = (*outs)[std::max(i, 0)];
+    if (name[0] == '\\')
+    {
+        name = (const char*)name + 1; // (as the voices' folders below: not found with it)
+    }
     IWave* wave = GSoundScene->OpenAndPlayOnce2D(name, 1, 1, false);
     if (wave)
     {

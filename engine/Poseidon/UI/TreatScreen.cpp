@@ -139,7 +139,7 @@ bool DrawPanel(const std::string& name, State& state, const Kit& his, const Kit&
     ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x / 2, io.DisplaySize.y / 2), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
     ImGui::SetNextWindowSize(size, ImGuiCond_Always);
     GreenTheme::Push();
-    ImGui::PushStyleColor(ImGuiCol_WindowBg, IM_COL32(6, 20, 8, 225)); // (the fight still shows behind it)
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, IM_COL32(6, 20, 8, 242)); // (the fight still shows behind it)
     ImGui::Begin("##treat", nullptr,
                  ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
     ImGui::SetWindowFontScale(scale);
@@ -262,7 +262,7 @@ bool DrawPanel(const std::string& name, State& state, const Kit& his, const Kit&
     }
     else
     {
-        ImGui::TextColored(ImColor(GreenTheme::Dim), "No wound looked at yet.");
+        ImGui::TextColored(ImColor(GreenTheme::Dim), "Click a wound to see what it is.");
         ImGui::TextUnformatted("");
     }
     if (s_working)
