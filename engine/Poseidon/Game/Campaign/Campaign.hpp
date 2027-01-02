@@ -22,6 +22,9 @@ namespace Poseidon::Campaign
 {
 // `gpCampaign` (script): starts or resumes the campaign on this island.
 void Start();
+// `gpCampaignSample` (script): the sample mission (Sample.hpp), a campaign of
+// its own (<world>_sample.gpc) made afresh at each start.
+void StartSample();
 // Every frame of a mission (from Squad::Update).
 void Update();
 // The campaign screen is up (the mission waits).

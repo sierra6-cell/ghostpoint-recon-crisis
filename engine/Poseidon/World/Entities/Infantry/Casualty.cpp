@@ -184,8 +184,22 @@ std::string CalibreOf(const std::string& ammoClass, float hit)
     return "";
 }
 
+namespace
+{
+bool s_spare = false;
+}
+
+void SpareOutright(bool on)
+{
+    s_spare = on;
+}
+
 bool KillsOutright(const Strike& s)
 {
+    if (s_spare)
+    {
+        return false;
+    }
     if (s.cause == Cause::Bullet)
     {
         return s.place.region == Region::Head ||
