@@ -1220,7 +1220,8 @@ float WoodsDistance(Pos p, float cap)
 
 // `p`, or the nearest spot round it within `radius` that `ok` accepts
 // (`p` itself when there is none).
-Pos Nearest(Pos p, float radius, bool (*ok)(Pos))
+template <class Ok>
+Pos Nearest(Pos p, float radius, Ok ok)
 {
     if (ok(p))
     {
@@ -3250,7 +3251,24 @@ bool SpawnConvoy(const InsertionPlan& plan)
     {
         start = site->pos;
     }
-    start = Nearest(start, 120, StandingGround);
+    // (on a road if there is one, clear of trees: set down in the woods by a hill it never got out of them)
+    std::vector<Pos> taken; // (by the vehicles before it)
+    const auto room = [&](Pos p)
+    { return ClearOfObjects(p, 6) && std::all_of(taken.begin(), taken.end(), [&](Pos q) { return Distance(p, q) >= 12; }); };
+    const auto road = [&](Pos p) { return StandingGround(p) && NearRoad(p, 0) && room(p); };
+    const auto open = [&](Pos p) { return VehicleGround(p) && room(p); };
+    const auto place = [&](Pos want, float reach)
+    {
+        for (const Pos p : {Nearest(want, reach, road), Nearest(want, reach, open)})
+        {
+            if (road(p) || open(p))
+            {
+                return p;
+            }
+        }
+        return Nearest(want, reach, StandingGround);
+    };
+    start = place(start, 250);
     AIGroup* crew = NewGroup(TWest, start);
     if (!crew || !*cls)
     {
@@ -3269,7 +3287,8 @@ bool SpawnConvoy(const InsertionPlan& plan)
     const bool armour = RideStays(plan.ride);
     for (int k = 0; k < plan.vehicles; k++)
     {
-        const Pos at = Nearest({start.x - dx * 15 * k, start.z - dz * 15 * k}, 40, StandingGround);
+        const Pos at = place({start.x - dx * 15 * k, start.z - dz * 15 * k}, 40);
+        taken.push_back(at);
         const std::string v = ConvoyName(first + k);
         Ref<Entity> made = NewNonAIVehicle(cls, nullptr);
         EntityAI* veh = dyn_cast<EntityAI>(made.GetRef());
@@ -18444,6 +18463,17 @@ enum class PlanTab
     Test, // (the sample mission's)
 };
 PlanTab s_planTab = PlanTab::Plan; // the one open
+// (automated tests: GP_TEST_PLANTOUR shows each tab of the plan for 4 s before
+// GP_CAMPAIGN_AUTOSTART presses on)
+float s_tourFrom = -1;
+bool TourOver()
+{
+    return !getenv("GP_TEST_PLANTOUR") || (s_tourFrom >= 0 && Now() >= s_tourFrom + 4 * (int(PlanTab::Test) + 1));
+}
+ImGuiTabItemFlags TourTab(PlanTab tab)
+{
+    return !TourOver() && s_tourFrom >= 0 && int((Now() - s_tourFrom) / 4) == int(tab) ? ImGuiTabItemFlags_SetSelected : 0;
+}
 // On the Teams tab: whose plan, and what a click on the map sets for it.
 int s_planTeam = 0;
 enum class PlanTool
@@ -19873,6 +19903,15 @@ void Start()
 void StartSample()
 {
     s_sample = true;
+    // (automated tests: GP_TEST_SAMPLE=<garrison>,<wounded>,<medic>,<spare>,<town>, each the Test tab's choice by number)
+    if (const char* test = getenv("GP_TEST_SAMPLE"))
+    {
+        int spare = 0;
+        sscanf(test, "%d,%d,%d,%d,%d", &s_sampleGarrison, &s_tests.wounded, &s_tests.medic, &spare, &s_sampleTown);
+        s_sampleGarrison = std::clamp(s_sampleGarrison, 0, 2);
+        s_tests = {std::clamp(s_tests.wounded, 0, 3), std::clamp(s_tests.medic, 0, 2), spare != 0};
+        s_sampleTown = std::max(0, s_sampleTown);
+    }
     Begin();
     s_sampleAgain = false;
 }
@@ -20745,7 +20784,11 @@ void Draw()
         if (s_sample)
         {
             // (again from its plan, as it was planned; another town from the main menu)
-            if (ImGui::Button("Play it again", ImVec2(bw * 0.6f, 0)))
+            // (automated tests: GP_TEST_AGAIN presses it once)
+            static bool pressed = false;
+            const bool press = !pressed && getenv("GP_TEST_AGAIN");
+            pressed = pressed || press;
+            if (ImGui::Button("Play it again", ImVec2(bw * 0.6f, 0)) || press)
             {
                 CloseScreen();
                 s_phase = Phase::Idle;
@@ -20780,7 +20823,7 @@ void Draw()
         {
             MissionOffer& offer = s_offers[s_selected];
             const PlanTab was = s_planTab;
-            if (ImGui::BeginTabItem("Plan"))
+            if (ImGui::BeginTabItem("Plan", nullptr, TourTab(PlanTab::Plan)))
             {
                 s_planTab = PlanTab::Plan;
                 ImGui::PushTextWrapPos();
@@ -20791,32 +20834,32 @@ void Draw()
                 DrawPlanText(offer);
                 ImGui::EndTabItem();
             }
-            if (ImGui::BeginTabItem("Roster"))
+            if (ImGui::BeginTabItem("Roster", nullptr, TourTab(PlanTab::Roster)))
             {
                 s_planTab = PlanTab::Roster;
                 DrawRoster(false);
                 ImGui::EndTabItem();
             }
-            if (ImGui::BeginTabItem("Armory"))
+            if (ImGui::BeginTabItem("Armory", nullptr, TourTab(PlanTab::Armory)))
             {
                 s_planTab = PlanTab::Armory;
                 DrawArmory(false);
                 ImGui::EndTabItem();
             }
-            if (ImGui::BeginTabItem("Teams"))
+            if (ImGui::BeginTabItem("Teams", nullptr, TourTab(PlanTab::Teams)))
             {
                 s_planTab = PlanTab::Teams;
                 DrawOfferOptions(s_selected, PlanTab::Teams);
                 DrawTeamPlans(offer);
                 ImGui::EndTabItem();
             }
-            if (ImGui::BeginTabItem("Support"))
+            if (ImGui::BeginTabItem("Support", nullptr, TourTab(PlanTab::Support)))
             {
                 s_planTab = PlanTab::Support;
                 DrawOfferOptions(s_selected, PlanTab::Support);
                 ImGui::EndTabItem();
             }
-            if (s_sample && ImGui::BeginTabItem("Test"))
+            if (s_sample && ImGui::BeginTabItem("Test", nullptr, TourTab(PlanTab::Test)))
             {
                 s_planTab = PlanTab::Test;
                 DrawTests();
@@ -20964,7 +21007,12 @@ void Draw()
         ImGui::Spacing();
         const float w = ImGui::GetContentRegionAvail().x;
         static bool autoStarted = false; // (automated tests: GP_CAMPAIGN_AUTOSTART presses it once)
-        const bool autoStart = !autoStarted && getenv("GP_CAMPAIGN_AUTOSTART") && !s_offers.empty();
+        const bool autoStart = !autoStarted && getenv("GP_CAMPAIGN_AUTOSTART") && !s_offers.empty() && TourOver();
+        if (!TourOver() && s_tourFrom < 0 && !s_offers.empty())
+        {
+            s_planning = true;
+            s_tourFrom = Now();
+        }
         autoStarted = autoStarted || autoStart;
         // the island: on to the plan of the mission picked; the plan: the squad's
         // gear, then the start (once it is picked), or back to the island
