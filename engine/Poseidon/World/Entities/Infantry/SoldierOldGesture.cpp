@@ -2177,6 +2177,10 @@ void Man::SimulateHold(float deltaT)
         _currentWeapon >= 0 && _currentWeapon < NMagazineSlots() ? GetMagazineSlot(_currentWeapon)._weapon : nullptr;
     const bool rifle = !_isDead && weapon && IsPrimaryWeaponInMove();
     _proneRaise = WeaponHold::Step(_proneRaise, rifle && QIsManual() && IsDown(), deltaT);
+    _crawlRoll = WeaponHold::Step(_crawlRoll,
+                                  rifle && IsDown() && _speed.SizeXZ() > 0.3f && weapon->_model && weapon->_opticFitted &&
+                                      !ActiveGesture() && !BipodOpen(weapon),
+                                  deltaT);
     _launcherHold = WeaponHold::Step(_launcherHold,
                                      rifle && weapon->HasUnderLauncher() &&
                                          GetMagazineSlot(_currentWeapon)._muzzle != weapon->_muzzles[0] && !ActiveGesture(),
@@ -2223,6 +2227,41 @@ void Man::RaiseProne(Matrix4Array& matrix) const
     if (barrel >= 0 && barrel < matrix.Size())
     {
         matrix[barrel] = moved * matrix[barrel];
+    }
+    ReachLeftArm(left, matrix, hands[0], 1);
+    ReachLeftArm(right, matrix, hands[1], 1);
+}
+
+void Man::RollCrawling(Matrix4Array& matrix) const
+{
+    const LeftArmRig& left = Type()->_moveType->GetLeftArm();
+    const LeftArmRig& right = Type()->_moveType->GetRightArm();
+    const WeaponType* weapon =
+        _currentWeapon >= 0 && _currentWeapon < NMagazineSlots() ? GetMagazineSlot(_currentWeapon)._weapon : nullptr;
+    if (_crawlRoll <= 0 || !left.valid || !right.valid || !IsPrimaryWeaponInMove() || !weapon || !weapon->_model ||
+        weapon->_boltHandleBack.SquareSize() < 0.5f || Type()->_priWeaponIndex < 0 ||
+        matrix.Size() <= std::max({left.bicep, left.forearm, left.hand, left.gun, right.bicep, right.forearm, right.hand}))
+    {
+        return;
+    }
+    // (about the bore's line through his right wrist; its top to his right, away from his face)
+    Vector3 back = matrix[left.gun].Rotate(WeaponOnGun(weapon).Rotate(weapon->_boltHandleBack));
+    if (back.SquareSize() < 1e-6f)
+    {
+        return;
+    }
+    back.Normalize();
+    const Vector3 wrist = matrix[right.hand].FastTransform(right.wrist);
+    const Vector3 his = matrix[right.bicep].FastTransform(right.shoulder) - matrix[left.bicep].FastTransform(left.shoulder);
+    const Vector3 up = matrix[left.gun].Rotate(WeaponOnGun(weapon).Rotate(VUp));
+    const float sign = back.CrossProduct(up).DotProduct(his) >= 0 ? 1.0f : -1.0f;
+    const Matrix4 rolled = BeltReload::TurnedAbout(wrist, back * sign, CrawlRoll * SmoothStep(0, 1, _crawlRoll));
+    const Matrix4 hands[2] = {rolled * matrix[left.hand], rolled * matrix[right.hand]};
+    matrix[left.gun] = rolled * matrix[left.gun];
+    const int barrel = Type()->_moveType->GetSkeleton()->FindBone("roura");
+    if (barrel >= 0 && barrel < matrix.Size())
+    {
+        matrix[barrel] = rolled * matrix[barrel];
     }
     ReachLeftArm(left, matrix, hands[0], 1);
     ReachLeftArm(right, matrix, hands[1], 1);

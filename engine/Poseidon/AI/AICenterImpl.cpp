@@ -1850,9 +1850,10 @@ static void ApplySpetsnazWeapon(Person* man)
 // The Resistance's rifles (CfgGRResistance, the Ghost Recon mod: a kind of soldier and, by the
 // rifle his kit has, the rifles[] each man of that kind gets one of, the owner 12-29: the AKM or
 // the vz. 58): each man's own pick, his magazines of the old rifle's (its own class) now the new's.
-static void ApplyResistanceRifle(Person* man)
+// (and CfgGRPecheneg the same way: some of the Russians' PKM gunners with the PKP, 12-31)
+static void ApplyResistanceRifle(Person* man, const char* tableName = "CfgGRResistance")
 {
-    const ParamEntry* table = Pars.FindEntry("CfgGRResistance");
+    const ParamEntry* table = Pars.FindEntry(tableName);
     const ParamEntry* kind = table ? table->FindEntry("kind") : nullptr;
     const auto* soldier = kind ? VehicleTypes.New(RStringB(*kind)) : nullptr;
     if (!soldier || !man->GetType()->IsKindOf(soldier))
@@ -1905,6 +1906,7 @@ void ApplySquadWeaponLooks(AIGroup* grp)
         {
             ApplySpetsnazWeapon(man);
             ApplyResistanceRifle(man);
+            ApplyResistanceRifle(man, "CfgGRPecheneg");
         }
     }
     const ParamEntry* table = Pars.FindEntry("CfgGRSquadWeapons");
