@@ -1039,6 +1039,8 @@ const SightSpec SightSpecs[] = {
     {"okp7", GR::SightKind::OKP7, 0},                                     // OKP-7 reflex, 1x
     {"1p78", GR::SightKind::Kashtan, UnmagnifiedSightZoom / 2.8f},        // 1P78 Kashtan, 2.8x
     {"1pn58", GR::SightKind::PN58, UnmagnifiedSightZoom / 2.7f},          // 1PN58 night sight, 2.7x
+    {"soflam", GR::SightKind::SOFLAM, UnmagnifiedSightZoom / 10},         // AN/PAQ-1 laser designator, 10x
+    {"melios", GR::SightKind::MELIOS, UnmagnifiedSightZoom / 7},          // AN/PVS-6 MELIOS, 7x
 };
 
 const SightSpec& Sight(GR::SightKind kind)
@@ -7264,7 +7266,7 @@ const EastSoldier WestSoldiers[] = {
      R"("GR_MP5SD","GR_MP5SD","GR_MP5SD","GR_MP5SD","GR_MP5SD","GR_MP5SD","GR_MP5SD","GR_MP5SD","GR_Mk23","GR_Mk23","TimeBomb","TimeBomb","TimeBomb")"},
     {"SoldierWSaboteurPipe", "SoldierWSaboteur", "bo_ibrahim", R"("GR_MP5_s","GR_Mk23_sl","NVGoggles","Throw","Put")",
      R"("GR_MP5SD","GR_MP5SD","GR_MP5SD","GR_MP5SD","GR_MP5SD","GR_MP5SD","GR_MP5SD","GR_MP5SD","GR_Mk23","GR_Mk23","PipeBomb","PipeBomb","PipeBomb")"},
-    {"SoldierWSaboteurDay", "SoldierWSaboteurPipe", "bo_ramirez", R"("GR_MP5_s","GR_Mk23_sl","Binocular","Throw","Put")",
+    {"SoldierWSaboteurDay", "SoldierWSaboteurPipe", "bo_ramirez", R"("GR_MP5_s","GR_Mk23_sl","GR_SOFLAM","Throw","Put")",
      R"("GR_MP5SD","GR_MP5SD","GR_MP5SD","GR_MP5SD","GR_MP5SD","GR_MP5SD","GR_MP5SD","GR_MP5SD","GR_Mk23","GR_Mk23","PipeBomb","PipeBomb","PipeBomb")"},
 };
 
@@ -7272,13 +7274,13 @@ const EastSoldier WestSoldiers[] = {
 // gunner with the Minimi, a machine gunner with the GPMG and a marksman with the C7A1; the
 // Glock 17
 const EastSoldier UKSoldiers[] = {
-    {"GR_SoldierUKSF", "SoldierWB", "uk_tunney", R"("GR_C8A1","GR_Mk23","Binocular","NVGoggles","Throw","Put")",
+    {"GR_SoldierUKSF", "SoldierWB", "uk_tunney", R"("GR_C8A1","GR_Mk23","GR_SOFLAM","NVGoggles","Throw","Put")",
      R"("GR_C8A1","GR_C8A1","GR_C8A1","GR_C8A1","GR_C8A1","GR_C8A1","GR_C8A1","GR_C8A1","GR_Mk23","GR_Mk23","HandGrenade","HandGrenade","SmokeShell","SmokeShell")"},
     {"GR_SoldierUKSFMG", "SoldierWB", "uk_tunney", R"("GR_Minimi","GR_Mk23","NVGoggles","Throw","Put")",
      R"("GR_Minimi","GR_Minimi","GR_Minimi","GR_Mk23","GR_Mk23","HandGrenade","SmokeShell")"},
     {"GR_SoldierUKSFGPMG", "SoldierWB", "bo_stone", R"("GR_GPMG","GR_Mk23","NVGoggles","Throw","Put")",
      R"("GR_GPMG","GR_GPMG","GR_GPMG","GR_Mk23","GR_Mk23","HandGrenade","SmokeShell")"},
-    {"GR_SoldierUKSFMarksman", "SoldierWB", "uk_tunney", R"("GR_C7A1","GR_Mk23","Binocular","NVGoggles","Throw","Put")",
+    {"GR_SoldierUKSFMarksman", "SoldierWB", "uk_tunney", R"("GR_C7A1","GR_Mk23","GR_SOFLAM","NVGoggles","Throw","Put")",
      R"("GR_C7A1","GR_C7A1","GR_C7A1","GR_C7A1","GR_C7A1","GR_C7A1","GR_C7A1","GR_C7A1","GR_Mk23","GR_Mk23","HandGrenade","SmokeShell")"},
 };
 // The German special forces' own names (12-25: they had the stock English and Czech ones),
@@ -7312,15 +7314,15 @@ std::string GermanSoldierIdentities()
 // a grenadier with its AG36, a machine gunner with the HK21, a marksman with the G3 and its
 // ZF 4x24, a sniper with the PSG-1; the Glock 17 (no P8 in the mod)
 const EastSoldier DESoldiers[] = {
-    {"GR_SoldierDE", "SoldierWB", "de_henkel", R"("GR_G36","GR_Mk23","Binocular","NVGoggles","Throw","Put")",
+    {"GR_SoldierDE", "SoldierWB", "de_henkel", R"("GR_G36","GR_Mk23","GR_SOFLAM","NVGoggles","Throw","Put")",
      R"("GR_G36","GR_G36","GR_G36","GR_G36","GR_G36","GR_G36","GR_G36","GR_G36","GR_Mk23","GR_Mk23","HandGrenade","HandGrenade","SmokeShell","SmokeShell")"},
     {"GR_SoldierDEGrenadier", "SoldierWB", "de_munz", R"("GR_G36_g","GR_Mk23","NVGoggles","Throw","Put")",
      R"("GR_G36","GR_G36","GR_G36","GR_G36","GR_G36","GR_G36","GrenadeLauncher","GrenadeLauncher","GrenadeLauncher","GrenadeLauncher","GrenadeLauncher","GrenadeLauncher","GR_Mk23","GR_Mk23","HandGrenade","HandGrenade","SmokeShell","SmokeShell")"},
     {"GR_SoldierDEMG", "SoldierWB", "de_munz", R"("GR_HK21","GR_Mk23","NVGoggles","Throw","Put")",
      R"("GR_HK21","GR_HK21","GR_HK21","GR_Mk23","GR_Mk23","HandGrenade","HandGrenade","SmokeShell","SmokeShell")"},
-    {"GR_SoldierDEMarksman", "SoldierWB", "de_henkel", R"("GR_G3_z","GR_Mk23","Binocular","NVGoggles","Throw","Put")",
+    {"GR_SoldierDEMarksman", "SoldierWB", "de_henkel", R"("GR_G3_z","GR_Mk23","GR_SOFLAM","NVGoggles","Throw","Put")",
      R"("GR_G3","GR_G3","GR_G3","GR_G3","GR_G3","GR_G3","GR_G3","GR_Mk23","GR_Mk23","HandGrenade","HandGrenade","SmokeShell","SmokeShell")"},
-    {"GR_SoldierDESniper", "SoldierWB", "de_henkel", R"("GR_PSG1","GR_Mk23","Binocular","NVGoggles","Throw","Put")",
+    {"GR_SoldierDESniper", "SoldierWB", "de_henkel", R"("GR_PSG1","GR_Mk23","GR_SOFLAM","NVGoggles","Throw","Put")",
      R"("GR_PSG1","GR_PSG1","GR_PSG1","GR_PSG1","GR_PSG1","GR_PSG1","GR_G3","GR_G3","GR_Mk23","GR_Mk23","HandGrenade","HandGrenade","SmokeShell","SmokeShell")"},
 };
 // Every soldier's hand grenades the same (12-24): two frags and two white smoke, in place of
@@ -7398,7 +7400,7 @@ std::string NewSoldierLines(const std::string& className)
 const EastSoldier AddonSoldiers[] = {
     {"SoldierWXMS", "SoldierWB", nullptr, R"("GR_M4_c","NVGoggles","Throw","Put")",
      R"("GR_M4","GR_M4","GR_M4","GR_M4","GR_M4","HandGrenade","HandGrenade","HandGrenade","HandGrenade","HandGrenade")"},
-    {"SoldierWSaboteurXMS", "SoldierWSaboteurDay", nullptr, R"("GR_M4_c","Binocular","Throw","Put")",
+    {"SoldierWSaboteurXMS", "SoldierWSaboteurDay", nullptr, R"("GR_M4_c","GR_SOFLAM","Throw","Put")",
      R"("GR_M4","GR_M4","GR_M4","GR_M4","PipeBomb","PipeBomb","PipeBomb")"},
     {"OfficerWHG", "OfficerW", nullptr, R"("GR_M16","Binocular","Throw","Put","GR_M92FS")",
      R"("GR_M16","GR_M16","GR_M16","GR_M16","HandGrenade","HandGrenade","HandGrenade","HandGrenade","SmokeShell","SmokeShell","GR_M92FS","GR_M92FS","GR_M92FS","GR_M92FS")"},
@@ -7408,7 +7410,7 @@ const EastSoldier AddonSoldiers[] = {
      R"("GR_Uzi","GR_Uzi","GR_Uzi","GR_Uzi","PipeBomb","PipeBomb","PipeBomb","GR_Mk23","GR_Mk23","GR_Mk23","GR_Mk23")"},
     {"SoldierWSaboteurPipeHGS", "SoldierWSaboteurPipe", nullptr, R"("GR_MP5_s","NVGoggles","Throw","Put","GR_Mk23_s")",
      R"("GR_MP5SD","GR_MP5SD","GR_MP5SD","GR_MP5SD","PipeBomb","PipeBomb","PipeBomb","GR_Mk23","GR_Mk23","GR_Mk23","GR_Mk23")"},
-    {"SoldierWSaboteurLaser", "SoldierWSaboteurPipe", nullptr, R"("GR_MP5_s","Binocular","LaserDesignator","Throw","Put")",
+    {"SoldierWSaboteurLaser", "SoldierWSaboteurPipe", nullptr, R"("GR_MP5_s","GR_SOFLAM","LaserDesignator","Throw","Put")",
      R"("GR_MP5SD","GR_MP5SD","GR_MP5SD","GR_MP5SD","LaserDesignator")"},
     {"OfficerEHG", "OfficerE", nullptr, R"("GR_AK74","Binocular","Throw","Put","GR_TT33")",
      R"("GR_AK74","GR_AK74","GR_AK74","GR_AK74","HandGrenade","HandGrenade","HandGrenade","HandGrenade","SmokeShell","SmokeShell","GR_TT33","GR_TT33","GR_TT33","GR_TT33")"},
@@ -7936,6 +7938,7 @@ const char* const WeaponBases[][2] = {
     {"AT4Launcher", "CarlGustavLauncher"},
     {"AT3Launcher", "CarlGustavLauncher"},
     {"HellfireLauncher", "AT3Launcher"}, // (the stock vehicles' TOW: GR_TOWLauncher's)
+    {"Binocular", "Default"},
     {PistolBase, "Riffle"}, // defined by the mod, not redeclared
 };
 
@@ -19129,6 +19132,87 @@ const char* NvgModelOf(const std::string& className)
         }
     }
     return nullptr;
+}
+
+// The laser devices carried as binoculars (the owner's SOFLAM and MELIOS .blends, 12-29; <mod>\models
+// soflam.blend / melios.blend made by prepbino.py, on the stock binoculars' place): one eyepiece
+// each (opticsMonocular: drawn as a scope, the view round it), magnified as the real ones, their
+// reticles drawn (SightKind::SOFLAM, MELIOS), and an infrared laser seen through night vision,
+// on with the lights key (laser). The SOFLAM the special forces' in place of their binoculars;
+// the MELIOS one for the rest, the campaign's to hand out. Without the owner's model: the stock
+// binoculars' look.
+struct BinocularModel
+{
+    const char* className;
+    const char* blend;
+    const char* file; // \gr\w\<file>.p3d
+    const char* name;
+    GR::SightKind kind;
+};
+const BinocularModel BinocularModels[] = {
+    {"GR_SOFLAM", "soflam.blend", "soflam", "AN/PAQ-1 SOFLAM", GR::SightKind::SOFLAM},
+    {"GR_MELIOS", "melios.blend", "melios", "AN/PVS-6 MELIOS", GR::SightKind::MELIOS},
+};
+std::string BuildBinoculars(const fs::path& staging)
+{
+    std::ostringstream cfg;
+    for (const BinocularModel& b : BinocularModels)
+    {
+        std::string model = "dalekohled_proxy";
+        const fs::path blend = GModelFolder.empty() ? fs::path() : GModelFolder / b.blend;
+        if (!blend.empty() && fs::exists(blend))
+        {
+            std::vector<std::pair<std::string, std::string>> images;
+            const GR::Model mesh = ReadBlend(blend, staging.parent_path() / "blend", images);
+            std::vector<std::string> paths;
+            for (const auto& [stem, path] : images)
+            {
+                const std::string name = std::string(b.file) + "_" + Lower(stem);
+                const std::string engine = "gr\\w\\" + name + ".paa";
+                if (engine.size() > 31)
+                {
+                    throw std::runtime_error("texture path longer than 31 characters: " + engine);
+                }
+                const Poseidon::Image img = Poseidon::Image::FromFile(path).ToRGBA();
+                if (!img.valid())
+                {
+                    throw std::runtime_error("cannot read " + path + " (" + blend.string() + ")");
+                }
+                Poseidon::PAAEncoder::WritePAA((staging / "w" / (name + ".paa")).string(), img, Poseidon::PixelFormat::DXT1);
+                paths.push_back(engine);
+            }
+            GR::ConvertOptions options;
+            options.objectSelections = true;
+            options.texturePath = [&](const std::string& name)
+            {
+                for (size_t t = 0; t < mesh.textures.size(); t++)
+                {
+                    if (mesh.textures[t].name == name)
+                    {
+                        return paths[t];
+                    }
+                }
+                return std::string();
+            };
+            options.textureHasAlpha.assign(mesh.textures.size(), false);
+            const auto bytes = Poseidon::Asset::Formats::MLOD::WriteMlod({GR::ToVisualLod(mesh, options)});
+            std::ofstream(staging / "w" / (std::string(b.file) + ".p3d"), std::ios::binary | std::ios::trunc)
+                .write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+            model = std::string("\\gr\\w\\") + b.file;
+            std::cout << "Binoculars: " << blend.filename().string() << " -> " << b.file << ".p3d ("
+                      << mesh.objects.size() << " parts)" << std::endl;
+        }
+        else
+        {
+            std::cout << "Binoculars: no " << b.blend << ", " << b.className << " looks as the stock ones" << std::endl;
+        }
+        const float zoom = Sight(b.kind).zoom;
+        const std::string optics = WriteSight(staging, b.kind, zoom, std::string(b.file) + "_sight");
+        cfg << "\tclass " << b.className << ": Binocular\n\t{\n\t\tscopeWeapon=2;\n\t\tmodel=\"" << model
+            << "\";\n\t\tmodelOptics=\"" << optics << "\";\n\t\topticsZoomMin=" << zoom << ";\n\t\topticsZoomMax="
+            << zoom << ";\n\t\topticsMonocular=1;\n\t\tlaser=1;\n\t\tdisplayName=\"" << b.name << "\";\n\t};\n";
+    }
+    return cfg.str();
 }
 
 // The goggles BuildGoggles builds: those whose model is in <mod>\models (the
@@ -31579,6 +31663,7 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
     cfg << BuildAttachmentFamilies(staging, gameConfig, attachmentMenu);
     WriteStockPsoLit(cwaDir, staging);
     WriteScopePictures(staging);
+    cfg << BuildBinoculars(staging);
     cfg << BuildStockWeapons(cwaDir, staging);
     // (the weapons taken out, for what still names them: each the weapon in its
     // place, with its own magazine and that one's)

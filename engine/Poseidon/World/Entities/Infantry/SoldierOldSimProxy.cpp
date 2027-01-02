@@ -1675,7 +1675,11 @@ void Man::Draw(int level, ClipFlags clipFlags, const FrameBase& pos)
                     }
                     _mGunFireFrames--;
                     // binoculars are a 4:3 vignette (scopes keep full width) ???????? stretch when bars off.
-                    const bool isBinocular = BinocularSelected();
+                    // (a binocular of one eyepiece, opticsMonocular: the laser rangefinders, the
+                    // owner's SOFLAM and MELIOS, 12-31: drawn as a scope, the view round it)
+                    const WeaponType* held = GetCurrentWeaponType();
+                    const ParamEntry* monocular = held ? held->_parClass->FindEntry("opticsMonocular") : nullptr;
+                    const bool isBinocular = BinocularSelected() && !(monocular && static_cast<int>(*monocular));
                     // Scope picture-in-picture: the scope drawn round, and the
                     // wide view around it instead of the overlay's black.
                     const bool pip = GWorld->IsScopePictureInPicture() && !isBinocular;

@@ -134,6 +134,12 @@ Sdf Text(const std::string& text, float x, float y, float h, float stroke)
             x += stroke * 2.5f;
             continue;
         }
+        if (c == '-')
+        {
+            parts.push_back(Line(x, y + h / 2, x + w, y + h / 2, stroke));
+            x += w * 1.6f;
+            continue;
+        }
         if (c < '0' || c > '9')
         {
             x += w * 1.5f;
@@ -1143,6 +1149,53 @@ void Pso1(Picture& p, const IronSightOptions& o)
     ScopeField(p, o);
 }
 
+// A laser device's red readout under the aim, its range blank until it fires ("----"), as its
+// LEDs show it over the view.
+constexpr Color LedRed{Level(15), Level(2), Level(1), 1};
+void RangeReadout(Picture& p, float y, float h)
+{
+    const float w = h * 0.5f * 1.6f * 4;
+    p.Add(Text("----", -w / 2, y, h, h * 0.12f), LedRed);
+}
+
+// The AN/PAQ-1's 10x sight (the owner's SOFLAM, 12-29): a fine crosshair broken round an open
+// box, 2 mrad across, where its beam lands; marks every 5 mrad; the readout below.
+void Soflam(Picture& p, const IronSightOptions& o)
+{
+    const float t = 0.05f;
+    std::vector<Sdf> r = {Frame(-1, -1, 1, 1, t), Line(-40, 0, -2, 0, t), Line(2, 0, 40, 0, t), Line(0, 2, 0, 40, t),
+                          Line(0, -2, 0, -40, t)};
+    for (int s = 5; s <= 30; s += 5)
+    {
+        const float m = static_cast<float>(s), k = s % 10 ? 0.5f : 0.9f;
+        r.push_back(Line(-m, -k, -m, k, t));
+        r.push_back(Line(m, -k, m, k, t));
+        r.push_back(Line(-k, m, k, m, t));
+        r.push_back(Line(-k, -m, k, -m, t));
+    }
+    p.Add(Union(r), Ink);
+    RangeReadout(p, -30, 3);
+    ScopeField(p, o);
+}
+
+// The AN/PVS-6's 7x (the owner's MELIOS, 12-29): a crosshair broken round a ring 4 mrad across,
+// a mil scale along the level line (a mark each 2, longer each 10); the readout below.
+void Melios(Picture& p, const IronSightOptions& o)
+{
+    const float t = 0.07f;
+    std::vector<Sdf> r = {Ring(0, 0, 2, t), Line(-55, 0, -3, 0, t), Line(3, 0, 55, 0, t), Line(0, 3, 0, 55, t),
+                          Line(0, -3, 0, -55, t)};
+    for (int s = 4; s <= 40; s += 2)
+    {
+        const float m = static_cast<float>(s), k = s % 10 ? 0.6f : 1.4f;
+        r.push_back(Line(-m, 0, -m, k, t));
+        r.push_back(Line(m, 0, m, k, t));
+    }
+    p.Add(Union(r), Ink);
+    RangeReadout(p, -40, 4);
+    ScopeField(p, o);
+}
+
 // The US 10x scopes' reticle (Leupold Mark 4 M3A): a fine crosshair with a dot every
 // mil (a quarter of one wide) to 4 from the middle, the heavy posts from 5 mils on.
 void MilDot(Picture& p, const IronSightOptions& o)
@@ -1330,6 +1383,8 @@ std::vector<uint8_t> DrawSightPicture(SightKind kind, const IronSightOptions& op
         case SightKind::ART2: Art2(p, options); break;
         case SightKind::SizeChart: SizeChart(p, options); break;
         case SightKind::Blank: ScopeField(p, options); break;
+        case SightKind::SOFLAM: Soflam(p, options); break;
+        case SightKind::MELIOS: Melios(p, options); break;
         // the Trijicon's dot amber (the earlier, tritium-lit model), the Aimpoint's red
         case SightKind::Reflex: Reflex(p, Tritium); break;
         case SightKind::Aimpoint: Reflex(p, Color{Level(15), Level(1), Level(1), 1}); break;
