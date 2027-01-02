@@ -168,6 +168,9 @@ TEST_CASE("A heavy weapon kicks up less and aside more, a foregrip only less", "
     CHECK(gun.up + gun.aside == Catch::Approx(1));
     CHECK(gun.seen < 0.4f);
     CHECK(KickOf(30, false).up == Catch::Approx(KickLeast));
+    // (inversely as the weight, 12-31: a 3 kg carbine a third more than a 4 kg rifle, a pistol at most)
+    CHECK(KickOf(3, false).up == Catch::Approx(4.0f / 3));
+    CHECK(KickOf(1, false).up == Catch::Approx(KickMost));
     CHECK(gripped.up < rifle.up);
     CHECK(gripped.aside == rifle.aside);
     const AimShift a = RecoilShift(1, 0.9f), b = RecoilShift(1, 0.9f, gun), c = RecoilShift(1, 0.9f, gripped);

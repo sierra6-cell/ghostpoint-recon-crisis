@@ -721,7 +721,16 @@ void Man::PoseWeapon(const WeaponType* weapon, LODShapeWithShadow* pshape, int p
     // a barrel that recoils, as it is since his last shot from it
     if (weapon && pshape == weapon->_model)
     {
-        const float sinceShot = weapon == _lastBulletWeapon ? Glob.uiTime - _lastBulletTime : -1.0f;
+        float sinceShot = weapon == _lastBulletWeapon ? Glob.uiTime - _lastBulletTime : -1.0f;
+        // (two rounds closer than the action can be seen to cycle, the AN-94's burst at 1,800 a minute,
+        // 12-31: each its own motion, the second's begun as the first's ends)
+        constexpr float SeenCycle = 0.06f;
+        if (const float gap = _lastBulletTimes[0] - _lastBulletTimes[1];
+            sinceShot >= 0 && _lastBulletTimes[1] > UITIME_MIN && gap > 0 && gap < SeenCycle)
+        {
+            const float sinceFirst = Glob.uiTime - _lastBulletTimes[1];
+            sinceShot = sinceFirst < SeenCycle ? sinceFirst : sinceFirst - SeenCycle;
+        }
         weapon->KickBarrel(pshape, pLevel, sinceShot);
         // (its magazine in his hand: being changed, or a double one turned over)
         weapon->ShiftMagazine(pshape, pLevel, MagazineInHand(weapon));
@@ -2625,6 +2634,7 @@ void Man::PrepareMoveMatrices(Matrix4Array& matrix) const
     }
 
     RaiseProne(matrix);
+    RollCrawling(matrix);
     LayerGesture(matrix);
     LowerArms(matrix);
     AimPistol(matrix);

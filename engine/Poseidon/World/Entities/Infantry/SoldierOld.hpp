@@ -809,6 +809,7 @@ class Man : public Person
     float _stridePhase = 0; // 0..1 through the gait cycle, for the weapon's bob on the move
     float StrideBob() const; // how far it bobs now (rad)
     float _proneRaise = 0, _stockHold = 0; // (0..1: WeaponHold)
+    float _crawlRoll = 0; // (0..1: crawling with an optic fitted, the gun rolled on its side: RollCrawling)
     float _launcherHold = 0;               // (the left hand at the launcher's trigger: LeftArmPalmRest)
     // Standing still the aim may twist the torso up to a limit; past it the legs
     // step round under it: the body turns to face the aim and the twist is taken
@@ -1449,6 +1450,10 @@ class Man : public Person
     // and a machine gun's stock held from below on its bipod (WeaponHold)
     void SimulateHold(float deltaT);
     void RaiseProne(Matrix4Array& matrix) const;
+    // Crawling with an optic on his weapon, the gun and his right hand rolled about its bore,
+    // its top away from his face, so that the optic keeps out of his eyes (the owner 12-31)
+    void RollCrawling(Matrix4Array& matrix) const;
+    static constexpr float CrawlRoll = 75 * 3.14159265f / 180;
     void BendCuffs(int level, const Matrix4Array& matrix) const;
     void TwistForearms(int level, const Matrix4Array& matrix) const;
     // His loose clothes in the air moving past him, the wind's, a rotor's, his own running
@@ -1463,7 +1468,7 @@ class Man : public Person
     HandsOnControls _controlHands;
     // (a pistol brought down too: its proxy, and so its shots, go through the layered bones, or it
     // stayed up over his lowered hands and fired high, the owner 12-26)
-    bool PoseLayered() const { return ActiveGesture() || _lowering > 0 || _proneRaise > 0 || _pistolAim > 0; }
+    bool PoseLayered() const { return ActiveGesture() || _lowering > 0 || _proneRaise > 0 || _crawlRoll > 0 || _pistolAim > 0; }
     void ToggleWeaponLowered();
     void RaiseWeapon() { _weaponLowered = false; }
     bool WeaponLowered() const { return _weaponLowered || _lowering > WeaponLowering::Ready; }
