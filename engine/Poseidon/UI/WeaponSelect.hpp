@@ -83,8 +83,9 @@ void SetSupportPanel(void (*draw)());
 // The soldier given `weapon` (with `magazines` of it) instead of his own
 // primary weapon (or launcher).
 void ReplaceWeapon(EntityAI* ai, bool launcher, const std::string& weapon, int magazines);
+// (`playerKitOnly`: the class changed is the player's alone)
 bool OpenFor(AIGroup* group, WeaponFilter allowed = nullptr, OptionFilter options = nullptr,
-             KitFilter kits = nullptr);
+             KitFilter kits = nullptr, bool playerKitOnly = false);
 // A soldier's picks, by his ID in the group: his class, and for each slot
 // (weapon, sidearm, launcher) the weapon ("": none) and its magazines.
 struct Loadout

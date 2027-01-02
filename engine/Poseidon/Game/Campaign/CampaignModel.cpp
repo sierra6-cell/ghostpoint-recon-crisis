@@ -1,4 +1,5 @@
 #include <Poseidon/Game/Campaign/CampaignModel.hpp>
+#include <Poseidon/Game/Campaign/BetweenTurns.hpp>
 #include <Poseidon/Game/Campaign/MissionPlan.hpp>
 #include <Poseidon/Game/Campaign/PositionEffects.hpp>
 #include <Poseidon/Game/Campaign/Unattended.hpp>
@@ -798,8 +799,11 @@ std::vector<MissionOffer> Offers(const CampaignState& state)
         {
             const Unit* u = state.FindUnit(i.unitId);
             // (a garrison cut off from its supplies: a bigger one will do)
+            // (on offer before a special team of ours went out this turn: still is)
+            const bool kept = u && state.between.assaultsTurn == state.turn &&
+                              std::find(state.between.assaults.begin(), state.between.assaults.end(), u->siteId) != state.between.assaults.end();
             if (!u || u->strength <= 0 || u->siteId < 0 || i.confidence < 0.2f ||
-                i.high > MaxAssaultEstimate + (u->morale < 1 ? 4 : 0))
+                (!kept && i.high > MaxAssaultEstimate + (u->morale < 1 ? 4 : 0)))
             {
                 continue;
             }
@@ -817,7 +821,7 @@ std::vector<MissionOffer> Offers(const CampaignState& state)
             const float d = Distance(from->pos, site->pos);
             // never past the enemy's line but through a gap wide enough
             const float gap = front ? FrontGap(state, from->pos, *site) : -1;
-            if (d > MaxReach || (front && gap >= 0 && gap < AttackGap))
+            if (!kept && (d > MaxReach || (front && gap >= 0 && gap < AttackGap)))
             {
                 continue;
             }
@@ -1301,8 +1305,19 @@ std::vector<MissionOffer> Offers(const CampaignState& state)
     {
         offers.push_back(recons[i].offer);
     }
+    // what the special teams can do first, and a fire team of ours out after the saboteurs
+    SpecialOffers(state, offers);
     for (MissionOffer& o : offers)
     {
+        if (TeamAway(state) && o.friendlySupport > FireTeam)
+        {
+            o.friendlySupport = FireTeam;
+            o.brief += " " + FireTeamCallsign(HuntTeam) + " is out after the saboteurs: only " + FireTeamCallsign(0) + " is there to go.";
+        }
+        if (o.siteFeatures == 0 && o.targetUnitId >= 0 && o.type == MissionType::Assault && Shaken(state, o.targetUnitId))
+        {
+            o.brief += " The garrison is shaken: it will break sooner.";
+        }
         o.id = state.turn * 100 + index++;
         o.start = StartTime(o.type, state.minutes + PlanningMinutes, FirstLight(state, state.minutes));
         // what the objective is worth, and what a man lost costs
@@ -1383,7 +1398,7 @@ std::vector<MissionOffer> Offers(const CampaignState& state)
         for (MissionOffer& o : offers)
         {
             const bool crew = o.type == MissionType::Rescue || o.type == MissionType::Hunt;
-            if (o.type == u.type && (crew ? o.downedId : o.targetUnitId) == u.id)
+            if (!o.special && o.type == u.type && (crew ? o.downedId : o.targetUnitId) == u.id)
             {
                 o.withoutYou = u.chance;
                 o.brief += UnattendedText(u);
@@ -1464,6 +1479,8 @@ bool DefenceAlert(const CampaignState& state, Pos at, int64_t now)
     // (what a crew of theirs saw, or one of ours told them, puts all of them on alert)
     return (state.lastFightAt >= 0 && now - state.lastFightAt < 24 * 60 && Distance(state.lastFight, at) <= Vicinity) ||
            state.turn < state.eastAlertUntil ||
+           // (shelled, or a special team of ours seen near it)
+           Alarmed(state, at) ||
            // (an overlook of his by the town saw it coming)
            OverlookWarns(state, Side::East, at);
 }
@@ -1509,6 +1526,11 @@ int NewSoldierId(const CampaignState& s)
     return id;
 }
 } // namespace
+
+std::string SoldierName(CampaignState& state)
+{
+    return NewSoldierName(state);
+}
 
 float SoldierSkill(int missions)
 {
@@ -1825,7 +1847,7 @@ int OtherSquadLossCost(int lossCost)
 int LossManpower(const MissionOffer& offer, const MissionResult& result)
 {
     const int others = std::max(0, result.supportLost) + std::max(0, result.garrisonLost) + std::max(0, result.m2Lost);
-    return std::max(0, result.friendlyLost) * offer.lossCost + others * OtherSquadLossCost(offer.lossCost);
+    return (offer.special ? 0 : std::max(0, result.friendlyLost)) * offer.lossCost + others * OtherSquadLossCost(offer.lossCost);
 }
 
 int ManpowerFor(const MissionOffer& offer, const MissionResult& result)
@@ -2199,7 +2221,8 @@ Orders OrdersFor(const CampaignState& state, const MissionOffer& offer)
     else if (offer.type == MissionType::Raid)
     {
         orders.objectives.push_back(
-            offer.strikeGranted ? "Sink the submarine by " + name + " with the battery's fire (marked on your map)."
+            offer.officer ? "Kill the officer at " + name + " (he walks about the middle of it with two of his men)."
+            : offer.strikeGranted ? "Sink the submarine by " + name + " with the battery's fire (marked on your map)."
             : offer.raidAsset >= 300000 && (offer.raidAsset - 300000) % 16 == int(AssetKind::MissileShip)
                 ? "Sink the missile ship by " + name + " with satchel charges, or take its papers (marked on your map)."
                 : "Destroy the enemy HQ vehicle at " + name + " (marked on your map).");
@@ -3178,6 +3201,7 @@ void Occupy(CampaignState& state, Unit& attack, Site& site)
     attack.guards = -1;
     attack.pos = attack.route = site.pos;
     site.owner = Side::East;
+    state.between.upgrades.erase(site.id); // (what we built there is his, or gone)
     Report(state, attack, std::max(1, attack.strength - 2), attack.strength + 2, 0.7f);
     if (site.features != 0 || site.kind == SiteKind::Capital)
     {
@@ -3228,11 +3252,37 @@ bool UnattendedCrew(CampaignState& state, const Downed& d, std::vector<std::stri
 std::vector<std::string> Apply(CampaignState& state, const MissionOffer& offer, const MissionResult& result)
 {
     std::vector<std::string> lines;
+    UseRoster(state, offer.special); // (the team that went)
+    std::vector<int> owned;          // ours before it
+    for (const Site& s : state.sites)
+    {
+        if (s.owner == Side::West)
+        {
+            owned.push_back(s.id);
+        }
+    }
     Site* site = state.FindSite(offer.siteId);
     const std::string siteName = site ? site->name : !offer.place.empty() ? offer.place : "the objective";
     const bool offensive = IsOffensive(offer);
     // the urgent missions left to the others: what goes to each
-    state.unattended = PlanUnattended(state, &offer);
+    // (a special team's: the turn is not over yet)
+    if (offer.special)
+    {
+        state.unattended.clear();
+        state.between.assaults.clear();
+        state.between.assaultsTurn = state.turn;
+        for (const MissionOffer& o : Offers(state))
+        {
+            if (o.type == MissionType::Assault && o.stages.empty() && o.prong < 0)
+            {
+                state.between.assaults.push_back(o.siteId);
+            }
+        }
+    }
+    else
+    {
+        state.unattended = PlanUnattended(state, &offer);
+    }
 
     int killed = 0;
     for (const EnemyLoss& loss : result.enemyLosses)
@@ -3381,6 +3431,10 @@ std::vector<std::string> Apply(CampaignState& state, const MissionOffer& offer, 
         if (result.objectiveDone)
         {
             lines.push_back(siteName + " held: the counterattack is broken.");
+            if (site && result.friendlyLost + result.supportLost + result.garrisonLost + result.m2Lost >= HardFoughtLosses)
+            {
+                UpgradeDamaged(state, site->id, lines);
+            }
             if (attack)
             {
                 RetakeFailed(state, attack->guards, attack->startStrength, lines);
@@ -3599,7 +3653,7 @@ std::vector<std::string> Apply(CampaignState& state, const MissionOffer& offer, 
     }
 
     // the player's team: replacements fill it up again (the roster comes later)
-    if (result.friendlyLost > 0)
+    if (result.friendlyLost > 0 && !offer.special)
     {
         lines.push_back(std::to_string(result.friendlyLost) + " of the team lost; replacements arrive.");
     }
@@ -3620,7 +3674,7 @@ std::vector<std::string> Apply(CampaignState& state, const MissionOffer& offer, 
                             " (" + std::to_string(t->lost) + " in " + std::to_string(t->missions) +
                             (t->missions == 1 ? " mission" : " missions") + ").");
         };
-        record(PlayerCallsign, result.friendlyLost);
+        record(offer.special ? SpecialName(offer.special) : PlayerCallsign, result.friendlyLost);
         if (offer.m2Team)
         {
             record(M2Callsign, result.m2Lost);
@@ -3652,7 +3706,7 @@ std::vector<std::string> Apply(CampaignState& state, const MissionOffer& offer, 
         {
             why += (why.empty() ? "" : ", ") + std::to_string(M2TeamCost) + " to send " + M2Callsign + " (the M2 team)";
         }
-        if (const int lost = result.supportLost + result.friendlyLost + result.garrisonLost + result.m2Lost; lost > 0)
+        if (const int lost = result.supportLost + result.friendlyLost + result.garrisonLost + result.m2Lost; lost > 0 && LossManpower(offer, result) > 0)
         {
             why += (why.empty() ? "" : ", ") + std::to_string(LossManpower(offer, result)) + " for " + std::to_string(lost) +
                    (lost == 1 ? " man" : " men") + " lost";
@@ -3747,7 +3801,7 @@ std::vector<std::string> Apply(CampaignState& state, const MissionOffer& offer, 
     {
         r.missions += r.team > 0 ? 1 : 0;
     }
-    if (Unit* team = state.FindUnit(state.playerUnitId))
+    if (Unit* team = state.FindUnit(state.playerUnitId); team && !offer.special)
     {
         team->strength = std::max(1, TeamCount(state));
         if (state.landed)
@@ -3764,6 +3818,12 @@ std::vector<std::string> Apply(CampaignState& state, const MissionOffer& offer, 
                                              : "The " + SecondaryName(state, offer) + " on the way in still holds.");
     }
 
+    if (result.officerKilled && offer.targetUnitId >= 0)
+    {
+        Shake(state, offer.targetUnitId, 1 + OfficerShakenTurns);
+        lines.push_back("The officer at " + siteName + " is dead: its garrison sends no one against us for " +
+                        std::to_string(OfficerShakenTurns) + " turns, and will break sooner.");
+    }
     // his HQ assets destroyed in the mission
     if (result.enemyHqHit)
     {
@@ -3980,7 +4040,7 @@ std::vector<std::string> Apply(CampaignState& state, const MissionOffer& offer, 
     // garrison; commotion strengthens those near the fight; and with the
     // war going against it (posture 2) every town held in strength digs in
     // in its treelines, towards our nearest base
-    if (offer.type != MissionType::Recon || result.alerted)
+    if (offer.special ? result.alerted : offer.type != MissionType::Recon || result.alerted)
     {
         state.lastFight = offer.objective;
         state.lastFightAt = offer.start + result.minutes;
@@ -4066,6 +4126,7 @@ std::vector<std::string> Apply(CampaignState& state, const MissionOffer& offer, 
         }
     }
 
+    if (!offer.special) // (what comes in every turn)
     {
         int fromSites = 0;
         for (const Site& held : state.sites)
@@ -4123,7 +4184,7 @@ std::vector<std::string> Apply(CampaignState& state, const MissionOffer& offer, 
     };
     for (const Site& held : state.sites)
     {
-        if (held.owner != Side::West || !held.features)
+        if (held.owner != Side::West || !held.features || offer.special)
         {
             continue;
         }
@@ -4147,7 +4208,7 @@ std::vector<std::string> Apply(CampaignState& state, const MissionOffer& offer, 
     }
     for (const FieldPosition& p : state.positions)
     {
-        if (p.side == Side::West && (p.kind == PositionKind::HillOutpost || p.kind == PositionKind::WoodedHill))
+        if (!offer.special && p.side == Side::West && (p.kind == PositionKind::HillOutpost || p.kind == PositionKind::WoodedHill))
         {
             observe(p.pos, HighGroundView * p.ready, "our hilltop outpost at grid " + GridText(p.pos));
         }
@@ -4156,7 +4217,8 @@ std::vector<std::string> Apply(CampaignState& state, const MissionOffer& offer, 
     // the air war: the crews down before this mission (the one it was for
     // as it went; ours left behind taken prisoner, theirs back to their
     // lines), then the aircraft it lost
-    for (const Downed& d : state.downed)
+    // (a special team's mission: they are still there to go for)
+    for (const Downed& d : offer.special ? std::vector<Downed>() : state.downed)
     {
         int left = d.crew;
         if (d.id == offer.downedId && offer.type == MissionType::Rescue)
@@ -4247,7 +4309,10 @@ std::vector<std::string> Apply(CampaignState& state, const MissionOffer& offer, 
         state.eastAlertUntil = state.turn + 1 + EastAlertTurns;
         lines.push_back("What they saw is known to the enemy: its garrisons are on alert.");
     }
-    state.downed.clear();
+    if (!offer.special)
+    {
+        state.downed.clear();
+    }
     for (const MissionResult::AircraftDown& a : result.aircraftDown)
     {
         int& fleet = a.side == Side::West ? state.westAir : state.eastAir;
@@ -4285,7 +4350,7 @@ std::vector<std::string> Apply(CampaignState& state, const MissionOffer& offer, 
                               state.prisoners.end());
     }
     // replacements, one every few turns, up to what each side can keep
-    if ((state.turn + 1) % AirReplaceTurns == 0)
+    if (!offer.special && (state.turn + 1) % AirReplaceTurns == 0)
     {
         if (state.westAir < AirCap(state, Side::West))
         {
@@ -4391,9 +4456,29 @@ std::vector<std::string> Apply(CampaignState& state, const MissionOffer& offer, 
         const std::vector<std::string> supply = UpdateSupply(state);
         lines.insert(lines.end(), supply.begin(), supply.end());
     }
-    ProngAfterMission(state, offer, result, lines);
-    OffensivePlan(state, lines);
-    WestProngPlan(state, lines);
+    if (!offer.special)
+    {
+        ProngAfterMission(state, offer, result, lines);
+        OffensivePlan(state, lines);
+        WestProngPlan(state, lines);
+    }
+    // operations points: each turn's, the sites taken, what the team learned
+    {
+        int points = (offer.special ? 0 : OpsPerTurn) + OpsForIntel(offer, result);
+        for (const Site& s : state.sites)
+        {
+            if (s.owner == Side::West && std::find(owned.begin(), owned.end(), s.id) == owned.end())
+            {
+                points += OpsForSite + (s.features ? OpsForStrategic : 0);
+            }
+        }
+        SpecialBack(state, offer, result, lines); // (paid for, its losses, its men back on their roster)
+        state.between.points += points;
+        if (points > 0)
+        {
+            lines.push_back("Operations points +" + std::to_string(points) + " (total " + std::to_string(state.between.points) + ").");
+        }
+    }
     // enemy taken prisoner (an aircrew, his recon, saboteurs, General Guba):
     // brought into our camp (a cutscene, the owner 11-28)
     {
@@ -4411,17 +4496,18 @@ std::vector<std::string> Apply(CampaignState& state, const MissionOffer& offer, 
                                        std::max(1, result.crewCaptured + (result.commander == 1 ? 1 : 0)), who});
         }
     }
-    state.turn++;
+    // (a special team's is extra: the turn goes on)
+    state.turn += offer.special ? 0 : 1;
     // (an operation: what the hard mode counts; a recon is not one, the owner 11-28)
-    state.operations += offer.type == MissionType::Recon ? 0 : 1;
+    state.operations += offer.type == MissionType::Recon || offer.special ? 0 : 1;
     // the clock: the mission itself, then rest before the next one is planned
     const int64_t before = state.minutes;
     const int64_t end = std::max(state.minutes, offer.start) + std::max(0, result.minutes);
-    state.minutes = end + (offer.type != MissionType::Recon ? RestAfterAssault : RestAfterRecon);
+    state.minutes = end + (offer.special ? 0 : offer.type != MissionType::Recon ? RestAfterAssault : RestAfterRecon);
     // reports grow stale by the hour; the ones this mission refreshed count from when they were seen
     for (Intel& i : state.intel)
     {
-        const int64_t since = i.turn == state.turn ? state.minutes - i.seenAt : state.minutes - before;
+        const int64_t since = i.turn >= state.turn ? state.minutes - std::max(i.seenAt, before) : state.minutes - before;
         i.confidence = std::max(0.05f, i.confidence * std::pow(HourlyIntelDecay, float(since) / 60.f));
     }
     const std::string stamp = ClockText(state, end);
@@ -4597,11 +4683,15 @@ const Unit* PendingCounterattack(const CampaignState& state)
 namespace
 {
 // Men a garrison can send away and still hold its ground.
-int Spare(const Unit& g)
+int Spare(const CampaignState& state, const Unit& g)
 {
     if (g.morale < 1)
     {
         return 0; // (cut off: it holds what it has)
+    }
+    if (Shaken(state, g.id))
+    {
+        return 0; // (shelled, or its officer dead)
     }
     return std::max(0, g.strength - std::max(4, g.startStrength / 2));
 }
@@ -4661,7 +4751,7 @@ int CounterattackForce(const CampaignState& state, const Site& site, int cap, st
     std::vector<const Unit*> near;
     for (const Unit& g : state.units)
     {
-        if (EastGarrison(state, g) && Spare(g) > 0 && Distance(g.pos, site.pos) <= reach)
+        if (EastGarrison(state, g) && Spare(state, g) > 0 && Distance(g.pos, site.pos) <= reach)
         {
             near.push_back(&g);
         }
@@ -4671,7 +4761,7 @@ int CounterattackForce(const CampaignState& state, const Site& site, int cap, st
     int men = 0;
     for (const Unit* g : near)
     {
-        const int n = std::min(Spare(*g), cap - men);
+        const int n = std::min(Spare(state, *g), cap - men);
         if (n <= 0)
         {
             break;
@@ -4880,14 +4970,14 @@ std::vector<EnemyMove> EnemyMoves(CampaignState& state, const std::vector<int>& 
         const Unit* from = nullptr;
         for (const Unit& r : state.units)
         {
-            if (&r != &g && EastGarrison(state, r) && Spare(r) >= 3 && OursWithin(state, r.pos, RearDistance) == 0 &&
+            if (&r != &g && EastGarrison(state, r) && Spare(state, r) >= 3 && OursWithin(state, r.pos, RearDistance) == 0 &&
                 (!from || Distance(r.pos, g.pos) < Distance(from->pos, g.pos)))
             {
                 from = &r;
             }
         }
         // (his command track lost: half-size reinforcements for a while)
-        const int men = from ? std::min({Spare(*from), ceiling - g.strength, EastReinforceSlow(state) || reserves == 0 ? 3 : 6}) : 0;
+        const int men = from ? std::min({Spare(state, *from), ceiling - g.strength, EastReinforceSlow(state) || reserves == 0 ? 3 : 6}) : 0;
         if (men >= 2)
         {
             const float gap = float(ceiling - g.strength) / ceiling;
@@ -4954,6 +5044,11 @@ std::vector<std::string> EnemyTurn(CampaignState& state)
                 }
                 lines.push_back(name + " held against his attack without you" + how);
                 RetakeFailed(state, site->id, attack.startStrength, lines);
+                // (a near thing: some of what was built there is gone)
+                if (u.chance < 0.6f && Rand01(state) < 0.5f)
+                {
+                    UpgradeDamaged(state, site->id, lines);
+                }
                 attack.strength = 0;
                 continue;
             }
@@ -5715,7 +5810,7 @@ std::vector<std::string> ScoutPatrols(CampaignState& state)
         const float camp = PositionReady(state, Side::East, PositionKind::PatrolCamp, ours.pos, CampReach);
         for (const Unit& g : state.units)
         {
-            if (EastGarrison(state, g) && Spare(g) >= 3 && Distance(g.pos, ours.pos) <= ScoutReach * (1 + 0.3f * camp) &&
+            if (EastGarrison(state, g) && Spare(state, g) >= 3 && Distance(g.pos, ours.pos) <= ScoutReach * (1 + 0.3f * camp) &&
                 (!from || Distance(g.pos, ours.pos) < Distance(from->pos, ours.pos)))
             {
                 from = &g;
@@ -5782,7 +5877,7 @@ std::vector<std::string> ScoutPatrols(CampaignState& state)
     }
     Unit* from = state.FindUnit(bestFrom);
     const Site* to = state.FindSite(bestTo);
-    const int men = std::min(ScoutMen, Spare(*from));
+    const int men = std::min(ScoutMen, Spare(state, *from));
     from->strength -= men;
     // (through a wide gap, with helicopters: half the time a Spetsnaz team,
     // flown in 1 km short of it)
@@ -6387,10 +6482,6 @@ bool HqFireAvailable(const CampaignState& state, const Asset& asset, std::string
     {
         return no("a raid's job: take him alive or kill him");
     }
-    if (asset.kind == AssetKind::MissileShip)
-    {
-        return no("a raid's job: satchel charges, or its papers");
-    }
     if (asset.kind == AssetKind::Submarine)
     {
         return no("the team has to see it and call the fire");
@@ -6424,6 +6515,16 @@ std::vector<std::string> HqFireMission(CampaignState& state, int assetId)
         }
         state.requisition -= HqFireCost;
         state.lastHqFireTurn = state.turn;
+        // (people in the town it is in: the same as shelling the town)
+        std::vector<std::string> town;
+        PayForTown(state, a.pos, town);
+        state.log.insert(state.log.end(), town.begin(), town.end());
+        if (a.kind == AssetKind::MissileShip)
+        {
+            const std::vector<std::string> lines = ShellShip(state);
+            state.log.insert(state.log.end(), lines.begin(), lines.end());
+            return lines;
+        }
         const Site* site = state.FindSite(a.siteId);
         const bool fresh = site && site->scoutedTurn >= 0 && state.turn - site->scoutedTurn <= 2;
         const std::string where = site ? site->name : std::string("his lines");
@@ -6675,10 +6776,6 @@ bool RadarFireAvailable(const CampaignState& state, const Radar& radar, std::str
         }
         return false;
     };
-    if (state.rank < ArtilleryRank)
-    {
-        return no("no battery of ours to call on yet");
-    }
     if (!base || base->owner != Side::West)
     {
         return no("no base for the battery");
@@ -6734,6 +6831,26 @@ std::vector<std::string> RadarFireMission(CampaignState& state, int radarId)
     }
     state.log.push_back(line);
     return {line};
+}
+
+std::vector<std::string> RadarShelled(CampaignState& state, int radarId)
+{
+    Radar* radar = FindRadar(state, radarId);
+    if (!radar)
+    {
+        return {};
+    }
+    const std::string grid = GridText8(radar->pos);
+    if (Rand01(state) < FireChance(state, radar->reported ? RadarFireChance : RadarFireChance / 2, radar->pos))
+    {
+        state.requisition += RadarDestroyReward;
+        RemoveRadar(state, radarId);
+        return {"Secondary explosions at grid " + grid + ": a radar BRM-1K of his destroyed (+" + std::to_string(RadarDestroyReward) +
+                " requisition)."};
+    }
+    const bool reported = radar->reported;
+    MoveRadar(state, *radar);
+    return reported ? std::vector<std::string>{"The radar BRM-1K at grid " + grid + " got away."} : std::vector<std::string>();
 }
 
 // What the mission did to its radar (Apply).
@@ -7489,7 +7606,7 @@ int Holders(const CampaignState& state, const Site& site)
     {
         holders += other.owner == Side::West && other.id != site.id && Distance(other.pos, site.pos) <= 1500 ? 2 : 0;
     }
-    return holders + PositionHolders(state, Side::West, site);
+    return holders + PositionHolders(state, Side::West, site) + UpgradeMen(UpgradeOf(state, site.id));
 }
 
 namespace
@@ -7636,7 +7753,7 @@ std::vector<std::string> EastProngTurn(CampaignState& state)
             }
             for (const Unit& g : state.units)
             {
-                if (!EastGarrison(state, g) || Spare(g) < 4 || Distance(g.pos, a.pos) > CounterattackReach ||
+                if (!EastGarrison(state, g) || Spare(state, g) < 4 || Distance(g.pos, a.pos) > CounterattackReach ||
                     Distance(g.pos, b.pos) > CounterattackReach)
                 {
                     continue;
@@ -7966,6 +8083,40 @@ std::string Save(const CampaignState& s)
     o << "lastcounter " << s.lastCounterattackTurn << "\n";
     o << "hqassets " << s.eastRadioDownUntil << " " << s.eastReinforceSlowUntil << " " << s.westRadioDownUntil << " "
       << s.westReinforceSlowUntil << " " << s.eastHqLost << " " << s.eastReconLost << " " << s.lastHqFireTurn << "\n";
+    {
+        const CampaignState::Between& b = s.between;
+        o << "between " << b.points << " " << b.huntTurn << " " << b.hunted << " " << b.rosterOut << " " << b.assaultsTurn << "\n";
+        for (const auto& [id, u] : b.upgrades)
+        {
+            o << "upgrade " << id << " " << u.level << " " << u.turn << "\n";
+        }
+        for (const auto& [id, until] : b.shaken)
+        {
+            if (until > s.turn)
+            {
+                o << "shaken " << id << " " << until << "\n";
+            }
+        }
+        for (const CampaignState::Between::Alarm& a : b.alarms)
+        {
+            if (a.until > s.turn)
+            {
+                o << "alarm " << a.at.x << " " << a.at.z << " " << a.until << "\n";
+            }
+        }
+        for (const Pos& p : b.spoiled)
+        {
+            o << "spoiled " << p.x << " " << p.z << "\n";
+        }
+        for (int id : b.assaults)
+        {
+            o << "keptassault " << id << "\n";
+        }
+        for (int k = 1; k <= 2; k++)
+        {
+            o << "special " << k << " " << b.teams[k].usedTurn << " " << b.teams[k].readyTurn << "\n";
+        }
+    }
     o << "scudword " << s.scudAimMove << " " << s.scudAimTurn << " " << s.scudAimError << "\n";
     if (s.plan.turn >= 0)
     {
@@ -7973,7 +8124,7 @@ std::string Save(const CampaignState& s)
         o << "plan " << p.turn << " " << p.type << " " << p.siteId << " " << p.unitId << " " << p.objective.x << " "
           << p.objective.z << " " << p.insertBy << " " << int(p.moved) << " " << p.insertion.x << " " << p.insertion.z << " "
           << p.support << " " << p.delta << " " << p.vehicle << " " << p.vehicleFor << " " << int(p.artillery) << " "
-          << int(p.air) << " " << p.cas << "\n";
+          << int(p.air) << " " << p.cas << " " << p.special << "\n";
         for (int t = 0; t < 3; t++)
         {
             const TeamPlan& team = p.teams[t];
@@ -8122,12 +8273,18 @@ std::string Save(const CampaignState& s)
     {
         o << "team " << t.missions << " " << t.lost << " " << t.callsign << "\n";
     }
-    for (const RosterEntry& r : s.roster)
+    // (the regulars and the special teams' men: told apart by their ids on loading)
+    std::vector<RosterEntry> everyone = s.roster;
+    for (const std::vector<RosterEntry>* men : {&s.between.regulars, &s.between.teams[1].roster, &s.between.teams[2].roster})
+    {
+        everyone.insert(everyone.end(), men->begin(), men->end());
+    }
+    for (const RosterEntry& r : everyone)
     {
         o << "soldier " << r.id << " " << (r.kit.empty() ? "-" : r.kit) << " " << r.missions << " " << r.team << " "
           << (r.leader ? 1 : 0) << " " << r.name << "\n";
     }
-    for (const RosterEntry& r : s.roster)
+    for (const RosterEntry& r : everyone)
     {
         o << "roster " << r.id << " " << (r.kit.empty() ? "-" : r.kit) << " " << r.weapons.size();
         for (size_t k = 0; k < r.weapons.size(); k++)
@@ -8289,6 +8446,49 @@ bool Load(const std::string& text, CampaignState& out)
             ls >> s.eastRadioDownUntil >> s.eastReinforceSlowUntil >> s.westRadioDownUntil >> s.westReinforceSlowUntil >>
                 s.eastHqLost >> s.eastReconLost >> s.lastHqFireTurn;
         }
+        else if (key == "between")
+        {
+            ls >> s.between.points >> s.between.huntTurn >> s.between.hunted >> s.between.rosterOut >> s.between.assaultsTurn;
+            s.between.rosterOut = std::clamp(s.between.rosterOut, 0, 2);
+        }
+        else if (key == "upgrade")
+        {
+            CampaignState::Between::Upgrade u;
+            ls >> a >> u.level >> u.turn;
+            s.between.upgrades[a] = u;
+        }
+        else if (key == "shaken")
+        {
+            ls >> a >> b;
+            s.between.shaken[a] = b;
+        }
+        else if (key == "alarm")
+        {
+            CampaignState::Between::Alarm alarm;
+            ls >> alarm.at.x >> alarm.at.z >> alarm.until;
+            s.between.alarms.push_back(alarm);
+        }
+        else if (key == "spoiled")
+        {
+            Pos p;
+            ls >> p.x >> p.z;
+            s.between.spoiled.push_back(p);
+        }
+        else if (key == "keptassault")
+        {
+            ls >> a;
+            s.between.assaults.push_back(a);
+        }
+        else if (key == "special")
+        {
+            int used = -1, ready = 0;
+            ls >> a >> used >> ready;
+            if (a >= 1 && a <= 2)
+            {
+                s.between.teams[a].usedTurn = used;
+                s.between.teams[a].readyTurn = ready;
+            }
+        }
         else if (key == "scudword")
         {
             ls >> s.scudAimMove >> s.scudAimTurn >> s.scudAimError;
@@ -8299,6 +8499,10 @@ bool Load(const std::string& text, CampaignState& out)
             ls >> p.turn >> p.type >> p.siteId >> p.unitId >> p.objective.x >> p.objective.z >> p.insertBy >> p.moved >>
                 p.insertion.x >> p.insertion.z >> p.support >> p.delta >> p.vehicle >> p.vehicleFor >> p.artillery >>
                 p.air >> p.cas;
+            if (!(ls >> p.special))
+            {
+                p.special = 0;
+            }
         }
         else if (key == "planteam")
         {
@@ -8674,6 +8878,7 @@ bool Load(const std::string& text, CampaignState& out)
         const Site* site = s.FindSite(id);
         s.baseSiteId = s.landed && s.baseSiteId < 0 && site && site->owner == Side::West ? id : s.baseSiteId;
     }
+    SortRosters(s);
     if (!s.roster.empty())
     {
         EnsureRoster(s); // (a campaign from before the roster)
@@ -8782,6 +8987,8 @@ const std::vector<ArmoryItem>& Armory()
         {"m252", "M252 mortar", "The 81 mm M252 for your team, carried in parts: tube, mount with sight, base "
          "plate, and the ammunition packs.", 300, 2, "", {"GR_M252Tube", "GR_M252Mount", "GR_M252BasePlate", "GR_M252Ammo"},
          {}, {}},
+        {"melios", "MELIOS rangefinder", "The AN/PVS-6 MELIOS in place of the team leader's binoculars: the distance to "
+         "what it looks at, by laser.", 150, 1, "", {"GR_MELIOS"}, {}, {}},
         {"tow", "TOW", "The M220 TOW for your team, carried in parts: traverse with the launch tube, tripod, "
          "sight and battery, and the missiles.", 400, 3, "", {"GR_TOWTraverse", "GR_TOWTripod", "GR_TOWSight", "GR_TOWMissiles"},
          {}, {}},

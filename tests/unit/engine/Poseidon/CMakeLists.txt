@@ -452,6 +452,7 @@ list(APPEND POSEIDON_TEST_SOURCES
     Game/Campaign/test_positions.cpp
     Game/Campaign/test_position_plan.cpp
     Game/Campaign/test_contact_report.cpp
+    Game/Campaign/test_between_turns.cpp
     Game/Campaign/test_unattended.cpp
     Game/Campaign/test_mission_plan.cpp
     Game/Campaign/test_patrol_plan.cpp

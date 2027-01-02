@@ -1,5 +1,6 @@
 #include <Poseidon/Game/Campaign/Unattended.hpp>
 
+#include <Poseidon/Game/Campaign/BetweenTurns.hpp>
 #include <Poseidon/Game/Campaign/PositionEffects.hpp>
 #include <Poseidon/Game/Campaign/PositionMissions.hpp>
 
@@ -90,6 +91,7 @@ std::vector<Case> Cases(const CampaignState& state, const MissionOffer* taken)
                 {
                     c.u.holders += state.eastProng.bonusMen / std::max(1, int(state.eastProng.attacks.size()) - 1);
                 }
+                c.dugIn = 1 + 0.15f * float(UpgradeOf(state, site->id));
                 c.worth = SiteWorth(state, *site);
                 c.reached = !OutOfReach(state, site->id);
             }
@@ -101,6 +103,8 @@ std::vector<Case> Cases(const CampaignState& state, const MissionOffer* taken)
             c.u.type = MissionType::Saboteurs;
             c.u.theirs *= 2;
             c.u.holders = CutGarrisonHolders;
+            // (Charlie has been after them already: no one else goes)
+            c.reached = !(TeamAway(state) && state.between.hunted == unit.id);
             for (const Asset& a : OurAssets(state))
             {
                 if (a.id == unit.guards)
@@ -157,7 +161,7 @@ std::vector<Unattended> PlanUnattended(const CampaignState& state, const Mission
 {
     // what there is to send, less what goes with the player
     const int with = taken ? taken->friendlySupport / FireTeam : 0;
-    int teams = std::max(0, std::min(UnattendedTeams - with, std::max(0, state.manpower) / SupportTeamCost - with));
+    int teams = std::max(0, std::min(UnattendedTeams - with - (TeamAway(state) ? 1 : 0), std::max(0, state.manpower) / SupportTeamCost - with));
     int aircraft = std::max(0, state.westAir - (taken && taken->airSupport ? 1 : 0));
     const std::optional<Pos> battery = BatteryAt(state);
     bool guns = battery && !(taken && taken->artillery);
