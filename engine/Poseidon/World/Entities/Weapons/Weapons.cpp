@@ -1275,6 +1275,7 @@ void WeaponType::InitShape() const
                 }
             }
             FindScopeEyepiece();
+            FindBinocularRear();
         }
     }
     else
@@ -1369,6 +1370,37 @@ void WeaponType::FindScopeEyepiece() const
     if (_scopeRadius > 0 && mem->PointIndex("eyepiece") >= 0)
     {
         _scopeEyepiece = mem->NamedPosition("eyepiece");
+    }
+}
+
+// Binoculars' rear (the scopes' eyepiece's like): where they are before the eye. A laser
+// device's one eyepiece shows the picture as a scope's does, of the 10x40s' look.
+void WeaponType::FindBinocularRear() const
+{
+    _binocularAcross = 0;
+    if (!IsBinocular() || !_model || _model->NLevels() <= 0)
+    {
+        return;
+    }
+    const Shape* shape = _model->LevelOpaque(0);
+    if (!shape)
+    {
+        return;
+    }
+    std::vector<Vector3> points;
+    for (int p = 0; p < shape->NPos(); p++)
+    {
+        points.push_back(shape->Pos(p));
+    }
+    const ScopeEyepiece::BinocularRear rear =
+        ScopeEyepiece::FindBinocularRear(points.data(), static_cast<int>(points.size()));
+    _binocularRear = rear.centre;
+    _binocularAcross = rear.across;
+    if (_opticsMonocular)
+    {
+        _scopeGlass = ScopeEyepiece::GlassOf("");
+        _scopeShadowBy = ScopeEyepiece::ShadowBy(ScopeEyepiece::LookOf(""));
+        _scopeMoveBy = ScopeEyepiece::MoveBy(ScopeEyepiece::LookOf(""));
     }
 }
 
@@ -2757,7 +2789,8 @@ RStringB WeaponType::GetPictureName() const
 
 bool WeaponType::IsBinocular() const
 {
-    return (_weaponType & MaskSlotBinocular) != 0 && stricmp(GetName(), "binocular") == 0;
+    // (or one used as they are, config binocular: the SOFLAM, the MELIOS)
+    return (_weaponType & MaskSlotBinocular) != 0 && (_binocularLike || stricmp(GetName(), "binocular") == 0);
 }
 
 // The hand proxies carry any item in the binocular slot. Several classes can
@@ -2896,6 +2929,18 @@ void WeaponType::Init(const char* name)
     }
     entry = cls.FindEntry("laser");
     _laser = entry && static_cast<int>(*entry) != 0;
+    entry = cls.FindEntry("binocular");
+    _binocularLike = entry && static_cast<int>(*entry) != 0;
+    entry = cls.FindEntry("opticsMonocular");
+    _opticsMonocular = entry && static_cast<int>(*entry) != 0;
+    entry = cls.FindEntry("laserRangeMax");
+    _laserRangeMax = entry ? static_cast<float>(*entry) : 0.0f;
+    entry = cls.FindEntry("laserReadout");
+    if (entry && entry->IsArray() && entry->GetSize() >= 2)
+    {
+        _laserReadoutAt = (*entry)[0];
+        _laserReadoutHeight = (*entry)[1];
+    }
     entry = cls.FindEntry("flashlight");
     _flashlight = entry ? std::clamp(static_cast<int>(*entry), 0, 3) : 0;
 

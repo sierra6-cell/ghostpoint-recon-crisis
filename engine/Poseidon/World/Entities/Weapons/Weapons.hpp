@@ -418,6 +418,17 @@ public:
 	mutable float _scopeRadius = 0, _scopeRing = 0, _scopeGlass = 0;
 	mutable float _scopeShadowBy = 1, _scopeMoveBy = 1; // (ScopeEyepiece::Look)
 	void FindScopeEyepiece() const;
+	// binoculars: their rear, where the eye is (ScopeEyepiece::FindBinocularRear; across 0:
+	// not found)
+	mutable Vector3 _binocularRear = VZero;
+	mutable float _binocularAcross = 0;
+	void FindBinocularRear() const;
+	// carried and used as the binoculars are (config binocular: the gr tool's laser devices),
+	// of one eyepiece (opticsMonocular)
+	bool _binocularLike = false, _opticsMonocular = false;
+	// a laser rangefinder's reach (m; 0: none) and its readout, its middle above the aim and
+	// its height (mrad; config laserRangeMax, laserReadout[])
+	float _laserRangeMax = 0, _laserReadoutAt = 0, _laserReadoutHeight = 0;
 	mutable Vector3 _boltCatch = VZero;
 	SoundPars _boltCatchSound; // (or the handle's, racked)
 	SoundPars _drawSound; // (a pistol out of its holster: drawSound)

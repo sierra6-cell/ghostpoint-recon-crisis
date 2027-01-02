@@ -1149,14 +1149,7 @@ void Pso1(Picture& p, const IronSightOptions& o)
     ScopeField(p, o);
 }
 
-// A laser device's red readout under the aim, its range blank until it fires ("----"), as its
-// LEDs show it over the view.
-constexpr Color LedRed{Level(15), Level(2), Level(1), 1};
-void RangeReadout(Picture& p, float y, float h)
-{
-    const float w = h * 0.5f * 1.6f * 4;
-    p.Add(Text("----", -w / 2, y, h, h * 0.12f), LedRed);
-}
+// (a laser device's red range readout under the aim is the engine's, live: laserReadout[])
 
 // The AN/PAQ-1's 10x sight (the owner's SOFLAM, 12-29): a fine crosshair broken round an open
 // box, 2 mrad across, where its beam lands; marks every 5 mrad; the readout below.
@@ -1174,7 +1167,6 @@ void Soflam(Picture& p, const IronSightOptions& o)
         r.push_back(Line(-k, -m, k, -m, t));
     }
     p.Add(Union(r), Ink);
-    RangeReadout(p, -30, 3);
     ScopeField(p, o);
 }
 
@@ -1192,7 +1184,6 @@ void Melios(Picture& p, const IronSightOptions& o)
         r.push_back(Line(m, 0, m, k, t));
     }
     p.Add(Union(r), Ink);
-    RangeReadout(p, -40, 4);
     ScopeField(p, o);
 }
 

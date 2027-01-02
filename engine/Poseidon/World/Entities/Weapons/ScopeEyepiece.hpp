@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <cstring>
 #include <utility>
 #include <vector>
@@ -466,5 +467,67 @@ inline float Lag(float lag, float rate, float dt)
 {
     const float target = std::clamp(-0.03f * rate, -LagMost, LagMost);
     return lag + (target - lag) * (1 - std::exp(-10.0f * dt));
+}
+
+// Binoculars (Man::AimScopeWeapon) are drawn so too, round their picture: their rear before
+// the eye, as the engine holds them looking along +z. Their eyepieces are their rearmost
+// points (within RearDepth of the last): the middle of those, and how far they reach from it
+// across and up (m; across 0: no points).
+struct BinocularRear
+{
+    Vector3 centre = Vector3(0, 0, 0);
+    float across = 0, up = 0;
+};
+constexpr float RearDepth = 0.005f;
+inline BinocularRear FindBinocularRear(const Vector3* points, int n)
+{
+    BinocularRear rear;
+    if (n <= 0)
+    {
+        return rear;
+    }
+    float last = 1e6f;
+    for (int i = 0; i < n; i++)
+    {
+        last = std::min(last, points[i].Z());
+    }
+    float x0 = 1e6f, x1 = -1e6f, y0 = 1e6f, y1 = -1e6f;
+    for (int i = 0; i < n; i++)
+    {
+        if (points[i].Z() <= last + RearDepth)
+        {
+            x0 = std::min(x0, points[i].X()), x1 = std::max(x1, points[i].X());
+            y0 = std::min(y0, points[i].Y()), y1 = std::max(y1, points[i].Y());
+        }
+    }
+    rear.centre = Vector3(0.5f * (x0 + x1), 0.5f * (y0 + y1), last);
+    rear.across = 0.5f * (x1 - x0);
+    rear.up = 0.5f * (y1 - y0);
+    return rear;
+}
+// The binoculars' picture (the stock one's at 4:3): two rounds to either side of the middle
+// (screen heights); how far they are from the eye (m), and how much they rise and fall with
+// his breath.
+constexpr float BinocularApart = 0.1773f, BinocularRound = 0.43f;
+constexpr float BinocularDistance = 0.08f, BinocularBreath = 0.004f;
+// How many metres a screen height is at their rear, for the eyepieces (reaching `across` from
+// their middle) to show round the picture: round its two rounds, or round the one eyepiece of
+// a laser device (`glass`, as a scope's).
+inline float BinocularMetres(float across, bool monocular, float glass)
+{
+    const float shown = monocular ? glass * 1.15f : (BinocularApart + BinocularRound) * 1.04f;
+    return across / shown;
+}
+
+// A laser rangefinder's readout: the range in metres, four digits, or "----" where nothing
+// answered within its reach (`range` < 0, or past `most`).
+inline void RangeText(char (&out)[8], float range, float most)
+{
+    if (range < 0 || range > most)
+    {
+        std::snprintf(out, sizeof(out), "----");
+        return;
+    }
+    std::snprintf(out, sizeof(out), "%4d", std::min(9999, static_cast<int>(range + 0.5f)));
 }
 } // namespace Poseidon::ScopeEyepiece

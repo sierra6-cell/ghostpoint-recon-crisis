@@ -1063,8 +1063,9 @@ class Engine : public IGraphicsEngine
     /// `lit`: the disc of the
     /// picture the eye sees, centre and the radii it is dark from and by (the scope's
     /// shadow, over the reticle too); `field`: the edge of the scope's field, the same way.
+    /// `apart`: two such circles, either side of the centre by that much (binoculars').
     virtual void DrawScopeEyepiece(float /*centreX*/, float /*centreY*/, float /*glass*/, float /*rim*/,
-                                   const float /*lit*/[4], const float /*field*/[4])
+                                   const float /*lit*/[4], const float /*field*/[4], float /*apart*/ = 0)
     {
     }
     /// The same shadow in a pair of binoculars, over what is drawn: two discs `apart`

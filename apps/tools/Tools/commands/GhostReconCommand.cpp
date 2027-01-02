@@ -19148,10 +19148,14 @@ struct BinocularModel
     const char* file; // \gr\w\<file>.p3d
     const char* name;
     GR::SightKind kind;
+    // its laser's reach (m), its readout's middle and height in the view (mrad; the engine
+    // draws it, the range to what the aim is on: Man::DrawRangeReadout)
+    int rangeMax;
+    float readoutAt, readoutHeight;
 };
 const BinocularModel BinocularModels[] = {
-    {"GR_SOFLAM", "soflam.blend", "soflam", "AN/PAQ-1 SOFLAM", GR::SightKind::SOFLAM},
-    {"GR_MELIOS", "melios.blend", "melios", "AN/PVS-6 MELIOS", GR::SightKind::MELIOS},
+    {"GR_SOFLAM", "soflam.blend", "soflam", "AN/PAQ-1 SOFLAM", GR::SightKind::SOFLAM, 10000, -30, 3},
+    {"GR_MELIOS", "melios.blend", "melios", "AN/PVS-6 MELIOS", GR::SightKind::MELIOS, 9995, -40, 4},
 };
 std::string BuildBinoculars(const fs::path& staging)
 {
@@ -19210,7 +19214,9 @@ std::string BuildBinoculars(const fs::path& staging)
         const std::string optics = WriteSight(staging, b.kind, zoom, std::string(b.file) + "_sight");
         cfg << "\tclass " << b.className << ": Binocular\n\t{\n\t\tscopeWeapon=2;\n\t\tmodel=\"" << model
             << "\";\n\t\tmodelOptics=\"" << optics << "\";\n\t\topticsZoomMin=" << zoom << ";\n\t\topticsZoomMax="
-            << zoom << ";\n\t\topticsMonocular=1;\n\t\tlaser=1;\n\t\tdisplayName=\"" << b.name << "\";\n\t};\n";
+            << zoom << ";\n\t\topticsMonocular=1;\n\t\tbinocular=1;\n\t\tlaser=1;\n\t\tlaserRangeMax=" << b.rangeMax
+            << ";\n\t\tlaserReadout[]={" << b.readoutAt << "," << b.readoutHeight << "};\n\t\tdisplayName=\""
+            << b.name << "\";\n\t};\n";
     }
     return cfg.str();
 }

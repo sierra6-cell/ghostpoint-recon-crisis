@@ -129,10 +129,12 @@ uniform vec2 centre; // pixels
 uniform vec2 radii;  // the glass, the dark edge's outer one, pixels
 uniform vec4 lit;    // the disc the eye sees: its centre, dark from and by, pixels
 uniform vec4 field;  // the scope's field, its edge the same way
+uniform float apart; // two glasses, either side of the centre by this (pixels; binoculars')
 out vec4 fragColor;
 void main()
 {
-    float d = distance(gl_FragCoord.xy, centre);
+    float d = min(distance(gl_FragCoord.xy, centre + vec2(apart, 0.0)),
+                  distance(gl_FragCoord.xy, centre - vec2(apart, 0.0)));
     float a = smoothstep(radii.x - 1.5, radii.x + 1.5, d);
     float rim = 1.0 - smoothstep(radii.x, radii.y, d);
     vec3 c = mix(texture(image, vUV).rgb, vec3(0.015), rim);
@@ -642,7 +644,7 @@ void EngineGL33::DrawEyeShadow(float centreX, float centreY, float apart, float 
 }
 
 void EngineGL33::DrawScopeEyepiece(float centreX, float centreY, float glass, float rim,
-                                   const float lit[4], const float field[4])
+                                   const float lit[4], const float field[4], float apart)
 {
     if (!_glContext || !_rifleTaken)
         return;
@@ -664,6 +666,7 @@ void EngineGL33::DrawScopeEyepiece(float centreX, float centreY, float glass, fl
     glUseProgram(_scopeEyepieceProgram);
     glUniform2f(glGetUniformLocation(_scopeEyepieceProgram, "centre"), centreX * h, (1.0f - centreY) * h);
     glUniform2f(glGetUniformLocation(_scopeEyepieceProgram, "radii"), glass * h, rim * h);
+    glUniform1f(glGetUniformLocation(_scopeEyepieceProgram, "apart"), apart * h);
     glUniform4f(glGetUniformLocation(_scopeEyepieceProgram, "lit"), lit[0] * h, (1.0f - lit[1]) * h, lit[2] * h,
                 lit[3] * h);
     glUniform4f(glGetUniformLocation(_scopeEyepieceProgram, "field"), field[0] * h, (1.0f - field[1]) * h,

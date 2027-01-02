@@ -6,6 +6,7 @@
 #include <Poseidon/World/Entities/Weapons/WeaponHandling.hpp>
 
 #include <cmath>
+#include <string>
 #include <vector>
 
 using namespace Poseidon;
@@ -416,4 +417,43 @@ TEST_CASE("a scope with a small exit pupil is dark sooner, a near eyepiece goes 
         CHECK(std::fabs(ShadowOff(KickMost, drift, ShadowBy(sniper))) <= ShadowMost);
     }
     CHECK(FieldFrom > 1); // (the field's edge out of sight while the eyepiece is in the middle)
+}
+
+TEST_CASE("ScopeEyepiece: binoculars' rear is their rearmost points, the eyepieces", "[weapons][scope]")
+{
+    // two eyepiece tubes' ends at z -0.09 (x +-0.035, 2 cm round), objectives wider ahead
+    std::vector<Vector3> points;
+    for (float side : {-1.0f, 1.0f})
+    {
+        for (int i = 0; i < 8; i++)
+        {
+            const float a = 6.2831853f * i / 8;
+            points.emplace_back(side * 0.035f + 0.01f * std::cos(a), 0.01f * std::sin(a), -0.09f);
+            points.emplace_back(side * 0.06f + 0.025f * std::cos(a), 0.025f * std::sin(a), 0.1f);
+        }
+    }
+    const ScopeEyepiece::BinocularRear rear =
+        ScopeEyepiece::FindBinocularRear(points.data(), static_cast<int>(points.size()));
+    CHECK(rear.centre.X() == Approx(0).margin(1e-5));
+    CHECK(rear.centre.Z() == Approx(-0.09f));
+    CHECK(rear.across == Approx(0.045f));
+    CHECK(rear.up == Approx(0.01f).margin(1e-4));
+    CHECK(ScopeEyepiece::FindBinocularRear(nullptr, 0).across == 0);
+    // (their eyepieces' outer edges just outside the two rounds; a monocular's round its glass)
+    const float metres = ScopeEyepiece::BinocularMetres(rear.across, false, 0.36f);
+    CHECK(rear.across / metres > ScopeEyepiece::BinocularApart + ScopeEyepiece::BinocularRound);
+    CHECK(rear.across / ScopeEyepiece::BinocularMetres(rear.across, true, 0.36f) == Approx(0.36f * 1.15f));
+}
+
+TEST_CASE("ScopeEyepiece: a rangefinder reads whole metres, dashes with nothing in reach", "[weapons][scope]")
+{
+    char text[8];
+    ScopeEyepiece::RangeText(text, 437.6f, 10000);
+    CHECK(std::string(text) == " 438");
+    ScopeEyepiece::RangeText(text, 9995.2f, 9995);
+    CHECK(std::string(text) == "----");
+    ScopeEyepiece::RangeText(text, -1, 10000);
+    CHECK(std::string(text) == "----");
+    ScopeEyepiece::RangeText(text, 9999.4f, 10000);
+    CHECK(std::string(text) == "9999");
 }

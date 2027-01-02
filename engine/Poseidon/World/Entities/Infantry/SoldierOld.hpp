@@ -1245,7 +1245,15 @@ class Man : public Person
     // weapon drawn round it, half the view's height as ScopeHalfHeight
     bool AimScopeWeapon(const Matrix4& camera);
     void FollowScope(const Matrix4& camera);   // _scopeLag: what is left behind as the view turns
-    void DrawBinoculars(LODShapeWithShadow* picture, PackedColor color, bool preserve4x3);
+    // (the binoculars' picture; `pip`: their model round it, AimScopeWeapon's)
+    void DrawBinoculars(LODShapeWithShadow* picture, PackedColor color, bool preserve4x3, bool pip);
+    bool AimBinoculars(const Matrix4& camera);
+    // a laser rangefinder's range (m) along his view, to the ground or the first thing in the
+    // way (-1: nothing within `most`); and its readout, about (centreX, centreY) (screen
+    // heights from the top left), measured five times a second
+    float MeasureRange(float most) const;
+    void DrawRangeReadout(const WeaponType* weapon, float centreX, float centreY);
+    float _rangeSeen = -1, _rangeSeenAt = -1e6f;
     void EaseToSights(float share) { _toSights = share; } // the eye's way to the weapon (SightRaise)
     float _toSights = 0;
     void DrawScopeWeapon();

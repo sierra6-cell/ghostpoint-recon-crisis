@@ -835,7 +835,11 @@ void Man::FollowScope(const Matrix4& camera)
 bool Man::AimScopeWeapon(const Matrix4& camera)
 {
     _scopeAimed = false;
-    if (!HasMagnifiedScope() || BinocularSelected() || !GetOpticsModel(this))
+    if (BinocularSelected())
+    {
+        return AimBinoculars(camera);
+    }
+    if (!HasMagnifiedScope() || !GetOpticsModel(this))
     {
         return false;
     }
@@ -880,6 +884,38 @@ bool Man::AimScopeWeapon(const Matrix4& camera)
     return true;
 }
 
+// The binoculars before his eyes as he looks through them (or a laser device's one
+// eyepiece), as AimScopeWeapon a scope: their rear before his eye, where their picture is
+// (DrawBinoculars), large enough for their eyepieces to show round it.
+bool Man::AimBinoculars(const Matrix4& camera)
+{
+    using namespace ScopeEyepiece;
+    const WeaponType* weapon = GetMagazineSlot(_currentWeapon)._weapon;
+    if (!weapon || !weapon->_model || weapon->_binocularAcross <= 0 || !GetOpticsModel(this))
+    {
+        return false;
+    }
+    FollowScope(camera);
+    const float angle = 2 * H_PI * _breathPhase;
+    const float right = _scopeLag[0] + 0.5f * BinocularBreath * std::sin(2 * angle);
+    const float up = _scopeLag[1] + BinocularBreath * std::sin(angle);
+    _scopeAt[0] = right;
+    _scopeAt[1] = up;
+    const float metres = BinocularMetres(weapon->_binocularAcross, weapon->_opticsMonocular, GlassOf(""));
+    Matrix4 view;
+    view.SetIdentity();
+    view.SetDirectionAndUp(camera.Direction(), camera.DirectionUp());
+    // (worked out about the eye, as a scope's)
+    const Vector3 exact = view.Direction() * BinocularDistance + view.DirectionAside() * (right * metres) +
+                          view.DirectionUp() * (up * metres) - view.Rotate(weapon->_binocularRear);
+    _scopeFrame = view;
+    _scopeFrame.SetPosition(camera.Position() + exact);
+    _scopeOff = exact - (_scopeFrame.Position() - camera.Position());
+    _scopeHalfHeight = metres / (2 * BinocularDistance);
+    _scopeAimed = true;
+    return true;
+}
+
 // The weapon round the scope he aims through, where AimScopeWeapon put it.
 void Man::DrawScopeWeapon()
 {
@@ -894,7 +930,10 @@ void Man::DrawScopeWeapon()
     {
         level = 0;
     }
-    PoseWeapon(weapon, pshape, level, &weapon->_animFire);
+    if (!weapon->IsBinocular())
+    {
+        PoseWeapon(weapon, pshape, level, &weapon->_animFire);
+    }
     Shape* shape = pshape->LevelOpaque(level);
     const int spec = shape->Special() | NoDropdown | FogDisabled;
     const render::PassKindHint savedHint = GEngine->GetPassKindHint();
@@ -1581,10 +1620,10 @@ void Man::TraceMotion(const Vector3* gun, const Matrix4* frame) const
 // The binoculars before his eyes: held by hand, they lag a little as he turns and
 // rise and fall with his breath, what they show and the reticle with them (the
 // reticle's middle is still where they point), their shadow on the side they left.
-void Man::DrawBinoculars(LODShapeWithShadow* picture, PackedColor color, bool preserve4x3)
+void Man::DrawBinoculars(LODShapeWithShadow* picture, PackedColor color, bool preserve4x3, bool pip)
 {
     using namespace ScopeEyepiece;
-    constexpr float Breath = 0.004f;
+    constexpr float Breath = BinocularBreath;
     // the stock picture's two rounds, of its quarter's width and the screen's height
     constexpr float Apart = 0.133f, RadiusX = 0.322f, RadiusY = 0.435f, Reach = 0.51f;
     FollowScope(GScene->GetCamera()->Transform());
@@ -1611,12 +1650,117 @@ void Man::DrawBinoculars(LODShapeWithShadow* picture, PackedColor color, bool pr
             GEngine->Draw2D(pars, rect);
         }
     };
-    black(0, 0, 0.5f * w + right - Reach * across * h + 2, h);
-    black(0.5f * w + right + Reach * across * h - 2, 0, w, h);
-    black(0, 0, w, 0.5f * h + down - Reach * h + 2);
-    black(0, 0.5f * h + down + Reach * h - 2, w, h);
+    if (!pip)
+    {
+        black(0, 0, 0.5f * w + right - Reach * across * h + 2, h);
+        black(0.5f * w + right + Reach * across * h - 2, 0, w, h);
+        black(0, 0, w, 0.5f * h + down - Reach * h + 2);
+        black(0, 0.5f * h + down + Reach * h - 2, w, h);
+    }
     GEngine->DrawEyeShadow(0.5f * aspect + x + ShadowOff(x, _scopeEye[0]), 0.5f - y - ShadowOff(y, _scopeEye[1]), Apart * across,
                            RadiusX * across, RadiusY, ShadowFrom, ShadowTo);
+    if (pip)
+    {
+        // (their model round the two rounds, AimBinoculars', the wide view past it: its
+        // shadow already drawn)
+        const float cx = 0.5f * aspect + x, cy = 0.5f - y;
+        const float none[4] = {cx, cy, 10, 11};
+        GEngine->DrawScopeEyepiece(cx, cy, BinocularRound, BinocularRound + Edge, none, none, BinocularApart);
+    }
+    DrawRangeReadout(GetCurrentWeaponType(), 0.5f * aspect + x, 0.5f - y);
+}
+
+namespace
+{
+// a seven-segment digit (or '-'), `w` wide, `h` high, its top left at (x, y) (pixels): a laser
+// rangefinder's red LEDs
+void DrawLedDigit(float x, float y, float w, float h, char c, PackedColor color)
+{
+    // segments: a top, b top right, c bottom right, d bottom, e bottom left, f top left, g middle
+    static const char* const digits[] = {"abcdef", "bc", "abdeg", "abcdg", "bcfg", "acdfg", "acdefg", "abc", "abcdefg", "abcdfg"};
+    const char* on = c == '-' ? "g" : (c >= '0' && c <= '9') ? digits[c - '0'] : "";
+    const float m = h * 0.5f;
+    for (const char* s = on; *s; s++)
+    {
+        float x0 = x, y0 = y, x1 = x, y1 = y;
+        switch (*s)
+        {
+            case 'a': x1 = x + w; break;
+            case 'b': x0 = x1 = x + w; y1 = y + m; break;
+            case 'c': x0 = x1 = x + w; y0 = y + m; y1 = y + h; break;
+            case 'd': y0 = y1 = y + h; x1 = x + w; break;
+            case 'e': y0 = y + m; y1 = y + h; break;
+            case 'f': y1 = y + m; break;
+            case 'g': y0 = y1 = y + m; x1 = x + w; break;
+        }
+        GEngine->DrawLine(Line2DPixel(x0, y0, x1, y1), color, color);
+        GEngine->DrawLine(Line2DPixel(x0 + 1, y0, x1 + 1, y1), color, color);
+    }
+}
+} // namespace
+
+// Where his view ends: the ground (or the sea), or the nearest thing before it, as the laser's
+// beam (LaserBeam), from his eye.
+float Man::MeasureRange(float most) const
+{
+    if (!GLandscape || most <= 0)
+    {
+        return -1;
+    }
+    const Camera& camera = *GScene->GetCamera();
+    const Vector3 from = camera.Position();
+    Vector3 dir = camera.Direction();
+    dir.Normalize();
+    Vector3 ground;
+    const float t = GLandscape->IntersectWithGroundOrSea(&ground, from, dir, 0, most);
+    const Vector3 to = t <= most ? ground : from + dir * most;
+    float nearest = t <= most ? from.Distance(to) : -1.0f;
+    CollisionBuffer collision;
+    GLandscape->ObjectCollision(collision, nullptr, const_cast<Man*>(this), from, to, 0.02f);
+    for (int i = 0; i < collision.Size(); i++)
+    {
+        const CollisionInfo& info = collision[i];
+        if (!info.object)
+        {
+            continue;
+        }
+        const float d = from.Distance(info.object->PositionModelToTop(info.pos));
+        if (nearest < 0 || d < nearest)
+        {
+            nearest = d;
+        }
+    }
+    return nearest;
+}
+
+// A laser rangefinder's readout (the SOFLAM's, the MELIOS'): the range to what its middle
+// is on, in red below the aim, as its picture has it (laserReadout[], mrad).
+void Man::DrawRangeReadout(const WeaponType* weapon, float centreX, float centreY)
+{
+    if (!weapon || weapon->_laserRangeMax <= 0 || weapon->_laserReadoutHeight <= 0)
+    {
+        return;
+    }
+    const float now = Glob.uiTime.toFloat();
+    if (now - _rangeSeenAt > 0.2f || now < _rangeSeenAt)
+    {
+        _rangeSeen = MeasureRange(weapon->_laserRangeMax);
+        _rangeSeenAt = now;
+    }
+    char text[8];
+    ScopeEyepiece::RangeText(text, _rangeSeen, weapon->_laserRangeMax);
+    Poseidon::AspectSettings aspect;
+    GEngine->GetAspectSettings(aspect);
+    const float h = GEngine->Height();
+    const float perMrad = 0.001f / std::max(2 * GWorld->GetOpticsFov() * aspect.topFOV, 1e-4f); // (screen heights)
+    const float dh = weapon->_laserReadoutHeight * perMrad * h, dw = dh * 0.5f, gap = dw * 0.6f;
+    const float x = centreX * h - 0.5f * (4 * dw + 3 * gap);
+    const float y = (centreY - weapon->_laserReadoutAt * perMrad) * h - 0.5f * dh;
+    const PackedColor red(Color(1, 0.13f, 0.07f, 1));
+    for (int i = 0; text[i] && i < 4; i++)
+    {
+        DrawLedDigit(x + i * (dw + gap), y, dw, dh, text[i], red);
+    }
 }
 
 void Man::Draw(int level, ClipFlags clipFlags, const FrameBase& pos)
@@ -1678,11 +1822,11 @@ void Man::Draw(int level, ClipFlags clipFlags, const FrameBase& pos)
                     // (a binocular of one eyepiece, opticsMonocular: the laser rangefinders, the
                     // owner's SOFLAM and MELIOS, 12-31: drawn as a scope, the view round it)
                     const WeaponType* held = GetCurrentWeaponType();
-                    const ParamEntry* monocular = held ? held->_parClass->FindEntry("opticsMonocular") : nullptr;
-                    const bool isBinocular = BinocularSelected() && !(monocular && static_cast<int>(*monocular));
+                    const bool isBinocular = BinocularSelected() && !(held && held->_opticsMonocular);
                     // Scope picture-in-picture: the scope drawn round, and the
-                    // wide view around it instead of the overlay's black.
-                    const bool pip = GWorld->IsScopePictureInPicture() && !isBinocular;
+                    // wide view around it instead of the overlay's black (binoculars
+                    // too, their model round them: AimBinoculars)
+                    const bool pip = GWorld->IsScopePictureInPicture() && (!isBinocular || _scopeAimed);
                     const bool preserve4x3 = (isBinocular && AspectRatio::ArePillarboxBarsEnabled()) || pip;
                     // a night sight's reticle glows in the tube's own colour
                     PackedColor opticsColor = GetOpticsColor(this);
@@ -1718,8 +1862,11 @@ void Man::Draw(int level, ClipFlags clipFlags, const FrameBase& pos)
                                            GEngine->GetNightVision() && GWorld->IsNightVisionPictureInPicture();
                     if (isBinocular)
                     {
-                        DrawBinoculars(oShape, opticsColor, preserve4x3);
-                        Object::DrawWidescreenPillarbox();
+                        DrawBinoculars(oShape, opticsColor, preserve4x3, pip);
+                        if (!pip)
+                        {
+                            Object::DrawWidescreenPillarbox();
+                        }
                         return;
                     }
                     // (an unmagnified sight zoomed in, RMB held: its picture, painted
@@ -1814,6 +1961,7 @@ void Man::Draw(int level, ClipFlags clipFlags, const FrameBase& pos)
                                                          edgeBlur);
                         }
                     }
+                    DrawRangeReadout(weapon, 0.5f * aspect, 0.5f);
                 }
             }
         }
