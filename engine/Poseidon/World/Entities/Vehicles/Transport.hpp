@@ -763,6 +763,7 @@ protected:
 	LockState _lock;
 
 	LandingMode _landing;
+	bool _heldLanded = false;
 
 	float _azimutWanted;
 	
@@ -1348,7 +1349,9 @@ protected:
 	void WaitForGetIn(AIUnit *unit);
 	void WaitForGetOut(AIUnit *unit);
 	void LandStarted(LandingMode landing);
-	void LandFinished() {_landing = LMNone;}
+	// (held on the ground: the landing stands, and the pilot with it, until let go)
+	void LandFinished() {if (!_heldLanded) _landing = LMNone;}
+	void HoldLanded(bool hold) {_heldLanded = hold;}
 
 	virtual bool IsStopped() const;
 	// no getting out (or ejecting) now: a helicopter in the air

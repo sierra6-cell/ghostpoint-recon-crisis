@@ -236,6 +236,7 @@ struct Lift
     bool jump = false; // it does not land: they jump over `lz`, one by one (UpdateJumps)
     float nextJump = 0;
     bool hold = false; // (a MEDEVAC) it waits on the ground until it is let go
+    std::string LandOrder() const { return hold ? "LAND" : "GET OUT"; } // (getting out: its pilot is off again once they are)
     bool boat = false; // a Mark II boat putting its men ashore at `lz` (the water off a beach)
     float madeAt = 0;
     float landingAt = 0, unloadedAt = 0, nextGetOut = 0, leftAt = 0;
@@ -2534,7 +2535,7 @@ bool SpawnLift(Pos from, Pos lz, Pos exit, const std::vector<OLink<EntityAI>>& c
     }
     if (!boat && !jump)
     {
-        Exec("gpcampobj = \"HeliHEmpty\" createVehicle " + ScriptPos(lz));
+        Exec("gpcamppad" + std::to_string(lift.index) + " = \"HeliHEmpty\" createVehicle " + ScriptPos(lz));
     }
     s_lifts.push_back(std::move(lift));
     return true;
@@ -2676,6 +2677,7 @@ void ReleasePilot(EntityAI* veh)
     {
         return;
     }
+    t->HoldLanded(false);
     t->LandFinished();
     t->WhoIsGettingIn().Clear();
     t->WhoIsGettingOut().Clear();
@@ -2732,7 +2734,7 @@ void UpdateLifts()
         {
             if (!lift.boat)
             {
-                Exec(h + " land \"GET OUT\"");
+                Exec(h + " land \"" + lift.LandOrder() + "\"");
             }
             lift.landing = true;
             lift.landingAt = s_clock;
@@ -2761,19 +2763,22 @@ void UpdateLifts()
         {
             const float height = EvalFloat("(getPos " + h + ") select 2");
             const float speed = std::fabs(EvalFloat("speed " + h));
-            if (height < 3 && speed < 8)
+            // (one that waits: down and its pilot done with the landing)
+            const Transport* transport = dyn_cast<Transport>(lift.heli.GetLink());
+            const AIUnit* pilot = transport ? transport->PilotUnit() : nullptr;
+            if (height < 3 && speed < 8 && (!lift.hold || (pilot && pilot->GetState() == AIUnit::Stopped)))
             {
                 lift.unloaded = true;
                 lift.unloadedAt = s_clock;
                 lift.nextGetOut = s_clock;
                 LOG_INFO(Mission, "Campaign: {} down {:.0f} m from its LZ", h, Distance(at, lift.lz));
             }
-            else if (s_clock - lift.landingAt > 60 && Distance(at, lift.lz) < 350)
+            else if (s_clock - lift.landingAt > (lift.hold ? 90 : 60) && Distance(at, lift.lz) < 350)
             {
                 // a minute hovering near its LZ without getting down (the
                 // pilot found nowhere to land): set it on the ground there
                 // (over the sea or no clearing near: the nearest dry ground to its LZ)
-                Pos p = Nearest(at, 80, LandingGround);
+                Pos p = lift.hold ? lift.lz : Nearest(at, 80, LandingGround);
                 p = LandingGround(p) ? p : Nearest(lift.lz, 300, StandingGround);
                 Exec(h + " setPos " + ScriptPos(p));
                 LOG_INFO(Mission, "Campaign: {} could not land; set down at {:.0f}, {:.0f}", h, p.x, p.z);
@@ -2785,7 +2790,7 @@ void UpdateLifts()
             {
                 // the landing order again (another helicopter, or the ground,
                 // may have put the pilot off)
-                Exec(h + " land \"GET OUT\"");
+                Exec(h + " land \"" + lift.LandOrder() + "\"");
                 lift.nextLandOrder = s_clock + 15;
             }
         }
@@ -2862,6 +2867,11 @@ void UpdateLifts()
                 }
                 Waypoints(lift.crew, "gpcampwp = gpcampgroup addWaypoint [" + ScriptPos(lift.exit) +
                                          ", 0]; gpcampwp setWaypointType \"MOVE\"");
+                if (!lift.boat && !lift.jump)
+                {
+                    // (its pad gone with it: the next helicopter would take it for its own)
+                    Exec("deleteVehicle gpcamppad" + std::to_string(lift.index));
+                }
                 lift.leaving = true;
                 lift.leftAt = s_clock;
                 LOG_INFO(Mission, "Campaign: {} leaving{}", h, aboard ? " (someone still aboard)" : "");
@@ -3125,6 +3135,8 @@ struct Convoy
     Pos start, insertion;
     bool arrived = false, unloaded = false, leaving = false;
     float setOutAt = 0, arrivedAt = 0, nextGetOut = 0, leftAt = 0, nextNudge = 0, slowSince = -1;
+    Pos support;            // the armour: where it supports the assault from
+    bool supporting = false; // ... and it is on its way there
 };
 std::vector<Convoy> s_convoys;
 
@@ -3482,6 +3494,13 @@ void UpdateConvoys()
                         Exec("[gpcampman] allowGetIn true");
                     }
                 }
+                for (const auto& v : c.vehicles)
+                {
+                    if (v)
+                    {
+                        ReleasePilot(v.GetLink()); // (stopped to put them out: free to drive on)
+                    }
+                }
                 // the armour on to support the assault; the rest back
                 if (RideStays(c.ride))
                 {
@@ -3490,6 +3509,9 @@ void UpdateConvoys()
                                           ScriptPos(sbf) + ", 0]; gpcampwp setWaypointType \"MOVE\"");
                     LOG_INFO(Mission, "Campaign: convoy {} unloaded; on to support the assault from [{:.0f}, {:.0f}]",
                              ci, sbf.x, sbf.z);
+                    c.support = sbf;
+                    c.supporting = true;
+                    c.nextNudge = s_clock + 5;
                 }
                 else
                 {
@@ -3501,6 +3523,31 @@ void UpdateConvoys()
                 }
             }
             continue;
+        }
+        // a driver still standing where he put them out: ordered on directly
+        if ((c.supporting || c.leaving) && s_clock >= c.nextNudge)
+        {
+            const Pos to = c.supporting ? c.support : c.start;
+            c.nextNudge = s_clock + 10;
+            bool there = true;
+            for (const auto& v : c.vehicles)
+            {
+                if (!v || v->IsDammageDestroyed() || Distance(ToPos(v->Position()), to) < 40)
+                {
+                    continue;
+                }
+                there = false;
+                if (v->Speed().Size() < 1)
+                {
+                    GWorld->GetGameState()->VarSet("gpcampveh", GameValueExt(static_cast<Object*>(v.GetLink())));
+                    Exec("(driver gpcampveh) doMove " + ScriptPos(to));
+                }
+            }
+            if (c.supporting && there)
+            {
+                c.supporting = false;
+                LOG_INFO(Mission, "Campaign: convoy {} in place to support the assault", ci);
+            }
         }
         // gone: back where it set out, after three minutes, or still by the
         // insertion point a minute after it was sent off
@@ -7007,6 +7054,7 @@ void BuildMission()
     CenterMap(s_mission.centre);
     Hint(s_onGround ? s_mission.title + ": " + s_mission.brief
                     : s_mission.title + (s_mission.boat ? ": the boats are running in to the beach. The objective and the mission "
+                                                        : TeamInConvoy()     ? ": you are being driven to your drop-off. The objective and the mission "
                                                         : ": the Black Hawks are inbound to the LZ. The objective and the mission ") +
                                         "area are on your map.");
     // on the ground already: the opening calls in a few seconds (a landing's
@@ -12759,7 +12807,13 @@ bool StartMedevac()
     Medevac& m = s_med;
     const Site* home = NearestOwnedSite(m.grid, Side::West, -1);
     const bool air = m.vehicle == MedevacForm::BlackHawk;
-    m.stop = air ? Nearest(m.grid, 200, LandingGround) : Nearest(m.grid, 200, VehicleGround);
+    // (the helicopter down clear of the wounded and the men round them)
+    std::vector<Pos> men;
+    EachOfOurs([&](EntityAI* man) { men.push_back(ToPos(man->Position())); });
+    const auto clear = [&](Pos p)
+    { return LandingGround(p) && std::none_of(men.begin(), men.end(), [&](Pos q) { return Distance(p, q) < 25; }); };
+    m.stop = Nearest(m.grid, 200, clear);
+    m.stop = !air ? Nearest(m.grid, 200, VehicleGround) : clear(m.stop) ? m.stop : Nearest(m.grid, 300, LandingGround);
     const float out = air ? 2500.0f : MedGroundFrom;
     m.from = home && Distance(home->pos, m.grid) > 200 ? Towards(m.grid, home->pos, std::min(out, Distance(m.grid, home->pos)))
                                                         : Away(m.grid, s_mission.objective, out);
@@ -12809,6 +12863,10 @@ bool StartMedevac()
         }
         m.lift = int(s_lifts.size()) - 1;
         s_lifts.back().hold = true;
+        if (Transport* heli = dyn_cast<Transport>(s_lifts.back().heli.GetLink()))
+        {
+            heli->HoldLanded(true);
+        }
         const std::string h = "gpcampheli" + std::to_string(s_lifts.back().index);
         if (AIGroup* gunner = NewGroup(TWest, m.stop)) // (its machine gun)
         {
@@ -18389,7 +18447,7 @@ void DrawTests()
     }
     ImGui::Spacing();
     ImGui::TextColored(ImColor(Accent), "THE MEDIC SYSTEM");
-    static const char* const wounded[] = {"Nobody", "One: leg and arm", "Two: and one in the chest", "Three: and one by a blast"};
+    static const char* const wounded[] = {"Nobody", "One: leg and arm", "Two: and a chest", "Three: and a blast"};
     ImGui::SetNextItemWidth(ImGui::GetFontSize() * 14);
     ImGui::Combo("Wounded at the start", &s_tests.wounded, wounded, 4);
     static const char* const medics[] = {"Nobody", "You", "A squad mate"};
@@ -18909,7 +18967,7 @@ void DrawPlanMap(const MapView& v, const MissionOffer& o)
     }
     d->AddCircle(in, 12, IM_COL32(0, 0, 0, 190), 0, 5);
     d->AddCircle(in, 12, Friendly, 0, 2.5f);
-    MapText(d, ImVec2(in.x + 15, in.y + 6), Friendly,
+    MapText(d, ImVec2(in.x + 15, in.y - 24), Friendly,
             o.boat ? "beach" : s_plan.ride.ride == Ride::Blackhawk ? "LZ" : RideJumps(s_plan.ride.ride) ? "drop zone" : "insertion");
     // (a way in by its waypoints, numbered; the team being planned in the accent colour)
     auto way = [&](Pos from, const TeamPlan& plan, Pos to, bool picked)
@@ -20463,14 +20521,14 @@ void DrawOfferOptions(int i, PlanTab tab)
         sent.airSupport = true;
         const std::string label = "Send a Cobra (" + std::to_string(AirSupportCost) + " manpower; " +
                                   std::to_string(s_state.westAir) +
-                                  " with the task force): " +
-                                  (EscortGoes(sent, MissionInsertion(o).ride) ? "it goes in with your helicopter"
-                                                                                    : "it comes in when the assault opens") +
-                                  (CiviliansAt(o) ? ", its gun only (civilians there)" : "");
+                                  " with the task force)";
         if (ImGui::Checkbox(label.c_str(), &air))
         {
             s_offers[i].airSupport = air;
         }
+        ImGui::TextColored(ImColor(Dim), "  It %s%s.",
+                           EscortGoes(sent, MissionInsertion(o).ride) ? "goes in with your helicopter" : "comes in when the assault opens",
+                           CiviliansAt(o) ? ", with its gun only: civilians there" : "");
     }
     ImGui::PopTextWrapPos();
     if (o.friendlySupport != before.friendlySupport || o.m2Team != before.m2Team || o.deltaKind != before.deltaKind ||
@@ -20685,7 +20743,9 @@ void Draw()
     }
     else
     {
+        ImGui::GetWindowDrawList()->PushClipRect(view.min, ImVec2(view.min.x + view.size, view.min.y + view.size), true);
         DrawMap(view, shown);
+        ImGui::GetWindowDrawList()->PopClipRect();
     }
     const bool area = s_phase == Phase::Choosing && !planning && s_areaPick;
     if (area)

@@ -851,7 +851,7 @@ std::vector<MissionOffer> Offers(const CampaignState& state)
             AddSecondary(state, o);
             o.title = "Assault " + site->name;
             o.brief = "Intel puts " + RangeText(i.low, i.high) + " enemy at " + site->name + ". Clear it and hold it." +
-                      (o.friendlySupport ? " " + Capitalised(SupportText(o.friendlySupport)) + " attacks with you (" +
+                      (o.friendlySupport ? " " + Capitalised(SupportText(o.friendlySupport)) + (o.friendlySupport > FireTeam ? " attack with you (" : " attacks with you (") +
                                                std::to_string(o.friendlySupport / FireTeam * SupportTeamCost) +
                                                " manpower)."
                                          : std::string()) +
@@ -1281,7 +1281,7 @@ std::vector<MissionOffer> Offers(const CampaignState& state)
             o.friendlySupport = std::min(OffensiveSupport, std::max(0, state.manpower) / SupportTeamCost * FireTeam);
             o.title = "Offensive: " + target->name;
             o.brief = "Papa Bear's offensive: take " + names + ", in that order. " +
-                      Capitalised(SupportText(o.friendlySupport)) + " attacks with you (" +
+                      Capitalised(SupportText(o.friendlySupport)) + (o.friendlySupport > FireTeam ? " attack with you (" : " attacks with you (") +
                       std::to_string(o.friendlySupport / FireTeam * SupportTeamCost) +
                       " manpower), flanking each objective in turn. The enemy holds a reserve behind " + target->name +
                       ": the slower we are, the more of it we meet. With half the force down, hold what is taken. "
@@ -2181,7 +2181,7 @@ Orders OrdersFor(const CampaignState& state, const MissionOffer& offer)
         orders.execution += " Radio Alpha gives the call.";
     }
     orders.execution += " The mission area is " + std::to_string(int(offer.boundary * 2)) +
-                        " m across (yellow on the map); leaving it fails the mission.";
+                        " m across (marked on the map); leaving it fails the mission.";
 
     orders.support = "No resupply during the mission: what you carry is what you have. Casualties are replaced "
                      "after it. Requisition: " + std::to_string(state.requisition) + ".";
