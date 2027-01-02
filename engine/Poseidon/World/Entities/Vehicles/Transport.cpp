@@ -342,6 +342,8 @@ const EnumName* Foundation::GetEnumNames(UIActionType dummy)
                                              EnumName(ATTreat, "TREAT"),
                                              EnumName(ATCallAid, "CALL FOR AID"),
                                              EnumName(ATOpenCrate, "OPEN CRATE"),
+                                             EnumName(ATRepairPart, "REPAIR PART"),
+                                             EnumName(ATCallEngineer, "CALL ENGINEER"),
 
                                              EnumName()};
     return UIActionNames;

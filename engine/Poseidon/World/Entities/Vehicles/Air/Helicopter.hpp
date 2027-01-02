@@ -253,6 +253,8 @@ class Helicopter: public Transport
 	// (one of its parts broken away: Destroy's, and its tail when shot to pieces in flight)
 	bool ShedPart(size_t i);
 	unsigned _wreckShed = 0;
+	std::vector<FieldRepair::Fault> Faults() const override;
+	bool BeyondRepair() const override {return _wreckShed != 0;}
 	// (each part's hurt so far, while it flies: enough and it breaks away)
 	float _pieceHurt[32] = {};
 	bool _tailRotorBreaks = true; // (what last wore its tail rotor could tear it off)

@@ -7201,7 +7201,7 @@ const EastSoldier EastSoldiers[] = {
     {"SoldierEMedic", "SoldierEB", "ru_rifleman", R"("GR_AK74","Throw","Put")",
      R"("GR_AK74","GR_AK74","GR_AK74","GR_AK74","GR_AK74","GR_AK74","GR_AK74","GR_AK74")"},
     {"SoldierEMiner", "SoldierEB", "ru_rifleman", R"("GR_AK74","Throw","Put")",
-     R"("GR_AK74","GR_AK74","GR_AK74","GR_AK74","GR_AK74","GR_AK74","GR_AK74","GR_AK74","MineE","MineE","MineE")"},
+     R"("GR_AK74","GR_AK74","GR_AK74","GR_AK74","GR_AK74","GR_AK74","GR_AK74","GR_AK74","MineE","MineE","PipeBomb","PipeBomb")"},
     {"OfficerE", "SoldierEB", "ru_radio", R"("GR_AKS74U","Binocular","GR_Makarov","Throw","Put")",
      R"("GR_AKS74U","GR_AKS74U","GR_AKS74U","GR_AKS74U","GR_AKS74U","GR_AKS74U","GR_AKS74U","GR_AKS74U","GR_Makarov","GR_Makarov","HandGrenade","HandGrenade","SmokeShell","SmokeShell")"},
     {"OfficerENight", "SoldierEB", "ru_radio", R"("GR_AK74_ig","Binocular","NVGoggles","Throw","Put")",
@@ -7246,7 +7246,7 @@ const EastSoldier WestSoldiers[] = {
     {"SoldierWLAWSniper", "SoldierWSniper", "us_sniper", R"("GR_M24","LAWLauncher","Throw","Put")",
      R"("GR_M24","GR_M24","GR_M24","GR_M24","LAWLauncher")"},
     {"SoldierWMiner", "SoldierWB", "us_demolition", R"("GR_M4","Binocular","Throw","Put")",
-     R"("GR_M4","GR_M4","GR_M4","GR_M4","GR_M4","GR_M4","GR_M4","GR_M4","Mine","Mine","Mine")"},
+     R"("GR_M4","GR_M4","GR_M4","GR_M4","GR_M4","GR_M4","GR_M4","GR_M4","Mine","Mine","PipeBomb","PipeBomb")"},
     {"OfficerW", "SoldierWB", "us_gordon", R"("GR_M4","Binocular","GR_M92FS","Throw","Put")",
      R"("GR_M4","GR_M4","GR_M4","GR_M4","GR_M4","GR_M4","GR_M4","GR_M4","GR_M92FS","GR_M92FS","HandGrenade","HandGrenade","SmokeShell","SmokeShell")"},
     {"OfficerWNight", "SoldierWB", "us_gordon", R"("GR_M4","Binocular","NVGoggles","Throw","Put")",
@@ -7529,11 +7529,15 @@ const char* KitClass(const std::string& soldierClass)
     {
         return "Medic"; // (a rifleman with the bag: no grenade launcher, none of a crew's loads)
     }
+    if (ends("Miner"))
+    {
+        return "Engineer"; // (mines and C4 in place of a launcher)
+    }
     if (ends("MG") || ends("Gunner"))
     {
         return "Support";
     }
-    if (ends("LAW") || ends("AT") || ends("AA") || ends("Mortar") || ends("Miner") || ends("Demolitions"))
+    if (ends("LAW") || ends("AT") || ends("AA") || ends("Mortar") || ends("Demolitions"))
     {
         return "Specialist";
     }
@@ -7567,6 +7571,7 @@ const WeaponPool WeaponPools[] = {
      R"("GR_M16","GR_M4","GR_M4_c","GR_M16_igl","GR_MP5","GR_MP5SD")", GR_WEST_PISTOLS,
      GR_WEST_CREW},
     {"West", "Medic", R"("GR_M16","GR_M4","GR_M4_c","GR_MP5","GR_MP5SD")", GR_WEST_PISTOLS, ""},
+    {"West", "Engineer", R"("GR_M4","GR_M4_c","GR_M16","GR_MP5","GR_MP5SD")", GR_WEST_PISTOLS, ""},
     {"West", "Support", R"("GR_M249","GR_M240","GR_M240NV","GR_M60")", GR_WEST_PISTOLS, ""},
     {"West", "Specialist", R"("GR_M4","GR_M4_c","GR_M16","GR_MP5","GR_MP5SD")", GR_WEST_PISTOLS,
      GR_WEST_LAUNCHERS "," GR_WEST_CREW},
@@ -7591,6 +7596,7 @@ const WeaponPool WeaponPools[] = {
      GR_EAST_PISTOLS, ""},
     // (the Russians' own machine guns)
     {"East", "Medic", R"("GR_AK74","GR_AK47","GR_AKS74U")", GR_EAST_PISTOLS, ""},
+    {"East", "Engineer", R"("GR_AK74","GR_AKS74U","GR_AK47")", GR_EAST_PISTOLS, ""},
     {"East", "Support", R"("GR_PKM","GR_PKP","GR_RPK74")", GR_EAST_PISTOLS, ""},
     {"East", "Specialist", R"("GR_AK74","GR_AKS74U","GR_AK47","GR_9A91")",
      GR_EAST_PISTOLS, GR_EAST_LAUNCHERS},
@@ -7605,6 +7611,7 @@ const WeaponPool WeaponPools[] = {
     {"Resistance", "Rifleman", R"("GR_AK47","GR_VZ58","GR_AK74","GR_AKS74U","GR_M16","GR_Uzi")",
      GR_RES_PISTOLS, ""},
     {"Resistance", "Medic", R"("GR_AK47","GR_VZ58","GR_AK74","GR_AKS74U","GR_Uzi")", GR_RES_PISTOLS, ""},
+    {"Resistance", "Engineer", R"("GR_AK47","GR_VZ58","GR_AKS74U","GR_AK74","GR_Uzi")", GR_RES_PISTOLS, ""},
     {"Resistance", "Support", R"("GR_PKM","GR_RPK74","GR_M60","GR_M240","GR_M240NV")",
      GR_RES_PISTOLS, ""},
     {"Resistance", "Specialist", R"("GR_AK47","GR_VZ58","GR_AKS74U","GR_AK74","GR_Uzi")",

@@ -1,4 +1,5 @@
 #include <Poseidon/World/Entities/Vehicles/Transport.hpp>
+#include <Poseidon/AI/FieldRepair.hpp>
 #include <Poseidon/AI/CrewServed.hpp>
 #include <Poseidon/AI/AI.hpp>
 #include <Poseidon/World/Entities/Weapons/ProxyWeapon.hpp>
@@ -398,6 +399,7 @@ void Transport::GetActions(UIActions& actions, AIUnit* unit, bool now)
     }
     // a set-up crew-served weapon: "Pack up"
     CrewServed::AddVehicleActions(this, actions, unit);
+    FieldRepair::AddActions(this, actions, unit, now);
     // a command vehicle: set up where it stands, or packed up (its crew, or
     // a man beside it)
     if (CanDeploy() && _deployProgress < 0 && !IsDammageDestroyed())

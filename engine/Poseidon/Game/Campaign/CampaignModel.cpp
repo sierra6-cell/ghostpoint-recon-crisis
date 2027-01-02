@@ -1136,8 +1136,8 @@ std::vector<MissionOffer> Offers(const CampaignState& state)
                            ? std::string("Its missile launchers are out of action for now, but he is repairing them. ")
                            : "While it is there our helicopters stay " + std::to_string(int(ShipAaReach(state) / 1000)) +
                                  " km away: no Black Hawk brings a team in and only the A-10 can support one. ") +
-                      "Go aboard by the jetty and the gangway. One satchel charge on board cripples it and a second sinks "
-                      "it, as an accurate artillery strike does. An anti-tank rocket or a satchel on one of the missile "
+                      "Go aboard by the jetty and the gangway. One C4 charge on board cripples it and a second sinks "
+                      "it, as an accurate artillery strike does. An anti-tank rocket or C4 on one of the missile "
                       "launchers along its sides knocks that one out for several missions. Or take the papers from its "
                       "deckhouse, which give away his garrisons near it but leave it afloat. Then get back to the "
                       "insertion point.";
@@ -1146,7 +1146,7 @@ std::vector<MissionOffer> Offers(const CampaignState& state)
         {
             o.title = "Strike the submarine at " + site->name;
             o.brief = "Our recon found a submarine moored off " + site->name + ", with " + round + " enemy ashore. "
-                      "Satchels are no use on that hull: get to where you can see it, and call the battery's fire on it "
+                      "C4 is no use on that hull: get to where you can see it, and call the battery's fire on it "
                       "from the map's radio (its grid is on your map). The fire missions are given for this, you do not "
                       "pay for them. An A-10 will do as well. Once it is sunk, get back to the insertion point.";
             o.strikeGranted = true;
@@ -1647,7 +1647,7 @@ void EnsureRoster(CampaignState& state)
             r.kit = "Rifleman";
         }
     }
-    static const char* const reserves[] = {"Rifleman", "Support", "Medic"};
+    static const char* const reserves[] = {"Rifleman", "Support", "Medic", "Engineer"};
     for (int i = 0; i < StartReserves; i++)
     {
         RosterEntry r;
@@ -2231,7 +2231,7 @@ Orders OrdersFor(const CampaignState& state, const MissionOffer& offer)
             offer.officer ? "Kill the officer at " + name + " (he walks about the middle of it with two of his men)."
             : offer.strikeGranted ? "Sink the submarine by " + name + " with the battery's fire (marked on your map)."
             : offer.raidAsset >= 300000 && (offer.raidAsset - 300000) % 16 == int(AssetKind::MissileShip)
-                ? "Sink the missile ship by " + name + " with satchel charges, or take its papers (marked on your map)."
+                ? "Sink the missile ship by " + name + " with C4 charges, or take its papers (marked on your map)."
                 : "Destroy the enemy HQ vehicle at " + name + " (marked on your map).");
         orders.objectives.push_back("Return to " + insertion + ".");
     }
@@ -9143,7 +9143,9 @@ bool WeaponAllowed(const CampaignState& state, const std::string& weaponClass)
 
 bool OptionAllowed(const CampaignState& state, const std::string& label, const std::string& kitClass, bool pistol)
 {
-    const std::string kit = SameText(kitClass, "Medic") ? "Rifleman" : kitClass; // (he carries a rifleman's rifle)
+    const std::string kit = SameText(kitClass, "Medic")      ? "Rifleman" // (he carries a rifleman's rifle)
+                            : SameText(kitClass, "Engineer") ? "Specialist"
+                                                             : kitClass;
     // a pistol's suppressor: from the start
     if (pistol && label.find("Suppress") != std::string::npos)
     {

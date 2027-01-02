@@ -786,6 +786,61 @@ float Tank::ComponentHit(Shot* shot, EntityAI* owner, const AmmoType* ammo, Vect
     return hit * through;
 }
 
+std::vector<FieldRepair::Fault> Tank::Faults() const
+{
+    using namespace FieldRepair;
+    std::vector<Fault> faults = base::Faults();
+    auto part = [&](Part p, float hurt)
+    {
+        if (hurt >= Worth)
+        {
+            faults.push_back(FaultOf(p, hurt));
+        }
+    };
+    const TankType* type = Type();
+    part(Part::TrackL, GetHitCont(type->_trackLHit));
+    part(Part::TrackR, GetHitCont(type->_trackRHit));
+    part(Part::Turret, GetHitCont(type->_turretHit));
+    part(Part::Gun, GetHitCont(type->_gunHit));
+    if (GetTotalDammage() <= 0.1f) // (else listed already)
+    {
+        part(Part::Hull, GetHitCont(type->_hullHit));
+    }
+    part(Part::IrCommander, _irHit[0] >= 1 ? 1.0f : 0.0f);
+    part(Part::IrGunner, _irHit[1] >= 1 ? 1.0f : 0.0f);
+    part(Part::CommanderGun, _comGunHit >= 1 ? 1.0f : 0.0f);
+    part(Part::Transmission, _transmissionHit ? 1.0f : 0.0f);
+    part(Part::TurretRing, _ringBroken ? 1.0f : 0.0f);
+    part(Part::Mantle, _mantleHit ? 1.0f : 0.0f);
+    part(Part::Autoloader, _carouselJammed ? 1.0f : 0.0f);
+    return faults;
+}
+
+void Tank::SetPartHit(FieldRepair::Part part, float hurt)
+{
+    using FieldRepair::Part;
+    const TankType* type = Type();
+    switch (part)
+    {
+        case Part::TrackL: ChangeHit(type->_trackLHit.GetIndex(), hurt); break;
+        case Part::TrackR: ChangeHit(type->_trackRHit.GetIndex(), hurt); break;
+        case Part::IrCommander: _irHit[0] = hurt; break;
+        case Part::IrGunner: _irHit[1] = hurt; break;
+        default: base::SetPartHit(part, hurt); break;
+    }
+}
+
+// (its parts too; not what burnt out or blew off: a rack, its composite's and
+// reactive armour)
+void Tank::Repair(float ammount)
+{
+    base::Repair(ammount);
+    _irHit[0] = _irHit[1] = _comGunHit = 0;
+    _transmissionHit = _ringBroken = _mantleHit = _carouselJammed = false;
+    _mantleError = 0;
+    _fuelHits = 0;
+}
+
 void Tank::StartCookOff(float delay, bool toss)
 {
     if (_cookOffLeft >= 0 || _isDead)

@@ -2861,6 +2861,51 @@ bool Car::IsGunner(CameraType camType) const
     return camType == CamGunner || camType == CamInternal || camType == CamExternal;
 }
 
+std::vector<FieldRepair::Fault> Car::Faults() const
+{
+    using namespace FieldRepair;
+    std::vector<Fault> faults = base::Faults();
+    auto part = [&](Part p, float hurt)
+    {
+        if (hurt >= Worth)
+        {
+            faults.push_back(FaultOf(p, hurt));
+        }
+    };
+    const CarType* type = Type();
+    part(Part::WheelLF, GetHitCont(type->_wheelLFHit));
+    part(Part::WheelRF, GetHitCont(type->_wheelRFHit));
+    part(Part::WheelLM, GetHitCont(type->_wheelLMHit));
+    part(Part::WheelRM, GetHitCont(type->_wheelRMHit));
+    part(Part::WheelR2, GetHitCont(type->_wheelRF2Hit));
+    // (the same wheel under two names)
+    part(Part::WheelLB, floatMax(GetHitCont(type->_wheelLBHit), GetHitCont(type->_wheelLF2Hit)));
+    part(Part::WheelRB, GetHitCont(type->_wheelRBHit));
+    part(Part::FuelTank, GetHitCont(type->_fuelHit));
+    return faults;
+}
+
+void Car::SetPartHit(FieldRepair::Part part, float hurt)
+{
+    using FieldRepair::Part;
+    const CarType* type = Type();
+    switch (part)
+    {
+        case Part::WheelLF: ChangeHit(type->_wheelLFHit.GetIndex(), hurt); break;
+        case Part::WheelRF: ChangeHit(type->_wheelRFHit.GetIndex(), hurt); break;
+        case Part::WheelLM: ChangeHit(type->_wheelLMHit.GetIndex(), hurt); break;
+        case Part::WheelRM: ChangeHit(type->_wheelRMHit.GetIndex(), hurt); break;
+        case Part::WheelR2: ChangeHit(type->_wheelRF2Hit.GetIndex(), hurt); break;
+        case Part::WheelLB:
+            ChangeHit(type->_wheelLBHit.GetIndex(), hurt);
+            ChangeHit(type->_wheelLF2Hit.GetIndex(), hurt);
+            break;
+        case Part::WheelRB: ChangeHit(type->_wheelRBHit.GetIndex(), hurt); break;
+        case Part::FuelTank: ChangeHit(type->_fuelHit.GetIndex(), hurt); break;
+        default: base::SetPartHit(part, hurt); break;
+    }
+}
+
 LSError Car::Serialize(ParamArchive& ar)
 {
     PARAM_CHECK(base::Serialize(ar));

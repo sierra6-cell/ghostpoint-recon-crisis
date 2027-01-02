@@ -398,6 +398,17 @@ Casualty::Kit& Man::GetAidKit()
     return _aidKit;
 }
 
+bool Man::IsEngineer() const
+{
+    if (_trainedEngineer)
+    {
+        return true;
+    }
+    const char* name = GetType()->GetName();
+    const size_t n = name ? strlen(name) : 0;
+    return n >= 5 && stricmp(name + n - 5, "Miner") == 0;
+}
+
 void Man::MakeMedic()
 {
     _trainedMedic = true;

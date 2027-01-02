@@ -78,4 +78,6 @@ DEFINE_ENUM_BEG(UIActionType)
 	ATTreat,         // a casualty: the treatment screen (TreatScreen)
 	ATCallAid,       // ... or a man of the squad sent to him (FirstAid)
 	ATOpenCrate,     // an ammo crate's gear (WeaponSelect::OpenCrate)
+	ATRepairPart,    // an engineer: a broken part mended (FieldRepair; param: which)
+	ATCallEngineer,  // ... or the squad's engineer sent to the vehicle
 DEFINE_ENUM_END(UIActionType)

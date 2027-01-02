@@ -1,4 +1,5 @@
 #include <Poseidon/UI/TreatScreen.hpp>
+#include <Poseidon/AI/FieldRepair.hpp>
 #include <Poseidon/AI/FirstAid.hpp>
 #include <Poseidon/UI/WeaponSelect.hpp>
 #include <Poseidon/AI/SquadControl.hpp>
@@ -539,6 +540,10 @@ void Man::StartActionProcessing(const UIAction& action, AIUnit* unit)
             }
             break;
         }
+        case ATRepairPart:
+        case ATCallEngineer:
+            FieldRepair::Perform(this, action);
+            break;
         case ATCallAid:
         {
             FirstAid::CallForAid(dyn_cast<Man, EntityAI>(action.target));

@@ -3075,6 +3075,83 @@ bool Transport::HitSights(Vector3Par worldPos, Vector3Par dir, float hit)
     return struck;
 }
 
+std::vector<FieldRepair::Fault> Transport::Faults() const
+{
+    using namespace FieldRepair;
+    static const Part sights[] = {Part::GunnerSight, Part::CommanderSight, Part::Citv, Part::PilotSight};
+    std::vector<Fault> faults;
+    for (int i = 0; i < 4; i++)
+    {
+        if (_sightHit[i] >= 1)
+        {
+            faults.push_back(FaultOf(sights[i], 1));
+        }
+    }
+    if (GetTotalDammage() > 0.1f)
+    {
+        faults.push_back(FaultOf(Part::Hull, GetTotalDammage()));
+    }
+    return faults;
+}
+
+void Transport::SetPartHit(FieldRepair::Part part, float hurt)
+{
+    using FieldRepair::Part;
+    const int sight = part == Part::GunnerSight      ? 0
+                      : part == Part::CommanderSight ? 1
+                      : part == Part::Citv           ? 2
+                      : part == Part::PilotSight     ? 3
+                                                     : -1;
+    if (sight >= 0)
+    {
+        _sightHit[sight] = hurt;
+    }
+}
+
+const int (&Transport::Spares())[FieldRepair::SpareKinds]
+{
+    if (_spares[0] < 0)
+    {
+        for (int i = 0; i < FieldRepair::SpareKinds; i++)
+        {
+            _spares[i] = FieldRepair::SparesCarried(static_cast<FieldRepair::Spare>(i), IsTracked(), GetMass() > 5000);
+        }
+    }
+    return _spares;
+}
+
+void Transport::UseSpare(FieldRepair::Part part)
+{
+    Spares();
+    for (const FieldRepair::Fault& f : Faults())
+    {
+        if (f.part == part && f.spare != FieldRepair::Spare::None && _spares[int(f.spare)] > 0)
+        {
+            _spares[int(f.spare)]--;
+        }
+    }
+}
+
+void Transport::Repair(float ammount)
+{
+    base::Repair(ammount);
+    if (BeyondRepair())
+    {
+        return;
+    }
+    for (float& hit : _sightHit)
+    {
+        hit = 0;
+    }
+    _spares[0] = -1; // (its spares made up again)
+}
+
+float Transport::NeedsRepair() const
+{
+    const float needs = base::NeedsRepair();
+    return needs < 0.1f && !Faults().empty() ? 0.1f : needs;
+}
+
 bool Transport::SightDestroyed(const Person* man) const
 {
     return (man && man == _gunner && _sightHit[0] >= 1 && BackupSight(man) == 0) ||

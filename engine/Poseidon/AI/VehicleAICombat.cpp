@@ -113,6 +113,10 @@ float EntityAI::DirectLocalHit(int component, float val)
 
 void EntityAI::ChangeHit(int i, float newHit)
 {
+    if (i < 0 || i >= _hit.Size())
+    {
+        return; // (a part this vehicle has not)
+    }
     float oldHit = _hit[i];
     saturateMin(newHit, 1);
     _hit[i] = newHit;

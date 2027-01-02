@@ -350,7 +350,7 @@ void SpecialOffers(const CampaignState& state, std::vector<MissionOffer>& offers
             {
                 MissionOffer raid = o;
                 raid.title = "Special Forces: " + std::string(1, char(std::tolower((unsigned char)o.title[0]))) + o.title.substr(1);
-                raid.brief += " They carry satchel charges.";
+                raid.brief += " They carry C4 charges.";
                 special.push_back(Special(state, raid, SpecialForces));
             }
         }

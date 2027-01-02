@@ -1,4 +1,5 @@
 #include <Poseidon/AI/SquadControl.hpp>
+#include <Poseidon/AI/FieldRepair.hpp>
 #include <Poseidon/Game/Scripting/Scripts.hpp>
 #include <Poseidon/AI/CrewServed.hpp>
 #include <Poseidon/Core/Application.hpp>
@@ -1000,6 +1001,10 @@ RString EntityAI::GetActionName(const UIAction& action)
     if (action.type == ATCallAid)
     {
         return RString("Call for aid");
+    }
+    if (RString repair = FieldRepair::ActionName(action); repair.GetLength() > 0)
+    {
+        return repair;
     }
     if (action.type == ATOpenCrate)
     {

@@ -1,4 +1,5 @@
 #include <Poseidon/AI/SquadControl.hpp>
+#include <Poseidon/AI/FieldRepair.hpp>
 #include <Poseidon/Game/Campaign/StockRequisition.hpp>
 
 #include <Poseidon/AI/CrewServed.hpp>
@@ -2500,6 +2501,7 @@ void Update()
     Campaign::Update(); // the dynamic campaign's running mission
     CrewServed::Update(); // assistant gunners, setting up and packing up crew-served weapons
     FirstAid::Update();    // the men sent to casualties
+    FieldRepair::Update(); // the engineers at work on vehicles
     UpdateStockSenses();   // the stock missions' senses and sight limit
     StockRequisition::Update(); // a stock campaign mission's requisition tally
     // (a stock mission: its squad play only if the player begins it in command;

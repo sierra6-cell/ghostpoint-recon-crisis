@@ -485,8 +485,8 @@ OLink<EntityAI> s_ship, s_sub;
 Matrix4 s_shipAt, s_subAt;
 float s_shipSinking = -1, s_subSinking = -1;
 bool s_shipLauncherOut[ShipLaunchers] = {}; // its launchers knocked out this mission: its left side's, its right's
-int s_shipCharges = 0, s_shipShells = 0;     // satchel charges set off aboard, heavy shells that struck it
-// Heavy shells that sink it; satchel charges (the first cripples it).
+int s_shipCharges = 0, s_shipShells = 0;     // C4 charges set off aboard, heavy shells that struck it
+// Heavy shells that sink it; C4 charges (the first cripples it).
 constexpr int ShipShellsToSink = 2, ShipChargesToSink = 2;
 int s_subHits = 0;
 constexpr int SubHitsToSink = 3;
@@ -677,9 +677,11 @@ struct SampleTests
     int wounded = 0;      // of the squad, soon after they are on the ground (WoundedCounts)
     int medic = 0;        // who has the medic's bag: nobody, the player, a squad mate
     bool spare = false;   // no hit of ours kills at once
+    int vehicle = 0;      // a damaged M113 near them: none, a track, the engine too (a repair truck by it)
 };
 SampleTests s_tests;
 bool s_testWounded = false; // (done in this mission)
+bool s_testVehicle = false;
 float s_testGroundAt = -1;
 constexpr int WoundedCounts[] = {0, 1, 2, 3};
 constexpr float TestWoundedAfter = 20; // s on the ground
@@ -7009,7 +7011,7 @@ void BuildMission()
         }
     }
     DefenceMortarsUp();
-    // the special forces' raids: satchel charges for the player as well (his men have theirs)
+    // the special forces' raids: C4 charges for the player as well (his men have theirs)
     if (s_mission.special == SpecialForces && s_mission.type == MissionType::Raid)
     {
         Exec("player addMagazine \"PipeBomb\"; player addMagazine \"PipeBomb\"");
@@ -15400,7 +15402,7 @@ void UpdateRunning()
         {
             hit = true;
             ObjectiveStatus(0, "DONE");
-            Hint("You have the ship's papers. Sink it with satchel charges if you can, then get back to the insertion point.");
+            Hint("You have the ship's papers. Sink it with C4 charges if you can, then get back to the insertion point.");
             RadioHq("GP_HqGreatWork");
         }
         // (one charge aboard cripples it, which will do)
@@ -16321,6 +16323,7 @@ const char* SoldierClass(const std::string& kit)
 {
     return kit == "BlackOps" ? "SoldierWSaboteurDay" : kit == "Support" ? "SoldierWMG" : kit == "Specialist" ? "SoldierWLAW" : kit == "Sniper" ? "SoldierWSniper"
            : kit == "Medic" ? "SoldierWMedic"
+           : kit == "Engineer" ? "SoldierWMiner"
                                                                                                     : "SoldierWB";
 }
 
@@ -17195,7 +17198,7 @@ void DrawRoster(bool heading = true)
     {
         return; // (a special team's: made up to strength on its own)
     }
-    for (const char* kit : {"Rifleman", "Support", "Specialist", "Sniper", "Medic"})
+    for (const char* kit : {"Rifleman", "Support", "Specialist", "Sniper", "Medic", "Engineer"})
     {
         const std::string why = CannotRecruit(s_state, kit);
         const std::string label = std::string("Recruit: ") + kit + " (" + std::to_string(RecruitCost(kit)) + ")";
@@ -18358,14 +18361,14 @@ void UpdateCutscene()
     LOG_INFO(Mission, "Campaign: cutscene view of its subject blocked: cut to {:.0f} {:.0f}, {:.0f} m up", spot.x, spot.z, h);
 }
 
-// The bag for whoever goes as a medic without being one by his soldier class:
+// The training of whoever goes as a medic or an engineer without being one by his soldier class:
 // the player, or a man whose class was picked on the gear screen.
-void IssueMedicBags()
+void IssueKits()
 {
     for (const auto& man : s_team)
     {
         Man* m = dyn_cast<Man>(man.GetLink());
-        if (!m || !m->Brain() || m->IsMedic())
+        if (!m || !m->Brain())
         {
             continue;
         }
@@ -18379,9 +18382,13 @@ void IssueMedicBags()
         {
             kit = l.id == id && !l.kit.empty() ? l.kit : kit;
         }
-        if (stricmp(kit.c_str(), "Medic") == 0)
+        if (stricmp(kit.c_str(), "Medic") == 0 && !m->IsMedic())
         {
             m->MakeMedic();
+        }
+        if (stricmp(kit.c_str(), "Engineer") == 0)
+        {
+            m->MakeEngineer();
         }
     }
 }
@@ -18389,7 +18396,7 @@ void IssueMedicBags()
 // The sample mission's tests (SampleTests), as it goes in.
 void StartTests()
 {
-    s_testWounded = false;
+    s_testWounded = s_testVehicle = false;
     s_testGroundAt = -1;
     Casualty::SpareOutright(s_sample && s_tests.spare);
     if (!s_sample || s_tests.medic == 0)
@@ -18411,9 +18418,61 @@ void StartTests()
     }
 }
 
+// An M113 by the squad with a part or two broken, for an engineer.
+void TestVehicle()
+{
+    const auto place = [](const char* cls, float turn, float out) -> Transport*
+    {
+        const Person* player = GWorld->PlayerOn();
+        Ref<Entity> made = player && GLandscape ? NewNonAIVehicle(cls, nullptr) : nullptr;
+        Transport* veh = dyn_cast<Transport>(made.GetRef());
+        if (!veh)
+        {
+            return nullptr;
+        }
+        const Pos me{player->Position().X(), player->Position().Z()};
+        const Pos at = Nearest({me.x + out * std::sin(turn), me.z + out * std::cos(turn)}, 60,
+                               [](Pos p) { return StandingGround(p) && ClearOfObjects(p, 5); });
+        Matrix4 transform;
+        transform.SetIdentity();
+        transform.SetPosition(Vector3(at.x, GLandscape->SurfaceYAboveWater(at.x, at.z), at.z));
+        veh->PlaceOnSurface(transform);
+        veh->SetTransform(transform);
+        veh->Init(transform);
+        GWorld->AddVehicle(veh);
+        return veh;
+    };
+    Transport* broken = place("M113", 0.8f, 18);
+    if (!broken)
+    {
+        LOG_WARN(Mission, "Campaign: sample: no damaged vehicle");
+        return;
+    }
+    using FieldRepair::Part;
+    broken->SetPartHit(Part::TrackL, 1);
+    broken->SetPartHit(Part::GunnerSight, 1);
+    if (s_tests.vehicle == 2)
+    {
+        broken->SetPartHit(Part::Engine, 1);
+        place("Truck5tRepair", 1.6f, 30);
+    }
+    std::string list;
+    for (const FieldRepair::Fault& f : broken->Faults())
+    {
+        list += std::string(list.empty() ? "" : ", ") + FieldRepair::PartName(f.part);
+    }
+    LOG_INFO(Mission, "Campaign: sample: a damaged M113 by the squad: {}", list);
+    Hint("Test: a damaged M113 stands near you: " + list + ".");
+}
+
 // ... and while it runs: so many of the squad wounded once on the ground.
 void UpdateTests()
 {
+    if (s_sample && !s_testVehicle && s_onGround && s_tests.vehicle > 0)
+    {
+        s_testVehicle = true;
+        TestVehicle();
+    }
     if (!s_sample || s_testWounded || !s_onGround)
     {
         return;
@@ -18480,9 +18539,20 @@ void DrawTests()
     ImGui::SetNextItemWidth(ImGui::GetFontSize() * 14);
     ImGui::Combo("Wounded at the start", &s_tests.wounded, wounded, 4);
     static const char* const medics[] = {"The roster's medics", "You too", "A squad mate too"};
+    static const char* const damaged[] = {"None", "A thrown track and a sight", "The engine too, with a repair truck"};
     ImGui::SetNextItemWidth(ImGui::GetFontSize() * 14);
     ImGui::Combo("Has the medic's bag", &s_tests.medic, medics, 3);
     ImGui::Checkbox("No hit kills our men at once", &s_tests.spare);
+    ImGui::Spacing();
+    ImGui::TextColored(ImColor(Accent), "THE ENGINEER");
+    ImGui::SetNextItemWidth(ImGui::GetFontSize() * 14);
+    ImGui::Combo("Damaged M113 near you", &s_tests.vehicle, damaged, 3);
+    ImGui::PushTextWrapPos();
+    ImGui::TextColored(ImColor(Dim), "It stands there from the start. An engineer beside it repairs it from the action menu; "
+                                     "or send the squad's, with the command menu while looking at it. Be one yourself by your "
+                                     "class on the gear screen.");
+    ImGui::PopTextWrapPos();
+    ImGui::Spacing();
     ImGui::PushTextWrapPos();
     ImGui::TextColored(ImColor(Dim), "The wounded go down 20 seconds after the squad is on the ground. Treat them, or send a man "
                                      "to, then call the MEDEVAC from the action menu or the radio. With the last box, hits that "
@@ -18497,7 +18567,7 @@ void StartRunning()
     s_nextWarning = 0;
     KeepStart(); // (a restart puts the campaign back as it is now)
     BuildMission();
-    IssueMedicBags();
+    IssueKits();
     StartTests();
     // the mission's opening track
     const DateTime when = ClockAt(s_state, s_mission.start);
@@ -19991,13 +20061,14 @@ void Start()
 void StartSample()
 {
     s_sample = true;
-    // (automated tests: GP_TEST_SAMPLE=<garrison>,<wounded>,<medic>,<spare>,<town>, each the Test tab's choice by number)
+    // (automated tests: GP_TEST_SAMPLE=<garrison>,<wounded>,<medic>,<spare>,<town>,<vehicle>, each the Test tab's choice by number)
     if (const char* test = getenv("GP_TEST_SAMPLE"))
     {
-        int spare = 0;
-        sscanf(test, "%d,%d,%d,%d,%d", &s_sampleGarrison, &s_tests.wounded, &s_tests.medic, &spare, &s_sampleTown);
+        int spare = 0, vehicle = 0;
+        sscanf(test, "%d,%d,%d,%d,%d,%d", &s_sampleGarrison, &s_tests.wounded, &s_tests.medic, &spare, &s_sampleTown,
+               &vehicle);
         s_sampleGarrison = std::clamp(s_sampleGarrison, 0, 2);
-        s_tests = {std::clamp(s_tests.wounded, 0, 3), std::clamp(s_tests.medic, 0, 2), spare != 0};
+        s_tests = {std::clamp(s_tests.wounded, 0, 3), std::clamp(s_tests.medic, 0, 2), spare != 0, std::clamp(vehicle, 0, 2)};
         s_sampleTown = std::max(0, s_sampleTown);
     }
     Begin();

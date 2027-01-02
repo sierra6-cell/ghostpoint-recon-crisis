@@ -477,6 +477,11 @@ class Tank: public TankOrCar
 	// through the open hatches)
 	void StartCookOff(float delay, bool toss);
 	// what its components' damage leaves it able to do
+	std::vector<FieldRepair::Fault> Faults() const override;
+	void SetPartHit(FieldRepair::Part part, float hurt) override;
+	void Repair(float ammount = 1.0) override;
+	bool IsBurning() const override {return _fireLeft > 0 || _ventLeft > 0 || _cookOffLeft >= 0;}
+	bool IsTracked() const override {return true;}
 	bool TransmissionBroken() const {return _transmissionHit;}
 	bool TraverseBroken() const {return _ringBroken;}
 	float ElevationAbility() const {return _mantleHit ? 0.25f : 1.0f;}

@@ -1,4 +1,5 @@
 #include <Poseidon/AI/QuickCommand.hpp>
+#include <Poseidon/AI/FieldRepair.hpp>
 #include <Poseidon/AI/QuickCommandWheel.hpp>
 #include <Poseidon/AI/SquadControl.hpp>
 
@@ -40,6 +41,7 @@ enum class Act
     Assault,
     Engage,
     Aid,
+    Repair,
     Suppress,
     Regroup,
     Hold,
@@ -205,7 +207,8 @@ Seen LookAt(AIGroup* group)
             }
         }
         else if (const Transport* veh = dyn_cast<Transport>(t->idExact.GetLink());
-                 veh && dist < 150 && cosine > bestVehicle && !veh->IsDammageDestroyed() && veh->QCanIGetInAny())
+                 veh && dist < 150 && cosine > bestVehicle && !veh->IsDammageDestroyed() &&
+                 (veh->QCanIGetInAny() || FieldRepair::CanSend(group, veh)))
         {
             bestVehicle = cosine;
             seen.vehicle = t->idExact;
@@ -241,6 +244,8 @@ std::vector<Item> Items(AIGroup* group)
     return {{Act::Move, 0, "Move there"},
             s_seen.enemy      ? Item{Act::Engage, 0, "Engage " + s_seen.enemyName}
             : s_seen.casualty ? Item{Act::Aid, 0, "Aid " + FirstAid::NameOf(s_seen.casualty)}
+            : s_seen.vehicle && FieldRepair::CanSend(group, s_seen.vehicle)
+                ? Item{Act::Repair, 0, "Repair " + s_seen.vehicleName}
                               : Item{Act::Assault, 0, "Assault there"},
             {Act::Suppress, 0, s_seen.enemy ? "Suppress " + s_seen.enemyName : "Suppress there"},
             {Act::Regroup, 0, "Regroup on me"},
@@ -311,6 +316,10 @@ bool Give(AIGroup* group, const Item& item)
         case Act::Aid:
             // (the medic, else the nearest rifleman: it tells who goes)
             FirstAid::CallForAid(s_seen.casualty);
+            return true;
+        case Act::Repair:
+            // (the squad's engineer)
+            FieldRepair::Send(group, s_seen.vehicle);
             return true;
         case Act::Suppress:
         {

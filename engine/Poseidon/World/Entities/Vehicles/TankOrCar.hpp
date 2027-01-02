@@ -147,6 +147,8 @@ class TankOrCar: public Transport
 	void SimulateExhaust( float deltaT, SimulationImportance prec );
 
 	// its engine shot to pieces: it stops, and does not start again till repaired
+	std::vector<FieldRepair::Fault> Faults() const override;
+	void SetPartHit(FieldRepair::Part part, float hurt) override;
 	bool EngineWrecked() const { return GetHit(Type()->_engineHit) >= 0.9f; }
 	void EngineOn() override;
 

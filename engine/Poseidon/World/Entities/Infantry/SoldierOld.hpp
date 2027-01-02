@@ -845,6 +845,7 @@ class Man : public Person
     Foundation::Time _casualtyAt; // his condition was last looked at
     Casualty::Kit _aidKit; // what he carries to treat a man with
     bool _aidKitIssued = false;
+    bool _trainedEngineer = false; // (as _trainedMedic: MakeEngineer)
     bool _trainedMedic = false; // (not a medic by his class, but sent as one: MakeMedic)
     // the hit being taken, kept by DoDammage for HitBy
     Vector3 _strikeAt = VZero; // (model space)
@@ -1241,6 +1242,9 @@ class Man : public Person
     bool IsMedic() const { return _trainedMedic || Type()->IsAttendant(); }
     // He goes as a medic, with the bag, whatever his class.
     void MakeMedic();
+    // Mends vehicles (FieldRepair): a miner by his class, or sent as an engineer.
+    bool IsEngineer() const;
+    void MakeEngineer() { _trainedEngineer = true; }
     // Put down with these wounds (the sample mission); false: he can't be.
     bool Wound(const std::vector<Casualty::Strike>& strikes);
     // He dies of it after all.

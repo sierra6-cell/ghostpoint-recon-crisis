@@ -2803,6 +2803,34 @@ void Helicopter::Animate(int level)
 // one of its parts broken away (a rotor, the tail, a blade, a pod): a thing
 // of its own, falling away or flung, hidden here; its tail takes its tail
 // rotor with it. False if it had none
+std::vector<FieldRepair::Fault> Helicopter::Faults() const
+{
+    using namespace FieldRepair;
+    std::vector<Fault> faults = base::Faults();
+    auto part = [&](Part p, float hurt)
+    {
+        if (hurt >= Worth)
+        {
+            faults.push_back(FaultOf(p, hurt));
+        }
+    };
+    const HelicopterType* type = Type();
+    part(Part::Engine, GetHitCont(type->_engineHit));
+    part(Part::MainRotor, GetHitCont(type->_rotorHHit));
+    part(Part::TailRotor, GetHitCont(type->_rotorVHit));
+    part(Part::Avionics, GetHitCont(type->_avionicsHit));
+    if (GetTotalDammage() <= 0.1f)
+    {
+        part(Part::Hull, GetHitCont(type->_hullHit));
+    }
+    // (an aircraft's sights are a repair crew's work)
+    for (Fault& f : faults)
+    {
+        f.simple = false;
+    }
+    return faults;
+}
+
 bool Helicopter::ShedPart(size_t i)
 {
     const auto& rotors = Type()->_wreckRotors;

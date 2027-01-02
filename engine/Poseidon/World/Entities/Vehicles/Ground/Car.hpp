@@ -283,6 +283,8 @@ class Car: public TankOrCar
 	Vector3 GetWeaponCenter( int weapon ) const override;
 	Vector3 GetWeaponDirectionWanted( int weapon ) const override;
 
+	std::vector<FieldRepair::Fault> Faults() const override;
+	void SetPartHit(FieldRepair::Part part, float hurt) override;
 	LSError Serialize(ParamArchive &ar) override;
 	
 	NetworkMessageType GetNMType(NetworkMessageClass cls) const override;

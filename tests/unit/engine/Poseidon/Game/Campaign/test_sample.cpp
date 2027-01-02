@@ -76,6 +76,7 @@ TEST_CASE("The sample mission has a full roster, the top rank and the whole armo
     }
     CHECK(medicOut);
     CHECK(KitAllowed(s, "Medic"));
+    CHECK(KitAllowed(s, "Engineer"));
     for (const ArmoryItem& item : Armory())
     {
         CHECK(Unlocked(s, item.id));

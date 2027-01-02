@@ -181,7 +181,7 @@ bool PrepareSample(CampaignState& state, int town, int garrison)
         }
     }
     EnsureRoster(state);
-    for (const char* kit : {"Medic", "Rifleman", "Specialist", "Sniper"})
+    for (const char* kit : {"Medic", "Engineer", "Specialist", "Sniper"})
     {
         Recruit(state, kit);
     }

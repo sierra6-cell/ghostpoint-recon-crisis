@@ -79,8 +79,8 @@ struct Entry
     std::string kit;    // "Rifleman" (the one picked for him)
     std::string ownKit; // his soldier class's
     Slot slots[KindCount];
-    int markers[4] = {0, 0, 0, 0};    // hand grenades and target markers he carries (Markers)
-    int markersHad[4] = {0, 0, 0, 0}; // (what he had as the screen opened)
+    int markers[6] = {};    // hand grenades and target markers he carries (Markers)
+    int markersHad[6] = {}; // (what he had as the screen opened)
 };
 
 // Target markers a soldier may carry for aircraft (the owner 12-02): red smoke
@@ -96,8 +96,13 @@ struct MarkerKind
 const MarkerKind Markers[] = {{"HandGrenade", "Frag grenades", false},
                               {"SmokeShell", "Smoke grenades (white)", false},
                               {"SmokeShellRed", "Red smoke grenades", false},
-                              {"GR_IRStrobe", "IR strobes (NVG/FLIR)", true}};
-constexpr int MarkerCount = 4;
+                              {"GR_IRStrobe", "IR strobes (NVG/FLIR)", true},
+                              // (the engineer's, the owner 2027-01-02: in place of a launcher)
+                              {"Mine", "Anti-tank mines", false},
+                              {"PipeBomb", "C4 charges", false}};
+constexpr int MarkerCount = 6;
+constexpr int FirstCharge = 4;  // (Markers' engineer's ones)
+constexpr int MaxCharges = 4;   // of both together
 constexpr int GrenadeKinds = 2; // (Markers' first, the hand grenades)
 constexpr int MaxMarkers = 4;
 constexpr int MaxGrenades = 6;
@@ -107,9 +112,15 @@ bool s_crate = false; // (open on an ammo crate: OpenCrate)
 OLink<AIGroup> s_group;
 std::string s_side;
 // (offered: its magazine in the config, and the IR strobe the West's alone)
-bool MarkerOffered(int m)
+// (the Russians lay their own mines)
+const char* MarkerMagazine(int m)
 {
-    return (Pars >> "CfgWeapons").FindEntry(Markers[m].magazine) && (!Markers[m].westOnly || s_side == "West");
+    return m == FirstCharge && s_side == "East" ? "MineE" : Markers[m].magazine;
+}
+bool MarkerOffered(int m, const std::string& kit)
+{
+    return (Pars >> "CfgWeapons").FindEntry(MarkerMagazine(m)) && (!Markers[m].westOnly || s_side == "West") &&
+           (m < FirstCharge || stricmp(kit.c_str(), "Engineer") == 0);
 }
 // how many of marker `m` `ai` carries
 int MarkersCarried(const EntityAI* ai, int m)
@@ -118,7 +129,7 @@ int MarkersCarried(const EntityAI* ai, int m)
     for (int i = 0; ai && i < ai->NMagazines(); i++)
     {
         const Magazine* magazine = ai->GetMagazine(i);
-        count += magazine && magazine->_type && stricmp(magazine->_type->GetName(), Markers[m].magazine) == 0 ? 1 : 0;
+        count += magazine && magazine->_type && stricmp(magazine->_type->GetName(), MarkerMagazine(m)) == 0 ? 1 : 0;
     }
     return count;
 }
@@ -796,19 +807,22 @@ void Close(bool apply)
             // his target markers, as many as picked
             for (int m = 0; m < MarkerCount; m++)
             {
-                if (!MarkerOffered(m) || entry.markers[m] == MarkersCarried(ai, m))
+                // (an engineer's charges handed in by one who changed class; another's,
+                // a raid's, left him)
+                const bool handsIn = m >= FirstCharge && stricmp(entry.ownKit.c_str(), "Engineer") == 0;
+                if ((!MarkerOffered(m, entry.kit) && !handsIn) || entry.markers[m] == MarkersCarried(ai, m))
                 {
                     continue;
                 }
-                ai->RemoveMagazines(Markers[m].magazine);
+                ai->RemoveMagazines(MarkerMagazine(m));
                 for (int i = 0; i < entry.markers[m]; i++)
                 {
-                    if (ai->AddMagazine(Markers[m].magazine) < 0)
+                    if (ai->AddMagazine(MarkerMagazine(m)) < 0)
                     {
-                        ai->AddMagazine(Markers[m].magazine, true);
+                        ai->AddMagazine(MarkerMagazine(m), true);
                     }
                 }
-                LOG_INFO(AI, "Weapon select: {} carries {} {}", entry.name, entry.markers[m], Markers[m].magazine);
+                LOG_INFO(AI, "Weapon select: {} carries {} {}", entry.name, entry.markers[m], MarkerMagazine(m));
             }
             bool changed = false;
             for (int k = 0; k < KindCount; k++)
@@ -2059,6 +2073,8 @@ void Draw()
                     // his slots again, from the new class's pools
                     Person* person = unit->GetPerson();
                     entry.kit = kitName;
+                    const bool charges = stricmp(kitName.c_str(), "Engineer") == 0;
+                    entry.markers[FirstCharge] = entry.markers[FirstCharge + 1] = charges ? MaxCharges / 2 : 0;
                     for (int k = 0; k < KindCount; k++)
                     {
                         entry.slots[k] = Slot();
@@ -2279,7 +2295,7 @@ void Draw()
             ImGui::Spacing();
             for (int m = 0; m < MarkerCount; m++)
             {
-                if (!MarkerOffered(m))
+                if (!MarkerOffered(m, entry.kit))
                 {
                     entry.markers[m] = 0;
                     continue;
@@ -2292,6 +2308,13 @@ void Draw()
                 {
                     ImGui::TextColored(ImColor(Dim), "Target markers for aircraft (they see every unit within 50 m, 100 m with FLIR)");
                 }
+                if (m == FirstCharge)
+                {
+                    ImGui::TextColored(ImColor(Dim), "Mines and charges (4 in all)");
+                }
+                const int most = m < GrenadeKinds ? MaxGrenades
+                                 : m < FirstCharge ? MaxMarkers
+                                                   : MaxCharges - entry.markers[m == FirstCharge ? FirstCharge + 1 : FirstCharge];
                 ImGui::PushID(9000 + m);
                 ImGui::AlignTextToFramePadding();
                 ImGui::TextColored(ImColor(Dim), "  %s", Markers[m].label);
@@ -2303,7 +2326,7 @@ void Draw()
                 ImGui::SameLine();
                 ImGui::Text("%2d", entry.markers[m]);
                 ImGui::SameLine();
-                if (ImGui::Button("+", ImVec2(32, 0)) && entry.markers[m] < (m < GrenadeKinds ? MaxGrenades : MaxMarkers))
+                if (ImGui::Button("+", ImVec2(32, 0)) && entry.markers[m] < most)
                 {
                     entry.markers[m]++;
                 }

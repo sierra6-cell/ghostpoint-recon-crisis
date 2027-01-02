@@ -518,7 +518,7 @@ struct MissionResult
     bool enemyScudHit = false;     // his Scud launcher destroyed
     bool enemyShipHit = false;     // his missile ship sunk
     int enemyShipLaunchers = 0;    // ... its missile launchers knocked out (0 to 2), afloat or not
-    bool enemyShipCrippled = false; // ... a satchel charge aboard: afloat, nothing on it works
+    bool enemyShipCrippled = false; // ... a C4 charge aboard: afloat, nothing on it works
     bool enemySubHit = false;      // his submarine sunk
     bool officerKilled = false;    // the garrison's officer (MissionOffer::officer)
     int commander = 0;             // General Guba: 1 taken alive, 2 killed
@@ -591,7 +591,7 @@ struct RosterEntry
 // (SoldierSkill, the AI's skill: aim, spotting, nerve under fire); more are
 // recruited for requisition (RecruitCost, by class); the player takes out
 // as many as his rank allows (MaxTeam), in up to three fire teams.
-constexpr int StartReserves = 3; // (a rifleman, a gunner, a medic)
+constexpr int StartReserves = 4; // (a rifleman, a gunner, a medic, an engineer)
 constexpr int MaxFireTeams = 3;
 float SoldierSkill(int missions);
 float SoldierExperience(int missions); // 0..1, for the meter
@@ -1271,7 +1271,7 @@ std::vector<Asset> OurAssets(const CampaignState& state);
 // submarine: in from SubArriveTurn, found by a recon of its site.
 constexpr int ShipArriveTurn = 4, SubArriveTurn = 7;
 constexpr float ShipAaRange = 4000;
-// One of its two launchers knocked out: half the reach; both, or a satchel
+// One of its two launchers knocked out: half the reach; both, or C4
 // charge set off aboard: none. Repaired after so many turns.
 constexpr int ShipLaunchers = 2, ShipLauncherRepair = 5, ShipCrippledRepair = 8;
 int ShipLaunchersOut(const CampaignState& state);

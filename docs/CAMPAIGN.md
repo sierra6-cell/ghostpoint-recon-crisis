@@ -238,7 +238,8 @@ the debriefing. The rules are in `Sample.*`.
   **Another town** on the island screen moves it.
 - The plan's **Test** tab: the garrison (6, 12 or 24 men); how many of the squad
   are wounded 20 s after it is on the ground (up to three); who has the medic's
-  bag besides the roster's medics; and no hit killing our men at once. Options for new features go there.
+  bag besides the roster's medics; no hit killing our men at once; and a damaged M113 near
+  the squad, with a repair truck or without. Options for new features go there.
 - **Play it again** on the debriefing goes back to the plan as it was.
 
 ## Strategic points
@@ -361,6 +362,30 @@ on offer, and he moves only once your own mission is over too.
 - **Mortars when defending**: a level 3 site's own, or a mortar pit of ours within
   2.5 km, at any rank and free: 4 fire missions (radio Echo), till the crew is
   killed.
+
+## The engineer
+
+"Engineer" is a class on the roster and the gear screen (one starts in reserve, 80
+to recruit): a Specialist's rifles, and mines and C4 (4 together, two of each at
+first) in place of a launcher. C4 is the stock satchel charge, class `PipeBomb`,
+under another name in every text (`SatchelsAsC4`, Stringtable.cpp). A soldier
+whose class ends in "Miner" is an engineer too, on any side.
+
+He repairs vehicles of ours from the action menu (`AI/FieldRepair.*`; the rules in
+`FieldRepairRules.hpp`):
+
+- **Alone**: a loosened or thrown track (40, 90 s), a wheel (60 s), the gunner's or
+  commander's sight (45 s), an infrared light (30 s), a leaking fuel tank (40 s). A
+  thrown track takes links, a wheel, a sight and a lamp a spare: a tracked vehicle has links
+  for 2, a wheeled one 1 wheel (2 over 5 t), those over 5 t also a sight and a lamp.
+- **With a repair vehicle within 50 m**: everything at once, 30 to 180 s by how much
+  is broken; the spares are made up again. The engine, transmission, turret and
+  its ring, gun, hull, an aircraft's parts and what there is no spare for need it.
+- Never: a wreck, a vehicle on fire, a helicopter that has lost parts in the air.
+- He stops if he moves off or the vehicle does, and is slower under fire.
+- The squad's engineer is sent by the action "Have the engineer repair it" beside
+  the vehicle, or "Repair" in the command menu while looking at it. He repairs what he can
+  and says what is left. The AI does not repair unasked.
 
 ## The wounded
 

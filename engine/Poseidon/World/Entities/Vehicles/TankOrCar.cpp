@@ -207,6 +207,25 @@ TankOrCar::TankOrCar(VehicleType* name, Person* driver)
     EffectTuning::TuneExhaust(_exhaust); // (thin, close to it; the owner 12-09)
 }
 
+std::vector<FieldRepair::Fault> TankOrCar::Faults() const
+{
+    std::vector<FieldRepair::Fault> faults = base::Faults();
+    if (const float hurt = GetHitCont(Type()->_engineHit); hurt >= FieldRepair::Worth)
+    {
+        faults.push_back(FieldRepair::FaultOf(FieldRepair::Part::Engine, hurt));
+    }
+    return faults;
+}
+
+void TankOrCar::SetPartHit(FieldRepair::Part part, float hurt)
+{
+    if (part == FieldRepair::Part::Engine)
+    {
+        ChangeHit(Type()->_engineHit.GetIndex(), hurt);
+    }
+    base::SetPartHit(part, hurt);
+}
+
 void TankOrCar::AnimateSpeedIndicator(Matrix4& trans, int level)
 {
     trans = MIdentity;

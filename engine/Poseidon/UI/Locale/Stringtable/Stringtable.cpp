@@ -278,6 +278,27 @@ static void MergeSurplusLegacyCsvCells(std::vector<std::string>& row, int expect
     row.erase(row.begin() + mergeColumn + 1, row.begin() + mergeColumn + cellsToMerge);
 }
 
+// The satchel charges are called C4 (the owner 2027-01-02), in every text the
+// game brings: its weapon names, actions and briefings. English words only.
+static void SatchelsAsC4(std::string& text)
+{
+    static const std::pair<const char*, const char*> words[] = {
+        {"atchel charges", "C4 charges"}, {"atchel Charges", "C4 Charges"}, {"atchel charge", "C4 charge"},
+        {"atchel Charge", "C4 Charge"},   {"atchels", "C4 charges"},        {"atchel", "C4"}};
+    for (const auto& [from, to] : words)
+    {
+        for (size_t at = text.find(from); at != std::string::npos; at = text.find(from, at))
+        {
+            if (at == 0 || (text[at - 1] != 's' && text[at - 1] != 'S'))
+            {
+                at++;
+                continue;
+            }
+            text.replace(at - 1, 1 + strlen(from), to);
+        }
+    }
+}
+
 void StringTableDynamic::Load(const char* filename, std::set<std::string>& appliedInBatch)
 {
     QIFStreamB f;
@@ -357,6 +378,7 @@ void StringTableDynamic::Load(const char* filename, std::set<std::string>& appli
         if (valueIdx < static_cast<int>(row.size()) && !row[valueIdx].empty())
         {
             std::string value = Poseidon::DecodeLegacyTextToUtf8(row[valueIdx], columnCp);
+            SatchelsAsC4(value);
             Add(RString(name.c_str()), RString(value.c_str()), fileIsUtf8, appliedInBatch);
         }
     }

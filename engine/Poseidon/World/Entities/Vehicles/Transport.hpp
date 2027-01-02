@@ -8,6 +8,7 @@
 #include <Poseidon/Graphics/Rendering/Effects/Smokes.hpp>
 
 #include <Poseidon/AI/Path/PathPlanner.hpp>
+#include <Poseidon/AI/FieldRepairRules.hpp>
 #include <vector>
 
 namespace Poseidon
@@ -1155,6 +1156,21 @@ protected:
 	virtual void HitParts(Vector3Par worldPos, Vector3Par dir, float hit) {}
 	// (the commander's optics from a sight of his own, the M1A2's CITV (Tank))
 	virtual bool CommanderOpticsCamera(Matrix4& transf) const {return false;}
+	// What is broken on it, for an engineer (FieldRepair): his work, the spares
+	// it has left, one of them used, a part put right (0) or broken (1, the
+	// sample mission's test); a fire on it; parts of it
+	// torn off (only a workshop's work).
+	virtual std::vector<FieldRepair::Fault> Faults() const;
+	virtual void SetPartHit(FieldRepair::Part part, float hurt);
+	const int (&Spares())[FieldRepair::SpareKinds];
+	void UseSpare(FieldRepair::Part part);
+	virtual bool IsBurning() const {return false;}
+	virtual bool BeyondRepair() const {return false;}
+	virtual bool IsTracked() const {return false;}
+	// (the sights and spares as well, and wanting it with only a part broken)
+	void Repair(float ammount = 1.0) override;
+	float NeedsRepair() const override;
+	int _spares[FieldRepair::SpareKinds] = {-1}; // (-1: not yet counted)
 	bool CitvBroken() const {return _sightHit[2] >= 1;}
 	bool PilotSightBroken() const {return _sightHit[3] >= 1;}
 	bool SightDestroyed(const Person *man) const;

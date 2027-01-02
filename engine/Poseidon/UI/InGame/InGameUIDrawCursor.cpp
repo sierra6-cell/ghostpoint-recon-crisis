@@ -1,5 +1,6 @@
 
 #include <Poseidon/AI/QuickCommand.hpp>
+#include <Poseidon/AI/FieldRepair.hpp>
 #include <Poseidon/AI/SquadControl.hpp>
 #include <Poseidon/Core/Config/UserConfig.hpp>
 #include <Poseidon/World/World.hpp>
@@ -1368,6 +1369,7 @@ void InGameUI::DrawHUD(const Camera& camera, EntityAI* vehicle, CameraType cam)
     if (!isMap)
     {
         QuickCommand::Draw(_font24);
+        FieldRepair::Draw(_font24);
     }
 
     if (GetNetworkManager().IsControlsPaused())
