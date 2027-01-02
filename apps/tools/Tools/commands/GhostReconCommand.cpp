@@ -7074,8 +7074,9 @@ std::string USFacesLine(const std::string& model)
                            : ghost.find("gf_") != std::string::npos ? RussianFaces
                                                                      : USSniperFaces);
     }
-    static const std::set<std::string> helmeted = {"us_rifleman", "us_support", "us_demolition", "us_soldier"};
-    static const std::set<std::string> unhelmeted = {"us_rifleman_it", "us_support_it", "us_demolition_it",
+    static const std::set<std::string> helmeted = {"us_rifleman", "us_support", "us_demolition", "us_soldier",
+                                                   "us_medic", "us_medic2"};
+    static const std::set<std::string> unhelmeted = {"us_rifleman_it", "us_support_it", "us_demolition_it", "us_medic_it",
                                                      "us_sniper", "us_sniper_it"};
     if (helmeted.count(model))
     {
@@ -7124,7 +7125,7 @@ const SoldierModels SoldierModelPools[] = {
     // riflemen also the plain US soldier
     {"SoldierWB", {"us_rifleman", "us_rifleman_it", "us_soldier"}},
     {"SoldierWG", {"us_rifleman", "us_rifleman_it", "us_soldier"}},
-    {"SoldierWMedic", {"us_rifleman", "us_rifleman_it", "us_soldier"}},
+    {"SoldierWMedic", {"us_medic", "us_medic_it", "us_medic2"}},
     {"SoldierWMortar", {"us_rifleman", "us_rifleman_it", "us_soldier"}},
     {"SoldierWMG", {"us_support", "us_support_it"}},
     {"SoldierWLAW", {"us_demolition", "us_demolition_it"}},
@@ -7229,7 +7230,7 @@ const EastSoldier WestSoldiers[] = {
     // (the grenadier's: the M16A4 with its iron sights, PEQ-2 and M203, the owner 12-15)
     {"SoldierWG", "SoldierWB", "us_rifleman", R"("GR_M16_igl","Throw","Put")",
      R"("GR_M16","GR_M16","GR_M16","GR_M16","GR_M16","GR_M16","GrenadeLauncher","GrenadeLauncher","GrenadeLauncher","GrenadeLauncher","GrenadeLauncher","GrenadeLauncher")"},
-    {"SoldierWMedic", "SoldierWB", "us_rifleman", R"("GR_M16","Throw","Put")",
+    {"SoldierWMedic", "SoldierWB", "us_medic", R"("GR_M16","Throw","Put")",
      R"("GR_M16","GR_M16","GR_M16","GR_M16","GR_M16","GR_M16","GR_M16","GR_M16")"},
     {"SoldierWMG", "SoldierWB", "us_support", R"("GR_M249","Throw","Put")", R"("GR_M249","GR_M249","GR_M249","GR_M249")"},
     {"SoldierWLAW", "SoldierWB", "us_demolition", R"("GR_M4","LAWLauncher","Throw","Put")",
@@ -7524,6 +7525,10 @@ const char* KitClass(const std::string& soldierClass)
     {
         return "BlackOps"; // (likewise: the MP5's IR laser)
     }
+    if (ends("Medic"))
+    {
+        return "Medic"; // (a rifleman with the bag: no grenade launcher, none of a crew's loads)
+    }
     if (ends("MG") || ends("Gunner"))
     {
         return "Support";
@@ -7561,6 +7566,7 @@ const WeaponPool WeaponPools[] = {
     {"West", "Rifleman",
      R"("GR_M16","GR_M4","GR_M4_c","GR_M16_igl","GR_MP5","GR_MP5SD")", GR_WEST_PISTOLS,
      GR_WEST_CREW},
+    {"West", "Medic", R"("GR_M16","GR_M4","GR_M4_c","GR_MP5","GR_MP5SD")", GR_WEST_PISTOLS, ""},
     {"West", "Support", R"("GR_M249","GR_M240","GR_M240NV","GR_M60")", GR_WEST_PISTOLS, ""},
     {"West", "Specialist", R"("GR_M4","GR_M4_c","GR_M16","GR_MP5","GR_MP5SD")", GR_WEST_PISTOLS,
      GR_WEST_LAUNCHERS "," GR_WEST_CREW},
@@ -7584,6 +7590,7 @@ const WeaponPool WeaponPools[] = {
     {"East", "Rifleman", R"("GR_AK74","GR_AK47","GR_AKS74U","GR_AK74_ig","GR_9A91")",
      GR_EAST_PISTOLS, ""},
     // (the Russians' own machine guns)
+    {"East", "Medic", R"("GR_AK74","GR_AK47","GR_AKS74U")", GR_EAST_PISTOLS, ""},
     {"East", "Support", R"("GR_PKM","GR_PKP","GR_RPK74")", GR_EAST_PISTOLS, ""},
     {"East", "Specialist", R"("GR_AK74","GR_AKS74U","GR_AK47","GR_9A91")",
      GR_EAST_PISTOLS, GR_EAST_LAUNCHERS},
@@ -7597,6 +7604,7 @@ const WeaponPool WeaponPools[] = {
      GR_EAST_PISTOLS, GR_EAST_LAUNCHERS},
     {"Resistance", "Rifleman", R"("GR_AK47","GR_VZ58","GR_AK74","GR_AKS74U","GR_M16","GR_Uzi")",
      GR_RES_PISTOLS, ""},
+    {"Resistance", "Medic", R"("GR_AK47","GR_VZ58","GR_AK74","GR_AKS74U","GR_Uzi")", GR_RES_PISTOLS, ""},
     {"Resistance", "Support", R"("GR_PKM","GR_RPK74","GR_M60","GR_M240","GR_M240NV")",
      GR_RES_PISTOLS, ""},
     {"Resistance", "Specialist", R"("GR_AK47","GR_VZ58","GR_AKS74U","GR_AK74","GR_Uzi")",
@@ -33641,6 +33649,178 @@ void ApplySoldierSkinOverrides(std::vector<Poseidon::Asset::Formats::MLOD::Write
     }() << ")" << std::endl;
 }
 
+// The medics (the owner 01-02): the riflemen's own bodies with the owner's medic bag on the back
+// (models\medicbag.blend). Without the .blend they are built all the same, with no bag.
+constexpr const char* MedicModels[][2] = {
+    {"us_rifleman", "us_medic"}, {"us_rifleman_it", "us_medic_it"}, {"us_soldier", "us_medic2"}};
+constexpr float MedicBagHeight = 49; // cm (the .blend's own size is taller than a man)
+
+// The bag on the back of `body` (Ghost Recon space, centimetres, he faces -Y), as a LOD of the
+// bag alone, all of it moved by the upper spine. Nothing without the bag's .blend.
+std::optional<Poseidon::Asset::Formats::MLOD::WriterLod> MedicBagOn(const GR::Model& body, const fs::path& staging)
+{
+    struct Bag
+    {
+        GR::Model model;
+        bool textured = false;
+    };
+    static const std::optional<Bag> bag = [&]() -> std::optional<Bag>
+    {
+        const fs::path blend = GModelFolder.empty() ? fs::path() : GModelFolder / "medicbag.blend";
+        if (blend.empty() || !fs::exists(blend))
+        {
+            std::cout << "  no models\\medicbag.blend: the medics without a bag" << std::endl;
+            return std::nullopt;
+        }
+        std::vector<std::pair<std::string, std::string>> images;
+        Bag read;
+        try
+        {
+            read.model = ReadBlend(blend, staging.parent_path() / "blend", images);
+        }
+        catch (const std::exception& e)
+        {
+            std::cerr << "  warning: " << e.what() << ": the medics without a bag" << std::endl;
+            return std::nullopt;
+        }
+        // (its picture from textures\soldiers first, else where the .blend has it)
+        std::vector<fs::path> pictures{TextureOverride("medicbag", "")};
+        for (const auto& image : images)
+        {
+            pictures.push_back(image.second);
+        }
+        for (const fs::path& picture : pictures)
+        {
+            std::error_code ec;
+            if (read.textured || picture.empty() || !fs::exists(picture, ec))
+            {
+                continue;
+            }
+            const Poseidon::Image img = Poseidon::Image::FromFile(picture.string()).ToRGBA();
+            read.textured = img.valid() && Poseidon::PAAEncoder::WritePAA((staging / "medicbag.paa").string(), img,
+                                                                         Poseidon::PixelFormat::DXT1);
+        }
+        if (!read.textured)
+        {
+            std::cerr << "  warning: no picture for medicbag.blend (textures\\soldiers\\medicbag.png): "
+                      << "the medics without a bag" << std::endl;
+            return std::nullopt;
+        }
+        for (auto& object : read.model.objects)
+        {
+            GR::SplitNormalsAtEdges(object, SharpEdgeDegrees); // (smooth-shaded throughout)
+        }
+        return read;
+    }();
+    if (!bag)
+    {
+        return std::nullopt;
+    }
+    GR::Model on = bag->model;
+    GR::Vec3 lo{1e9f, 1e9f, 1e9f}, hi{-1e9f, -1e9f, -1e9f};
+    for (const auto& object : on.objects)
+    {
+        for (const auto& p : object.positions)
+        {
+            lo = {std::min(lo.x, p.x), std::min(lo.y, p.y), std::min(lo.z, p.z)};
+            hi = {std::max(hi.x, p.x), std::max(hi.y, p.y), std::max(hi.z, p.z)};
+        }
+    }
+    const std::vector<GR::Affine> bind = GR::BindPose(body);
+    float shoulders = 0;
+    int arms = 0;
+    for (size_t b = 0; b < body.bones.size(); b++)
+    {
+        if (body.bones[b].name == "LBicep" || body.bones[b].name == "RBicep")
+        {
+            shoulders += bind[b].m[11];
+            arms++;
+        }
+    }
+    if (arms != 2 || hi.z <= lo.z)
+    {
+        return std::nullopt;
+    }
+    // its top a little over the shoulder joints; his back where the bag's upper part lies on
+    // it (lower down are the pouches of his belt, which the bag covers)
+    const float top = shoulders / 2 + 4, scale = MedicBagHeight / (hi.z - lo.z);
+    float back = -1e9f;
+    for (const auto& object : body.objects)
+    {
+        for (const auto& p : object.positions)
+        {
+            if (std::fabs(p.x) < 10 && p.z < top - 4 && p.z > top - MedicBagHeight * 0.6f)
+            {
+                back = std::max(back, p.y);
+            }
+        }
+    }
+    if (back < -1e8f)
+    {
+        return std::nullopt;
+    }
+    // (in the .blend its back panel faces +Y, as his back does: turned half round)
+    const float middle = (lo.x + hi.x) / 2;
+    for (auto& object : on.objects)
+    {
+        for (auto& p : object.positions)
+        {
+            p = {-(p.x - middle) * scale, back - 1 + (hi.y - p.y) * scale, top + (p.z - hi.z) * scale};
+        }
+        for (auto& mesh : object.meshes)
+        {
+            for (auto& n : mesh.normals)
+            {
+                n = {-n.x, -n.y, n.z};
+            }
+        }
+    }
+    GR::ConvertOptions options;
+    options.scale = GR::CharacterScale;
+    options.texturePath = [](const std::string&) { return std::string("gr\\medicbag.paa"); };
+    options.textureHasAlpha.assign(on.textures.size(), false);
+    auto lod = GR::ToVisualLod(on, options);
+    lod.selections.clear();
+    lod.selections.emplace_back();
+    lod.selections.back().name = GR::EngineBoneName("SpineTop");
+    lod.selections.back().pointWeights.assign(lod.points.size(), 1.0f);
+    lod.selections.back().faces.assign(lod.faces.size(), true);
+    return lod;
+}
+
+// `bag` (MedicBagOn) added to a soldier's LOD; false without the bone that moves it.
+bool AddMedicBag(Poseidon::Asset::Formats::MLOD::WriterLod& lod, const Poseidon::Asset::Formats::MLOD::WriterLod& bag)
+{
+    const std::string& bone = bag.selections.front().name;
+    if (std::none_of(lod.selections.begin(), lod.selections.end(), [&](const auto& s) { return s.name == bone; }))
+    {
+        return false;
+    }
+    const size_t firstPoint = lod.points.size(), firstNormal = lod.normals.size(), firstFace = lod.faces.size();
+    lod.points.insert(lod.points.end(), bag.points.begin(), bag.points.end());
+    lod.normals.insert(lod.normals.end(), bag.normals.begin(), bag.normals.end());
+    for (auto face : bag.faces)
+    {
+        for (auto& v : face.vertices)
+        {
+            v.point += static_cast<int>(firstPoint);
+            v.normal += static_cast<int>(firstNormal);
+        }
+        lod.faces.push_back(std::move(face));
+    }
+    for (auto& s : lod.selections)
+    {
+        s.pointWeights.resize(lod.points.size(), 0.0f);
+        s.faces.resize(lod.faces.size(), false);
+        if (s.name == bone)
+        {
+            std::fill(s.pointWeights.begin() + static_cast<std::ptrdiff_t>(firstPoint), s.pointWeights.end(), 1.0f);
+            std::fill(s.faces.begin() + static_cast<std::ptrdiff_t>(firstFace), s.faces.end(), true);
+        }
+    }
+    return true;
+}
+
 GR::Model BuildSoldier(const fs::path& chr, const std::string& name, const std::string& prefix, const fs::path& staging,
                        GR::CamoPattern jacket = GR::CamoPattern::None, GR::CamoPattern trousers = GR::CamoPattern::None,
                        uint32_t camoSeed = 0)
@@ -34564,6 +34744,27 @@ GR::Model BuildSoldier(const fs::path& chr, const std::string& name, const std::
     auto bytes = Poseidon::Asset::Formats::MLOD::WriteMlod(lods);
     std::ofstream(staging / (name + ".p3d"), std::ios::binary)
         .write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+    // a rifleman: the medic too, the bag on every LOD seen from outside
+    for (const auto& medic : MedicModels)
+    {
+        if (name != medic[0])
+        {
+            continue;
+        }
+        auto medicLods = lods;
+        int on = 0;
+        if (const auto bag = MedicBagOn(models.front(), staging))
+        {
+            for (auto& lod : medicLods)
+            {
+                on += lod.resolution < 900 && AddMedicBag(lod, *bag) ? 1 : 0;
+            }
+        }
+        const auto medicBytes = Poseidon::Asset::Formats::MLOD::WriteMlod(medicLods);
+        std::ofstream(staging / (std::string(medic[1]) + ".p3d"), std::ios::binary)
+            .write(reinterpret_cast<const char*>(medicBytes.data()), static_cast<std::streamsize>(medicBytes.size()));
+        std::cout << "  " << medic[1] << ": " << name << " with the medic bag on " << on << " LODs" << std::endl;
+    }
     // each face's blinking picture (<face>_blink, Island Thunder's
     // <face>_blink_cuba) beside it, its name with "b" added (the engine's rule)
     for (const auto& face : faceFiles)

@@ -591,7 +591,7 @@ struct RosterEntry
 // (SoldierSkill, the AI's skill: aim, spotting, nerve under fire); more are
 // recruited for requisition (RecruitCost, by class); the player takes out
 // as many as his rank allows (MaxTeam), in up to three fire teams.
-constexpr int StartReserves = 2;
+constexpr int StartReserves = 3; // (a rifleman, a gunner, a medic)
 constexpr int MaxFireTeams = 3;
 float SoldierSkill(int missions);
 float SoldierExperience(int missions); // 0..1, for the meter

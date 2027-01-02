@@ -789,7 +789,8 @@ A class that only inherits a list (its variants are not its own subclasses,
 e.g. an addon soldier deriving from `SoldierWB`) is created as itself.
 `gr mod` writes the pools from `SoldierModelPools`:
 
-- US riflemen (rifleman, grenadier, medic, mortar): Ghost Recon's Ghost,
+- US riflemen (rifleman, grenadier, mortar; the medic the same with the medic bag on
+  his back, `models/medicbag.blend`): Ghost Recon's Ghost,
   Island Thunder's Ghost, or the plain US soldier; gunners, demolition and
   snipers: Ghost Recon's or Island Thunder's Ghost of the role.
 - Russian riflemen (and medics and miners): woodland AK-74, woodland AKS with

@@ -37,7 +37,7 @@ not exact physiology.
 - **In the campaign** (`Game/Campaign/Wounded.cpp`): see `CAMPAIGN.md`.
 
 Not built: turning him on his back before the screen opens, dragging and
-carrying, a medic class of our own (only the stock medic has the bag).
+carrying.
 
 ## What happens to a man who is hit
 
@@ -120,7 +120,11 @@ item. An AED and oxygen belong in the ambulance, not the bag.
 3. AI aid: the player's squad, then the other teams.
 4. Evacuation and the radio form.
 5. The campaign: hospital time, men returning, hospitals held.
-6. The medic class and bag (once the owner's backpack model is there).
+6. The medic class and bag: a "Medic" kit beside Rifleman, Support, Specialist and
+   Sniper. He is a rifleman (`SoldierWMedic`) with the owner's bag on his back
+   (`models/medicbag.blend`, merged into his body by `gr mod`: `MedicBagOn`), a
+   rifle and no launcher. Whoever goes out with the Medic kit, the player too, has
+   the medic's tools.
 
 Each step can be played on its own. Steps 1 and 2 are the biggest; 3 is the
 riskiest, since AI leaving its position to help can lose a fight.
