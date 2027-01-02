@@ -222,6 +222,25 @@ Missions.
    progress is saved); starting `gp_campaign.Eden` again picks the
    campaign up where it was.
 
+## The sample mission
+
+`gp_sample_assault.Eden` (and `.EdenXL` where the mod has Everon XL): one
+assault on a town to try features in, without playing a campaign up to them.
+Its `init.sqs` runs `gpCampaignSample`, and everything after that is the
+campaign's own: the plan, the roster, the armory, squad and gear, the mission,
+the debriefing. The rules are in `Sample.*`.
+
+- A campaign of its own in `<world>_sample.gpc`, made afresh at each start from
+  the same seed; the player's campaign (`<world>.gpc`) is not read or written.
+- Our base 0.9 to 2.8 km from the town, the places round the base ours, the
+  highest rank, the whole armory, eight men out and two back, 5,000
+  requisition and 300 manpower. Only the assault on the town is on offer.
+  **Another town** on the island screen moves it.
+- The plan's **Test** tab: the garrison (6, 12 or 24 men); how many of the squad
+  are wounded 20 s after it is on the ground (up to three); who has the medic's
+  bag; and no hit killing our men at once. Options for new features go there.
+- **Play it again** on the debriefing goes back to the plan as it was.
+
 ## Strategic points
 
 Key terrain, found on the island by its buildings when a campaign starts (or

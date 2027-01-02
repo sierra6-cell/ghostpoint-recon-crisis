@@ -742,7 +742,7 @@ std::vector<uint8_t> Paint(const Picture& picture, const State& state, bool dead
         {
             around(c, 0.08f, [&](size_t i, Point p) { half = onLimb(i) && std::fabs(along(p)) < 0.012f ? std::max(half, std::fabs(across(p))) : half; });
         }
-        const auto bound = [&](size_t i, Point p) { return onLimb(i) || (picture.part[i] && std::fabs(across(p)) < half); };
+        const auto bound = [&](size_t i, Point p) { return onLimb(i) || (picture.part[i] && std::fabs(across(p)) < half * (IsArmPart(injury.place.region) ? 0.7f : 1.0f)); };
         const bool head = injury.place.region == Region::Head || injury.place.region == Region::Face;
 
         // his blood in the cloth: a ragged stain with a dark middle

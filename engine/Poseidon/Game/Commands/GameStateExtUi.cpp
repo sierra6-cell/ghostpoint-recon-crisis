@@ -2899,6 +2899,13 @@ GameValue CampaignStart(const GameState* state)
     return NOTHING;
 }
 
+// gpCampaignSample: the sample mission (one assault on a town, apart from the campaign).
+GameValue CampaignStartSample(const GameState* state)
+{
+    Campaign::StartSample();
+    return NOTHING;
+}
+
 // teamOrder [team, order, position]: a Ghost Recon team order to the player's
 // squad, as the order keys give it. team: "Alpha", "Bravo", "Charlie" or
 // "Squad"; order: "hold", "advance" (needs the position), "regroup", "bound"

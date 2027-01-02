@@ -779,6 +779,7 @@ GameValue ObjSwitchCamera(const GameState* state, GameValuePar oper1, GameValueP
 GameValue ObjSelectPlayer(const GameState* state, GameValuePar oper1);
 GameValue SquadTeamOrder(const GameState* state, GameValuePar oper1);
 GameValue CampaignStart(const GameState* state);
+GameValue CampaignStartSample(const GameState* state);
 GameValue ObjSwitchLight(const GameState* state, GameValuePar oper1, GameValuePar oper2);
 GameValue ObjSwitchMove(const GameState* state, GameValuePar oper1, GameValuePar oper2);
 GameValue ObjVehicleChat(const GameState* state, GameValuePar oper1, GameValuePar oper2);
@@ -888,6 +889,7 @@ static const GameNular* GetExtNular(int& count)
         GameNular(GameNothing, "enableEndDialog", EnableEndDialog),
         GameNular(GameNothing, "forceEnd", ForceEnd),
         GameNular(GameNothing, "gpCampaign", CampaignStart),
+        GameNular(GameNothing, "gpCampaignSample", CampaignStartSample),
         GameNular(GameNothing, "endGame", EndGame),
         GameNular(GameScalar, "musicVolume", GetMusicVolume),
         GameNular(GameScalar, "soundVolume", GetSoundVolume),

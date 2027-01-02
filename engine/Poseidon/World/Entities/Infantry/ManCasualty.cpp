@@ -398,6 +398,31 @@ Casualty::Kit& Man::GetAidKit()
     return _aidKit;
 }
 
+void Man::MakeMedic()
+{
+    _trainedMedic = true;
+    _aidKitIssued = false; // (the bag in place of a soldier's own kit)
+}
+
+bool Man::Wound(const std::vector<Casualty::Strike>& strikes)
+{
+    if (strikes.empty() || !CanBeCasualty())
+    {
+        return false;
+    }
+    GameRolls rolls;
+    _casualty = Casualty::State();
+    for (const Casualty::Strike& strike : strikes)
+    {
+        Casualty::AddInjuries(_casualty, strike, rolls);
+    }
+    KeepAlive();
+    GoDown(nullptr);
+    LOG_INFO(AI, "Casualty: {} down with {} wounds (set up); {:.0f} min left", (const char*)GetDebugName(),
+             _casualty.injuries.size(), Casualty::MinutesLeft(_casualty));
+    return true;
+}
+
 void Man::DieOfWounds()
 {
     if (!_casualty.down)
