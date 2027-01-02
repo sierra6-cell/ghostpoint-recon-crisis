@@ -731,7 +731,12 @@ class Transport: public VehicleSupply
 {
 	typedef VehicleSupply base;
 
+	bool _lightsOut = false; // (SetLightsOut)
+
 public:
+	// its AI crew drives without the headlights, however dark it is
+	void SetLightsOut(bool out) {_lightsOut = out;}
+
 	enum LandingMode
 	{
 		LMNone,

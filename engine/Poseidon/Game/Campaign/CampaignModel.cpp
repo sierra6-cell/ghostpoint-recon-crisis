@@ -7873,6 +7873,14 @@ std::string Save(const CampaignState& s)
     o << "hqassets " << s.eastRadioDownUntil << " " << s.eastReinforceSlowUntil << " " << s.westRadioDownUntil << " "
       << s.westReinforceSlowUntil << " " << s.eastHqLost << " " << s.eastReconLost << " " << s.lastHqFireTurn << "\n";
     o << "scudword " << s.scudAimMove << " " << s.scudAimTurn << " " << s.scudAimError << "\n";
+    if (s.plan.turn >= 0)
+    {
+        const CampaignState::Plan& p = s.plan;
+        o << "plan " << p.turn << " " << p.type << " " << p.siteId << " " << p.unitId << " " << p.objective.x << " "
+          << p.objective.z << " " << p.insertBy << " " << int(p.moved) << " " << p.insertion.x << " " << p.insertion.z << " "
+          << p.support << " " << p.delta << " " << p.vehicle << " " << p.vehicleFor << " " << int(p.artillery) << " "
+          << int(p.air) << " " << p.cas << "\n";
+    }
     o << "enemyteam " << s.lastTeamTurn << "\n";
     o << "scud " << s.eastScudDownUntil << " " << s.eastScudLost << " " << s.lastScudTurn << "\n";
     for (const auto& [key, b] : {std::pair<const char*, const CampaignState::Berth&>{"shipberth", s.shipBerth},
@@ -8177,6 +8185,13 @@ bool Load(const std::string& text, CampaignState& out)
         else if (key == "scudword")
         {
             ls >> s.scudAimMove >> s.scudAimTurn >> s.scudAimError;
+        }
+        else if (key == "plan")
+        {
+            CampaignState::Plan& p = s.plan;
+            ls >> p.turn >> p.type >> p.siteId >> p.unitId >> p.objective.x >> p.objective.z >> p.insertBy >> p.moved >>
+                p.insertion.x >> p.insertion.z >> p.support >> p.delta >> p.vehicle >> p.vehicleFor >> p.artillery >>
+                p.air >> p.cas;
         }
         else if (key == "enemyteam")
         {
@@ -8935,6 +8950,34 @@ InsertionPlan PlanInsertion(const CampaignState& state, const MissionOffer& offe
         return ride(Ride::Blackhawk);
     }
     const bool helicopter = state.westAir > 0 && !ground.airDefence && !ShipKeepsHelicoptersOut(state, offer);
+    // the player's own choice (MissionPlan), as long as it can be had
+    if (offer.insertBy == InsertBy::Foot)
+    {
+        return foot("as you planned");
+    }
+    if (offer.insertBy == InsertBy::Helicopter)
+    {
+        return helicopter && ground.open ? ride(Ride::Blackhawk) : foot("the Black Hawk cannot land there");
+    }
+    if (offer.insertBy == InsertBy::Vehicle)
+    {
+        if (!ground.open)
+        {
+            return foot("the insertion point is in the woods");
+        }
+        const bool tracked = SitesHeld(state) >= ArmourSitesHeld && (offer.type == MissionType::Assault || !offer.roadIn);
+        if (!offer.roadIn && !tracked)
+        {
+            return foot("no road in from our lines");
+        }
+        if (tracked)
+        {
+            return ride(men <= RideSeats(Ride::M2A2)                    ? Ride::M2A2
+                        : men <= RideSeats(Ride::M113) || !offer.roadIn ? Ride::M113
+                                                                        : Ride::Truck);
+        }
+        return ride(offer.type != MissionType::Assault || offer.id % 2 == 0 ? Ride::Humvees : Ride::Truck);
+    }
     // a downed crew: a Black Hawk if no AA is near, else driven or walked
     if (offer.type == MissionType::Rescue && helicopter && ground.open)
     {

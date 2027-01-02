@@ -1799,7 +1799,7 @@ void Transport::Simulate(float deltaT, SimulationImportance prec)
         float thold = _randomizer * 0.6 + 0.2;
         if (GScene->MainLight()->NightEffect() > thold)
         {
-            if (!IsCautiousOrDanger())
+            if (!IsCautiousOrDanger() && !_lightsOut)
             {
                 _pilotLight = true;
             }

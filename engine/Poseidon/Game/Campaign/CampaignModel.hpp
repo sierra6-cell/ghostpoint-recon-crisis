@@ -206,6 +206,14 @@ constexpr int RescueReward = 60, CaptureReward = 120, HuntKillReward = 20;
 constexpr int RescueManpower = 10; // (a crew brought back is a crew that flies again)
 constexpr int FreedManpower = 5;   // each prisoner freed
 
+// How the player has the team go in (MissionPlan.hpp); Suggested: as the game picks.
+enum class InsertBy
+{
+    Suggested,
+    Foot,
+    Vehicle,
+    Helicopter,
+};
 struct MissionOffer
 {
     int id = 0;
@@ -282,6 +290,15 @@ struct MissionOffer
     float withoutYou = -1;
     // his submarine's: the battery's fire missions given for it, not bought
     bool strikeGranted = false;
+    // the player's plan (MissionPlan): how he goes in, and the point moved by
+    // him; as the game suggested it (kept once `suggested`), and the fire teams
+    // it offered (friendlySupport: those that go)
+    InsertBy insertBy = InsertBy::Suggested;
+    bool insertionMoved = false;
+    bool suggested = false;
+    Pos suggestedInsertion, suggestedCentre;
+    float suggestedBoundary = 0;
+    int supportOffered = -1;
     // a field position's recon, raid or defence (PositionMissions.hpp):
     // FieldPosition::id, no site; what the texts call it
     int positionId = -1;
@@ -687,6 +704,19 @@ struct CampaignState
     // how exactly (metres either way); ScudError
     int scudAimMove = -1, scudAimTurn = 0;
     float scudAimError = 0;
+    // the last mission planned (MissionPlan: KeepPlan, RecallPlan)
+    struct Plan
+    {
+        int turn = -1, type = 0, siteId = -1, unitId = -1;
+        Pos objective;
+        int insertBy = 0;
+        bool moved = false;
+        Pos insertion;
+        int support = 0, delta = -1, vehicle = -1, vehicleFor = 0;
+        bool artillery = false, air = false;
+        uint32_t cas = 0;
+    };
+    Plan plan;
     // his radar BRM-1Ks out in the woods (Radar), the last one's id, and no new
     // one before radarNextTurn (one lost is replaced in time)
     std::vector<Radar> radars;

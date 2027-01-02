@@ -4,6 +4,7 @@
 #include <Poseidon/Game/Campaign/PositionEffects.hpp>
 #include <Poseidon/Game/Campaign/PositionMissions.hpp>
 #include <Poseidon/Game/Campaign/PositionPlan.hpp>
+#include <Poseidon/Game/Campaign/MissionPlan.hpp>
 #include <Poseidon/Game/Campaign/PatrolPlan.hpp>
 
 #include <Poseidon/AI/AI.hpp>
@@ -2872,6 +2873,12 @@ InsertionGround GroundFor(const MissionOffer& offer)
             g.airDefence = true;
         }
     }
+    // ... and his anti-aircraft positions, reconned or not (the owner 12-29)
+    for (const FieldPosition& f : s_state.positions)
+    {
+        g.airDefence = g.airDefence || (f.side == Side::East && f.kind == PositionKind::AirDefence &&
+                                        (Distance(f.pos, offer.insertion) < 2000 || Distance(f.pos, offer.objective) < 2000));
+    }
     return g;
 }
 
@@ -2918,7 +2925,11 @@ bool SpawnConvoy(const InsertionPlan& plan)
 {
     const char* cls = RideClass(plan.ride);
     Pos drop = s_mission.insertion;
-    DismountPoint(s_mission, drop);
+    // (where he said, if he chose the way in: heard or not)
+    if (s_mission.insertBy != InsertBy::Vehicle)
+    {
+        DismountPoint(s_mission, drop);
+    }
     Pos start = Away(drop, s_mission.objective, ConvoyBack);
     if (const Site* site = NearestOwnedSite(drop, Side::West, -1);
         site && Distance(site->pos, drop) < ConvoyFromSite &&
@@ -2965,6 +2976,10 @@ bool SpawnConvoy(const InsertionPlan& plan)
         GWorld->GetGameState()->VarSet(v.c_str(), GameValueExt(static_cast<Object*>(veh)));
         Exec(v + " setPos " + ScriptPos(at)); // (on the ground)
         convoy.vehicles.push_back(OLink<EntityAI>(veh));
+        if (Transport* transport = dyn_cast<Transport>(veh))
+        {
+            transport->SetLightsOut(FlankRoute(s_mission)); // (round his flank in the dark)
+        }
         // its crew: a driver, and the armour's gunner and commander
         const int crewmen = armour ? (plan.ride == Ride::M2A2 ? 3 : 2) : 1;
         const char* seats[] = {"moveInDriver", "moveInGunner", "moveInCommander"};
@@ -12952,6 +12967,10 @@ struct MapView
     {
         return ImVec2(min.x + (p.x - origin.x) / world * size, min.y + (1 - (p.z - origin.z) / world) * size);
     }
+    Pos From(ImVec2 p) const
+    {
+        return {origin.x + (p.x - min.x) / size * world, origin.z + (1 - (p.y - min.y) / size) * world};
+    }
     float Metres(float m) const { return m / world * size; }
 };
 
@@ -14027,11 +14046,11 @@ void RosterAssign(int id, int team)
 
 // The gear screen's other squads (an SFC's): each fire team's type and
 // option, the options not yet bought with their price and a Buy button.
-void DrawSupportKits()
+void DrawSupportKits(int count)
 {
     ImGui::Spacing();
     ImGui::TextColored(ImColor(GreenTheme::Accent), "BRAVO / CHARLIE");
-    const int teams = std::min(2, std::max(1, s_mission.friendlySupport / FireTeam));
+    const int teams = std::clamp(count, 1, 2);
     for (int t = 0; t < teams; t++)
     {
         ImGui::PushID(2000 + t);
@@ -14123,8 +14142,9 @@ void OpenGear(int selectSquadId)
     WeaponSelect::SetSquadHeader(DrawRankHeader);
     WeaponSelect::SetRoster(RosterView, RosterAssign, MaxTeam(s_state.rank));
     WeaponSelect::SetSquadNote([]() { return InsertionText(MissionInsertion(s_mission), TeamMen()); });
-    WeaponSelect::SetSupportPanel(s_state.rank >= TeamKitRank && s_mission.friendlySupport > 0 ? DrawSupportKits
-                                                                                                : nullptr);
+    WeaponSelect::SetSupportPanel(s_state.rank >= TeamKitRank && s_mission.friendlySupport > 0
+                                     ? +[]() { DrawSupportKits(s_mission.friendlySupport / FireTeam); }
+                                     : nullptr);
     WeaponSelect::SelectUnit(selectSquadId);
     WeaponSelect::OpenFor(s_playerGroup, ArmoryWeapon, ArmoryOption, nullptr);
     WeaponSelect::SetDoneLabel("Back to the plan");
@@ -14382,9 +14402,10 @@ void DrawStrategic()
 
 // The roster: the task force's soldiers (out with the team or not), their
 // experience, and recruits bought with requisition.
-void DrawRoster()
+// (under its heading on the island's screen; in a tab of its own on the plan)
+void DrawRoster(bool heading = true)
 {
-    if (!ImGui::CollapsingHeader("ROSTER"))
+    if (heading && !ImGui::CollapsingHeader("ROSTER"))
     {
         return;
     }
@@ -14475,9 +14496,13 @@ void DrawCasualties()
     ImGui::TextColored(ImColor(Dim), "%d killed in all; each replaced.", total);
 }
 
-void DrawArmory()
+void DrawArmory(bool heading = true)
 {
-    if (!ImGui::CollapsingHeader(("ARMORY (requisition " + std::to_string(s_state.requisition) + ")").c_str()))
+    if (!heading)
+    {
+        ImGui::TextColored(ImColor(Text), "Requisition %d", s_state.requisition);
+    }
+    else if (!ImGui::CollapsingHeader(("ARMORY (requisition " + std::to_string(s_state.requisition) + ")").c_str()))
     {
         return;
     }
@@ -15598,25 +15623,32 @@ struct MissionPlan
     Pos corner;         // the map's south-west corner
     float size = 0;     // ... and how far across, metres
     unsigned int texture = 0;
+    // where the team goes in, as the teams' places were made for
+    Pos insertion;
 };
 MissionPlan s_plan;
+std::string s_planNote; // why the map's last click was no insertion point
+enum class PlanTab
+{
+    Plan,
+    Roster,
+    Armory,
+    Teams,
+    Support,
+};
 bool s_planning = false; // the plan of s_offers[s_selected] is up (Phase::Choosing), not the island
 bool s_geared = false;   // the squad's gear has been picked for it
-
-// The fire teams that go with it (Delta in place of one of them, if so).
-int PlannedSupport(const MissionOffer& o)
-{
-    return o.m2Team && o.m2DropsTeam ? std::max(0, o.friendlySupport - FireTeam) : o.friendlySupport;
-}
 
 void MakePlan(const MissionOffer& o)
 {
     const int support = PlannedSupport(o), delta = o.m2Team ? o.deltaKind : -1;
-    if (s_plan.offerId == o.id && s_plan.support == support && s_plan.delta == delta)
+    if (s_plan.offerId == o.id && s_plan.support == support && s_plan.delta == delta &&
+        Distance(s_plan.insertion, o.insertion) < 1)
     {
         return;
     }
-    const bool sameGround = s_plan.offerId == o.id && s_plan.texture;
+    bool sameGround = s_plan.offerId == o.id && s_plan.texture;
+    s_plan.insertion = o.insertion;
     s_plan.offerId = o.id;
     s_plan.support = support;
     s_plan.delta = delta;
@@ -15663,12 +15695,14 @@ void MakePlan(const MissionOffer& o)
                 Nearest(Away(o.insertion, o.objective, mortar ? 300.f : 120.f), mortar ? 150.f : 100.f, StandingGround);
         }
     }
-    if (sameGround)
-    {
-        return;
-    }
-    // the map: the mission's area, and everything the plan has in it
+    // the map: the mission's area, and everything the plan has in it, with room
+    // round the objective to go in from any side of it
     float half = std::max(600.f, o.boundary);
+    if (InsertionChoosable(o))
+    {
+        const float round = 1100;
+        half = std::max({half, std::fabs(o.centre.x - o.objective.x) + round, std::fabs(o.centre.z - o.objective.z) + round});
+    }
     auto cover = [&](Pos p)
     { half = std::max({half, std::fabs(p.x - o.centre.x) + 100, std::fabs(p.z - o.centre.z) + 100}); };
     cover(o.insertion);
@@ -15685,6 +15719,11 @@ void MakePlan(const MissionOffer& o)
         }
     }
     half *= 1.08f;
+    // (the insertion moved on it: the same map, unless it no longer takes it in)
+    if (sameGround && half * 2 <= s_plan.size * 1.02f)
+    {
+        return;
+    }
     s_plan.corner = {o.centre.x - half, o.centre.z - half};
     s_plan.size = 2 * half;
     if (s_plan.texture && s_freeTexture)
@@ -15892,6 +15931,35 @@ void DrawPlanMap(const MapView& v, const MissionOffer& o)
         MapText(d, ImVec2(p.x + 19, p.y - 7), Accent, "secondary");
     }
 
+    // as near as he may go in, and on foot from which side
+    if (InsertionChoosable(o))
+    {
+        const InsertBy by = o.insertBy != InsertBy::Suggested           ? o.insertBy
+                            : s_plan.ride.ride == Ride::Blackhawk ? InsertBy::Helicopter
+                            : s_plan.ride.ride == Ride::Foot      ? InsertBy::Foot
+                                                                  : InsertBy::Vehicle;
+        const ImVec2 at = v.To(o.objective);
+        const float r = v.Metres(InsertionNearest(o, by));
+        const ImU32 line = IM_COL32(150, 210, 255, 130);
+        if (by == InsertBy::Foot)
+        {
+            const Pos from = o.suggested ? o.suggestedInsertion : o.insertion;
+            const float mid = std::atan2(-(from.z - o.objective.z), from.x - o.objective.x), turn = FootTurn / 57.29578f;
+            d->PathArcTo(at, r, mid - turn, mid + turn);
+            d->PathStroke(line, 0, 1.5f);
+            const float far2 = v.Metres(InsertionFarthest);
+            for (const float a : {mid - turn, mid + turn})
+            {
+                d->AddLine(ImVec2(at.x + r * std::cos(a), at.y + r * std::sin(a)),
+                           ImVec2(at.x + far2 * std::cos(a), at.y + far2 * std::sin(a)), line, 1.f);
+            }
+        }
+        else
+        {
+            d->AddCircle(at, r, line, 64, 1.5f);
+        }
+    }
+
     // ours: in by the insertion point, each team to its place, then the attack
     const ImVec2 in = v.To(o.insertion), obj = v.To(o.objective);
     if (o.boat || s_plan.ride.ride != Ride::Foot)
@@ -15941,6 +16009,177 @@ void DrawPlanMap(const MapView& v, const MissionOffer& o)
            EchelonFor(TeamMen()), false, "Alpha (you)");
     d->PopClipRect();
     d->AddRect(v.min, max, Dim);
+}
+
+// Known air defences near the plan: no helicopter (the ground's own check).
+bool PlanAirDefence(const MissionOffer& o)
+{
+    return GroundFor(o).airDefence;
+}
+
+// Whether the team can go in so at `p`, and why not ("": it can).
+std::string InsertionGroundProblem(const MissionOffer& o, InsertBy by, Pos p)
+{
+    if (const std::string why = InsertionProblem(s_state, o, by, p); !why.empty())
+    {
+        return why;
+    }
+    if (by == InsertBy::Helicopter)
+    {
+        return LandingGround(p) ? "" : "No room for a Black Hawk to land there.";
+    }
+    if (!StandingGround(p))
+    {
+        return "Water, or too steep.";
+    }
+    return by == InsertBy::Vehicle && WoodsDistance(p, 80) < 60 ? "Woods: no way in there for vehicles." : "";
+}
+
+// How the plan has him go in, the suggestion read as what it comes to.
+InsertBy MeansOf(const MissionOffer& o)
+{
+    if (o.insertBy != InsertBy::Suggested)
+    {
+        return o.insertBy;
+    }
+    const Ride r = MissionInsertion(o).ride;
+    return r == Ride::Foot ? InsertBy::Foot : r == Ride::Blackhawk ? InsertBy::Helicopter : InsertBy::Vehicle;
+}
+
+// The nearest spot to `want` where he can go in so: false, none within reach.
+bool FindInsertion(const MissionOffer& o, InsertBy by, Pos want, float reach, Pos& out)
+{
+    for (float r = 0; r <= reach; r += 25)
+    {
+        const int n = r > 0 ? std::max(8, int(r / 12)) : 1;
+        for (int k = 0; k < n; k++)
+        {
+            const float a = 6.2831853f * k / n;
+            const Pos p{want.x + r * std::sin(a), want.z + r * std::cos(a)};
+            if (InsertionGroundProblem(o, by, p).empty())
+            {
+                out = p;
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+// The plan changed: kept with the campaign, for the mission started again.
+void PlanChanged(const MissionOffer& o)
+{
+    KeepPlan(s_state, o);
+    WriteSave();
+}
+
+// The map clicked at `p`: he goes in there, or as near as he can.
+void PlaceInsertion(MissionOffer& o, Pos p)
+{
+    const InsertBy by = MeansOf(o);
+    Pos at;
+    if (!FindInsertion(o, by, p, 75, at))
+    {
+        s_planNote = InsertionGroundProblem(o, by, p);
+        return;
+    }
+    s_planNote.clear();
+    KeepSuggestion(o);
+    o.insertBy = by;
+    MoveInsertion(o, at);
+    LOG_INFO(Mission, "Campaign: insertion planned {} at {:.0f}, {:.0f}", InsertByName(by), at.x, at.z);
+    PlanChanged(o);
+}
+
+// How the team goes in, and where: the means to choose from, what speaks for
+// and against each, the point picked on the map.
+void DrawInsertion(MissionOffer& o)
+{
+    ImGui::Spacing();
+    ImGui::TextColored(ImColor(Accent), "INSERTION");
+    ImGui::TextColored(ImColor(Text), "%s.", InsertionText(s_plan.ride, TeamMen()).c_str());
+    if (!InsertionChoosable(o))
+    {
+        ImGui::TextColored(ImColor(Dim), "How and where is set by the mission.");
+        return;
+    }
+    const std::vector<InsertionOption> options = InsertionOptions(s_state, o, PlanAirDefence(o));
+    for (const InsertionOption& option : options)
+    {
+        ImGui::PushID(int(option.by));
+        ImGui::BeginDisabled(!option.allowed);
+        if (ImGui::RadioButton(InsertByName(option.by), o.insertBy == option.by) && o.insertBy != option.by)
+        {
+            s_planNote.clear();
+            KeepSuggestion(o);
+            Pos at;
+            if (option.by == InsertBy::Suggested)
+            {
+                ResetInsertion(o);
+                PlanChanged(o);
+            }
+            // (where he goes in now, if it will do; else by the suggestion; else all round)
+            else if (FindInsertion(o, option.by, o.insertion, 100, at) ||
+                     FindInsertion(o, option.by, o.suggestedInsertion, 1200, at))
+            {
+                const Pos was = o.insertion;
+                o.insertBy = option.by;
+                if (Distance(at, was) > 1)
+                {
+                    MoveInsertion(o, at);
+                }
+                PlanChanged(o);
+            }
+            else
+            {
+                s_planNote = std::string(InsertByName(option.by)) + ": no ground for it here.";
+            }
+        }
+        ImGui::EndDisabled();
+        if (!option.allowed)
+        {
+            ImGui::SameLine();
+            ImGui::TextColored(ImColor(Dim), "(%s)", option.why.c_str());
+        }
+        else if (o.insertBy == option.by)
+        {
+            ImGui::Indent();
+            ImGui::PushTextWrapPos();
+            for (const std::string& note : option.notes)
+            {
+                ImGui::TextColored(ImColor(note[0] == '+' ? IM_COL32(150, 220, 130, 255) : Hostile), "%c %s", note[0],
+                                   note.c_str() + 1);
+            }
+            ImGui::PopTextWrapPos();
+            ImGui::Unindent();
+        }
+        ImGui::PopID();
+    }
+    ImGui::PushTextWrapPos();
+    if (!s_planNote.empty())
+    {
+        ImGui::TextColored(ImColor(Hostile), "%s", s_planNote.c_str());
+    }
+    ImGui::TextColored(ImColor(Dim), "%d m from the objective. Click the map to go in elsewhere.%s",
+                       int(Distance(o.insertion, o.objective)),
+                       FlankRoute(o) && MeansOf(o) == InsertBy::Vehicle ? " A flank route: the vehicles drive without lights."
+                                                                        : "");
+    ImGui::PopTextWrapPos();
+}
+
+// What is to be done, one by one.
+void DrawObjectives()
+{
+    ImGui::Spacing();
+    ImGui::TextColored(ImColor(Accent), "OBJECTIVES");
+    ImGui::PushTextWrapPos();
+    int n = 0;
+    for (const std::string& line : s_plan.orders.objectives)
+    {
+        const bool secondary = line.rfind("Secondary: ", 0) == 0;
+        ImGui::TextColored(ImColor(secondary ? Dim : Text), "%d. %s", ++n, line.c_str());
+    }
+    ImGui::PopTextWrapPos();
 }
 
 // Beside the plan: what the map shows, in words.
@@ -16035,8 +16274,15 @@ void OpenScreen()
     PlaceInsertions(s_offers, InsertionCost);
     // (a landing left in the sea: boats onto a beach)
     PlaceBoatLandings(s_offers);
+    for (MissionOffer& o : s_offers)
+    {
+        KeepSuggestion(o);
+    }
+    // (planned already this turn: as it was)
+    const int planned = RecallPlan(s_state, s_offers);
     BuildIslandMap();
-    s_selected = 0;
+    s_selected = std::max(0, planned);
+    s_planNote.clear();
     // the mission restarted: picked again
     for (size_t i = 0; i < s_offers.size(); i++)
     {
@@ -16490,7 +16736,7 @@ void OrderSquadPace(int i, int pace)
 
 // The offer in words: its brief, what speaks for and against it, when and how
 // it goes in.
-void DrawOfferBrief(const MissionOffer& o)
+void DrawOfferBrief(const MissionOffer& o, bool insertion = true)
 {
     ImGui::TextColored(ImColor(Dim), "%s", o.brief.c_str());
     for (const std::string& note : o.notes)
@@ -16508,6 +16754,10 @@ void DrawOfferBrief(const MissionOffer& o)
         o.start > s_state.minutes + 4 * 60
             ? (o.type == MissionType::Recon ? " (waiting for dark)" : " (waiting for first light)")
             : "");
+    if (!insertion)
+    {
+        return; // (the plan has its own lines for it)
+    }
     ImGui::TextColored(ImColor(Dim), "Insertion %d m from the objective; mission area %d m across.",
                        int(Distance(o.insertion, o.objective)), int(o.boundary * 2));
     ImGui::TextColored(ImColor(Text), "%s.", InsertionText(MissionInsertion(o), TeamMen()).c_str());
@@ -16515,12 +16765,50 @@ void DrawOfferBrief(const MissionOffer& o)
 
 // What may be sent or bought for the offer: Delta, a vehicle, the battery,
 // aircraft.
-void DrawOfferOptions(int i)
+// `tab`: the teams that go, or the support bought for it. Any change kept (PlanChanged).
+void DrawOfferOptions(int i, PlanTab tab)
 {
     const MissionOffer& o = s_offers[i];
+    const MissionOffer before = o;
+    const bool teams = tab == PlanTab::Teams, support = tab == PlanTab::Support;
     ImGui::PushTextWrapPos();
+    ImGui::Spacing();
+    if (teams && o.supportOffered >= FireTeam && !o.landing)
+    {
+        // Bravo and Charlie: those to go of the ones there are
+        for (int t = 0; t < o.supportOffered / FireTeam; t++)
+        {
+            bool goes = o.friendlySupport >= (t + 1) * FireTeam;
+            ImGui::PushID(2500 + t);
+            const std::string label = "Send " + FireTeamCallsign(t) + " (" + std::to_string(SupportTeamCost) + " manpower)";
+            if (ImGui::Checkbox(label.c_str(), &goes))
+            {
+                // (Charlie never without Bravo)
+                s_offers[i].friendlySupport = (goes ? t + 1 : t) * FireTeam;
+                if (s_offers[i].friendlySupport == 0)
+                {
+                    s_offers[i].squadVehicle = -1;
+                }
+            }
+            ImGui::PopID();
+        }
+    }
+    else if (teams)
+    {
+        ImGui::TextColored(ImColor(Dim), "%s",
+                           o.landing ? "Bravo and Charlie land with you." : "No other fire team is offered for this one.");
+    }
+    if (teams && PlannedSupport(o) < o.friendlySupport)
+    {
+        ImGui::TextColored(ImColor(Dim), "%s goes in place of one of them: there is no manpower for both.", M2Callsign);
+    }
+    if (teams && PlannedSupport(o) > 0 && s_state.rank >= TeamKitRank)
+    {
+        DrawSupportKits(PlannedSupport(o) / FireTeam);
+        ImGui::Spacing();
+    }
     // the M2 team, sent for this mission only
-    if (o.m2Available)
+    if (teams && o.m2Available)
     {
         bool m2 = o.m2Team;
         const std::string label = std::string("Send ") + M2Callsign + ", the support team (" +
@@ -16553,7 +16841,7 @@ void DrawOfferOptions(int i)
         }
     }
     // a Master Sergeant's vehicle with Bravo or Charlie
-    if (s_state.rank >= SquadVehicleRank && o.friendlySupport > 0 && !o.landing)
+    if (teams && s_state.rank >= SquadVehicleRank && o.friendlySupport > 0 && !o.landing)
     {
         std::vector<std::string> labels = {"no vehicle"};
         for (int v = 0; v < SquadVehicleCount; v++)
@@ -16598,7 +16886,11 @@ void DrawOfferOptions(int i)
                            SquadVehicleLossManpower);
     }
     // a Sergeant's artillery, bought for this mission only
-    if (o.artilleryAvailable)
+    if (support && !o.artilleryAvailable && !o.casAvailable && !o.airAvailable)
+    {
+        ImGui::TextColored(ImColor(Dim), "None to be had for this mission.");
+    }
+    if (support && o.artilleryAvailable)
     {
         bool arty = o.artillery;
         const std::string label = "Buy the battery's support (" + std::to_string(ArtilleryCost) +
@@ -16612,7 +16904,7 @@ void DrawOfferOptions(int i)
     // a Sergeant's close air support, each aircraft bought for this mission
     for (int a = 0; a < CasAircraftCount; a++)
     {
-        if (!((o.casAvailable >> a) & 1))
+        if (!support || !((o.casAvailable >> a) & 1))
         {
             continue;
         }
@@ -16628,7 +16920,7 @@ void DrawOfferOptions(int i)
         ImGui::PopID();
     }
     // a Cobra, sent for this mission only
-    if (o.airAvailable)
+    if (support && o.airAvailable)
     {
         bool air = o.airSupport;
         const std::string label = "Send a Cobra (" + std::to_string(AirSupportCost) + " manpower; " +
@@ -16640,6 +16932,12 @@ void DrawOfferOptions(int i)
         }
     }
     ImGui::PopTextWrapPos();
+    if (o.friendlySupport != before.friendlySupport || o.m2Team != before.m2Team || o.deltaKind != before.deltaKind ||
+        o.squadVehicle != before.squadVehicle || o.squadVehicleFor != before.squadVehicleFor ||
+        o.artillery != before.artillery || o.casBought != before.casBought || o.airSupport != before.airSupport)
+    {
+        PlanChanged(o);
+    }
 }
 
 // The boxes of the ship's missile launchers, one along each side (model space,
@@ -16818,7 +17116,25 @@ void Draw()
     {
         DrawMap(view, shown);
     }
-    ImGui::Dummy(ImVec2(view.size, view.size));
+    if (planning && InsertionChoosable(*shown))
+    {
+        if (ImGui::InvisibleButton("##planmap", ImVec2(view.size, view.size)))
+        {
+            PlaceInsertion(s_offers[s_selected], view.From(io.MousePos));
+        }
+        if (ImGui::IsItemHovered())
+        {
+            // (the distance from the objective under the cursor, and whether it will do)
+            const Pos at = view.From(io.MousePos);
+            const std::string why = InsertionGroundProblem(*shown, MeansOf(*shown), at);
+            ImGui::SetTooltip("%d m from the objective%s%s", int(Distance(at, shown->objective)), why.empty() ? "" : "\n",
+                              why.c_str());
+        }
+    }
+    else
+    {
+        ImGui::Dummy(ImVec2(view.size, view.size));
+    }
     ImGui::SameLine(0, io.DisplaySize.x * 0.02f);
 
     ImGui::BeginChild("side", ImVec2(0, view.size), ImGuiChildFlags_None, ImGuiWindowFlags_NoBackground);
@@ -16877,12 +17193,42 @@ void Draw()
         ImGui::PushTextWrapPos();
         ImGui::TextColored(ImColor(Accent), "%s", shown->title.c_str());
         ImGui::SetWindowFontScale(1.0f);
-        ImGui::Spacing();
-        DrawOfferBrief(*shown);
         ImGui::PopTextWrapPos();
-        ImGui::Spacing();
-        DrawOfferOptions(s_selected);
-        DrawPlanText(*shown);
+        if (ImGui::BeginTabBar("##plantabs"))
+        {
+            MissionOffer& offer = s_offers[s_selected];
+            if (ImGui::BeginTabItem("Plan"))
+            {
+                ImGui::PushTextWrapPos();
+                DrawOfferBrief(offer, false);
+                ImGui::PopTextWrapPos();
+                DrawObjectives();
+                DrawInsertion(offer);
+                DrawPlanText(offer);
+                ImGui::EndTabItem();
+            }
+            if (ImGui::BeginTabItem("Roster"))
+            {
+                DrawRoster(false);
+                ImGui::EndTabItem();
+            }
+            if (ImGui::BeginTabItem("Armory"))
+            {
+                DrawArmory(false);
+                ImGui::EndTabItem();
+            }
+            if (ImGui::BeginTabItem("Teams"))
+            {
+                DrawOfferOptions(s_selected, PlanTab::Teams);
+                ImGui::EndTabItem();
+            }
+            if (ImGui::BeginTabItem("Support"))
+            {
+                DrawOfferOptions(s_selected, PlanTab::Support);
+                ImGui::EndTabItem();
+            }
+            ImGui::EndTabBar();
+        }
     }
     else
     {
@@ -17082,6 +17428,8 @@ void Draw()
             s_mission = s_offers[s_selected];
             // (Delta in place of a fire team: the manpower for one or the other)
             s_mission.friendlySupport = PlannedSupport(s_mission);
+            KeepPlan(s_state, s_offers[s_selected]);
+            WriteSave();
             CloseScreen(true);
         }
         if (start)

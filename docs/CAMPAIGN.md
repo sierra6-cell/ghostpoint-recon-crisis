@@ -24,6 +24,19 @@ Missions.
    options, **Squad and gear**, and **Back to the island map**. From the gear
    screen he comes back to the plan, and starts the mission there: **Start
    mission**.
+   Beside the plan's map are its tabs. **Plan** has the brief, the numbered
+   objectives and the **insertion**: as suggested, on foot, by vehicle or by
+   helicopter, with what speaks for and against each, and greyed out with the
+   reason when it can't be had (air defences near, reconned or not, no helicopters, no
+   road in). A click on the map moves the insertion point: on foot within 60
+   degrees of our side and at least 300 m out (400 m on a recon), vehicles at
+   least 500 m and a helicopter at least 600 m from any side, none more than
+   2.5 km, nor within 250 m of an enemy position we know of. Vehicles sent
+   round his flank drive without lights. **Roster** and **Armory** are the
+   island screen's own, **Teams** is which fire teams go, their kit, Delta and
+   the squad's vehicle, **Support** the artillery and aircraft. The plan is
+   saved with the campaign, so a mission started again has it still. The
+   landing, a defence and a mission by boat keep the insertion they come with.
    **New campaign** starts over (asks first).
 2. **The first mission is the landing**, and where it goes in is the
    player's choice: up to five landing zones round the main island's coast
@@ -434,6 +447,8 @@ plain text.
   offers, results, save format. Tests: `tests/unit/engine/Poseidon/Game/Campaign/test_campaign_model.cpp`.
 - `Game/Campaign/Unattended.*`, `PatrolPlan.*`: what happens without you, and
   the garrison's patrols; no engine code either, tests beside the others.
+- `Game/Campaign/MissionPlan.*`: the planning screen's rules (where and how
+  the team may go in, keeping the plan); no engine code either.
 - `Game/Campaign/Campaign.*`: the game side: reads the island's sites
   (`CfgWorlds >> Eden >> Names`; Cold War Assault's Everon names have no
   type, so each town is sized by its buildings within 300 m: the biggest
