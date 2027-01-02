@@ -130,11 +130,26 @@ struct GroupState
     int smokes = 0;
     // the enemies who fired at it lately (only told apart, never followed) and when
     const void* shooters[8] = {};
+    const void* shooterGroups[8] = {};
     float shotAt[8] = {};
 };
 // How many enemies have fired at the group in the last ShooterMemory s.
 constexpr float ShooterMemory = 15.0f;
 int RecentShooters(const GroupState& gs, float now);
+
+// RETURN FIRE (the owner 12-29): a man told to hold his fire, but to return it
+// (AIUnit::SetReturnFire), fires only once his group has been fired at, only
+// at those who did and the men with them, and till ReturnFireMemory s after
+// their last round. Seen alone, he still holds.
+constexpr float ReturnFireMemory = 30.0f;
+// `shooter` (of `shooterGroup`, may be null) fired at the group now.
+void NoteShooter(GroupState& gs, const void* shooter, const void* shooterGroup, float now);
+// Fired at lately enough to be firing back.
+bool InContact(const GroupState& gs, float now);
+// `target` (of `targetGroup`) is one of those to fire back at.
+bool FiredAtUs(const GroupState& gs, const void* target, const void* targetGroup, float now);
+// A round of `shooter`'s hit one of the group's men or its vehicle.
+void NoteHit(AIGroup* group, EntityAI* shooter);
 
 // A supersonic round passed `passDistance` metres from `unit`'s soldier, at
 // `pass`, flying along `flight`, fired by `shooter` (may be null). False: he
@@ -178,6 +193,10 @@ float AimSpreadOf(const AIUnit* unit);
 // up fire on enemy lately seen where they went to ground (covering fire).
 constexpr float AlertRangeFactor = 1.8f;
 bool IsAlert(const AIUnit* unit);
+
+// Something overwhelming close by (a helicopter setting men down on top of
+// him): at least this suppressed from now.
+void Shake(AIUnit* unit, float level);
 
 // How suppressed a soldier is now (0 calm .. 1 pinned): any soldier, the
 // player and his squad too (all of them note the rounds past them), so each

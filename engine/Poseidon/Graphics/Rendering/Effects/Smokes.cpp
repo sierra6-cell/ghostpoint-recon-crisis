@@ -16,6 +16,7 @@
 #include <Poseidon/AI/AI.hpp>
 #include <Poseidon/Core/Global.hpp>
 #include <Poseidon/World/Season.hpp>
+#include <Poseidon/Graphics/Rendering/Effects/FlipSwing.hpp>
 #include <Random/randomGen.hpp>
 #include <Poseidon/World/Entities/Weapons/Weapons.hpp>
 #include <Poseidon/Network/Network.hpp>
@@ -66,6 +67,10 @@ Smoke::Smoke(LODShapeWithShadow* shape, VehicleNonAIType* type, float duration, 
 Color GroundDustColor(Vector3Par pos)
 {
     const Color earth(0.51f, 0.46f, 0.33f);
+    if (Season().snow > 0.3f)
+    {
+        return Color(0.9f, 0.92f, 0.95f); // (loose snow, not the ground under it)
+    }
     Texture* texture = nullptr;
     if (GLandscape)
     {
@@ -441,6 +446,10 @@ float Smoke::FlipbookPhase() const
     {
         const float turns = Glob.time.toFloat() / _loopPeriod + _loopOffset;
         return turns - std::floor(turns);
+    }
+    if (_swing > 0)
+    {
+        return FlipSwing(Glob.time.toFloat() - _born, _swing, _swingOffset);
     }
     const float life = _fadeIn + _life0 + _fadeOut;
     if (life <= 0.01f)
@@ -1734,6 +1743,10 @@ Cloudlet* CloudletSource::Drop(Vector3Par pos, Vector3Par speed)
     cloudlet->SetGrowUp(_cloudletGrowUp, _cloudletSize * _generalize);
     cloudlet->SetGrowFrom(_cloudletGrowFrom);
     cloudlet->SetFlipbookRate(_cloudletFlipRate);
+    if (_cloudletSwing > 0)
+    {
+        cloudlet->SetFlipbookSwing(_cloudletSwing * (0.8f + 0.4f * GRandGen.RandomValue()), GRandGen.RandomValue());
+    }
     cloudlet->SetAlpha(_cloudletAlpha);
     cloudlet->SetClipCoef(_cloudletClipCoef);
     cloudlet->SetSpeed(_cloudletSpeed + speed);

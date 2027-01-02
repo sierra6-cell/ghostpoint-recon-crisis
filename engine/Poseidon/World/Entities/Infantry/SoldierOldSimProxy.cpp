@@ -753,7 +753,16 @@ void Man::PoseWeapon(const WeaponType* weapon, LODShapeWithShadow* pshape, int p
     // a barrel that recoils, as it is since his last shot from it
     if (weapon && pshape == weapon->_model)
     {
-        const float sinceShot = weapon == _lastBulletWeapon ? Glob.uiTime - _lastBulletTime : -1.0f;
+        float sinceShot = weapon == _lastBulletWeapon ? Glob.uiTime - _lastBulletTime : -1.0f;
+        // (two rounds closer than the action can be seen to cycle, the AN-94's burst at 1,800 a minute,
+        // 12-31: each its own motion, the second's begun as the first's ends)
+        constexpr float SeenCycle = 0.06f;
+        if (const float gap = _lastBulletTimes[0] - _lastBulletTimes[1];
+            sinceShot >= 0 && _lastBulletTimes[1] > UITIME_MIN && gap > 0 && gap < SeenCycle)
+        {
+            const float sinceFirst = Glob.uiTime - _lastBulletTimes[1];
+            sinceShot = sinceFirst < SeenCycle ? sinceFirst : sinceFirst - SeenCycle;
+        }
         weapon->KickBarrel(pshape, pLevel, sinceShot);
         // (its magazine in his hand: being changed, or a double one turned over)
         weapon->ShiftMagazine(pshape, pLevel, MagazineInHand(weapon));
@@ -1741,7 +1750,11 @@ void Man::Draw(int level, ClipFlags clipFlags, const FrameBase& pos)
                     }
                     _mGunFireFrames--;
                     // binoculars are a 4:3 vignette (scopes keep full width) ???????? stretch when bars off.
-                    const bool isBinocular = BinocularSelected();
+                    // (a binocular of one eyepiece, opticsMonocular: the laser rangefinders, the
+                    // owner's SOFLAM and MELIOS, 12-31: drawn as a scope, the view round it)
+                    const WeaponType* held = GetCurrentWeaponType();
+                    const ParamEntry* monocular = held ? held->_parClass->FindEntry("opticsMonocular") : nullptr;
+                    const bool isBinocular = BinocularSelected() && !(monocular && static_cast<int>(*monocular));
                     // Scope picture-in-picture: the scope drawn round, and the
                     // wide view around it instead of the overlay's black.
                     const bool pip = GWorld->IsScopePictureInPicture() && !isBinocular;
@@ -2706,6 +2719,7 @@ void Man::PrepareMoveMatrices(Matrix4Array& matrix) const
     }
 
     RaiseProne(matrix);
+    RollCrawling(matrix);
     LayerGesture(matrix);
     LowerArms(matrix);
     AimPistol(matrix);

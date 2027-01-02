@@ -303,6 +303,7 @@ void EntityAI::HitBy(EntityAI* killer, float howMuch, RString ammo)
         }
         if (gCenter->IsEnemy(killerCenter->GetSide()))
         {
+            UnderFire::NoteHit(g, killer);
             AIUnit* vehBrain = CommanderUnit();
             if (vehBrain)
             {

@@ -54,6 +54,8 @@ enum class SightKind
     ZF6,      // Hensoldt ZF 6x42 (the PSG-1's): fine crosshair, heavy posts outside, a lit ring round the aim
     Z51,      // Fero Z51 night sight: lit dot, range dashes below it, rows of T marks for the launchers
     NSA80,    // NSA 80 clip-on night sight in front of the G36's 3x: the G36's own etched reticle, dark
+    SOFLAM,   // AN/PAQ-1 laser target designator 10x: crosshair round an open aiming box, mil marks, a red readout
+    MELIOS,   // AN/PVS-6 MELIOS laser rangefinder 7x: crosshair and centre ring, a mil scale, a red range readout
 };
 
 // Where an unguided round is at a range: how far below the line of sight

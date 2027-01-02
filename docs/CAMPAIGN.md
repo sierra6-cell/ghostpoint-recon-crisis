@@ -24,6 +24,64 @@ Missions.
    options, **Squad and gear**, and **Back to the island map**. From the gear
    screen he comes back to the plan, and starts the mission there: **Start
    mission**.
+   Beside the plan's map are its tabs. **Plan** has the brief, the numbered
+   objectives and the **insertion**: as suggested, on foot, by vehicle, by
+   helicopter, or by parachute from a helicopter or a plane, with what speaks for and against each, and greyed out with the
+   reason when it can't be had (air defences near, reconned or not, no helicopters, no
+   road in). A click on the map moves the insertion point: on foot within 60
+   degrees of our side and at least 300 m out (400 m on a recon), vehicles at
+   least 500 m from any side, a jump at least 300 m, none more than 2.5 km, nor
+   within 250 m of an enemy position we know of. A helicopter lands anywhere with
+   room for it, on the objective too (a recon keeps 600 m off). Vehicles sent
+   round his flank drive without lights. **Roster** and **Armory** are the
+   island screen's own, **Teams** is which fire teams go, their kit, Delta and
+   the squad's vehicle (and each team's own plan, below), **Support** the artillery and aircraft. The plan is
+   saved with the campaign, so a mission started again has it still. The
+   landing, a defence and a mission by boat keep the insertion they come with.
+   **Each team's plan** (any rank; Teams tab): pick Bravo, Charlie or Delta, and
+   a click on the map sets its position, its next waypoint or (Delta) its start;
+   a drag from Bravo's or Charlie's position sets the way it watches, a right
+   click takes a waypoint away. Each waypoint has its pace, stance and rules
+   (Recon, Assault, Aggressive, Return Fire) for the way to it. The panel says how
+   much of the objective is seen from there. A fire team has a task (Attack,
+   Suppress from its position, or Cut off: hold and stop whoever leaves the
+   objective or comes to it), for an attack a role (Assault; Support by fire:
+   closes up to 150 to 300 m and fires on the objective till ours are there;
+   Anti-tank: his vehicles first), and what sends it in: the assault opening (your
+   fire, a defender down), at once when in position, on contact (also once it is
+   fired at), or the radio call only. The radio call always sends them all.
+   Delta's M2 fires aimed, at the area, or both; the M2 and the TOW may be let
+   move when they see neither the objective nor an enemy for 45 s (packed up and
+   set up again within 250 m, three times at most). On an offensive the places are
+   for its first objective, the tasks for all.
+   **By helicopter**: down within 300 m of the objective, the defenders within 300 m
+   are shaken for 30 s (they aim as badly as under heavy fire) and the fire teams
+   without a place of their own go straight in. A Cobra bought on the Support tab
+   then goes in with the helicopter: first the guns, AA and armour the team or intel
+   knows of, then 5 minutes of fire support. Red smoke or an IR strobe of ours
+   brings it onto whatever of his is within 80 m. Where people live (the capital,
+   cities, villages) our Cobras carry their gun only, no rockets or missiles, until the
+   campaign has civilians; CAS called by radio is as it was.
+   **By parachute**: from a helicopter at 180 m, one man every 0.6 s, or from a plane
+   at about 320 m, scattered wider, only with an airfield held but over any air
+   defences. The wind carries them. The men make for you once down; Bravo and Charlie gather on
+   their leader first (75 s at most). Vehicles and Delta still come in from our side.
+   **A team can be a vehicle** instead of men (Teams tab, "Goes"): an armed jeep,
+   M113, M60A3, M2A2, M6 Linebacker, M1A1 or M1A2, for its requisition. What is
+   to be had comes with the campaign, not with rank: a jeep with the first site
+   held, an M113 with 2, an M60A3 with 3, an M2A2 or a Linebacker with 4, an M1A1
+   with 5, an M1A2 with 7; all but the first two also need a fuel station, the M1s
+   a port (where the island has one). It needs a road in or 4 sites held, drives
+   up from behind the insertion point, keeps out of the woods, and sent in stops
+   about 130 m short of the objective. Destroyed or immobilised it costs
+   twice as much again, and manpower.
+   **The enemy's reinforcements** on an attack: a thick red arrow for each patrol we
+   know of that will come, with its size and the minutes from the first shots, a thin
+   dashed one ("possible, strength unknown") for a road from one of his sites nobody
+   has looked at. The two nearest patrols within 3 km come, as the mission does it.
+   **His escape route**: orange chevrons to his nearest other garrison. With a quarter
+   or less of a garrison of 6 or more left, the rest run that way (not from the
+   capital, nor on an offensive); those who get away are among its survivors.
    **New campaign** starts over (asks first).
 2. **The first mission is the landing**, and where it goes in is the
    player's choice: up to five landing zones round the main island's coast
@@ -89,7 +147,10 @@ Missions.
      for up to 6. The infantry lines set the intel on the enemy unit nearest
      each (within 300 m; a road patrol from anywhere along its road),
      whatever the team's eyes made of it, so a wrong count gives the wrong
-     support for the assault. With no report
+     support for the assault. The garrison's men, the roving patrols and
+     their camps have lines of their own ("Infantry Garrison", "Infantry
+     Roving Patrol", "Patrol camp"), checked against the groups themselves.
+     With no report
      sent, intel goes on what the team saw, as before.
    - Friendly support comes in fire teams of 4 (leader, gunner, grenadier,
      and AT or a rifleman), sized by what intel expects: none against 5 or
@@ -101,9 +162,10 @@ Missions.
      160 degrees off your line of approach; the second team on the other
      flank), goes prone there and reports in. Radio Alpha (on the
      map's radio too, and in the action menu) sends them in. They go in by
-     themselves when you open the assault (a defender down, or the garrison
-     makes your team out), or when one of them is made out by the enemy or
-     loses a man; a glimpse is not enough.
+     themselves when you open fire or a defender goes down. Seen, or fired
+     at, they do not: they return fire, only at those firing at them (and the
+     men with them), and hold again 30 s after the last round. So do Delta,
+     the vehicles going with a team, our sniper pair and our town patrols.
    - An outpost's command post (a map table and radio by the tents): walk
      up to it to take its documents, which pin down every garrison within
      3 km (and pay 25 requisition).
@@ -113,9 +175,16 @@ Missions.
    - Between the towns: a patrol of 3 to 5 on the road from each town to its
      two nearest neighbours within 3.5 km (at most 10), and checkpoints of 3
      or 4 behind sandbags at crossroads out of town (read from the road net,
-     at most 10); none known to intel at the start. Round the objective a
-     pair walks a 150 m loop (90 m on the landing; by day for a garrison of 6 or more, at night
-     of 4 or more), and two men sit on the ground watching an outpost's TV
+     at most 10); none known to intel at the start. The garrison itself
+     (`PatrolPlan.*`) puts out patrols of 2 or 3, each slowly round its own
+     100 m square, which may be well away from the objective, stopping now
+     and then; men lying up at a makeshift observation post over a way in;
+     with men enough (14), one or two roving patrols within 500 m of the
+     objective, or of a patrol camp that keeps a guard (its tent may hold
+     papers); and men off duty 100 to 200 m off. Alerted, patrols go prone
+     where they are and watch their arcs; the team made out, the nearest go
+     to where it was last seen and the men off duty fall back on the
+     objective. Two men sit on the ground watching an outpost's TV
      (its chairs by the command tent). A town garrison of 6 or more has, half
      the time, an observation post of 3 on the nearest hill 300 m to 1.5 km
      from it and 25 m or more above it, prone behind sandbags with
@@ -242,9 +311,13 @@ landing that we have held at once: a site won back does not make it relax):
 
 ## The enemy's turn
 
-After each mission (its result written first) the East moves. A
-counterattack nobody came to stop goes in first and retakes its site (4 of
-ours lost with it: 20 manpower, 12 with a hospital). Then it makes one move,
+After each mission (its result written first) the East moves. What could
+not wait and you did not go to is settled first, by strength
+(`Unattended.*`): a counterattack, a rescue, a hunt, an intercept, saboteurs.
+The chance without you is shown in the mission list and the briefing, each
+team, gun and aircraft can be in one place a turn, and the debriefing says
+what came of it and what it cost. Recons, assaults and raids are never
+settled without you. Then it makes one move,
 two once it is on guard (2 or more sites taken), the best of these by force
 ratio and what the ground is worth:
 
@@ -260,6 +333,14 @@ ratio and what the ground is worth:
   within 2.5 km, and either two of ours that close or the garrison half
   gone): a rearguard of 2 stays, the rest and its treeline lines go to the
   nearest other garrison.
+
+His scouts, his Spetsnaz and his saboteurs come one team at a time: after
+any of them, two turns with no new one. Saboteurs come from turn 12 on, 5
+turns apart at least. The Scud fires at where he last knew our headquarters
+to be, the closer the better he knew it (and the more lately), and he is never told whether
+it hit: he goes on firing there till his scouts find it elsewhere, or find
+the place empty. Night vision is only for his Spetsnaz, vehicle crews,
+pilots and group leaders.
 
 Intel only hears of a reinforcement or a withdrawal if a site of ours is
 within 1.5 km of it (3 km from high ground); otherwise the old report stands
@@ -277,7 +358,7 @@ eight): the site stays ours, 100 requisition, the survivors go back to the
 nearest garrison. The site is lost if three or more of them are on it (within
 120 m) with none of ours within 150 m for 30 s, or the team is lost: then the
 attackers are its garrison and it can be retaken. Pick another mission and
-the site falls.
+the site's own men and what can be sent to them fight it out (above).
 
 ## Our side
 
@@ -409,6 +490,10 @@ plain text.
 
 - `Game/Campaign/CampaignModel.*`: the rules, no engine code: generation,
   offers, results, save format. Tests: `tests/unit/engine/Poseidon/Game/Campaign/test_campaign_model.cpp`.
+- `Game/Campaign/Unattended.*`, `PatrolPlan.*`: what happens without you, and
+  the garrison's patrols; no engine code either, tests beside the others.
+- `Game/Campaign/MissionPlan.*`: the planning screen's rules (where and how
+  the team may go in, keeping the plan); no engine code either.
 - `Game/Campaign/Campaign.*`: the game side: reads the island's sites
   (`CfgWorlds >> Eden >> Names`; Cold War Assault's Everon names have no
   type, so each town is sized by its buildings within 300 m: the biggest

@@ -139,3 +139,49 @@ figures per weapon are written into the config by `gr mod` (`StoppageRounds`,
   full rate, and far hotter.
   The player's weapon only. The barrel smokes and the ammunition count turns
   amber before it happens.
+
+## Recoil by calibre and weight
+
+Each shot's kick comes from its round's recoil impulse `I` (N·s, the bullet's
+and powder gases' momentum) and the gun's loaded weight `kg`. `gr mod` writes
+`recoilImpulse`, `recoilDesignUp` and `recoilDesignSide` into each weapon
+(`RoundImpulses`, `RecoilDesigns` and `RecoilLines` in `GhostReconCommand.cpp`);
+the engine's `WeaponType::RecoilUp` and `RecoilSide` and
+`WeaponHandling::KickOf` turn them into the kick.
+
+- **Up**: `clamp((I / 5)^0.6, 0.55, 2.5) × designUp`, times the weight's share
+  `clamp(4 / kg, 0.4, 1.5)` (a 4 kg rifle of 5.56 mm is 1). It multiplies the
+  weapon's own `handheldRecoilCoef` and `recoilAutoCoef`, which stay as they
+  were tuned, so a gun's own feel is kept and scaled by the rule.
+- **Side**: a random throw to one side each shot, at most
+  `0.0765 × I^0.6 × designSide` degrees (the Barrett's 0.8), or the weapon's own
+  `recoilShiftSide` where that is more. Half on an open bipod, or the
+  bipod's own `recoilShiftSideBipod`.
+
+| Calibre | I (N·s) | Up factor | Side (degrees) |
+|---|---|---|---|
+| 9×18 mm | 2.6 | 0.68 | 0.135 |
+| 9 mm | 3.3 | 0.78 | 0.157 |
+| 7.62×25 mm | 3.4 | 0.79 | 0.160 |
+| 5.45×39 mm | 4.4 | 0.93 | 0.186 |
+| .45 ACP | 4.5 | 0.94 | 0.188 |
+| 5.56×45 mm | 5.0 | 1.00 | 0.201 |
+| 9×39 mm | 5.5 | 1.06 | 0.212 |
+| 7.62×39 mm | 7.0 | 1.22 | 0.246 |
+| 7.62×51 mm | 11 | 1.60 | 0.322 |
+| 7.62×54 mmR | 12 | 1.69 | 0.340 |
+| 12 gauge | 14 | 1.85 | 0.372 |
+| .50 BMG | 50 | 2.50 | 0.800 |
+
+Design factors (up, side), for what the gun's build does to the kick:
+
+| Weapons | Up | Side | Why |
+|---|---|---|---|
+| AKM, AK-74, AKS-74U, RPK-74 | 1 | 1.5 | the high gas block throws them aside |
+| vz. 58 | 1 | 1.2 | its short-stroke piston |
+| AEK-971 | 0.5 | 0.4 | its balanced action cancels both |
+| M16, M4, C7, C8 (all) | 0.85 | 1 | the buffer in line with the shoulder |
+
+With the weight's share, the light guns of big rounds kick up hardest: the
+HK51 (7.62 mm, about 4.4 kg loaded) and HK53 keep their own high coefficients on
+top of it.

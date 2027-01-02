@@ -817,7 +817,8 @@ void AIGroup::Disclose(AIUnit* sender)
             for (int i = 0; i < MAX_UNITS_PER_GROUP; i++)
             {
                 AIUnit* unit = _units[i];
-                if (unit)
+                // (not those who only return fire: being seen doesn't free them)
+                if (unit && !unit->IsReturningFireOnly())
                 {
                     list.Set(i, true);
                 }

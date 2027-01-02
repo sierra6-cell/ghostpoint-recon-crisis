@@ -974,6 +974,8 @@ struct PanelRowDef
     std::vector<PanelButtonDef> buttons;
 };
 
+static_assert(int(Squad::Rules::ReturnFire) == Campaign::SquadRulesReturnFire);
+
 const std::vector<PanelRowDef>& PanelRows()
 {
     static const std::vector<PanelRowDef> rows = {
@@ -988,7 +990,9 @@ const std::vector<PanelRowDef>& PanelRows()
           {OtherSquadButton + 1, "Charlie", "Charlie: orders to the whole Charlie squad", false}}},
         {PanelRow::Rules,
          "ROE",
-         {{int(Squad::Rules::Recon), "Recon", "Recon: move quietly, weapons down, fire only when fired upon", true},
+         {{int(Squad::Rules::Recon), "Recon", "Recon: move quietly, weapons down, hold fire", true},
+          {int(Squad::Rules::ReturnFire), "Return Fire",
+           "Return Fire: hold fire until fired at, then fire back only at those who did", true},
           {int(Squad::Rules::Assault), "Assault", "Assault: move with purpose, engage what they see", true},
           {int(Squad::Rules::Aggressive), "Aggressive", "Aggressive: weapons up, fire at will, covering fire", true},
           {int(Squad::Rules::Suppress), "Suppress",
@@ -1270,6 +1274,15 @@ void DrawPanelIcon(const IconPen& pen, PanelRow row, int value)
                 DrawSoldier(pen, 0, 0, 1, Pose::WalkLowered);
                 pen.Circle(1.18f, 0.5f, 0.2f); // no shooting
                 pen.Line(1.04f, 0.36f, 1.32f, 0.64f);
+            }
+            else if (value == int(Squad::Rules::ReturnFire))
+            {
+                // a round in, one back
+                DrawSoldier(pen, 0, 0, 1, Pose::WalkLow);
+                pen.Round(1.0f, 0.64f, 0.42f);
+                pen.Line(1.42f, 0.34f, 1.0f, 0.34f);
+                pen.Line(1.0f, 0.34f, 1.12f, 0.24f);
+                pen.Line(1.0f, 0.34f, 1.12f, 0.44f);
             }
             else if (value == int(Squad::Rules::Assault))
             {

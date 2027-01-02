@@ -90,5 +90,8 @@ RString ActionName(const UIAction& action);
 bool SetUp(Man* man);
 // `ai` is in a set-up gun (its gunner).
 bool OnGun(const EntityAI* ai);
+// Its crew (of any group) takes the gun `gunner` is in down into its parts;
+// false when there is none, or it is being packed already.
+bool PackUp(const EntityAI* gunner);
 } // namespace CrewServed
 } // namespace Poseidon

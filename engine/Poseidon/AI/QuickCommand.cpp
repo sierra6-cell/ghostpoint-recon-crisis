@@ -221,7 +221,7 @@ std::vector<Item> Items(AIGroup* group)
     {
         case Page::Rules:
             return {rules(Squad::Rules::Assault),    {}, rules(Squad::Rules::Aggressive), {}, {Act::Back, 0, "Back"}, {},
-                    rules(Squad::Rules::Recon), {}};
+                    rules(Squad::Rules::Recon), rules(Squad::Rules::ReturnFire)};
         case Page::Posture:
             return {stance(Squad::Stance::Up),
                     pace(Squad::Pace::Fast, "Move fast"),
@@ -461,7 +461,9 @@ void Update(AIGroup* group, bool leader)
         s_team = TeamMain;
     }
 
-    // the right button held looks round as ever; without it the mouse picks
+    // the right button held looks round as ever, and only that (no sight up, no
+    // zoom: World.cpp); without it the mouse picks
+    input.TakeMouseRightPress();
     if (!input.IsMouseButtonDown(1))
     {
         const float dx = input.ConsumeCursorDeltaX(), dy = input.ConsumeCursorDeltaY();

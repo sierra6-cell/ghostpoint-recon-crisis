@@ -1062,6 +1062,10 @@ void AIGroup::AssignTargets()
                 {
                     continue; // ???
                 }
+                if (!unit->IsFireEnabled(tar))
+                {
+                    continue; // (only returning fire, and not at this one)
+                }
                 if (unit->GetAIDisabled() & AIUnit::DATarget)
                 {
                     continue;

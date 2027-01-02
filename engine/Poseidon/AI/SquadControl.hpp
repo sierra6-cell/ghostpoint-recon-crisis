@@ -106,11 +106,13 @@ int SelectTeam(AIGroup* group, Team team);
 // Ghost Recon rules of engagement.
 enum class Rules
 {
-    Recon,    // stealthy, fire only when fired upon
+    Recon,    // stealthy, hold fire
     Assault,  // move with purpose, engage what they see
     Aggressive, // careful, fire at will (covering fire), spread out
     Suppress,   // a waypoint's only: the team stays where it is and fires at the
                 // waypoint (and enemy known there); nothing follows it
+    ReturnFire, // move with purpose, hold fire till fired at, then fire back at
+                // those who did, and hold again once they are quiet (the owner 12-29)
 };
 const char* RulesName(Rules rules);
 

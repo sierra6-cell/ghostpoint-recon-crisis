@@ -1143,6 +1143,8 @@ float Soldier::GetRecoilFactor() const
             factor *= weapon->_handheldRecoilCoef; // (not resting on its bipod)
         }
         factor *= WeaponHandling::MovingRecoil(_speed.SizeXZ());
+        // (its round's and its design's kick up: RecoilUp)
+        factor *= weapon->RecoilUp();
         // a foregrip holds the muzzle down on full auto
         if (weapon->_recoilAutoCoef != 1 && _currentWeapon >= 0)
         {
@@ -1201,9 +1203,13 @@ void Soldier::OnRecoilStart(float recoilFactor)
     // side or the other, less off a resting bipod (recoilShiftSideBipod). The player's aim is
     // his cursor, moved with it.
     const WeaponType* weapon = GetCurrentWeaponType();
-    const float most = !weapon                ? 0
-                       : BipodOpen(weapon) ? weapon->_recoilShiftSideBipod
-                                           : weapon->_recoilShiftSide;
+    // (by its round, 12-31: every gun's, RecoilSide; less kneeling and prone, as the kick up)
+    const bool rested = weapon && BipodOpen(weapon);
+    const float most = !weapon ? 0
+                               : weapon->RecoilSide(rested) *
+                                     (rested ? 1.0f
+                                             : WeaponHandling::RecoilFactor(weapon->HandlingParams(), false, GetHandlingStance(),
+                                                                            false));
     if (most > 0)
     {
         const float side = GRandGen.RandomValue() * 2 - 1;

@@ -127,6 +127,7 @@ protected:
 	OLink<Transport> _vehicleAssigned;
 	Semaphore _semaphore;
 	bool _coveringFire = false; // see SetCoveringFire
+	bool _returnFire = false; // see SetReturnFire
 	float _coveringFireTolerance = 15; // see CoveringFireTolerance
 	UnderFire::UnitState _underFire; // see AI/UnderFire.hpp
 	FormationPos _formPos;
@@ -382,6 +383,11 @@ public:
 	Semaphore GetSemaphore() const {return _semaphore;}
 	void SetSemaphore(Semaphore status);
 	bool IsHoldingFire() const;
+	// Told to hold fire, he returns it: at those who fired at his group, till
+	// they have been quiet a while (UnderFire::ReturnFireMemory). Nothing
+	// changes while he is free to fire, and being seen doesn't free him.
+	void SetReturnFire(bool on) {_returnFire = on;}
+	bool IsReturningFireOnly() const;
 	bool IsKeepingFormation() const;
 
 	// Covering fire (a Ghost Recon fire team covering the other one): keeps

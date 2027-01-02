@@ -148,6 +148,20 @@ inline float Opens(const Place& at, const Vector3& sight, float most)
     return most;
 }
 
+// A sight on a bracket hinged along the gun beside the cover (the PKP's, "sightmounthinge"): how
+// far it has swung out of the cover's way (0 home, 1 out) as the cover is `angle` of `open`.
+// It goes out in the cover's first turn and comes home in its last, snapping shut.
+constexpr float SightSwingUntil = 0.3f; // of the cover's turn
+inline float SightSwing(float angle, float open)
+{
+    if (open <= 0)
+    {
+        return 0;
+    }
+    const float f = std::clamp(angle / (open * SightSwingUntil), 0.0f, 1.0f);
+    return f * f * (3 - 2 * f);
+}
+
 inline float Cover(const Place& at, int open, float t)
 {
     const Times& k = Of(open);

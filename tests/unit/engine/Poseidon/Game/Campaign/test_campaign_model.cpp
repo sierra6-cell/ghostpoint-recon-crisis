@@ -1,5 +1,6 @@
 #include <catch2/catch_test_macros.hpp>
 #include <Poseidon/Game/Campaign/CampaignModel.hpp>
+#include <Poseidon/Game/Campaign/Unattended.hpp>
 #include <Poseidon/World/Terrain/Precipitation.hpp>
 
 #include <algorithm>
@@ -1455,12 +1456,23 @@ TEST_CASE("Enemy turn: a counterattack forms up, is known, and is offered to def
 
     // only one at a time, and not again for a while
     const int id = attack->id;
-    EnemyTurn(s); // (unanswered: it goes in)
+    // (unanswered: it goes in, as likely to be held as its brief says; here it
+    // is not, test_unattended.cpp)
+    for (int k = 1; s.FindSite(2)->owner == Side::West && k < 50; k++)
+    {
+        CampaignState t = s;
+        t.rng = uint32_t(k) * 2654435761u;
+        EnemyTurn(t);
+        if (t.FindSite(2)->owner == Side::East)
+        {
+            s = t;
+        }
+    }
     CHECK(s.FindSite(2)->owner == Side::East);
     REQUIRE(s.GarrisonOf(2));
     CHECK(s.GarrisonOf(2)->id == id);
     CHECK(s.GarrisonOf(2)->kind == UnitKind::Infantry);
-    CHECK(s.manpower == ManpowerStart - CounterattackHolders * OtherSquadLossCost(SupportLossCost));
+    CHECK(s.manpower == ManpowerStart - (CounterattackHolders + UnattendedTeams) * OtherSquadLossCost(SupportLossCost));
     CHECK_FALSE(PendingCounterattack(s));
 }
 
@@ -2071,7 +2083,7 @@ TEST_CASE("Support squads' kit: types, options bought once, each man's class and
     CHECK(back.supportKit[1][1] == 1);
 }
 
-TEST_CASE("MSG's vehicle: bought for the mission, three times its price and manpower when lost", "[campaign]")
+TEST_CASE("A squad's vehicle: bought for the mission, three times its price and manpower when lost", "[campaign]")
 {
     MissionOffer o;
     o.type = MissionType::Assault;
@@ -2393,6 +2405,7 @@ TEST_CASE("Saboteurs: our assets he knows of, his Spetsnaz put down after one, s
     s.westAir = 1;
     s.eastAir = 2;
     s.mostTaken = 2; // (on guard)
+    s.turn = SpetsnazFirstTurn;
     const std::vector<Asset> assets = OurAssets(s);
     CHECK(assets.size() == AssetKindCount - 5); // (not his ship and submarine; all at the base: no military base or fuel station of ours; no roads, no convoys; the Scud and General Guba his alone)
     for (const Asset& a : assets)

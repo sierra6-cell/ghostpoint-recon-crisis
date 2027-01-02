@@ -2,6 +2,7 @@
 
 #include <Poseidon/Graphics/Rendering/Effects/Smokes.hpp>
 #include <Poseidon/World/Scene/Scene.hpp>
+#include <Poseidon/World/Season.hpp>
 #include <Poseidon/World/Entities/Weapons/WeaponHandling.hpp>
 #include <Poseidon/World/Entities/Weapons/Weapons.hpp>
 
@@ -26,17 +27,30 @@ namespace Poseidon::EffectTuning
 // Vehicle dust (cars, motorcycles, tanks). Each cloudlet fades and grows over
 // its whole life: it is born at VehicleDustGrowFrom of its full size, reaches
 // the full size as it fades out, and is gone after about 46 s (stock 1.7 s).
-constexpr float VehicleDustSize = 6.4f;       // x stock full cloudlet size (was 5 every 0.06 s)
+constexpr float VehicleDustSize = 8.5f;       // x stock full cloudlet size (was 6.4 every 0.1 s: fewer, larger; the owner 12-31)
 constexpr float VehicleDustGrowFrom = 0.4f;   // size at birth, as a share of the full size
 constexpr float VehicleDustGrowUp = 45.0f;    // seconds to grow to full size (stock 0.2)
 constexpr float VehicleDustDuration = 0.5f;   // seconds at full strength before fading (stock 0.5)
 constexpr float VehicleDustFadeOut = 45.0f;   // seconds to fade away (stock 1)
-constexpr float VehicleDustAlpha = 0.35f;     // x stock; many cloudlets overlap
-constexpr float VehicleDustInterval = 0.1f;   // seconds between cloudlets per side (stock 0.05)
+constexpr float VehicleDustAlpha = 0.42f;     // x stock; many cloudlets overlap
+constexpr float VehicleDustInterval = 0.17f;  // seconds between cloudlets per side (stock 0.05)
+constexpr float VehicleDustSwing = 7.0f;      // seconds there and back through its flipbook (FlipSwing.hpp)
 // Hanging in the air: gravity, fastest fall and fastest rise (stock -2, -3, +3).
 constexpr float VehicleDustAccY = -0.02f;
 constexpr float VehicleDustMaxFall = 0.05f;
 constexpr float VehicleDustMaxRise = 0.15f;
+// On snow: a low, bright spray of loose snow thrown up behind, falling back in
+// a couple of seconds, not a cloud that hangs (the owner 12-31). By its speed,
+// whatever the ground under the snow.
+constexpr float SnowSprayFrom = 0.3f;     // the season's snow from which it is this
+constexpr float SnowSpraySize = 0.42f;    // x the dust's
+constexpr float SnowSpraySource = 0.5f;   // x the dust's: near the wheel
+constexpr float SnowSprayAlpha = 0.34f;   // absolute
+constexpr float SnowSprayGrowUp = 1.3f, SnowSprayDuration = 0.25f, SnowSprayFadeOut = 1.7f;
+constexpr float SnowSprayAccY = -2.2f, SnowSprayMaxFall = 1.6f, SnowSprayMaxRise = 1.3f;
+constexpr float SnowSprayInterval = 0.07f;
+constexpr float SnowSpraySwing = 3.0f;
+constexpr float SnowSprayFull = 14.0f;    // m/s at which it is thickest
 
 // Bullet impact dust: like the vehicle dust, but paler and fainter. Each puff
 // is born at ImpactDustGrowFrom of its size, grows and thins out for 15 s
@@ -460,6 +474,40 @@ inline void TuneVehicleDust(DustSource& dust)
     dust.SetFades(VehicleDustGrowUp, 0.2f, VehicleDustFadeOut);
     dust.SetClimbRate(VehicleDustAccY, -VehicleDustMaxFall, VehicleDustMaxRise);
     dust.SetInterval(VehicleDustInterval);
+    dust.SetFlipbookSwing(VehicleDustSwing);
+    dust._dustSize = dust.GetSize();
+    dust._dustSource = dust.GetSourceSize();
+    dust._dustAlpha = dust.GetAlpha();
+}
+
+inline bool SnowSpray()
+{
+    return Season().snow > SnowSprayFrom;
+}
+
+// How thick a vehicle's snow spray is at `speed` m/s (none at a crawl).
+inline float SnowSprayDensity(float speed)
+{
+    return std::clamp((speed - 1.5f) / (SnowSprayFull - 1.5f), 0.0f, 1.0f);
+}
+
+// A vehicle's dust (TuneVehicleDust) as the season has it: dust, or snow spray.
+inline void VehicleDustSeason(DustSource& dust)
+{
+    if (dust._dustSize <= 0)
+    {
+        return;
+    }
+    const bool snow = SnowSpray();
+    dust.SetSize(dust._dustSize * (snow ? SnowSpraySize : 1.0f), dust._dustSource * (snow ? SnowSpraySource : 1.0f));
+    dust.SetAlpha(snow ? SnowSprayAlpha : dust._dustAlpha);
+    dust.SetTimes(snow ? SnowSprayDuration : VehicleDustDuration, 1.0f);
+    dust.SetFades(snow ? SnowSprayGrowUp : VehicleDustGrowUp, snow ? 0.08f : 0.2f,
+                  snow ? SnowSprayFadeOut : VehicleDustFadeOut);
+    dust.SetClimbRate(snow ? SnowSprayAccY : VehicleDustAccY, -(snow ? SnowSprayMaxFall : VehicleDustMaxFall),
+                      snow ? SnowSprayMaxRise : VehicleDustMaxRise);
+    dust.SetInterval(snow ? SnowSprayInterval : VehicleDustInterval);
+    dust.SetFlipbookSwing(snow ? SnowSpraySwing : VehicleDustSwing);
 }
 
 // Call after the stock small-explosion setup in Crater::Init.
@@ -474,6 +522,7 @@ inline void TuneImpactDust(DustSource& dust)
     dust.SetTimes(ImpactDustDuration, dust.GetAnimPeriod());
     dust.SetClimbRate(ImpactDustAccY, -ImpactDustMaxFall, ImpactDustMaxRise);
     dust.SetSpeed(VUp * ImpactDustLift);
+    dust.SetFlipbookSwing(VehicleDustSwing);
 }
 
 inline void TuneBlood(DustSource& dust)

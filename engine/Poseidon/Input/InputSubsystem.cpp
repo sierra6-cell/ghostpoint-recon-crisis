@@ -986,6 +986,12 @@ bool InputSubsystem::TakeMouseLeft()
     return pressed;
 }
 
+void InputSubsystem::TakeMouseRightPress()
+{
+    GInput.mouse.buttonsToDo[1] = GInput.mouse.buttonsDoubleToDo[1] = GInput.mouse.buttonsDoubleActive[1] = false;
+    GInput.mouse.rightToDo = false;
+}
+
 float InputSubsystem::ConsumeCursorScroll()
 {
     float val = GInput.cursor.aimDeltaZ;

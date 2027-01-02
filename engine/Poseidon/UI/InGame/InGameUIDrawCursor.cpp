@@ -1239,8 +1239,10 @@ void InGameUI::DrawHUD(const Camera& camera, EntityAI* vehicle, CameraType cam)
                 add(UATeamRegroup, "Regroup");
                 // (the rules the selected team is under, in their colour)
                 const Squad::Rules rules = Squad::TeamOrders(Squad::SelectedTeam()).rules;
-                const bool hold = rules == Squad::Rules::Recon, engage = rules == Squad::Rules::Assault;
-                add(UATeamRules, hold     ? "ROE: Recon (hold fire)"
+                const bool back = rules == Squad::Rules::ReturnFire, hold = rules == Squad::Rules::Recon || back,
+                           engage = rules == Squad::Rules::Assault;
+                add(UATeamRules, back     ? "ROE: Return Fire (hold till fired at)"
+                                 : hold   ? "ROE: Recon (hold fire)"
                                  : engage ? "ROE: Assault (fire at will)"
                                           : "ROE: Aggressive");
                 hints[n - 1].color = hold     ? PackedColor(80, 230, 80, 240)

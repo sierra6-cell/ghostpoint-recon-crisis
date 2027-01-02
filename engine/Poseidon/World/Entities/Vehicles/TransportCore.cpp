@@ -1052,7 +1052,7 @@ bool Transport::SimulateUnits(float deltaT)
                         {
                             FireResult tResult;
                             Target* tgtI = list[i];
-                            if (!tgtI->IsKnownBy(gunnerUnit))
+                            if (!tgtI->IsKnownBy(gunnerUnit) || !gunnerUnit->IsFireEnabled(tgtI))
                             {
                                 continue;
                             }
@@ -1799,7 +1799,7 @@ void Transport::Simulate(float deltaT, SimulationImportance prec)
         float thold = _randomizer * 0.6 + 0.2;
         if (GScene->MainLight()->NightEffect() > thold)
         {
-            if (!IsCautiousOrDanger())
+            if (!IsCautiousOrDanger() && !_lightsOut)
             {
                 _pilotLight = true;
             }

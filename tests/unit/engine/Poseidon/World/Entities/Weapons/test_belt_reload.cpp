@@ -339,3 +339,22 @@ TEST_CASE("a stoppage's drill moves the hands without a jump", "[beltreload][wea
         CHECK(right.FastTransform(s.wrist * -1).Distance(s.right.FastTransform(s.wrist * -1)) < 0.01f);
     }
 }
+
+TEST_CASE("BeltReload: a hinged sight swings out in the cover's first turn and home in its last", "[weapons][belt]")
+{
+    const float open = CoverAngle;
+    CHECK(SightSwing(0, open) == 0.0f);
+    CHECK(SightSwing(open * SightSwingUntil, open) == Catch::Approx(1.0f));
+    CHECK(SightSwing(open, open) == Catch::Approx(1.0f));
+    const float half = SightSwing(open * SightSwingUntil / 2, open);
+    CHECK(half > 0.3f);
+    CHECK(half < 0.7f);
+    CHECK(SightSwing(0.1f, 0) == 0.0f);
+    // (about an axis along the gun through the hinge: the hinge stays, the top goes out)
+    const Vector3 hinge(-0.022f, 0.08f, 0.016f), along(0, 0, -1);
+    const Matrix4 m = TurnedAbout(hinge, along, 3.14159265f / 2);
+    CHECK(m.FastTransform(hinge).Distance(hinge) < 1e-5f);
+    const Vector3 top = m.FastTransform(hinge + Vector3(0, 0.1f, 0));
+    CHECK(std::abs(top.Y() - hinge.Y()) < 1e-4f);
+    CHECK(std::abs(top.X() - hinge.X()) == Catch::Approx(0.1f).margin(1e-4f));
+}

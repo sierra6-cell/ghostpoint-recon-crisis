@@ -100,7 +100,7 @@ void AIUnit::Disclose(bool discloseGroup)
             {
                 grp->Disclose(this);
             }
-            if (_semaphore != SemaphoreBlue)
+            if (_semaphore != SemaphoreBlue && !IsReturningFireOnly())
             {
                 _semaphore = ApplyOpenFire(_semaphore, OFSOpenFire);
             }
@@ -2110,9 +2110,28 @@ void AIUnit::SetSemaphore(Semaphore status)
     _semaphore = status;
 }
 
+namespace
+{
+bool HoldsFire(AI::Semaphore s)
+{
+    return s == AI::SemaphoreBlue || s == AI::SemaphoreGreen || s == AI::SemaphoreWhite;
+}
+} // namespace
+
+bool AIUnit::IsReturningFireOnly() const
+{
+    return _returnFire && HoldsFire(_semaphore);
+}
+
 bool AIUnit::IsHoldingFire() const
 {
-    return _semaphore == AI::SemaphoreBlue || _semaphore == AI::SemaphoreGreen || _semaphore == AI::SemaphoreWhite;
+    if (!HoldsFire(_semaphore))
+    {
+        return false;
+    }
+    // (returning fire: IsFireEnabled says at whom)
+    AIGroup* group = _returnFire ? GetGroup() : nullptr;
+    return !group || !UnderFire::InContact(group->UnderFireState(), Glob.time.toFloat());
 }
 
 bool AIUnit::IsKeepingFormation() const
@@ -2123,9 +2142,17 @@ bool AIUnit::IsKeepingFormation() const
 bool AIUnit::IsFireEnabled(Target* tgt) const
 {
     // check if fire enabled at given target
-    if (!IsHoldingFire())
+    if (!HoldsFire(_semaphore))
     {
         return true;
+    }
+    if (AIGroup* group = _returnFire && tgt && tgt->idExact ? GetGroup() : nullptr)
+    {
+        EntityAI* who = tgt->idExact.GetLink();
+        if (who && UnderFire::FiredAtUs(group->UnderFireState(), who, who->GetGroup(), Glob.time.toFloat()))
+        {
+            return true;
+        }
     }
     if (tgt && tgt == GetEnableFireTarget())
     {

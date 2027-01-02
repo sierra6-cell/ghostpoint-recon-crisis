@@ -206,6 +206,71 @@ constexpr int RescueReward = 60, CaptureReward = 120, HuntKillReward = 20;
 constexpr int RescueManpower = 10; // (a crew brought back is a crew that flies again)
 constexpr int FreedManpower = 5;   // each prisoner freed
 
+// How a team of ours carries out its part, as planned on the planning screen
+// (the owner 12-29). Bravo and Charlie, and as far as it goes for them, Delta.
+// What sends it in:
+enum class TeamGo
+{
+    Opens,   // the radio call, or the assault opening (your fire, a defender down)
+    AtOnce,  // as soon as it is in position
+    Contact, // as Opens, and once it is fired at itself
+    Radio,   // the radio call only, whatever happens
+};
+enum class TeamRole
+{
+    Assault,
+    SupportByFire, // closes up to a firing position only
+    AntiTank,      // his vehicles first
+};
+enum class TeamTask
+{
+    Attack,
+    Suppress, // from where it is, on the objective
+    CutOff,   // from where it is, on whoever leaves the objective or comes to it
+};
+// Delta's M2: at the enemy it sees, at the objective whether it sees him or not, or both
+enum class FireRule
+{
+    Both,
+    Aimed,
+    Area,
+};
+// A point of a team's way in, and how it goes there from the one before.
+struct PlanPoint
+{
+    Pos at;
+    int pace = 1;   // slow, normal, fast
+    int rules = 4;  // as its orders in the mission (UI SquadRules): Recon, Assault, Aggressive, 4 Return Fire
+    int stance = 0; // as it likes, crouched, down
+};
+constexpr int PlanRouteMost = 8;
+struct TeamPlan
+{
+    bool placed = false; // `at` is his choice, else the game's suggestion stands
+    Pos at;
+    float watch = -1; // the bearing it watches from there, degrees (-1: the objective)
+    TeamGo go = TeamGo::Opens;
+    TeamRole role = TeamRole::Assault;
+    TeamTask task = TeamTask::Attack;
+    std::vector<PlanPoint> route; // on its way there
+    // Delta only
+    bool started = false; // it goes in at `start`
+    Pos start;
+    FireRule fire = FireRule::Both;
+    bool reposition = false; // the M2 or TOW moves when it can't see the objective
+    int vehicle = -1;        // the team is this vehicle (SquadVehicle) and its crew
+};
+
+// How the player has the team go in (MissionPlan.hpp); Suggested: as the game picks.
+enum class InsertBy
+{
+    Suggested,
+    Foot,
+    Vehicle,
+    Helicopter,
+    HelicopterJump, // by parachute from a Black Hawk
+    PlaneJump,      // ... from a plane, high over his air defences (an airfield held)
+};
 struct MissionOffer
 {
     int id = 0;
@@ -224,7 +289,7 @@ struct MissionOffer
     bool m2Team = false;       // ... and goes
     bool m2DropsTeam = false;  // ... in place of a fire team (no manpower for both)
     int deltaKind = 0;         // ... as which (DeltaKind)
-    // a Master Sergeant's vehicle with Bravo or Charlie (SquadVehicle; -1: none)
+    // a vehicle with Bravo or Charlie (SquadVehicle; -1: none)
     int squadVehicle = -1;
     int squadVehicleFor = 0; // 0 Bravo, 1 Charlie
     // an assault's secondary objective: a checkpoint intel knows of on the
@@ -278,8 +343,20 @@ struct MissionOffer
     int allotManpower = -1, allotRequisition = -1;
     // a raid's target: one of his HQ assets (Asset::id, EnemyAssets)
     int raidAsset = -1;
+    // an urgent one: the chance it goes well without the player (Unattended; -1: not one)
+    float withoutYou = -1;
     // his submarine's: the battery's fire missions given for it, not bought
     bool strikeGranted = false;
+    // the player's plan (MissionPlan): how he goes in, and the point moved by
+    // him; as the game suggested it (kept once `suggested`), and the fire teams
+    // it offered (friendlySupport: those that go)
+    InsertBy insertBy = InsertBy::Suggested;
+    bool insertionMoved = false;
+    bool suggested = false;
+    Pos suggestedInsertion, suggestedCentre;
+    float suggestedBoundary = 0;
+    int supportOffered = -1;
+    TeamPlan teamPlan[3]; // Bravo's, Charlie's and Delta's
     // a field position's recon, raid or defence (PositionMissions.hpp):
     // FieldPosition::id, no site; what the texts call it
     int positionId = -1;
@@ -295,14 +372,16 @@ struct MissionOffer
 // how many, and where (a 6-figure grid reference: 100 m squares).
 enum class ReportKind
 {
-    Infantry,
+    Infantry, // his garrison: at the objective, in its posts, on its squares
     Armour,
     Vehicles, // trucks and cars
     Support,  // supply trucks and ammo
     Aircraft,
     StaticWeapon, // machine guns and grenade launchers on mounts
+    Roving,       // infantry on a roving patrol
+    PatrolCamp,   // a patrol camp of his (the owner 12-29: found by following its patrol)
 };
-constexpr int ReportKindCount = 6;
+constexpr int ReportKindCount = 8;
 const char* ReportKindName(ReportKind kind);
 
 struct ReportLine
@@ -311,6 +390,7 @@ struct ReportLine
     int count = 0;
     Pos pos;            // the middle of the reported grid square
     bool right = false; // roughly right (the game checks it against what was there)
+    int unitId = -1;    // ... of this enemy unit's men (-1: the one nearest)
 };
 
 // A 6-figure grid reference ("034071": easting 034, northing 071, in 100 m
@@ -343,10 +423,21 @@ struct ReportSighting
 {
     ReportKind kind = ReportKind::Infantry;
     Pos pos;
+    int group = -1;  // the men of one group: reported as one
+    int unitId = -1; // the enemy unit it is of
+    bool hasHome = false; // it has a square of its own, or a place it roves round
+    Pos home;
 };
 using ReportSnapshot = std::vector<ReportSighting>;
 int ReportCount(const ReportSnapshot& snapshot, ReportKind kind, Pos middle);
 bool ReportLineRight(const ReportLine& line, const std::vector<ReportSnapshot>& history, int& actual);
+// The whole report (the owner 12-29): sets each line's `right` (and `unitId`).
+// Infantry goes by its groups: a line is right for one group's count, where
+// that group was seen or at its own square (a roving patrol: within
+// ReportRovingReach of either), however many others were near; or for the
+// count of all of them there. One group is not paid for twice.
+constexpr float ReportRovingReach = 500;
+void ScoreReport(std::vector<ReportLine>& lines, const std::vector<ReportSnapshot>& history, std::vector<int>& actual);
 
 // What happened in a mission, as the director collects it.
 struct Spotted
@@ -374,6 +465,7 @@ struct MissionResult
     int m2Lost = 0;       // the M2 team's men lost
     int minutes = 0; // how long the mission took, insertion to the end
     bool documents = false; // the command post's map table and radio searched
+    bool campPapers = false; // the papers in a patrol camp of his taken
     bool alerted = false;   // a patrol or checkpoint saw the team before the assault
     bool secondaryDone = false; // the checkpoint on the way cleared
     std::vector<int> fireTeamLost; // men lost by each fire team sent, in order (Bravo, Charlie)
@@ -396,7 +488,8 @@ struct MissionResult
     int crewCaptured = 0; // a hunt: taken
     int crewKilled = 0;   // either: dead
     std::vector<int> casLost; // close air support lost (CasAircraft)
-    bool squadVehicleLost = false; // the MSG's vehicle with Bravo or Charlie
+    bool squadVehicleLost = false; // the vehicle with Bravo or Charlie
+    std::vector<int> teamVehiclesLost; // the vehicles that were teams themselves (SquadVehicle)
     int stagesTaken = 0;           // an offensive: its objectives taken, in order
     bool reserveCommitted = false; // ... the enemy's reserve sent in
     bool assetLost = false;        // saboteurs: they destroyed what they came for
@@ -521,6 +614,10 @@ struct RoadLink
     float length = 0;
 };
 
+// Where a garrison beaten at `pos` falls back to: the nearest of his garrisons
+// still standing, but for `siteId`'s own; null: nowhere.
+const Unit* RefugeFrom(const CampaignState& state, Pos pos, int siteId);
+
 // The campaign's cutscenes (the owner 11-28): what happened between missions that
 // is worth seeing, queued as it happens (CampaignState::cutscenes) and played
 // before the next campaign screen opens, each with its music and radio:
@@ -617,6 +714,20 @@ struct PositionGap
     int until = 0;
 };
 
+// An urgent mission the player did not take, and what goes to it in his place
+// (Unattended.hpp).
+struct Unattended
+{
+    MissionType type = MissionType::Defend;
+    int id = -1; // the enemy unit, or the crew down (Downed::id)
+    Pos at;
+    int holders = 0; // our men there already
+    int teams = 0;   // fire teams sent
+    bool guns = false, aircraft = false, vehicles = false;
+    float theirs = 0;
+    float chance = 0; // that it goes our way
+};
+
 struct CampaignState
 {
     int version = 1;
@@ -652,6 +763,24 @@ struct CampaignState
     float hqReady = 1, hqGain = 0.5f;
     bool scudAimSet = false;
     Pos scudAimPos;
+    // the word he had of the HQ there: which camp of ours (hqMoves), when, and
+    // how exactly (metres either way); ScudError
+    int scudAimMove = -1, scudAimTurn = 0;
+    float scudAimError = 0;
+    // the last mission planned (MissionPlan: KeepPlan, RecallPlan)
+    struct Plan
+    {
+        int turn = -1, type = 0, siteId = -1, unitId = -1;
+        Pos objective;
+        int insertBy = 0;
+        bool moved = false;
+        Pos insertion;
+        int support = 0, delta = -1, vehicle = -1, vehicleFor = 0;
+        bool artillery = false, air = false;
+        uint32_t cas = 0;
+        TeamPlan teams[3];
+    };
+    Plan plan;
     // his radar BRM-1Ks out in the woods (Radar), the last one's id, and no new
     // one before radarNextTurn (one lost is replaced in time)
     std::vector<Radar> radars;
@@ -666,6 +795,7 @@ struct CampaignState
     std::vector<int> eastKnows;  // our sites his recon patrols have seen and reported (ScoutPatrols)
     std::vector<int> eastAssets; // our assets he has learned of otherwise (Asset::id)
     int lastSpetsnazTurn = -100; // his last sabotage operation
+    int lastTeamTurn = -100;     // the last team of his of any kind to come in (EnemyTeamDue)
     // what he has given up on (ScoutGiveUp, ...): our sites his recon patrols
     // were stopped going to and our assets his saboteurs were stopped going
     // for (id, how many); our sites his counterattacks were beaten off at
@@ -735,6 +865,9 @@ struct CampaignState
     std::vector<FieldPosition> positions;
     std::vector<PositionGap> positionGaps;
     int positionsTurn = -1;
+    // what goes to the urgent missions the last one left (Apply to EnemyTurn,
+    // the same moment: not saved)
+    std::vector<Unattended> unattended;
     std::vector<std::string> log;
     std::vector<std::string> unlocked; // the armory's items bought (ArmoryItem::id)
     std::vector<RosterEntry> roster;   // the team's classes and loadouts, kept from mission to mission
@@ -964,6 +1097,9 @@ bool RoadLinked(const CampaignState& state, int siteId, Side side);
 bool Supplied(const CampaignState& state, int siteId);
 // A site of ours cut off too far for the team to get there in time.
 bool OutOfReach(const CampaignState& state, int siteId);
+// Our men holding a site of ours, and what a site is worth.
+int Holders(const CampaignState& state, const Site& site);
+float SiteWorth(const CampaignState& state, const Site& site);
 // The enemy garrisons' morale by their supply (cut off: CutMorale); lines
 // for the debriefing on what was cut off or opened again.
 std::vector<std::string> UpdateSupply(CampaignState& state);
@@ -1004,6 +1140,11 @@ constexpr float SpetsnazScoutSeen = 0.35f;
 bool IsSpetsnazScout(const Unit& u);
 void SetWoodsProbe(std::function<bool(Pos)> woods);
 std::vector<std::string> ScoutPatrols(CampaignState& state);
+// His teams behind our lines (recon patrols, Spetsnaz recon, saboteurs) come
+// in one a turn at most, and for two turns after one no other does (the owner
+// 12-31); those already out go on.
+constexpr int EnemyTeamGap = 3;
+bool EnemyTeamDue(const CampaignState& state);
 
 // Our strategic assets (OurAssets), from the sites held: at the base, the
 // command post with its officer, the command M113, ammunition crates and
@@ -1093,7 +1234,8 @@ std::vector<std::string> AssetDestroyed(CampaignState& state, const Asset& asset
 // where his strategic points' garrisons are.
 constexpr int SpetsnazMen = 5;
 constexpr float SpetsnazInsert = 1500;
-constexpr int SpetsnazCooldown = 3;
+// (the owner 12-29: later in the war than they came, and rarer)
+constexpr int SpetsnazFirstTurn = 12, SpetsnazCooldown = 5;
 constexpr int SaboteurCaptureReward = 100, SaboteurKillReward = 15;
 std::vector<std::string> SpetsnazOps(CampaignState& state);
 // HQ assets (both sides): a command post (ours the 5t, his the Ural) and a
@@ -1131,6 +1273,16 @@ bool EastLeaderless(const CampaignState& state);
 // for ScudReplaceTurns.
 constexpr int ScudCooldown = 3, ScudReplaceTurns = 6, EnemyScudReward = 100;
 constexpr int ScudStrikeManpower = 8, ScudStrikeRequisition = 40;
+// How close it lands (the owner 12-31): within ScudError of where he last had
+// word of our HQ: seen by a patrol, near exact; told, or a radar's fix from
+// far off, rougher; and wider for every turn since. Within ScudDirect of the
+// HQ it does all of the above, within ScudNear half, further off nothing. He
+// is not told which: his next goes to the same place, until a recon of his
+// finds the HQ elsewhere or that place empty (HqSeenFrom).
+constexpr float ScudErrorSeen = 60, ScudErrorTold = 150, ScudErrorRadar = 0.06f, ScudErrorPerTurn = 120;
+constexpr float ScudDirect = 150, ScudNear = 400, HqSeenFrom = 600;
+void HqSighted(CampaignState& state, float error);
+float ScudError(const CampaignState& state);
 std::vector<std::string> ScudStrikes(CampaignState& state);
 // The HQ camp (its command post, officer, M577, ammo crates, helicopter;
 // the owner 12-08): at the base at first, then out in the field: on level, open
@@ -1436,11 +1588,14 @@ enum class Ride
     M2A2,
     Blackhawk,
     Boats, // the landing on a coast (MissionOffer::boat): Mark II boats, 6 men each
+    BlackhawkJump, // out of a Black Hawk by parachute, without it landing
+    PlaneJump,     // ... and out of a plane, too high to be seen here
 };
 const char* RideName(Ride ride);  // "a truck", "an M113", "HMMWVs"...
 const char* RideClass(Ride ride); // its vehicle's class ("" on foot)
 int RideSeats(Ride ride);         // the men each vehicle carries
 bool RideStays(Ride ride);        // it stays to support the assault (the armour)
+bool RideJumps(Ride ride);        // they come down by parachute
 
 // What the director knows of the insertion point.
 struct InsertionGround
@@ -1599,7 +1754,7 @@ enum class TeamType
     Sniper,
 };
 constexpr int TeamTypeCount = 7;
-constexpr int TeamKitRank = 4; // SFC
+constexpr int TeamKitRank = 0; // any: he plans the teams whatever his rank (the owner 12-29; was an SFC's)
 constexpr int TeamTypeCost = 200;
 constexpr int TeamOptionCost = 100;
 const char* TeamTypeName(TeamType type);
@@ -1618,8 +1773,9 @@ struct KitMan
 };
 std::vector<KitMan> TeamKitMen(TeamType type, int option);
 
-// A Master Sergeant may send a vehicle with Bravo or Charlie (one squad, not
-// both): an armed jeep, an M113, an M2A2 or an M1A1, each its requisition;
+// A vehicle of ours sent with Bravo or Charlie (one squad, not both), or a team
+// of its own (TeamPlan::vehicle), once the campaign has come far enough for it
+// (CannotHaveVehicle; the owner 12-29: progress, not rank). Each its requisition;
 // lost, it costs twice that and SquadVehicleLossManpower besides.
 enum class SquadVehicle
 {
@@ -1627,13 +1783,21 @@ enum class SquadVehicle
     M113,
     M2A2,
     M1A1,
+    M60,
+    M1A2,
+    Linebacker,
 };
-constexpr int SquadVehicleCount = 4;
-constexpr int SquadVehicleRank = 5; // MSG
+constexpr int SquadVehicleCount = 7;
 constexpr int SquadVehicleLossManpower = 10;
 const char* SquadVehicleName(SquadVehicle v);
 const char* SquadVehicleClass(SquadVehicle v);
 int SquadVehicleCost(SquadVehicle v);
+// What it still takes to have it ("": nothing): sites held, and for the armour
+// a fuel station, for the M1s a port to land them at. What the island has none
+// of is not asked for.
+std::string CannotHaveVehicle(const CampaignState& state, SquadVehicle v);
+// The vehicles the plan takes along, with a squad or as a team.
+std::vector<SquadVehicle> VehiclesGoing(const MissionOffer& offer);
 
 // --- close air support ---------------------------------------------------------------
 

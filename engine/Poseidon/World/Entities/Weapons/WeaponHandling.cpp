@@ -375,7 +375,8 @@ float Quickness(float balance, bool foregrip)
 Kick KickOf(float weight, bool foregrip)
 {
     Kick kick;
-    const float share = std::clamp(std::sqrt(RifleKg / std::max(weight, 0.1f)), KickLeast, KickMost);
+    // (inversely as its weight, the owner 12-31: a light gun of a big round kicks up hard)
+    const float share = std::clamp(RifleKg / std::max(weight, 0.1f), KickLeast, KickMost);
     kick.aside = std::max(1 - share, 0.0f);
     kick.up = share * (foregrip ? ForegripKick : 1.0f);
     kick.seen = kick.up * std::min(share, 1.0f);

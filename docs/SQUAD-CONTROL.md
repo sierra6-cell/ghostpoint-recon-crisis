@@ -47,7 +47,7 @@ come from the Ghost Recon mod's string table).
   | `J` | Hold position |
   | `K` | Advance to the point you are looking at (up to 300 m) |
   | `U` | Regroup on me (back into formation) |
-  | `O` | Next rules of engagement: Recon (sneak, fire only when fired upon), Assault (move with purpose, engage what they see), Suppress (careful, fire at will, spread out) |
+  | `O` | Next rules of engagement: Recon (sneak, hold fire), Return Fire (hold fire till fired at, then fire only at those who did, and hold again 30 s after they stop), Assault (move with purpose, engage what they see), Aggressive (careful, fire at will, spread out) |
   | `\` | Bound to the point you are looking at (see below) |
 
 - **Teams are units**: a team ordered on its own moves and holds as one
@@ -89,7 +89,8 @@ tapped, it is still the next target.
   orders go, with the distance. It turns red, with the enemy's name, when a
   known enemy is within 4 degrees of it.
 - The mouse picks an order; a left click gives it, as does letting go of the
-  key after holding it. Hold the right button to look round meanwhile. A click
+  key after holding it. Hold the right button to look round meanwhile
+  (it raises no sight and does not zoom while the menu is open). A click
   with nothing picked, or `Tab` again, closes it.
 - The mouse wheel, or the teams' own keys, change the team it orders.
 - Orders: move, assault (at the double, engaging what they see), suppress,
@@ -107,7 +108,7 @@ The map (M) has a squad panel at the bottom right, for the squad leader:
 | Row | Buttons |
 | --- | --- |
 | Team | Alpha, Bravo, Charlie, Squad: the team orders and map clicks go to (as `;`, `'` and the Charlie key do) |
-| ROE | Recon, Assault, Suppress |
+| ROE | Recon, Return Fire, Assault, Aggressive, Suppress |
 | Stance | Auto (the soldiers choose), Stand, Crouch, Prone |
 | Pace | Walk, Normal, Fast |
 | Order | Hold, Regroup, Clear route (the team holds where it is) |
@@ -153,7 +154,7 @@ soldier of the player's group; `teamOrder [team, order, position]` gives a
 team order (team `"Alpha"`, `"Bravo"` or `"Squad"`; order `"hold"`,
 `"advance"` with a position, `"bound"` with a position (the team named moves
 first), `"waypoint"` with a position and optionally a position to face there
-(adds to the team's route), `"regroup"`, `"recon"`, `"assault"`, `"suppress"`, stance `"auto"`, `"stand"`, `"crouch"`, `"prone"`, or pace `"walk"`, `"normal"`, `"fast"`), returning true
+(adds to the team's route), `"regroup"`, `"recon"`, `"return fire"`, `"assault"`, `"suppress"`, stance `"auto"`, `"stand"`, `"crouch"`, `"prone"`, or pace `"walk"`, `"normal"`, `"fast"`), returning true
 when someone was ordered.
 
 ## Code

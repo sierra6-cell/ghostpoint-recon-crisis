@@ -765,11 +765,22 @@ const WeaponModeType* MagazineType::ModeFor(int mode, const MuzzleType* muzzle) 
     {
         return _modes.Size() > 0 ? _modes[0] : nullptr;
     }
+    const MagazineType* own = muzzle ? muzzle->_typicalMagazine.GetRef() : nullptr;
+    // (another gun's magazine of the same rounds, an AK-74's in an AN-94, 12-31: the gun's own modes,
+    // its burst and their names, not the other's; a magazine of other rounds, the AKM's subsonic
+    // ones, keeps its own)
+    if (own && own != this && mode < own->_modes.Size())
+    {
+        const WeaponModeType* mine = _modes[std::min(mode, _modes.Size() - 1)];
+        if (mine && own->_modes[mode] && mine->_ammo == own->_modes[mode]->_ammo)
+        {
+            return own->_modes[mode];
+        }
+    }
     if (mode < _modes.Size())
     {
         return _modes[mode];
     }
-    const MagazineType* own = muzzle ? muzzle->_typicalMagazine.GetRef() : nullptr;
     if (own && own != this && mode < own->_modes.Size())
     {
         return own->_modes[mode];
@@ -1001,6 +1012,7 @@ void WeaponType::InitShape() const
                 _partMagazines.Resize(n);
                 _casingPart = -1;
                 _opticFitted = false;
+                _swingParts.clear();
                 const ParamEntry* magazines = _parClass->FindEntry("partMagazines");
                 for (int i = 0; i < n; i++)
                 {
@@ -1180,6 +1192,10 @@ void WeaponType::InitShape() const
                     }
                     _opticFitted = _opticFitted ||
                                    (!_partHidden[i] && (strncmp(s, "sight_", 6) == 0 || strncmp(s, "pso", 3) == 0));
+                    if (strncmp(s, "sight_", 6) == 0 || strcmp(s, "sightmounttop") == 0)
+                    {
+                        _swingParts.push_back(i);
+                    }
                 }
                 // a belt (its rounds fed from a box or a pouch, not a magazine's):
                 // its rounds from the feed outward, for ShiftBelt
@@ -1964,6 +1980,23 @@ void WeaponType::FindFeedCover() const
     }
     _beltPlace = place;
     _hasFeedCover = true;
+    // (a sight on a bracket hinged beside the cover: its axis along the gun, turned so that
+    // its top goes out to the hinge's side, away from the bore)
+    _sightSwings = false;
+    if (!_swingParts.empty() && _model->MemoryPointExists("sightmounthinge"))
+    {
+        _sightHinge = _model->MemoryPoint("sightmounthinge");
+        const Vector3 along = place.back.Normalized();
+        Vector3 out = _sightHinge - place.hinge;
+        out = out - along * out.DotProduct(along) - VUp * out.Y();
+        if (out.SquareSize() > 1e-8f)
+        {
+            out = out.Normalized();
+            // (a turn about `axis` takes up to up*cos + (axis x up)*sin: out when that is out)
+            _sightAxis = along.CrossProduct(VUp).DotProduct(out) > 0 ? along : -along;
+            _sightSwings = true;
+        }
+    }
     _model->AllowAnimation();
 }
 
@@ -1986,12 +2019,31 @@ void WeaponType::MoveBelt(const PartState& state) const
         {
             continue;
         }
+        if (_sightSwings && std::find(_swingParts.begin(), _swingParts.end(), i) != _swingParts.end())
+        {
+            continue;
+        }
         const Matrix4& moved = belt ? state.rounds[round].moved : link ? state.link[-kind].moved : kind == _beltBoxKind ? state.boxMoved : kind == PartBeltTab ? state.tabMoved : cover;
         for (int level = 0; level < _model->NLevels(); level++)
         {
             if (_parts[i].GetSelection(level) >= 0)
             {
                 _parts[i].Transform(_model, moved, level);
+            }
+        }
+    }
+    if (_sightSwings)
+    {
+        const float swing = BeltReload::SightSwing(state.coverAngle, _beltPlace.open) * _sightSwingAngle * (3.14159265f / 180);
+        const Matrix4 out = BeltReload::TurnedAbout(_sightHinge, _sightAxis, swing);
+        for (const int i : _swingParts)
+        {
+            for (int level = 0; level < _model->NLevels(); level++)
+            {
+                if (_parts[i].GetSelection(level) >= 0)
+                {
+                    _parts[i].Transform(_model, out, level);
+                }
             }
         }
     }
@@ -2629,6 +2681,31 @@ const WeaponType::MagazineHold& WeaponType::HoldOfMagazine(bool second, const RS
     return _magazineHold[second ? 1 : 0];
 }
 
+// Recoil by the round (docs/WEAPON-TUNING.md, the owner 12-31): the kick up as the round's
+// impulse goes, against a 5.56's, rising less than in step (to the 0.6th power) and held
+// between 0.55 and 2.5 times; the gun's weight takes its share in KickOf
+float WeaponType::RecoilUp() const
+{
+    if (_recoilImpulse <= 0)
+    {
+        return 1;
+    }
+    return std::clamp(std::pow(_recoilImpulse / 5.0f, 0.6f), 0.55f, 2.5f) * _recoilDesignUp;
+}
+
+// and the most the aim is thrown to one side (degrees) by each shot: as its impulse goes (the
+// Barrett's, 50 N s, 0.8), or its own recoilShiftSide where more; half on an open bipod, or the
+// bipod's own
+float WeaponType::RecoilSide(bool bipod) const
+{
+    const float rule = _recoilImpulse > 0 ? 0.0765f * std::pow(_recoilImpulse, 0.6f) * _recoilDesignSide : 0.0f;
+    if (bipod)
+    {
+        return _recoilShiftSideBipodSet ? _recoilShiftSideBipod : std::max(_recoilShiftSide, rule) * 0.5f;
+    }
+    return std::max(_recoilShiftSide, rule);
+}
+
 void WeaponType::KickBarrel(LODShape* shape, int level, float sinceShot) const
 {
     if (_barrelRecoil <= 0 || _barrel.GetSelection(level) < 0)
@@ -2831,6 +2908,8 @@ void WeaponType::Init(const char* name)
     _openBolt = entry && static_cast<int>(*entry) != 0;
     entry = cls.FindEntry("feedCoverAngle");
     _feedCoverAngle = entry ? static_cast<float>(*entry) : 0.0f;
+    entry = cls.FindEntry("sightSwingAngle");
+    _sightSwingAngle = entry ? static_cast<float>(*entry) : 100.0f;
     entry = cls.FindEntry("foregripPoint");
     _foregripPoint = entry ? RString(static_cast<RStringB>(*entry)) : RString();
     entry = cls.FindEntry("foregripLean");
@@ -2910,6 +2989,15 @@ void WeaponType::Init(const char* name)
         _recoilShiftAny = *entry;
     }
     _recoilShiftSideBipod = _recoilShiftSide * 0.5f;
+    for (auto [key, value] : {std::pair{"recoilImpulse", &_recoilImpulse}, std::pair{"recoilDesignUp", &_recoilDesignUp},
+                              std::pair{"recoilDesignSide", &_recoilDesignSide}})
+    {
+        if (const ParamEntry* entry = cls.FindEntry(key))
+        {
+            *value = *entry;
+        }
+    }
+    _recoilShiftSideBipodSet = cls.FindEntry("recoilShiftSideBipod") != nullptr;
     if (const ParamEntry* entry = cls.FindEntry("recoilShiftSideBipod"))
     {
         _recoilShiftSideBipod = *entry;

@@ -518,6 +518,13 @@ public:
 	// sight ("att_optic...") with it, its box ("ammo_pouch...") and rounds in his
 	// hand; and the sounds of it
 	mutable bool _beltFound = false, _hasFeedCover = false, _beltMoved = false;
+	// (the PKP's: its sights ("sight_...") and their bracket's top ("sightmounttop") swung out
+	// of the cover's way about "sightmounthinge", along the gun, by sightSwingAngle degrees to
+	// the hinge's side, the owner 12-31; BeltReload::SightSwing)
+	mutable bool _sightSwings = false;
+	mutable Vector3 _sightHinge = VZero, _sightAxis = VZero;
+	float _sightSwingAngle = 100;
+	mutable std::vector<int> _swingParts;
 	mutable BeltReload::Place _beltPlace;
 	mutable int _beltBoxKind = 0; // (its box's part: PartPouch, or PartAmmoBox the M249's)
 	// (or the HK21's: its cover hinged at the front with the box on it, the belt's tab
@@ -640,6 +647,12 @@ public:
 	// how far (degrees) each shot throws the aim to one side or the other
 	// (recoilShiftSide; the rifle twisting under a heavy recoil)
 	float _recoilShiftSide = 0;
+	// (the impulse of its round, N s, and its design's kick up and to the side: recoilImpulse,
+	// recoilDesignUp, recoilDesignSide; 0: not known, the stock way. RecoilUp, RecoilSide)
+	float _recoilImpulse = 0, _recoilDesignUp = 1, _recoilDesignSide = 1;
+	bool _recoilShiftSideBipodSet = false;
+	float RecoilUp() const;
+	float RecoilSide(bool bipod) const;
 	float _recoilShiftSideBipod = 0; // (the same on its open bipod: recoilShiftSideBipod, else half)
 	// and in any direction, up, down or aside (recoilShiftAny, degrees; the HK51: the owner 12-27)
 	float _recoilShiftAny = 0;

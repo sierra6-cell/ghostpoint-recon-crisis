@@ -1477,6 +1477,12 @@ void Motorcycle::SimulateOneIter(float deltaT, SimulationImportance prec)
                 saturate(dustColor, 0, 1);
                 Color color = GroundDustColor(lPos) * dustColor + Color(0.5, 0.5, 0.5) * (1 - dustColor);
                 // color.SetA(0.3);
+                if (EffectTuning::SnowSpray())
+                {
+                    color = GroundDustColor(lPos);
+                    density = EffectTuning::SnowSprayDensity(speedSize);
+                }
+                EffectTuning::VehicleDustSeason(_rightDust);
                 _rightDust.SetColor(color);
                 _rightDust.Simulate(lPos + _speed * 0.2, _speed * 0.5, density, deltaT);
             }

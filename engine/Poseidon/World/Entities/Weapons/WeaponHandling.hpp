@@ -104,7 +104,7 @@ struct Kick
 {
     float up = 1, aside = 0, seen = 1, back = 1;
 };
-constexpr float KickLeast = 0.4f, KickMost = 1.1f, ForegripKick = 0.85f;
+constexpr float KickLeast = 0.4f, KickMost = 1.5f, ForegripKick = 0.85f;
 Kick KickOf(float weight, bool foregrip);
 
 // What a weapon like it weighs, for one with no weight in its config.
