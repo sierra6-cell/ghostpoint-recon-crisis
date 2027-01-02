@@ -34649,6 +34649,25 @@ void WriteCampaignMission(const fs::path& folder)
     std::ofstream(folder / "init.sqs") << "gpCampaign\n";
 }
 
+// The sample mission (gpCampaignSample: one assault on a town, apart from the
+// campaign, to try things in): the campaign's template on the same island with
+// another start and a name in the list.
+void WriteSampleMission(const fs::path& campaign, const fs::path& folder)
+{
+    std::ifstream in(campaign / "mission.sqm", std::ios::binary);
+    std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    const size_t intel = text.find("class Intel");
+    const size_t open = intel == std::string::npos ? intel : text.find('{', intel);
+    if (open == std::string::npos)
+    {
+        return; // (no campaign on that island)
+    }
+    text.insert(open + 1, "\n\t\tbriefingName=\"Sample mission: assault on a town\";");
+    fs::create_directories(folder);
+    std::ofstream(folder / "mission.sqm", std::ios::binary) << text;
+    std::ofstream(folder / "init.sqs") << "gpCampaignSample\n";
+}
+
 // Deletes what it can of a folder tree. Windows can refuse to delete a file
 // for a while after it was written (a virus scanner reading it) or a folder
 // that is open somewhere; whatever is left is tried again next time.
@@ -38318,6 +38337,10 @@ void SetupMod(CLI::App& gr)
                 WriteTestMission(mod / "missions" / "gr_test.Eden");
                 WriteSquadMission(mod / "missions" / "gr_squad.Eden");
                 WriteCampaignMission(mod / "missions" / "gp_campaign.Eden");
+                for (const std::string world : {"Eden", "EdenXL"}) // (Everon XL's stays from run to run)
+                {
+                    WriteSampleMission(mod / "missions" / ("gp_campaign." + world), mod / "missions" / ("gp_sample_assault." + world));
+                }
                 std::cout << "Mod ready: " << mod.string() << std::endl;
             }
             catch (const CLI::RuntimeError&)

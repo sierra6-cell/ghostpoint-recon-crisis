@@ -846,6 +846,7 @@ class Man : public Person
     Foundation::Time _casualtyAt; // his condition was last looked at
     Casualty::Kit _aidKit; // what he carries to treat a man with
     bool _aidKitIssued = false;
+    bool _trainedMedic = false; // (not a medic by his class, but sent as one: MakeMedic)
     // the hit being taken, kept by DoDammage for HitBy
     Vector3 _strikeAt = VZero; // (model space)
     float _strikeRange = 0;    // a blast's (direct: less than 0)
@@ -1260,7 +1261,11 @@ class Man : public Person
     // His own model as he stands, for his picture on the treatment screen;
     // false: it has no body to draw.
     bool BodyMesh(SoldierPicture::Mesh& mesh);
-    bool IsMedic() const { return Type()->IsAttendant(); }
+    bool IsMedic() const { return _trainedMedic || Type()->IsAttendant(); }
+    // He goes as a medic, with the bag, whatever his class.
+    void MakeMedic();
+    // Put down with these wounds (the sample mission); false: he can't be.
+    bool Wound(const std::vector<Casualty::Strike>& strikes);
     // He dies of it after all.
     void DieOfWounds();
 

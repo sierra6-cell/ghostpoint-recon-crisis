@@ -2,6 +2,7 @@
 
 #include <Poseidon/Game/Campaign/BetweenTurns.hpp>
 #include <Poseidon/Game/Campaign/CampaignModel.hpp>
+#include <Poseidon/Game/Campaign/Sample.hpp>
 #include <Poseidon/Game/Campaign/PositionEffects.hpp>
 #include <Poseidon/Game/Campaign/PositionMissions.hpp>
 #include <Poseidon/Game/Campaign/PositionPlan.hpp>
@@ -664,9 +665,28 @@ float Now()
     return duration<float>(steady_clock::now().time_since_epoch()).count();
 }
 
+// The sample mission runs (Sample.hpp), in a save of its own.
+bool s_sample = false;
+bool s_sampleAgain = false; // played again: as it was planned (Retry)
+int s_sampleTown = 0;       // which of SampleTowns
+int s_sampleGarrison = 1;   // which of SampleGarrisons
+// What it tries out, picked on its plan's Test tab; kept while the game runs.
+struct SampleTests
+{
+    int wounded = 0;      // of the squad, soon after they are on the ground (WoundedCounts)
+    int medic = 0;        // who has the medic's bag: nobody, the player, a squad mate
+    bool spare = false;   // no hit of ours kills at once
+};
+SampleTests s_tests;
+bool s_testWounded = false; // (done in this mission)
+float s_testGroundAt = -1;
+constexpr int WoundedCounts[] = {0, 1, 2, 3};
+constexpr float TestWoundedAfter = 20; // s on the ground
+
 std::filesystem::path SavePath(const std::string& world)
 {
-    return std::filesystem::path(GamePaths::Instance().UserContentDir()) / "campaign" / (world + ".gpc");
+    return std::filesystem::path(GamePaths::Instance().UserContentDir()) / "campaign" /
+           (world + (s_sample ? "_sample" : "") + ".gpc");
 }
 
 void WriteSave()
@@ -1200,7 +1220,8 @@ float WoodsDistance(Pos p, float cap)
 
 // `p`, or the nearest spot round it within `radius` that `ok` accepts
 // (`p` itself when there is none).
-Pos Nearest(Pos p, float radius, bool (*ok)(Pos))
+template <class Ok>
+Pos Nearest(Pos p, float radius, Ok ok)
 {
     if (ok(p))
     {
@@ -3230,7 +3251,24 @@ bool SpawnConvoy(const InsertionPlan& plan)
     {
         start = site->pos;
     }
-    start = Nearest(start, 120, StandingGround);
+    // (on a road if there is one, clear of trees: set down in the woods by a hill it never got out of them)
+    std::vector<Pos> taken; // (by the vehicles before it)
+    const auto room = [&](Pos p)
+    { return ClearOfObjects(p, 6) && std::all_of(taken.begin(), taken.end(), [&](Pos q) { return Distance(p, q) >= 12; }); };
+    const auto road = [&](Pos p) { return StandingGround(p) && NearRoad(p, 0) && room(p); };
+    const auto open = [&](Pos p) { return VehicleGround(p) && room(p); };
+    const auto place = [&](Pos want, float reach)
+    {
+        for (const Pos p : {Nearest(want, reach, road), Nearest(want, reach, open)})
+        {
+            if (road(p) || open(p))
+            {
+                return p;
+            }
+        }
+        return Nearest(want, reach, StandingGround);
+    };
+    start = place(start, 250);
     AIGroup* crew = NewGroup(TWest, start);
     if (!crew || !*cls)
     {
@@ -3249,7 +3287,8 @@ bool SpawnConvoy(const InsertionPlan& plan)
     const bool armour = RideStays(plan.ride);
     for (int k = 0; k < plan.vehicles; k++)
     {
-        const Pos at = Nearest({start.x - dx * 15 * k, start.z - dz * 15 * k}, 40, StandingGround);
+        const Pos at = place({start.x - dx * 15 * k, start.z - dz * 15 * k}, 40);
+        taken.push_back(at);
         const std::string v = ConvoyName(first + k);
         Ref<Entity> made = NewNonAIVehicle(cls, nullptr);
         EntityAI* veh = dyn_cast<EntityAI>(made.GetRef());
@@ -14801,6 +14840,8 @@ void UpdateContactLost()
     }
 }
 
+void UpdateTests(); // (below)
+
 void UpdateRunning()
 {
     if (GWorld->GetEndMode() != EMContinue)
@@ -14838,6 +14879,7 @@ void UpdateRunning()
         return;
     }
     s_nextCheck = now + 1;
+    UpdateTests();
     // (automated tests: GP_TEST_FIRE=form opens the call for fire on the
     // ground, GP_TEST_FIRE=he fires HE at the objective)
     if (const char* test = getenv("GP_TEST_FIRE"); test && std::string(test) != "buy" && s_onGround && s_mission.artillery && s_fires.empty() &&
@@ -18257,6 +18299,110 @@ void UpdateCutscene()
     LOG_INFO(Mission, "Campaign: cutscene view of its subject blocked: cut to {:.0f} {:.0f}, {:.0f} m up", spot.x, spot.z, h);
 }
 
+// The sample mission's tests (SampleTests), as it goes in.
+void StartTests()
+{
+    s_testWounded = false;
+    s_testGroundAt = -1;
+    Casualty::SpareOutright(s_sample && s_tests.spare);
+    if (!s_sample || s_tests.medic == 0)
+    {
+        return;
+    }
+    Man* medic = nullptr;
+    for (const auto& man : s_team)
+    {
+        Man* m = dyn_cast<Man>(man.GetLink());
+        const bool player = m && m == GWorld->PlayerOn();
+        // (a squad mate: the first after him, who the wounded are not taken from)
+        medic = m && !medic && player == (s_tests.medic == 1) ? m : medic;
+    }
+    if (medic)
+    {
+        medic->MakeMedic();
+        LOG_INFO(Mission, "Campaign: sample: {} has the medic's bag", s_tests.medic == 1 ? "the player" : "a squad mate");
+    }
+}
+
+// ... and while it runs: so many of the squad wounded once on the ground.
+void UpdateTests()
+{
+    if (!s_sample || s_testWounded || !s_onGround)
+    {
+        return;
+    }
+    s_testGroundAt = s_testGroundAt < 0 ? s_clock : s_testGroundAt;
+    if (s_clock < s_testGroundAt + TestWoundedAfter)
+    {
+        return;
+    }
+    s_testWounded = true;
+    using namespace Casualty;
+    const auto hit = [](Cause cause, Region region, Casualty::Side side, float power, const char* round)
+    {
+        Strike s;
+        s.cause = cause;
+        s.place = {region, side};
+        s.hit = power;
+        s.round = round;
+        s.nearness = cause == Cause::Blast ? 0.3f : 0;
+        return s;
+    };
+    // (the first the one most in need of a soldier's own tourniquet)
+    const std::vector<Strike> wounds[] = {
+        {hit(Cause::Bullet, Region::Thigh, Casualty::Side::Left, LargeCalibreHit, "7.62 mm"),
+         hit(Cause::Bullet, Region::Forearm, Casualty::Side::Right, 8, "5.45 mm")},
+        {hit(Cause::Bullet, Region::Chest, Casualty::Side::Right, 8, "5.45 mm")},
+        {hit(Cause::Blast, Region::Abdomen, Casualty::Side::Middle, 10, "")},
+    };
+    const int want = WoundedCounts[s_tests.wounded];
+    int down = 0;
+    for (size_t i = s_team.size(); i > 0 && down < want; i--)
+    {
+        Man* man = dyn_cast<Man>(s_team[i - 1].GetLink());
+        if (man && man != GWorld->PlayerOn() && !man->IsMedic() && Alive(man) && man->Wound(wounds[down]))
+        {
+            down++;
+        }
+    }
+    if (want > 0)
+    {
+        LOG_INFO(Mission, "Campaign: sample: {} of the squad wounded, {} asked for", down, want);
+        Hint(down == 0 ? std::string("Test: nobody could be wounded.")
+                       : "Test: " + std::to_string(down) + (down == 1 ? " man" : " men") + " of your squad wounded near you.");
+    }
+}
+
+// The Test tab of the sample mission's plan.
+void DrawTests()
+{
+    ImGui::Spacing();
+    ImGui::TextColored(ImColor(Accent), "THE TOWN");
+    static const char* const garrisons[] = {"6 men", "12 men (a squad)", "24 men (a platoon)"};
+    ImGui::SetNextItemWidth(ImGui::GetFontSize() * 14);
+    if (ImGui::Combo("Garrison", &s_sampleGarrison, garrisons, 3))
+    {
+        SetSampleGarrison(s_state, SampleGarrisons[s_sampleGarrison]);
+        KeepPlan(s_state, s_offers[s_selected]); // (planned on as it was)
+        WriteSave();
+        s_offersStale = true;
+    }
+    ImGui::Spacing();
+    ImGui::TextColored(ImColor(Accent), "THE MEDIC SYSTEM");
+    static const char* const wounded[] = {"Nobody", "One: leg and arm", "Two: and one in the chest", "Three: and one by a blast"};
+    ImGui::SetNextItemWidth(ImGui::GetFontSize() * 14);
+    ImGui::Combo("Wounded at the start", &s_tests.wounded, wounded, 4);
+    static const char* const medics[] = {"Nobody", "You", "A squad mate"};
+    ImGui::SetNextItemWidth(ImGui::GetFontSize() * 14);
+    ImGui::Combo("Has the medic's bag", &s_tests.medic, medics, 3);
+    ImGui::Checkbox("No hit kills our men at once", &s_tests.spare);
+    ImGui::PushTextWrapPos();
+    ImGui::TextColored(ImColor(Dim), "The wounded go down 20 seconds after the squad is on the ground. Treat them, or send a man "
+                                     "to, then call the MEDEVAC from the action menu or the radio. With the last box, hits that "
+                                     "would kill leave a wounded man, in every team of ours; left untreated he still dies.");
+    ImGui::PopTextWrapPos();
+}
+
 // The picked mission goes in: built and watched from now.
 void StartRunning()
 {
@@ -18264,6 +18410,7 @@ void StartRunning()
     s_nextWarning = 0;
     KeepStart(); // (a restart puts the campaign back as it is now)
     BuildMission();
+    StartTests();
     // the mission's opening track
     const DateTime when = ClockAt(s_state, s_mission.start);
     const bool night = when.hour >= 20 || when.hour < 6;
@@ -18313,8 +18460,20 @@ enum class PlanTab
     Armory,
     Teams,
     Support,
+    Test, // (the sample mission's)
 };
 PlanTab s_planTab = PlanTab::Plan; // the one open
+// (automated tests: GP_TEST_PLANTOUR shows each tab of the plan for 4 s before
+// GP_CAMPAIGN_AUTOSTART presses on)
+float s_tourFrom = -1;
+bool TourOver()
+{
+    return !getenv("GP_TEST_PLANTOUR") || (s_tourFrom >= 0 && Now() >= s_tourFrom + 4 * (int(PlanTab::Test) + 1));
+}
+ImGuiTabItemFlags TourTab(PlanTab tab)
+{
+    return !TourOver() && s_tourFrom >= 0 && int((Now() - s_tourFrom) / 4) == int(tab) ? ImGuiTabItemFlags_SetSelected : 0;
+}
 // On the Teams tab: whose plan, and what a click on the map sets for it.
 int s_planTeam = 0;
 enum class PlanTool
@@ -19522,7 +19681,7 @@ void OpenScreen()
     s_phase = Phase::Choosing;
     // the commander's offensive, when the time has come (a campaign saved
     // before it: planned on opening)
-    if (s_state.landed && s_state.offensive.target < 0)
+    if (s_state.landed && s_state.offensive.target < 0 && !s_sample)
     {
         std::vector<std::string> planned;
         OffensivePlan(s_state, planned);
@@ -19569,6 +19728,10 @@ void MakeOffers()
 {
     s_offersStale = false;
     s_offers = Offers(s_state);
+    if (s_sample)
+    {
+        KeepSampleOffer(s_state, s_offers);
+    }
     // (the war over: no more missions; CampaignOutcome)
     if (s_state.outcome != CampaignGoesOn)
     {
@@ -19703,9 +19866,59 @@ void NewCampaign()
     LOG_INFO(Mission, "Campaign: new campaign on {} from {}: {} sites, {} units", world, ClockText(s_state, 0),
              s_state.sites.size(), s_state.units.size());
 }
+
+// The sample mission's campaign, in place of its last one: the same town made
+// the same way each time (`town` of SampleTowns).
+void NewSample(int town)
+{
+    const std::string world = (const char*)Glob.header.worldname;
+    s_state = Generate(world, ReadSites(), SampleSeed, ReadCrossroads());
+    s_state.roads = ReadRoadLinks(s_state.sites);
+    SetStartDate(s_state, s_state.startYear, s_newMonth, s_newDay);
+    const std::vector<int> towns = SampleTowns(s_state);
+    s_sampleTown = towns.empty() ? 0 : town % int(towns.size());
+    if (towns.empty() || !PrepareSample(s_state, towns[s_sampleTown], SampleGarrisons[s_sampleGarrison]))
+    {
+        LOG_WARN(Mission, "Campaign: sample: no town on {} for it", world);
+    }
+    else
+    {
+        const Site* at = s_state.FindSite(SampleTown(s_state));
+        const Site* base = s_state.FindSite(s_state.baseSiteId);
+        LOG_INFO(Mission, "Campaign: sample mission at {} from {}, {:.0f} m ({} towns to pick from)", at->name, base->name,
+                 Distance(at->pos, base->pos), towns.size());
+    }
+    WriteSave();
+}
+
+void Begin(); // (below)
 } // namespace
 
 void Start()
+{
+    s_sample = s_sampleAgain = false;
+    Begin();
+}
+
+void StartSample()
+{
+    s_sample = true;
+    // (automated tests: GP_TEST_SAMPLE=<garrison>,<wounded>,<medic>,<spare>,<town>, each the Test tab's choice by number)
+    if (const char* test = getenv("GP_TEST_SAMPLE"))
+    {
+        int spare = 0;
+        sscanf(test, "%d,%d,%d,%d,%d", &s_sampleGarrison, &s_tests.wounded, &s_tests.medic, &spare, &s_sampleTown);
+        s_sampleGarrison = std::clamp(s_sampleGarrison, 0, 2);
+        s_tests = {std::clamp(s_tests.wounded, 0, 3), std::clamp(s_tests.medic, 0, 2), spare != 0};
+        s_sampleTown = std::max(0, s_sampleTown);
+    }
+    Begin();
+    s_sampleAgain = false;
+}
+
+namespace
+{
+void Begin()
 {
     if (!GWorld || GWorld->GetMode() == GModeNetware)
     {
@@ -19717,7 +19930,15 @@ void Start()
         return;
     }
     const std::string world = (const char*)Glob.header.worldname;
-    if (ReadSave(world, s_state))
+    if (s_sample)
+    {
+        // (afresh, unless the same one is played again)
+        if (!s_sampleAgain || !ReadSave(world, s_state) || SampleTown(s_state) < 0)
+        {
+            NewSample(s_sampleTown);
+        }
+    }
+    else if (ReadSave(world, s_state))
     {
         // a campaign begun before the strategic points: added now
         if (const int added = AddFeatures(s_state, ReadSites()); added > 0)
@@ -19789,6 +20010,7 @@ void Start()
     s_phase = Phase::Pending;
     WeaponSelect::SkipStart();
 }
+} // namespace
 
 void Reset()
 {
@@ -19815,6 +20037,7 @@ void Reset()
     s_playerGroup = OLink<AIGroup>();
     s_reportOpen = false;
     ResetMedevac();
+    Casualty::SpareOutright(false);
 }
 
 float StoppageFactor(bool west)
@@ -19838,6 +20061,7 @@ void Retry()
         return;
     }
     s_restartOffer = s_mission.id;
+    s_sampleAgain = s_sample;
     LOG_INFO(Mission, "Campaign: '{}' restarted: the campaign is as it was when it began", s_mission.title);
 }
 
@@ -20424,7 +20648,7 @@ void Draw()
                  ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
 
     ImGui::SetWindowFontScale(1.6f);
-    ImGui::TextColored(ImColor(Accent), "CAMPAIGN: %s", s_state.world.c_str());
+    ImGui::TextColored(ImColor(Accent), "%s: %s", s_sample ? "SAMPLE MISSION" : "CAMPAIGN", s_state.world.c_str());
     ImGui::SetWindowFontScale(1.0f);
     ImGui::TextColored(ImColor(Dim), "%s    Turn %d    Requisition %d    Manpower %d    Operations points %d    %s",
                        ClockText(s_state, s_state.minutes).c_str(), s_state.turn, s_state.requisition, s_state.manpower,
@@ -20551,13 +20775,28 @@ void Draw()
             ImGui::PopTextWrapPos();
         }
         ImGui::Spacing();
-        ImGui::TextColored(ImColor(Dim), "The campaign is saved.");
+        ImGui::TextColored(ImColor(Dim), s_sample ? "A sample mission: your campaign is as it was." : "The campaign is saved.");
         ImGui::Spacing();
         const float bw = ImGui::GetContentRegionAvail().x;
         // straight on to planning the next mission (the campaign mission
         // started again), or out to the main menu
         // (the war over: on to the campaign's end, a new one begun from there)
-        if (ImGui::Button(s_state.outcome != CampaignGoesOn ? "Campaign summary" : s_mission.special ? "Back to the island map" : "Next mission", ImVec2(bw * 0.6f, 0)))
+        if (s_sample)
+        {
+            // (again from its plan, as it was planned; another town from the main menu)
+            // (automated tests: GP_TEST_AGAIN presses it once)
+            static bool pressed = false;
+            const bool press = !pressed && getenv("GP_TEST_AGAIN");
+            pressed = pressed || press;
+            if (ImGui::Button("Play it again", ImVec2(bw * 0.6f, 0)) || press)
+            {
+                CloseScreen();
+                s_phase = Phase::Idle;
+                Retry();
+                DisplayMission::RequestRetry();
+            }
+        }
+        else if (ImGui::Button(s_state.outcome != CampaignGoesOn ? "Campaign summary" : s_mission.special ? "Back to the island map" : "Next mission", ImVec2(bw * 0.6f, 0)))
         {
             CloseScreen();
             s_phase = Phase::Idle;
@@ -20565,7 +20804,7 @@ void Draw()
             DisplayMission::RequestRetry();
         }
         ImGui::SameLine();
-        if (ImGui::Button("Exit campaign", ImVec2(0, 0)))
+        if (ImGui::Button(s_sample ? "Exit" : "Exit campaign", ImVec2(0, 0)))
         {
             CloseScreen();
             s_phase = Phase::Idle;
@@ -20584,7 +20823,7 @@ void Draw()
         {
             MissionOffer& offer = s_offers[s_selected];
             const PlanTab was = s_planTab;
-            if (ImGui::BeginTabItem("Plan"))
+            if (ImGui::BeginTabItem("Plan", nullptr, TourTab(PlanTab::Plan)))
             {
                 s_planTab = PlanTab::Plan;
                 ImGui::PushTextWrapPos();
@@ -20595,29 +20834,35 @@ void Draw()
                 DrawPlanText(offer);
                 ImGui::EndTabItem();
             }
-            if (ImGui::BeginTabItem("Roster"))
+            if (ImGui::BeginTabItem("Roster", nullptr, TourTab(PlanTab::Roster)))
             {
                 s_planTab = PlanTab::Roster;
                 DrawRoster(false);
                 ImGui::EndTabItem();
             }
-            if (ImGui::BeginTabItem("Armory"))
+            if (ImGui::BeginTabItem("Armory", nullptr, TourTab(PlanTab::Armory)))
             {
                 s_planTab = PlanTab::Armory;
                 DrawArmory(false);
                 ImGui::EndTabItem();
             }
-            if (ImGui::BeginTabItem("Teams"))
+            if (ImGui::BeginTabItem("Teams", nullptr, TourTab(PlanTab::Teams)))
             {
                 s_planTab = PlanTab::Teams;
                 DrawOfferOptions(s_selected, PlanTab::Teams);
                 DrawTeamPlans(offer);
                 ImGui::EndTabItem();
             }
-            if (ImGui::BeginTabItem("Support"))
+            if (ImGui::BeginTabItem("Support", nullptr, TourTab(PlanTab::Support)))
             {
                 s_planTab = PlanTab::Support;
                 DrawOfferOptions(s_selected, PlanTab::Support);
+                ImGui::EndTabItem();
+            }
+            if (s_sample && ImGui::BeginTabItem("Test", nullptr, TourTab(PlanTab::Test)))
+            {
+                s_planTab = PlanTab::Test;
+                DrawTests();
                 ImGui::EndTabItem();
             }
             ImGui::EndTabBar();
@@ -20762,7 +21007,12 @@ void Draw()
         ImGui::Spacing();
         const float w = ImGui::GetContentRegionAvail().x;
         static bool autoStarted = false; // (automated tests: GP_CAMPAIGN_AUTOSTART presses it once)
-        const bool autoStart = !autoStarted && getenv("GP_CAMPAIGN_AUTOSTART") && !s_offers.empty();
+        const bool autoStart = !autoStarted && getenv("GP_CAMPAIGN_AUTOSTART") && !s_offers.empty() && TourOver();
+        if (!TourOver() && s_tourFrom < 0 && !s_offers.empty())
+        {
+            s_planning = true;
+            s_tourFrom = Now();
+        }
         autoStarted = autoStarted || autoStart;
         // the island: on to the plan of the mission picked; the plan: the squad's
         // gear, then the start (once it is picked), or back to the island
@@ -20868,6 +21118,15 @@ void Draw()
         {
             // (the island's own buttons are there)
         }
+        else if (s_sample)
+        {
+            if (ImGui::Button("Another town", ImVec2(w * 0.2f, 0)))
+            {
+                NewSample(s_sampleTown + 1);
+                TurnPositions();
+                OpenScreen();
+            }
+        }
         else if (!s_confirmNew)
         {
             if (ImGui::Button("New campaign", ImVec2(w * 0.2f, 0)))
@@ -20902,7 +21161,7 @@ void Draw()
         if (s_confirmExit && !planning)
         {
             ImGui::SameLine();
-            ImGui::TextColored(ImColor(Text), "Exit to the main menu? Your progress is saved.");
+            ImGui::TextColored(ImColor(Text), s_sample ? "Exit to the main menu?" : "Exit to the main menu? Your progress is saved.");
             ImGui::SameLine();
             if (ImGui::Button("Exit now"))
             {

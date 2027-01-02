@@ -110,6 +110,8 @@ std::string CalibreOf(const std::string& ammoClass, float hit);
 
 // A hit that kills him there and then, whatever anyone does.
 bool KillsOutright(const Strike& strike);
+// (the sample mission's test option: no hit does; off at every campaign mission's start)
+void SpareOutright(bool on);
 
 struct Injury
 {
