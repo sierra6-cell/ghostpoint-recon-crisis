@@ -579,7 +579,7 @@ void AIGroup::SendIsDown(Transport* vehicle, AIUnit* down)
         {
             continue;
         }
-        if (unit->GetLifeState() != AIUnit::LSAlive)
+        if (unit->GetLifeState() != AIUnit::LSAlive && unit->GetLifeState() != AIUnit::LSUnconscious)
         {
             if (report)
             {
@@ -673,7 +673,7 @@ void AIGroup::CheckAlive()
     // consider: better check here, with Report Status verification
     AIUnit* leader = Leader();
     bool leaderAlive = leader && leader->GetLifeState() == AIUnit::LSAlive;
-    if (leader && !leaderAlive)
+    if (leader && !leaderAlive && leader->GetLifeState() != AIUnit::LSUnconscious)
     {
         // set max. time when to known leader is dead
         SetReportBeforeTime(leader, Glob.time + 30);
@@ -690,7 +690,8 @@ void AIGroup::CheckAlive()
             }
             // check when was the unit last seen (or heard)
             // ignore units that are alive
-            if (unit->GetLifeState() == AIUnit::LSAlive)
+            // (and casualties: told once, when they fell)
+            if (unit->GetLifeState() == AIUnit::LSAlive || unit->GetLifeState() == AIUnit::LSUnconscious)
             {
                 continue;
             }

@@ -19660,6 +19660,7 @@ std::string BuildVoices(const fs::path& grDir, const fs::path& staging)
                                        "enemy_killed_generic",
                                        "killed_team",
                                        "wounded_self",
+                                       "wounded_team",
                                        "grenade",
                                        "roe_recon",
                                        "roe_acc",

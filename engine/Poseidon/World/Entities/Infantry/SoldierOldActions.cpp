@@ -1514,6 +1514,12 @@ void Man::GetActions(UIActions& actions, AIUnit* unit, bool now)
         return; // wait
     }
 
+    if (_casualty.down && free && veh && CheckSupply(veh, this, nullptr, 0, now))
+    {
+        actions.Add(ATTreat, this, 0.55f, 0, true, true);
+        actions.Add(ATCallAid, this, 0.545f, 0, true, false);
+    }
+
     if (_isDead && CheckSupply(veh, this, nullptr, 0, now))
     {
         if (free)
@@ -2677,6 +2683,8 @@ void Man::DoDammage(EntityAI* owner, Vector3Par pos, float val, float valRange, 
             val *= EffectTuning::AircraftDamageToMen;
         }
     }
+    _strikeAt = pos; // (for HitBy: TakeHitAsCasualty)
+    _strikeRange = valRange;
     base::DoDammage(owner, pos, val, valRange, ammo);
 }
 

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <Poseidon/World/Entities/Infantry/Person.hpp>
+#include <Poseidon/World/Entities/Infantry/Casualty.hpp>
 #include <Poseidon/World/Entities/Infantry/LegWounds.hpp>
 #include <Poseidon/World/Entities/Weapons/BoltAction.hpp>
 #include <Poseidon/World/Entities/Weapons/BurstFire.hpp>
@@ -832,6 +833,18 @@ class Man : public Person
     static constexpr float TorsoRealignAngle = 20 * 3.14159265f / 180;
     static constexpr float ProneTorsoRealignAngle = 10 * 3.14159265f / 180;
 
+    // A man of ours badly hit, alive but out of it (the medic system,
+    // ManCasualty.cpp): he lies as the dead do (_isDead), his life state
+    // LSUnconscious, and his condition falls until he is treated or dies.
+    Casualty::State _casualty;
+    OLink<EntityAI> _casualtyBy; // who hit him
+    Foundation::Time _casualtyAt; // his condition was last looked at
+    Casualty::Kit _aidKit; // what he carries to treat a man with
+    bool _aidKitIssued = false;
+    // the hit being taken, kept by DoDammage for HitBy
+    Vector3 _strikeAt = VZero; // (model space)
+    float _strikeRange = 0;    // a blast's (direct: less than 0)
+
     HitDecals _hitDecals; // where bullets struck him
     // The last bullet that struck him, for the way he falls (ChooseDeathMove).
     int _lastHitZone = -1; // 0 head, 1 torso, 2 arm, 3 leg
@@ -1209,6 +1222,32 @@ class Man : public Person
 
     void Destroy(EntityAI* owner, float overkill, float minExp, float maxExp) override;
     void HitBy(EntityAI* owner, float howMuch, RString ammo) override;
+    bool IsDammageDestroyed() const override { return !_casualty.down && base::IsDammageDestroyed(); }
+    bool IsOutOfFight() const override { return _casualty.down || base::IsDammageDestroyed(); }
+    // Badly hurt, not dead: his injuries and condition.
+    bool IsCasualty() const { return _casualty.down; }
+    Casualty::State& GetCasualty() { return _casualty; }
+    const Casualty::State& GetCasualty() const { return _casualty; }
+    // His tourniquet and dressings, or the medic's bag.
+    Casualty::Kit& GetAidKit();
+    bool IsMedic() const { return Type()->IsAttendant(); }
+    // He dies of it after all.
+    void DieOfWounds();
+
+  private:
+    // Would a hit that kills put him down instead (our side, on foot, in a
+    // mission of ours).
+    bool CanBeCasualty() const;
+    // What struck him, as the injury rules want it; false: nothing they know
+    // (a fall, a vehicle).
+    bool StrikeOf(const RString& ammo, Casualty::Strike& strike);
+    // A hit on him: true when it left him a casualty instead of dead.
+    bool TakeHitAsCasualty(EntityAI* owner, float howMuch, const RString& ammo);
+    void GoDown(EntityAI* owner);
+    void KeepAlive(); // his hits held just short of killing
+    void SimulateCasualty();
+
+  public:
     void Scream(EntityAI* killer);
     void ShowDammage(int part) override;
 

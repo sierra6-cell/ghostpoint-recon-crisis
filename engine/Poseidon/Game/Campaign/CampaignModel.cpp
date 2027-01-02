@@ -1527,6 +1527,11 @@ int NewSoldierId(const CampaignState& s)
 }
 } // namespace
 
+int SoldierId(const CampaignState& state)
+{
+    return NewSoldierId(state);
+}
+
 std::string SoldierName(CampaignState& state)
 {
     return NewSoldierName(state);
@@ -1596,7 +1601,7 @@ bool AssignTeam(CampaignState& state, int id, int team)
             continue;
         }
         team = std::clamp(team, 0, MaxFireTeams);
-        if (r.leader && team == 0)
+        if ((r.leader && team == 0) || (team > 0 && InHospital(state, id)))
         {
             return false;
         }
@@ -1847,7 +1852,8 @@ int OtherSquadLossCost(int lossCost)
 int LossManpower(const MissionOffer& offer, const MissionResult& result)
 {
     const int others = std::max(0, result.supportLost) + std::max(0, result.garrisonLost) + std::max(0, result.m2Lost);
-    return (offer.special ? 0 : std::max(0, result.friendlyLost)) * offer.lossCost + others * OtherSquadLossCost(offer.lossCost);
+    return (offer.special ? 0 : std::max(0, result.friendlyLost)) * offer.lossCost + others * OtherSquadLossCost(offer.lossCost) +
+           WoundedManpower(offer, result);
 }
 
 int ManpowerFor(const MissionOffer& offer, const MissionResult& result)
@@ -3431,7 +3437,7 @@ std::vector<std::string> Apply(CampaignState& state, const MissionOffer& offer, 
         if (result.objectiveDone)
         {
             lines.push_back(siteName + " held: the counterattack is broken.");
-            if (site && result.friendlyLost + result.supportLost + result.garrisonLost + result.m2Lost >= HardFoughtLosses)
+            if (site && result.friendlyLost + result.supportLost + result.garrisonLost + result.m2Lost + int(result.wounded.size()) >= HardFoughtLosses)
             {
                 UpgradeDamaged(state, site->id, lines);
             }
@@ -3706,10 +3712,10 @@ std::vector<std::string> Apply(CampaignState& state, const MissionOffer& offer, 
         {
             why += (why.empty() ? "" : ", ") + std::to_string(M2TeamCost) + " to send " + M2Callsign + " (the M2 team)";
         }
-        if (const int lost = result.supportLost + result.friendlyLost + result.garrisonLost + result.m2Lost; lost > 0 && LossManpower(offer, result) > 0)
+        if (const int lost = result.supportLost + result.friendlyLost + result.garrisonLost + result.m2Lost + int(result.wounded.size()); lost > 0 && LossManpower(offer, result) > 0)
         {
             why += (why.empty() ? "" : ", ") + std::to_string(LossManpower(offer, result)) + " for " + std::to_string(lost) +
-                   (lost == 1 ? " man" : " men") + " lost";
+                   (lost == 1 ? " man" : " men") + (result.wounded.empty() ? " lost" : " lost or wounded");
         }
         if (result.objectiveDone && offer.type == MissionType::Assault && !offensive)
         {
@@ -3777,26 +3783,10 @@ std::vector<std::string> Apply(CampaignState& state, const MissionOffer& offer, 
         }
         if (leaderLost)
         {
-            RosterEntry* next = nullptr;
-            for (RosterEntry& r : state.roster)
-            {
-                if (r.team > 0 && (!next || (r.team == 1 && next->team != 1)))
-                {
-                    next = &r;
-                }
-            }
-            if (!next && !state.roster.empty())
-            {
-                next = &state.roster.front();
-                next->team = 1;
-            }
-            if (next)
-            {
-                next->leader = true;
-                lines.push_back(next->name + " leads the team now.");
-            }
+            ReplaceLeader(state, lines);
         }
     }
+    TakeWounded(state, offer, result, lines);
     for (RosterEntry& r : state.roster)
     {
         r.missions += r.team > 0 ? 1 : 0;
@@ -4408,7 +4398,7 @@ std::vector<std::string> Apply(CampaignState& state, const MissionOffer& offer, 
             l.aircraftLost += a.side == Side::East ? 1 : 0;
         }
         state.offensive.recentLosses = state.offensive.recentLosses * 2 / 3 + std::max(0, result.friendlyLost) +
-                                       std::max(0, result.supportLost);
+                                       std::max(0, result.supportLost) + int(result.wounded.size());
         l.armourSeen += offer.squadVehicle >= 0 ||
                                 (offer.type == MissionType::Assault && !offer.landing && SitesHeld(state) >= ArmourSitesHeld)
                             ? 1
@@ -4510,6 +4500,7 @@ std::vector<std::string> Apply(CampaignState& state, const MissionOffer& offer, 
         const int64_t since = i.turn >= state.turn ? state.minutes - std::max(i.seenAt, before) : state.minutes - before;
         i.confidence = std::max(0.05f, i.confidence * std::pow(HourlyIntelDecay, float(since) / 60.f));
     }
+    ReturnWounded(state, lines);
     const std::string stamp = ClockText(state, end);
     for (const std::string& line : lines)
     {
@@ -8268,6 +8259,10 @@ std::string Save(const CampaignState& s)
     {
         o << "unlocked " << id << "\n";
     }
+    for (const Patient& p : s.hospital)
+    {
+        o << "hospital " << p.back << " " << p.manpower << " " << p.soldier << "\n";
+    }
     // roster <id> <kit> <slots>, then each slot's <weapon or -> <n> <magazines...>
     for (const TeamRecord& t : s.teams)
     {
@@ -8826,6 +8821,14 @@ bool Load(const std::string& text, CampaignState& out)
                 r.leader = leader != 0;
                 r.name = rest(ls);
                 s.roster.push_back(r);
+            }
+        }
+        else if (key == "hospital")
+        {
+            Patient p;
+            if (ls >> p.back >> p.manpower >> p.soldier)
+            {
+                s.hospital.push_back(p);
             }
         }
         else if (key == "roster")

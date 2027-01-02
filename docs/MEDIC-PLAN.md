@@ -1,8 +1,40 @@
-# Medic system: plan (for later, 12 Dec 2026)
+# Medic system
 
-From the owner's description of 12 Dec 2026. Nothing here is built yet. Medical
-numbers below are game values to tune; they follow the real order of urgency, not
-exact physiology.
+From the owner's description of 12 Dec 2026. Steps 1 to 5 below are written
+(2 Jan 2027) and not yet seen in the game; "What is built" says where and how.
+Medical numbers are game values to tune; they follow the real order of urgency,
+not exact physiology.
+
+## What is built
+
+- **The rules** (injuries, tools, kits, precedence, hospital):
+  `World/Entities/Infantry/Casualty.*`, with unit tests. Man puts them into the
+  game in `ManCasualty.cpp`. In the dynamic campaign and our own missions only,
+  not in the stock ones, and only for men of our side on foot. In a vehicle, from
+  a fall or run over, a man dies as before.
+- A casualty keeps the dead man's pose and `_isDead`, with
+  `IsDammageDestroyed()` false and the life state `LSUnconscious`. He becomes
+  really dead in `Man::DieOfWounds`: anything that starts on a death (a ragdoll)
+  must wait for `IsDammageDestroyed()`, not `_isDead`.
+- **"Treat"** opens `UI/TreatScreen.*` (the body: `UI/TreatDiagram.*`). The game
+  goes on behind it.
+- **"Call for aid"** on the casualty, or "Aid" on the Tab wheel when it points at
+  him: the medic, else the nearest rifleman (`AI/FirstAid.*`). The other teams go
+  to their own on their own.
+- **"Request MEDEVAC"** on the radio (0-7) and the action menu while one of ours
+  is down within 300 m: nine lines, mostly filled in (`UI/MedevacForm.*`). The
+  UH-60 (not near known air defence, and only with open ground within 200 m), the
+  M113 ambulance or a HMMWV sets out after 45 s if anyone is critical or urgent,
+  else 90 s. Two medics fetch everyone within 150 m of the grid, those within 30 m
+  of each other together. The screen goes black for it if the player is within 60 m.
+- **At the end of a mission** those taken out, and those with one of ours within
+  200 m of them, live if their wounds let them reach the surgeons: 10 minutes by
+  helicopter, 25 by road, 30 with the team after a mission won, 50 after one lost.
+  Anyone left alone is lost.
+- **In the campaign** (`Game/Campaign/Wounded.cpp`): see `CAMPAIGN.md`.
+
+Not built: turning him on his back before the screen opens, dragging and
+carrying, a medic class of our own (only the stock medic has the bag).
 
 ## What happens to a man who is hit
 
@@ -105,7 +137,7 @@ riskiest, since AI leaving its position to help can lose a fight.
   Ghost Recon's own `wounded_team` lines (three a voice) are there as well.
   If he dies later, the usual "is down" follows.
 
-Still open: how long a typical casualty lasts (the times above, or shorter).
+Still open: how long a typical casualty lasts (the times above are used now).
 
 ## Reference
 

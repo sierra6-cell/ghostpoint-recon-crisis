@@ -343,6 +343,20 @@ on offer, and he moves only once your own mission is over too.
   2.5 km, at any rank and free: 4 fire missions (radio Echo), till the crew is
   killed.
 
+## The wounded
+
+A man of ours badly hit goes down instead of dying at once (`MEDIC-PLAN.md`). Those
+brought out alive are wounded, not lost (`Wounded.cpp`):
+
+- A wounded man costs the same manpower as a man lost, and gives it back when he
+  returns. He costs no rank points.
+- His wounds decide the days: 5 for a flesh wound, 2 weeks for an artery, 5 to 6
+  weeks for the chest or the abdomen; some go home for good. Shorter with a hospital
+  held. The days are the campaign clock's.
+- A man of the roster stays on it, marked "wounded, back in 5 days", and can't be
+  put in a team until then. If it is the leader, another leads from then on.
+- A special team's wounded count as its losses for the turns it sits out.
+
 ## The enemy's turn
 
 After each mission (its result written first) the East moves. What could

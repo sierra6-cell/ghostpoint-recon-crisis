@@ -484,11 +484,12 @@ void SpecialBack(CampaignState& state, const MissionOffer& offer, const MissionR
     CampaignState::Between& b = state.between;
     b.points = std::max(0, b.points - SpecialCost[kind]);
     b.teams[kind].usedTurn = state.turn;
-    if (result.friendlyLost > 0)
+    if (const int out = result.friendlyLost + int(result.wounded.size()); out > 0)
     {
-        b.teams[kind].readyTurn = state.turn + 1 + SpecialRebuild + result.friendlyLost;
-        lines.push_back(std::string(SpecialName(kind)) + ": " + std::to_string(result.friendlyLost) + (result.friendlyLost == 1 ? " man" : " men") +
-                        " lost. The team is out of it for " + std::to_string(SpecialRebuild + result.friendlyLost) + " turns.");
+        b.teams[kind].readyTurn = state.turn + 1 + SpecialRebuild + out;
+        lines.push_back(std::string(SpecialName(kind)) + ": " + std::to_string(out) + (out == 1 ? " man" : " men") +
+                        (result.wounded.empty() ? " lost" : " lost or wounded") + ". The team is out of it for " +
+                        std::to_string(SpecialRebuild + out) + " turns.");
     }
     if (result.alerted)
     {
