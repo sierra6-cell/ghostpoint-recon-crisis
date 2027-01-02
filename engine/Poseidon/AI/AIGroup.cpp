@@ -1025,6 +1025,17 @@ AIUnit* AIGroup::LeaderCandidate(AIUnit* dead) const
         AIUnit* u = UnitWithID(i + 1);
         if (u && u != dead)
         {
+            // (a casualty only when there is nobody else)
+            if (u->GetLifeState() == AIUnit::LSUnconscious && unit)
+            {
+                continue;
+            }
+            if (unit && unit->GetLifeState() == AIUnit::LSUnconscious)
+            {
+                unit = nullptr;
+                bestRank = RankPrivate;
+                bestExp = -FLT_MAX;
+            }
             Rank rank = u->GetPerson()->GetRank();
             if (rank > bestRank)
             {

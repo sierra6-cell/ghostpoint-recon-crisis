@@ -12,6 +12,7 @@
 #include <Poseidon/AI/AICenter.hpp>
 #include <Poseidon/AI/CrewServed.hpp>
 #include <Poseidon/AI/GhostReconVoice.hpp>
+#include <Poseidon/AI/FirstAid.hpp>
 #include <Poseidon/AI/UnderFire.hpp>
 #include <Poseidon/Audio/SoundScene.hpp>
 #include <Poseidon/AI/Path/AITypes.hpp>
@@ -50,6 +51,7 @@
 #include <Random/randomGen.hpp>
 #include <imgui.h>
 #include <Poseidon/UI/GreenTheme.hpp>
+#include <Poseidon/UI/MedevacForm.hpp>
 
 #include <algorithm>
 #include <chrono>
@@ -200,6 +202,11 @@ void SpawnCas(CasAircraft a, const std::vector<Pos>& targets, const std::vector<
 void SpawnEscort(Pos liftFrom);
 void GunsOnly(EntityAI* heli, const std::string& var);
 void DrawCas();
+// the MEDEVAC request (the medic system): its form, and the men it took out
+bool s_medOpen = false;
+void DrawMedevac();
+void ResetMedevac();
+void CountWounded(MissionResult& r, bool won);
 std::vector<ReportRow> s_reportRows;
 std::string s_reportError;
 std::vector<ReportLine> s_report;
@@ -227,6 +234,7 @@ struct Lift
     bool landing = false, unloaded = false, ordered = false, leaving = false;
     bool jump = false; // it does not land: they jump over `lz`, one by one (UpdateJumps)
     float nextJump = 0;
+    bool hold = false; // (a MEDEVAC) it waits on the ground until it is let go
     bool boat = false; // a Mark II boat putting its men ashore at `lz` (the water off a beach)
     float madeAt = 0;
     float landingAt = 0, unloadedAt = 0, nextGetOut = 0, leftAt = 0;
@@ -2760,7 +2768,7 @@ void UpdateLifts()
                 lift.nextLandOrder = s_clock + 15;
             }
         }
-        if (lift.unloaded && !lift.boat && !lift.jump && s_shockUntil < 0 && LandsHot(s_mission))
+        if (lift.unloaded && !lift.hold && !lift.boat && !lift.jump && s_shockUntil < 0 && LandsHot(s_mission))
         {
             s_shockAt = at;
             s_shockUntil = s_clock + ShockFor;
@@ -2811,7 +2819,7 @@ void UpdateLifts()
                 lift.nextGetOut = s_clock + 4;
             }
             // gone once all are out (an AI squad: after 40 s at most)
-            if (!aboard || (lift.cargoGroup && s_clock - lift.unloadedAt > 40))
+            if (!lift.hold && (!aboard || (lift.cargoGroup && s_clock - lift.unloadedAt > 40)))
             {
                 if (!lift.cargoGroup)
                 {
@@ -2845,7 +2853,7 @@ void UpdateLifts()
             (!aboard || lift.cargoGroup))
         {
             LOG_INFO(Mission, "Campaign: {} removed ({})", h, stuck ? "would not leave its LZ" : "gone");
-            Exec("deleteVehicle (driver " + h + "); deleteVehicle " + h);
+            Exec("deleteVehicle (gunner " + h + "); deleteVehicle (driver " + h + "); deleteVehicle " + h);
             lift.heli = OLink<EntityAI>();
         }
     }
@@ -3542,6 +3550,7 @@ void WriteBriefing()
     // the CAS request's form from the action menu
     std::ofstream(folder / "gpcampcas.sqs", std::ios::binary) << "gpcampcas = true\n";
     // a recon's call to withdraw to our lines, from the action menu
+    std::ofstream(folder / "gpcampmedevac.sqs", std::ios::binary) << "gpcampmedevac = true\n";
     std::ofstream(folder / "gpcampwithdraw.sqs", std::ios::binary) << "gpcampwithdraw = true\n";
     // the call to fall back, from the action menu
     std::ofstream(folder / "gpcampfallback.sqs", std::ios::binary) << "gpcampfallback = true\n";
@@ -6556,6 +6565,7 @@ void BuildMission()
     s_casUsed = 0;
     s_casOpen = false;
     s_casRows.clear();
+    ResetMedevac();
     if (s_mission.casBought)
     {
         Exec("gpcampcas = false; gpcampctrig = createTrigger [\"EmptyDetector\", " + ScriptPos(s_mission.insertion) +
@@ -10516,6 +10526,7 @@ void Finish(bool won)
             r.casLost.push_back(air.cas);
         }
     }
+    CountWounded(r, won);
     r.squadVehicleLost = s_squadArmour.lost;
     for (const Squad& squad : s_squads)
     {
@@ -12340,6 +12351,825 @@ void SpawnAircraft(bool ours, Pos from, Pos over, bool spotter, const char* type
     s_aircraft.push_back(std::move(air));
 }
 
+// --- the wounded out (the medic system) ------------------------------------------
+
+constexpr float MedReach = 150;      // m round the grid: who goes along
+constexpr float MedOffer = 300;      // m: a casualty this near puts the request on the radio
+constexpr float MedGroup = 30;       // m: carried in one go
+constexpr float MedClose = 60;       // m: the player this near, the screen goes black for it
+constexpr float MedEarly = 45, MedLater = 90; // s till it sets out (somebody critical or urgent: the first)
+constexpr float MedGroundFrom = 900; // m it sets out from, by road
+
+// Who a man of ours was, for the count at the end: kept when he is flown out.
+struct Evacuated
+{
+    MissionResult::WoundedOf of = MissionResult::WoundedOf::Team;
+    int squad = -1;      // the fire team's place in MissionResult::fireTeamLost
+    int soldier = -1;    // the roster's id
+    bool position = false; // of the field position the mission is about
+    Casualty::State state;
+    float minutes = 0; // to the surgeons
+};
+std::vector<Evacuated> s_evacuated;
+
+struct Medevac
+{
+    enum class Phase
+    {
+        None,
+        Called,
+        Coming,
+        Pickup,
+        Leaving
+    };
+    Phase phase = Phase::None;
+    int vehicle = MedevacForm::BlackHawk, marking = MedevacForm::Smoke;
+    Pos grid, from, stop;
+    float at = 0;        // when it sets out; then the phase's beginning
+    int lift = -1;       // the helicopter's, in s_lifts
+    OLink<EntityAI> veh; // or the vehicle
+    OLink<AIGroup> crew;
+    std::vector<OLink<EntityAI>> medics;
+    std::vector<OLink<EntityAI>> patients;
+    OLink<EntityAI> target; // the one they go to
+    float targetAt = 0, kneelAt = -1, blackAt = -1;
+    float slowSince = -1, nextOrder = 0;
+    bool marked = false, out = false;
+    int taken = 0;
+};
+Medevac s_med;
+MedevacForm::Form s_medForm;
+bool s_medGrab = false, s_medTrigger = false;
+OLink<Person> s_medActor; // who has the action
+float s_medNext = 0, s_medAgain = 0;
+
+void ResetMedevac()
+{
+    s_med = Medevac();
+    s_evacuated.clear();
+    s_medOpen = s_medTrigger = false;
+    s_medActor = nullptr;
+    s_medNext = s_medAgain = 0;
+    s_medForm = MedevacForm::Form();
+    Exec("gpcampmedevac = false; 7 setRadioMsg \"NULL\"");
+}
+
+// Every man of ours the count at the end knows of.
+template <class Do>
+void EachOfOurs(Do what)
+{
+    std::set<const EntityAI*> done;
+    auto each = [&](const std::vector<OLink<EntityAI>>& men)
+    {
+        for (const auto& man : men)
+        {
+            if (man && done.insert(man.GetLink()).second)
+            {
+                what(man.GetLink());
+            }
+        }
+    };
+    each(s_team);
+    for (const Spawned& s : s_spawned)
+    {
+        if (s.unitId < 0)
+        {
+            each(s.soldiers);
+        }
+    }
+}
+
+Man* CasualtyOf(EntityAI* man)
+{
+    Man* m = dyn_cast<Man>(man);
+    return m && m->IsCasualty() ? m : nullptr;
+}
+
+std::vector<Man*> CasualtiesNear(Pos p, float reach)
+{
+    std::vector<Man*> out;
+    EachOfOurs(
+        [&](EntityAI* man)
+        {
+            if (Man* m = CasualtyOf(man); m && Distance(ToPos(m->Position()), p) < reach)
+            {
+                out.push_back(m);
+            }
+        });
+    std::sort(out.begin(), out.end(),
+              [&](const Man* a, const Man* b) { return Distance(ToPos(a->Position()), p) < Distance(ToPos(b->Position()), p); });
+    return out;
+}
+
+// Which count he is in, before he is gone from the lists.
+Evacuated Record(const EntityAI* man)
+{
+    auto in = [&](const std::vector<OLink<EntityAI>>& men)
+    { return std::any_of(men.begin(), men.end(), [&](const OLink<EntityAI>& m) { return m.GetLink() == man; }); };
+    Evacuated e;
+    if (!in(s_team))
+    {
+        for (const Spawned& s : s_spawned)
+        {
+            if (s.unitId < 0 && in(s.soldiers))
+            {
+                e.of = s.unitId == M2Group       ? MissionResult::WoundedOf::Delta
+                       : s.unitId == OurGarrison ? MissionResult::WoundedOf::Garrison
+                                                 : MissionResult::WoundedOf::Support;
+            }
+        }
+        int k = 0;
+        for (const Squad& squad : s_squads)
+        {
+            if (squad.index != DeltaTeam)
+            {
+                e.squad = in(squad.soldiers) ? k : e.squad;
+                k++;
+            }
+        }
+    }
+    for (const auto& [id, unit] : s_soldierUnit)
+    {
+        e.soldier = unit.GetLink() == man ? id : e.soldier;
+    }
+    for (const MannedPosition& m : s_positions)
+    {
+        e.position = e.position || (m.id == s_mission.positionId && in(m.men));
+    }
+    return e;
+}
+
+// What the men with him can do for him, one thing after the other (not seen
+// on the screen: on the way out, or once the fighting is over).
+void TreatedBy(Casualty::State& state, Casualty::Kit his, Casualty::Kit kit, bool timeGoesOn)
+{
+    Casualty::Tool tool;
+    Casualty::Place place;
+    for (int n = 0; n < 20 && state.condition > 0 && Casualty::NextStep(state, his, kit, tool, place); n++)
+    {
+        Casualty::Spend(his, kit, tool);
+        const Casualty::Result done = Casualty::Use(state, tool, place);
+        if (timeGoesOn && !Casualty::Tick(state, done.seconds))
+        {
+            return;
+        }
+    }
+}
+
+// Those brought out, and those the men with them carry back at the end: off the
+// lost, and on to the hospital if they live to reach it.
+void CountWounded(MissionResult& r, bool won)
+{
+    std::vector<Evacuated> men = s_evacuated;
+    EachOfOurs(
+        [&](EntityAI* man)
+        {
+            Man* m = CasualtyOf(man);
+            if (!m)
+            {
+                return;
+            }
+            bool helped = won;
+            EachOfOurs([&](EntityAI* o)
+                       { helped = helped || (Alive(o) && Distance(ToPos(o->Position()), ToPos(m->Position())) < 200); });
+            if (!helped)
+            {
+                LOG_INFO(Mission, "Campaign: {} left behind wounded", (const char*)m->GetDebugName());
+                return; // (nobody of ours near him: lost)
+            }
+            Evacuated e = Record(m);
+            e.state = m->GetCasualty();
+            e.minutes = won ? 30.0f : 50.0f;
+            TreatedBy(e.state, m->GetAidKit(), Casualty::SoldierKit(), true);
+            men.push_back(std::move(e));
+        });
+    auto off = [](int& n) { n = std::max(0, n - 1); };
+    for (const Evacuated& e : men)
+    {
+        const Casualty::Recovery after =
+            Casualty::Hospital(e.state, e.minutes, HeldFeature(s_state, FeatureHospital), std::min(GRandGen.RandomValue(), 0.9999f));
+        LOG_INFO(Mission, "Campaign: a casualty at {:.0f}, {:.0f} min out: {}, {} days", e.state.condition, e.minutes,
+                 !after.lives ? "dies" : after.returns ? "returns" : "lives, goes home", after.days);
+        if (!after.lives)
+        {
+            continue;
+        }
+        switch (e.of)
+        {
+            case MissionResult::WoundedOf::Team:
+                off(r.friendlyLost);
+                break;
+            case MissionResult::WoundedOf::Support:
+                off(r.supportLost);
+                break;
+            case MissionResult::WoundedOf::Garrison:
+                off(r.garrisonLost);
+                break;
+            case MissionResult::WoundedOf::Delta:
+                off(r.m2Lost);
+                break;
+        }
+        if (e.squad >= 0 && e.squad < int(r.fireTeamLost.size()))
+        {
+            off(r.fireTeamLost[e.squad]);
+        }
+        if (e.position)
+        {
+            off(r.positionLost);
+        }
+        r.soldiersLost.erase(std::remove(r.soldiersLost.begin(), r.soldiersLost.end(), e.soldier), r.soldiersLost.end());
+        r.wounded.push_back({e.of, e.soldier, after.returns, after.days});
+    }
+}
+
+// Who is round the form's grid, and what could come there.
+void FillMedevac()
+{
+    MedevacForm::Form& f = s_medForm;
+    f.patients.clear();
+    f.error.clear();
+    Pos p;
+    if (!ParseGrid8(f.grid, p))
+    {
+        f.error = "An eight-figure grid, please.";
+        return;
+    }
+    for (Man* m : CasualtiesNear(p, MedReach))
+    {
+        const Casualty::State& state = m->GetCasualty();
+        f.patients.push_back({FirstAid::NameOf(m), int(Casualty::PrecedenceOf(state)), Casualty::IsStable(state),
+                              int(Distance(ToPos(m->Position()), p))});
+    }
+    for (std::string& why : f.cannot)
+    {
+        why.clear();
+    }
+    bool guns = !KnownThreats({p}).empty();
+    for (const FieldPosition& e : s_state.positions)
+    {
+        guns = guns || (e.side == Side::East && e.kind == PositionKind::AirDefence && Distance(e.pos, p) < 2000);
+    }
+    f.cannot[MedevacForm::BlackHawk] = guns                                          ? "enemy air defence near there"
+                                       : !LandingGround(Nearest(p, 200, LandingGround)) ? "nowhere to land within 200 m"
+                                                                                     : "";
+    f.cannot[MedevacForm::Ambulance] = HaveVehicle("M113Ambul") ? "" : "none to be had";
+    if (!StandingGround(Nearest(p, 200, VehicleGround)))
+    {
+        f.cannot[MedevacForm::Ambulance] = f.cannot[MedevacForm::Humvee] = "no way in for it";
+    }
+    for (int v = 0; v < MedevacForm::VehicleCount && !f.cannot[f.vehicle].empty(); v++)
+    {
+        f.vehicle = f.cannot[v].empty() ? v : f.vehicle;
+    }
+}
+
+void OpenMedevac()
+{
+    const Person* player = GWorld->PlayerOn();
+    const std::vector<Man*> near = player ? CasualtiesNear(ToPos(player->Position()), MedOffer) : std::vector<Man*>();
+    if (near.empty())
+    {
+        Hint("There is no casualty of ours near here.");
+        return;
+    }
+    s_medForm = MedevacForm::Form();
+    const Pos at = ToPos(near.front()->Position());
+    snprintf(s_medForm.grid, sizeof s_medForm.grid, "%s", GridText8(at).c_str());
+    s_medForm.marking = s_night ? MedevacForm::Strobe : MedevacForm::Smoke;
+    // (who he has seen there lately)
+    AIGroup* group = PlayerGroup();
+    for (EntityAI* e : EnemyEntities())
+    {
+        const float d = Distance(ToPos(e->Position()), at);
+        if (group && d < 600 && TargetIn(group, e))
+        {
+            s_medForm.security = std::max(s_medForm.security, int(d < 300 ? MedevacForm::EnemyInArea : MedevacForm::PossibleEnemy));
+        }
+    }
+    FillMedevac();
+    s_medOpen = true;
+    s_medGrab = GEngine && GEngine->IsMouseGrabbed();
+    if (GEngine)
+    {
+        GEngine->SetMouseGrab(false);
+    }
+}
+
+void CloseMedevac()
+{
+    s_medOpen = false;
+    if (GEngine)
+    {
+        GEngine->SetMouseGrab(s_medGrab);
+    }
+}
+
+void SendMedevac()
+{
+    FillMedevac();
+    Pos p;
+    if (s_medForm.patients.empty() || !ParseGrid8(s_medForm.grid, p) || !s_medForm.cannot[s_medForm.vehicle].empty())
+    {
+        return;
+    }
+    s_med = Medevac();
+    s_med.phase = Medevac::Phase::Called;
+    s_med.vehicle = s_medForm.vehicle;
+    s_med.marking = s_medForm.marking;
+    s_med.grid = p;
+    bool urgent = false;
+    for (const MedevacForm::Patient& m : s_medForm.patients)
+    {
+        urgent = urgent || m.precedence <= int(Casualty::Precedence::Bravo);
+    }
+    s_med.at = s_clock + (urgent ? MedEarly : MedLater);
+    CloseMedevac();
+    HqSays("gp_hqmedevac", "GP_HqUnderstood");
+    Hint("Papa Bear: " + std::string(MedevacForm::VehicleName(s_med.vehicle)) + " on its way to grid " + s_medForm.grid +
+         (urgent ? "." : ", when the urgent ones are in."));
+    LOG_INFO(Mission, "Campaign: MEDEVAC called to {} for {}", s_medForm.grid, s_medForm.patients.size());
+}
+
+void DrawMedevac()
+{
+    switch (MedevacForm::Draw(s_medForm))
+    {
+        case MedevacForm::Answer::Moved:
+            FillMedevac();
+            break;
+        case MedevacForm::Answer::Send:
+            SendMedevac();
+            break;
+        case MedevacForm::Answer::Cancel:
+            CloseMedevac();
+            break;
+        default:
+            break;
+    }
+}
+
+void ScriptMan(const EntityAI* man, const std::string& script)
+{
+    GWorld->GetGameState()->VarSet("gpcampman", GameValueExt(static_cast<Object*>(const_cast<EntityAI*>(man))));
+    Exec(script);
+}
+
+// It sets out; false: nothing could be made.
+bool StartMedevac()
+{
+    Medevac& m = s_med;
+    const Site* home = NearestOwnedSite(m.grid, Side::West, -1);
+    const bool air = m.vehicle == MedevacForm::BlackHawk;
+    m.stop = air ? Nearest(m.grid, 200, LandingGround) : Nearest(m.grid, 200, VehicleGround);
+    const float out = air ? 2500.0f : MedGroundFrom;
+    m.from = home && Distance(home->pos, m.grid) > 200 ? Towards(m.grid, home->pos, std::min(out, Distance(m.grid, home->pos)))
+                                                        : Away(m.grid, s_mission.objective, out);
+    if (!air)
+    {
+        // (not out of the middle of them: from another side, if need be)
+        const Pos straight = m.from;
+        const float r = Distance(straight, m.grid), b = std::atan2(straight.x - m.grid.x, straight.z - m.grid.z);
+        for (const float turn : {0.0f, 0.6f, -0.6f, 1.2f, -1.2f, 1.8f, -1.8f})
+        {
+            const Pos p = Nearest({m.grid.x + r * std::sin(b + turn), m.grid.z + r * std::cos(b + turn)}, 150, VehicleGround);
+            if (StandingGround(p) && !KnownEnemyNear(p, {-10000, -10000}, 300))
+            {
+                m.from = p;
+                break;
+            }
+        }
+        m.from = Nearest(m.from, 300, StandingGround);
+        if (!StandingGround(m.from))
+        {
+            return false;
+        }
+    }
+    AIGroup* medics = NewGroup(TWest, m.from);
+    if (!medics)
+    {
+        return false;
+    }
+    for (int k = 0; k < 2; k++)
+    {
+        ::CreateUnit(medics, "SoldierWMedic", ToVector({m.from.x + 3.0f * k, m.from.z}), "", 0.7f, k == 0 ? RankSergeant : RankPrivate);
+    }
+    for (int id = 1; id <= MAX_UNITS_PER_GROUP; id++)
+    {
+        if (AIUnit* unit = medics->UnitWithID(id); unit && unit->GetPerson())
+        {
+            m.medics.push_back(OLink<EntityAI>(unit->GetPerson()));
+        }
+    }
+    // (there for the wounded, not the fight)
+    Waypoints(medics, "gpcampgroup setBehaviour \"AWARE\"; gpcampgroup setCombatMode \"GREEN\"");
+    if (air)
+    {
+        if (!SpawnLift(m.from, m.stop, m.from, m.medics, medics, ""))
+        {
+            return false;
+        }
+        m.lift = int(s_lifts.size()) - 1;
+        s_lifts.back().hold = true;
+        const std::string h = "gpcampheli" + std::to_string(s_lifts.back().index);
+        if (AIGroup* gunner = NewGroup(TWest, m.stop)) // (its machine gun)
+        {
+            ::CreateUnit(gunner, "SoldierWCrew", ToVector(m.from), "", 0.6f, RankSergeant);
+            Waypoints(gunner, "(leader gpcampgroup) moveInGunner " + h + "; if (vehicle (leader gpcampgroup) == leader gpcampgroup) then "
+                              "{deleteVehicle (leader gpcampgroup)} else {gpcampgroup setCombatMode \"RED\"}");
+        }
+        return true;
+    }
+    const float facing = std::atan2(m.stop.x - m.from.x, m.stop.z - m.from.z) * 57.29578f;
+    EntityAI* veh = dyn_cast<EntityAI>(SpawnAsset(m.vehicle == MedevacForm::Ambulance ? "M113Ambul" : "HMMWV", m.from, facing));
+    AIGroup* crew = veh ? NewGroup(TWest, m.from) : nullptr;
+    if (!crew)
+    {
+        return false;
+    }
+    m.veh = veh;
+    m.crew = crew;
+    GWorld->GetGameState()->VarSet("gpcampmedveh", GameValueExt(static_cast<Object*>(veh)));
+    ::CreateUnit(crew, "SoldierWCrew", ToVector(m.from), "", 0.6f, RankPrivate);
+    Waypoints(crew, "(leader gpcampgroup) moveInDriver gpcampmedveh; gpcampgroup setBehaviour \"CARELESS\"; "
+                    "gpcampgroup setCombatMode \"BLUE\"; gpcampwp = gpcampgroup addWaypoint [" +
+                        ScriptPos(m.stop) + ", 0]; gpcampwp setWaypointType \"MOVE\"");
+    for (const auto& man : m.medics)
+    {
+        ScriptMan(man, "gpcampman moveInCargo gpcampmedveh");
+    }
+    return true;
+}
+
+EntityAI* MedevacVehicle()
+{
+    return s_med.lift >= 0 && s_med.lift < int(s_lifts.size()) ? s_lifts[s_med.lift].heli.GetLink() : s_med.veh.GetLink();
+}
+
+// He is aboard: out of the mission, for the count at the end.
+void TakeAboard(Man* man)
+{
+    Evacuated e = Record(man);
+    e.state = man->GetCasualty();
+    e.minutes = s_med.vehicle == MedevacForm::BlackHawk ? 10.0f : 25.0f;
+    TreatedBy(e.state, Casualty::MedicKit(), Casualty::MedicKit(), false); // (the medics at work on him from now on)
+    LOG_INFO(Mission, "Campaign: {} taken out, {:.0f} min left", (const char*)man->GetDebugName(), Casualty::MinutesLeft(e.state));
+    s_evacuated.push_back(std::move(e));
+    s_med.taken++;
+    ScriptMan(man, "deleteVehicle gpcampman");
+}
+
+void MedevacLeaves()
+{
+    Medevac& m = s_med;
+    for (const auto& man : m.medics)
+    {
+        if (man)
+        {
+            ScriptMan(man, "deleteVehicle gpcampman"); // (aboard; one killed stays out of it)
+        }
+    }
+    m.medics.clear();
+    if (m.lift >= 0)
+    {
+        s_lifts[m.lift].hold = false;
+    }
+    else
+    {
+        Waypoints(m.crew, "gpcampwp = gpcampgroup addWaypoint [" + ScriptPos(m.from) + ", 0]; gpcampwp setWaypointType \"MOVE\"");
+        m.nextOrder = s_clock + 10;
+    }
+    m.phase = Medevac::Phase::Leaving;
+    m.at = s_clock;
+    if (m.taken > 0)
+    {
+        Hint(m.taken == 1 ? std::string("The casualty is on his way to the surgeons.")
+                          : std::to_string(m.taken) + " casualties are on their way to the surgeons.");
+    }
+    LOG_INFO(Mission, "Campaign: MEDEVAC leaves with {}", m.taken);
+}
+
+void MedevacLost(const std::string& why)
+{
+    Hint(why);
+    LOG_INFO(Mission, "Campaign: MEDEVAC off: {}", why);
+    if (s_med.lift >= 0 && s_med.lift < int(s_lifts.size()))
+    {
+        s_lifts[s_med.lift].hold = false;
+    }
+    if (s_med.blackAt >= 0)
+    {
+        Exec("titleCut [\"\", \"BLACK IN\", 1]");
+    }
+    s_med = Medevac();
+    s_medAgain = s_clock + 60;
+}
+
+// The two medics from one casualty to the next, and back with those near each other.
+void UpdatePickup()
+{
+    Medevac& m = s_med;
+    EntityAI* veh = MedevacVehicle();
+    const Pos at = ToPos(veh->Position());
+    EntityAI* medic = nullptr;
+    for (const auto& man : m.medics)
+    {
+        medic = medic ? medic : Alive(man) ? man.GetLink() : nullptr;
+    }
+    if (!medic)
+    {
+        Hint("The MEDEVAC's medics are down.");
+        if (m.blackAt >= 0)
+        {
+            Exec("titleCut [\"\", \"BLACK IN\", 1]");
+        }
+        m.medics.clear(); // (where they fell)
+        MedevacLeaves();
+        return;
+    }
+    if (!m.target || !CasualtyOf(m.target))
+    {
+        // the next, the worst off first
+        Man* next = nullptr;
+        for (Man* c : CasualtiesNear(m.grid, MedReach))
+        {
+            if (!next || Casualty::MinutesLeft(c->GetCasualty()) < Casualty::MinutesLeft(next->GetCasualty()))
+            {
+                next = c;
+            }
+        }
+        if (m.blackAt >= 0)
+        {
+            m.blackAt = -1; // (he died as the screen went)
+            Exec("titleCut [\"\", \"BLACK IN\", 1]");
+        }
+        if (!next)
+        {
+            MedevacLeaves();
+            return;
+        }
+        m.target = next;
+        m.targetAt = s_clock;
+        m.kneelAt = -1;
+        m.nextOrder = 0;
+    }
+    Man* man = CasualtyOf(m.target);
+    const Pos him = ToPos(man->Position());
+    if (m.blackAt >= 0)
+    {
+        if (s_clock < m.blackAt)
+        {
+            return;
+        }
+        // black (or nobody near to see): those round him aboard
+        std::vector<Man*> with;
+        for (Man* c : CasualtiesNear(him, MedGroup))
+        {
+            if (c != GWorld->PlayerOn())
+            {
+                with.push_back(c);
+            }
+        }
+        for (Man* c : with)
+        {
+            TakeAboard(c);
+        }
+        m.target = nullptr;
+        m.blackAt = -1;
+        if (CasualtiesNear(m.grid, MedReach).empty())
+        {
+            MedevacLeaves();
+        }
+        else
+        {
+            for (const auto& other : m.medics)
+            {
+                if (Alive(other))
+                {
+                    ScriptMan(other, "gpcampman setPos " + ScriptPos({at.x + 6, at.z}) + "; gpcampman playMove \"MedicToCombat\"");
+                }
+            }
+        }
+        Exec("titleCut [\"\", \"BLACK IN\", 1.5]");
+        return;
+    }
+    const float away = Distance(ToPos(medic->Position()), him);
+    // (somewhere they can't walk to: after a while they are taken to have got there)
+    const bool late = s_clock - m.targetAt > 40 + Distance(at, him) / 1.5f;
+    if (m.kneelAt < 0)
+    {
+        if (away > 3.5f && !late)
+        {
+            if (s_clock >= m.nextOrder)
+            {
+                m.nextOrder = s_clock + 5;
+                for (const auto& other : m.medics)
+                {
+                    if (Alive(other))
+                    {
+                        ScriptMan(other, "gpcampman doMove " + ScriptPos(him));
+                    }
+                }
+            }
+            return;
+        }
+        m.kneelAt = s_clock;
+        ScriptMan(medic, "doStop gpcampman; gpcampman playMove \"CombatToMedic\"");
+        return;
+    }
+    if (s_clock - m.kneelAt < 5)
+    {
+        return;
+    }
+    const Person* player = GWorld->PlayerOn();
+    const bool near = player && (Distance(ToPos(player->Position()), him) < MedClose || Distance(ToPos(player->Position()), at) < MedClose);
+    if (near)
+    {
+        Exec("titleCut [\"\", \"BLACK OUT\", 1]");
+    }
+    m.blackAt = s_clock + (near ? 1.5f : 0.0f);
+}
+
+void UpdateMedevac()
+{
+    Medevac& m = s_med;
+    Person* player = GWorld->PlayerOn();
+    if (s_clock >= s_medNext && s_onGround && player)
+    {
+        s_medNext = s_clock + 1;
+        // on the radio while there is one of ours down near him, and none is on its way
+        const bool offer = m.phase == Medevac::Phase::None && s_clock >= s_medAgain &&
+                           !CasualtiesNear(ToPos(player->Position()), MedOffer).empty();
+        if (s_medActor && (!offer || s_medActor != player))
+        {
+            ScriptMan(s_medActor, "7 setRadioMsg \"NULL\"; gpcampman removeAction gpcampmedact");
+            s_medActor = nullptr;
+        }
+        if (offer && !s_medActor)
+        {
+            if (!s_medTrigger)
+            {
+                s_medTrigger = true;
+                Exec("gpcampmedtrig = createTrigger [\"EmptyDetector\", " + ScriptPos(s_mission.insertion) +
+                     "]; gpcampmedtrig setTriggerActivation [\"GOLF\", \"PRESENT\", true]; gpcampmedtrig setTriggerText "
+                     "\"Request MEDEVAC\"; gpcampmedtrig setTriggerStatements [\"this\", \"gpcampmedevac = true\", \"\"]");
+            }
+            Exec("gpcampmedevac = false; 7 setRadioMsg \"Request MEDEVAC\"; gpcampmedact = player addAction [\"Request MEDEVAC\", "
+                 "\"gpcampmedevac.sqs\"]");
+            s_medActor = player;
+        }
+    }
+    if (s_medActor && EvalBool("gpcampmedevac"))
+    {
+        Exec("gpcampmedevac = false");
+        OpenMedevac();
+        return;
+    }
+    // (automated tests: GP_TEST_MEDEVAC=<MedevacForm::Vehicle> sends it at once)
+    if (const char* test = getenv("GP_TEST_MEDEVAC"); test && s_medActor && m.phase == Medevac::Phase::None)
+    {
+        OpenMedevac();
+        s_medForm.vehicle = std::clamp(atoi(test), 0, MedevacForm::VehicleCount - 1);
+        SendMedevac();
+        return;
+    }
+    if (m.phase == Medevac::Phase::None)
+    {
+        return;
+    }
+    if (m.phase == Medevac::Phase::Called)
+    {
+        if (s_clock < m.at)
+        {
+            return;
+        }
+        if (CasualtiesNear(m.grid, MedReach).empty())
+        {
+            MedevacLost("MEDEVAC called off: nobody left to fetch.");
+            return;
+        }
+        if (!StartMedevac())
+        {
+            for (const auto& man : m.medics)
+            {
+                ScriptMan(man, "deleteVehicle gpcampman");
+            }
+            MedevacLost("Papa Bear: no MEDEVAC can get to you now.");
+            return;
+        }
+        m.phase = Medevac::Phase::Coming;
+        m.at = s_clock;
+        LOG_INFO(Mission, "Campaign: MEDEVAC ({}) set out, {:.0f} m from the grid, stops {:.0f} m from it",
+                 MedevacForm::VehicleName(m.vehicle), Distance(m.from, m.grid), Distance(m.stop, m.grid));
+        return;
+    }
+    EntityAI* veh = MedevacVehicle();
+    if (m.phase == Medevac::Phase::Leaving)
+    {
+        if (m.lift >= 0 || !veh || veh->IsDammageDestroyed())
+        {
+            // (the helicopter: UpdateLifts sees to the rest)
+            m = Medevac();
+            return;
+        }
+        const Pos at = ToPos(veh->Position());
+        if (s_clock >= m.nextOrder && veh->Speed().Size() < 1)
+        {
+            Exec("(driver gpcampmedveh) doMove " + ScriptPos(m.from));
+            m.nextOrder = s_clock + 10;
+        }
+        const bool unseen = !player || Distance(ToPos(player->Position()), at) > 400;
+        if (Distance(at, m.from) < 50 || (s_clock - m.at > 180 && unseen) || s_clock - m.at > 400)
+        {
+            Exec("deleteVehicle (driver gpcampmedveh); deleteVehicle gpcampmedveh");
+            m = Medevac();
+        }
+        return;
+    }
+    if (!veh || veh->IsDammageDestroyed())
+    {
+        MedevacLost("The MEDEVAC is lost. Another can be asked for in a minute.");
+        return;
+    }
+    const Pos at = ToPos(veh->Position());
+    if (m.phase == Medevac::Phase::Pickup)
+    {
+        UpdatePickup();
+        return;
+    }
+    // coming: the place marked when it is near
+    if (!m.marked && Distance(at, m.stop) < 700)
+    {
+        m.marked = true;
+        const char* mark = m.marking == MedevacForm::Smoke    ? "SmokeShellGreen"
+                           : m.marking == MedevacForm::Strobe ? "GR_IRStrobeAmmo"
+                                                              : "";
+        if (*mark && (Pars >> "CfgAmmo").FindEntry(mark))
+        {
+            Exec(std::string("gpcampobj = \"") + mark + "\" createVehicle " + ScriptPos(Towards(m.stop, m.grid, std::min(15.0f, Distance(m.stop, m.grid)))));
+        }
+    }
+    bool aboard = false;
+    for (const auto& man : m.medics)
+    {
+        aboard = aboard || Aboard(man);
+    }
+    if (m.lift >= 0)
+    {
+        // (landed, and the medics put out: UpdateLifts)
+        if (s_lifts[m.lift].unloaded && !aboard)
+        {
+            m.out = true;
+        }
+        else if (s_clock - m.at > 300)
+        {
+            MedevacLost("The MEDEVAC can't get in to you.");
+            return;
+        }
+    }
+    else
+    {
+        const float speed = veh->Speed().Size(), to = Distance(at, m.stop);
+        m.slowSince = speed < 1.0f ? (m.slowSince < 0 ? s_clock : m.slowSince) : -1;
+        const bool stalled = m.slowSince >= 0 && s_clock - m.slowSince > 12;
+        const bool there = to < 20 || (stalled && to < 150) || (stalled && s_clock - m.at > 180 && to < 400);
+        if (!there)
+        {
+            if (stalled && s_clock >= m.nextOrder)
+            {
+                Exec("(driver gpcampmedveh) doMove " + ScriptPos(m.stop));
+                m.nextOrder = s_clock + 10;
+            }
+            if (s_clock - m.at > 360)
+            {
+                Hint("The MEDEVAC can't get through to you.");
+                MedevacLeaves();
+            }
+            return;
+        }
+        if (s_clock >= m.nextOrder)
+        {
+            m.nextOrder = s_clock + 4;
+            Exec("doStop (driver gpcampmedveh)");
+            for (const auto& man : m.medics)
+            {
+                if (Aboard(man) && speed < 1.5f)
+                {
+                    ScriptMan(man, "unassignVehicle gpcampman; [gpcampman] allowGetIn false; gpcampman action [\"GETOUT\", gpcampmedveh]");
+                }
+            }
+        }
+        ReleaseFromCargo(m.medics);
+        m.out = !aboard;
+    }
+    if (m.out)
+    {
+        m.phase = Medevac::Phase::Pickup;
+        m.at = s_clock;
+        LOG_INFO(Mission, "Campaign: MEDEVAC down {:.0f} m from the grid, its medics out", Distance(at, m.grid));
+    }
+}
+
+
 // The air war each second: the helicopters due come in (ours when the
 // assault opens, or a minute in; theirs a few minutes after), and each one
 // lost is noted where it came down.
@@ -14117,6 +14947,7 @@ void UpdateRunning()
     UpdateRadio();
     UpdateFallBack();
     UpdateWithdraw();
+    UpdateMedevac();
     UpdateAir();
     if (s_phase != Phase::Running)
     {
@@ -16252,6 +17083,11 @@ void DrawRoster(bool heading = true)
         ImGui::SameLine();
         ImGui::TextColored(ImColor(Dim), "%d mission%s%s", r.missions, r.missions == 1 ? "" : "s",
                            r.leader ? ", leader" : r.team > 0 ? (", Alpha-" + std::to_string(r.team)).c_str() : "");
+        if (const Patient* p = InHospital(s_state, r.id))
+        {
+            ImGui::SameLine();
+            ImGui::TextColored(ImColor(Hostile), "wounded, %s", HospitalText(s_state, *p).c_str());
+        }
     }
     ImGui::Spacing();
     if (s_state.between.rosterOut != SpecialNone)
@@ -16322,6 +17158,13 @@ void DrawCasualties()
         total += t.lost;
     }
     ImGui::TextColored(ImColor(Dim), "%d killed in all; each replaced.", total);
+    if (!s_state.hospital.empty())
+    {
+        const auto first = std::min_element(s_state.hospital.begin(), s_state.hospital.end(),
+                                            [](const Patient& a, const Patient& b) { return a.back < b.back; });
+        ImGui::TextColored(ImColor(Dim), "%d in hospital, the first %s.", int(s_state.hospital.size()),
+                           HospitalText(s_state, *first).c_str());
+    }
 }
 
 void DrawArmory(bool heading = true)
@@ -18971,6 +19814,7 @@ void Reset()
     s_squads.clear();
     s_playerGroup = OLink<AIGroup>();
     s_reportOpen = false;
+    ResetMedevac();
 }
 
 float StoppageFactor(bool west)
@@ -19506,7 +20350,7 @@ void NoteBurst(const AmmoType* ammo, Vector3Par pos)
 
 bool IsScreenOpen()
 {
-    return s_phase == Phase::Choosing || s_phase == Phase::Debrief || s_reportOpen || s_fireOpen || s_casOpen;
+    return s_phase == Phase::Choosing || s_phase == Phase::Debrief || s_reportOpen || s_fireOpen || s_casOpen || s_medOpen;
 }
 
 void Draw()
@@ -19537,6 +20381,11 @@ void Draw()
     if (s_casOpen)
     {
         DrawCas();
+        return;
+    }
+    if (s_medOpen)
+    {
+        DrawMedevac();
         return;
     }
     if (!IsScreenOpen())

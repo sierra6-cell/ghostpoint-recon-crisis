@@ -482,6 +482,7 @@ void Man::ThrowLoadedCase()
 
 void Man::Simulate(float deltaT, SimulationImportance prec)
 {
+    SimulateCasualty();
     // (a pistol drawn: its holster's sound as his pistol's moves begin, drawSound)
     if (const bool out = !_isDead && IsHandGunSelected() && IsHandGunInMove(); out != _handGunOut)
     {
@@ -542,7 +543,7 @@ void Man::Simulate(float deltaT, SimulationImportance prec)
     }
     if (_ladderBuilding && _ladderIndex >= 0)
     {
-        if (IsDammageDestroyed())
+        if (_isDead || IsDammageDestroyed())
         {
             DropLadder(_ladderBuilding, _ladderIndex);
         }
@@ -1766,16 +1767,18 @@ void Man::ShowDammage(int part)
 void Man::HitBy(EntityAI* owner, float howMuch, RString ammo)
 {
     AIUnit* brain = Brain();
-    const bool wasAlive = !IsDammageDestroyed();
+    const bool wasDown = _casualty.down;
+    const bool wasAlive = !wasDown && !IsDammageDestroyed();
+    const bool casualty = TakeHitAsCasualty(owner, howMuch, ammo); // (not dead of it, but down)
     base::HitBy(owner, howMuch, ammo);
 
     // his cry, hit or dying; and a man of his near him calls him down
     if (wasAlive && brain && howMuch > 0)
     {
         const Vector3 head = Position() + VUp * 1.6f;
-        if (IsDammageDestroyed())
+        if (casualty || IsDammageDestroyed())
         {
-            GhostReconVoice::Say(brain, head, GhostReconVoice::Bark::Dying);
+            GhostReconVoice::Say(brain, head, casualty ? GhostReconVoice::Bark::Wounded : GhostReconVoice::Bark::Dying);
             AIGroup* group = brain->GetGroup();
             const AIUnit* nearest = nullptr;
             float best = Square(40.0f);
@@ -1791,7 +1794,8 @@ void Man::HitBy(EntityAI* owner, float howMuch, RString ammo)
             }
             if (nearest)
             {
-                GhostReconVoice::Say(nearest, nearest->Position() + VUp * 1.6f, GhostReconVoice::Bark::ManDown);
+                GhostReconVoice::Say(nearest, nearest->Position() + VUp * 1.6f,
+                                     casualty ? GhostReconVoice::Bark::ManHurt : GhostReconVoice::Bark::ManDown);
             }
         }
         else

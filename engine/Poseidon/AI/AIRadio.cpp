@@ -814,6 +814,18 @@ void ShowGroupDir(OLinkArray<AIUnit>& to)
     }
 }
 
+// The words of a radio sentence. "Injured" has none of its own in the stock
+// protocol unless a mod adds them: the stock "2, injured", the man named first.
+static const ParamEntry& SentenceClass(const char* sentence)
+{
+    const ParamEntry& protocol = Res >> "RadioProtocol";
+    if (strcmp(sentence, "SentUnitInjured") == 0 && !protocol.FindEntry(sentence))
+    {
+        return protocol >> "SentHealthCritical";
+    }
+    return protocol >> sentence;
+}
+
 static RString SelectVariant(const ParamEntry& cls, float rnd)
 {
     int n = (cls.GetSize() + 1) / 2;
@@ -1682,7 +1694,7 @@ void RadioChannel::NextMessage()
         const char* sentence = _actualMsg->PrepareSentence(params);
         if (sentence)
         {
-            const ParamEntry& clsSent = Res >> "RadioProtocol" >> sentence;
+            const ParamEntry& clsSent = SentenceClass(sentence);
             float rnd = GRandGen.RandomValue();
             RString variant = SelectVariant(clsSent >> "versions", rnd);
             const ParamEntry& clsVariant = clsSent >> variant;
@@ -1740,7 +1752,7 @@ void RadioChannel::NextMessage()
             const char* sentence = _actualMsg->PrepareSentence(params);
             if (sentence)
             {
-                const ParamEntry& clsSent = Res >> "RadioProtocol" >> sentence;
+                const ParamEntry& clsSent = SentenceClass(sentence);
                 float rnd = GRandGen.RandomValue();
                 RString variant = SelectVariant(clsSent >> "versions", rnd);
                 const ParamEntry& clsVariant = clsSent >> variant;
@@ -1814,7 +1826,8 @@ const char* RadioMessageUnitKilled::PrepareSentence(SentenceParams& params)
 
     const char* sentence;
 
-    sentence = "SentUnitKilled";
+    // (alive but out of it: injured, not down; the owner 12-12)
+    sentence = _who->GetLifeState() == AIUnit::LSUnconscious ? "SentUnitInjured" : "SentUnitKilled";
     params.Add(_who);
     params.Add(_from);
 
@@ -1831,6 +1844,10 @@ void RadioMessageUnitKilled::Transmitted()
     if (!_who)
     {
         return;
+    }
+    if (_who->GetLifeState() == AIUnit::LSUnconscious)
+    {
+        return; // (told; he stays on the list, and may come round)
     }
     // remove unit from the subgroup and group
     if (_who->GetLifeState() == AIUnit::LSDead)

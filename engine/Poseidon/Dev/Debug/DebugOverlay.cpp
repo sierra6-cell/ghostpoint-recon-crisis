@@ -20,6 +20,7 @@
 #undef DebugLog
 #endif
 
+#include <Poseidon/UI/TreatScreen.hpp>
 #include <Poseidon/UI/WeaponSelect.hpp>
 #include <Poseidon/Game/Campaign/Campaign.hpp>
 #include <imgui.h>
@@ -2033,6 +2034,7 @@ void Init(SDL_Window* window, void* glContext)
     };
     WeaponSelect::SetTextureFunctions(makeTexture, freeTexture);
     Campaign::SetTextureFunctions(makeTexture, freeTexture);
+    TreatScreen::SetTextureFunctions(makeTexture, freeTexture);
     LOG_INFO(Graphics, "DebugOverlay: ImGui initialized (press Ctrl+` / Ctrl+; to toggle)");
 }
 
@@ -2081,7 +2083,7 @@ void NewFrame()
     // shown, the engine's UI cursor renders BEHIND ImGui (we composite ImGui
     // after the game render), so we draw our own cursor as part of ImGui's
     // drawlist to stay on top.  When hidden, fall back to the engine cursor.
-    ImGui::GetIO().MouseDrawCursor = s_visible || WeaponSelect::IsOpen() || Campaign::IsScreenOpen();
+    ImGui::GetIO().MouseDrawCursor = s_visible || WeaponSelect::IsOpen() || Campaign::IsScreenOpen() || TreatScreen::IsOpen();
     CheckWeaponTuningFile();
     ImGui_ImplOpenGL3_NewFrame();
     ImGui_ImplSDL3_NewFrame();
@@ -2089,6 +2091,7 @@ void NewFrame()
     if (s_visible)
         DrawMainWindow();
     WeaponSelect::Draw(); // the mission-start weapon select screen, for every player
+    TreatScreen::Draw();  // a casualty being treated (the game goes on)
     Campaign::Draw();     // the dynamic campaign's screen, over the weapon select
 }
 
@@ -2151,7 +2154,7 @@ void RequestDeferredReload(const char* modPath)
 
 bool WantsKeyboard()
 {
-    if (s_initialized && (WeaponSelect::IsOpen() || Campaign::IsScreenOpen()))
+    if (s_initialized && (WeaponSelect::IsOpen() || Campaign::IsScreenOpen() || TreatScreen::IsOpen()))
         return true;
     if (!s_initialized || !s_visible)
         return false;
@@ -2160,7 +2163,7 @@ bool WantsKeyboard()
 
 bool WantsMouse()
 {
-    if (s_initialized && (WeaponSelect::IsOpen() || Campaign::IsScreenOpen()))
+    if (s_initialized && (WeaponSelect::IsOpen() || Campaign::IsScreenOpen() || TreatScreen::IsOpen()))
         return true;
     if (!s_initialized || !s_visible)
         return false;

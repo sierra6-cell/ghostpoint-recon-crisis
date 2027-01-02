@@ -425,6 +425,7 @@ list(APPEND POSEIDON_TEST_SOURCES
     World/Entities/Weapons/test_shots.cpp
     World/Entities/Weapons/test_weapon_displayname_lang_switch.cpp
     World/Entities/Weapons/test_double_magazine.cpp
+    World/Entities/Infantry/test_casualty.cpp
     World/Entities/Infantry/test_leg_wounds.cpp
     World/Entities/Infantry/test_cloth_flutter.cpp
     World/Entities/Infantry/test_forearm_twist.cpp
@@ -454,6 +455,7 @@ list(APPEND POSEIDON_TEST_SOURCES
     Game/Campaign/test_contact_report.cpp
     Game/Campaign/test_between_turns.cpp
     Game/Campaign/test_unattended.cpp
+    Game/Campaign/test_wounded.cpp
     Game/Campaign/test_mission_plan.cpp
     Game/Campaign/test_patrol_plan.cpp
     AI/test_crew_served_model.cpp
@@ -517,6 +519,7 @@ list(APPEND POSEIDON_TEST_SOURCES
     UI/test_display_page.cpp
     UI/test_displayUI.cpp
     UI/test_audio_page.cpp
+    UI/test_soldier_picture.cpp
     UI/test_flat_menu_page.cpp
     UI/test_game_page.cpp
     UI/test_font_renderer.cpp

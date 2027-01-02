@@ -367,7 +367,7 @@ bool EntityAI::AttackThink(FireResult& result, Vector3& pos)
     {
         return false;
     }
-    if (tgt->IsDammageDestroyed())
+    if (tgt->IsOutOfFight())
     {
         EndAttack();
         return false;
@@ -734,7 +734,7 @@ void EntityAI::FindHideBehind(Vector3 pos, float maxDist)
             {
                 continue;
             }
-            if (tar->idExact->IsDammageDestroyed())
+            if (tar->idExact->IsOutOfFight())
             {
                 continue;
             }
@@ -1195,7 +1195,7 @@ bool EntityAI::WhatFireResult(FireResult& result, const Target& target, float ti
     {
         return false;
     }
-    if (unit->GetLifeState() == AIUnit::LSDead)
+    if (unit->GetLifeState() == AIUnit::LSDead || unit->GetLifeState() == AIUnit::LSUnconscious)
     {
         return false;
     }
@@ -1330,7 +1330,7 @@ bool EntityAI::WhatFireResult(FireResult& result, const Target& target, int weap
     {
         return false;
     }
-    if (unit->GetLifeState() == AIUnit::LSDead)
+    if (unit->GetLifeState() == AIUnit::LSDead || unit->GetLifeState() == AIUnit::LSUnconscious)
     {
         return false;
     }

@@ -47,6 +47,7 @@ inline constexpr SentenceLines ReportTable[] = {
     {"SentObjectDestroyed", {"enemy_killed_generic"}},
     {"SentObjectDestroyedUnknown", {"enemy_killed_generic"}},
     {"SentUnitKilled", {"killed_team", "curse"}},
+    {"SentUnitInjured", {"wounded_team", "curse"}},
     {"SentHealthCritical", {"wounded_self", "wounded"}},
     {"SentDammageCritical", {"wounded_self", "wounded"}},
     {"SentClear", {"enemy_killed_all", "enemy_killed_generic"}},

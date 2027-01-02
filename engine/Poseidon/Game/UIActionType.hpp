@@ -75,5 +75,7 @@ DEFINE_ENUM_BEG(UIActionType)
 	ATPackWeapon,   // pack it up again
 	ATDeployVehicle, // a command vehicle set up where it stands (antennas up)
 	ATStowVehicle,   // packed up for the road again
+	ATTreat,         // a casualty: the treatment screen (TreatScreen)
+	ATCallAid,       // ... or a man of the squad sent to him (FirstAid)
 	ATOpenCrate,     // an ammo crate's gear (WeaponSelect::OpenCrate)
 DEFINE_ENUM_END(UIActionType)

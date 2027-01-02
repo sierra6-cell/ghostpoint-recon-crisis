@@ -1166,7 +1166,7 @@ float Man::BreathingHard() const
 
 void Man::Flinch(float strength)
 {
-    if (strength <= 0 || IsDammageDestroyed())
+    if (strength <= 0 || _isDead || IsDammageDestroyed())
     {
         return;
     }
@@ -2853,6 +2853,18 @@ LSError Man::Serialize(ParamArchive& ar)
         PARAM_CHECK(ar.SerializeRefs("pipeBombs", _pipeBombs, 1))
 
         PARAM_CHECK(ar.Serialize("handGun", _handGun, 1, false))
+
+        {
+            RString casualty = _casualty.down ? RString(Casualty::Save(_casualty).c_str()) : RString();
+            PARAM_CHECK(ar.Serialize("casualty", casualty, 1, ""))
+            if (ar.IsLoading() && ar.GetPass() == ParamArchive::PassFirst)
+            {
+                _casualty = Casualty::State();
+                Casualty::Load(_casualty, static_cast<const char*>(casualty));
+                _casualtyAt = Glob.time;
+            }
+            PARAM_CHECK(ar.SerializeRef("casualtyBy", _casualtyBy, 1))
+        }
 
         if (ar.IsLoading())
         {

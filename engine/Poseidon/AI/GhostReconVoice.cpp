@@ -153,6 +153,7 @@ void Say(const AIUnit* unit, Vector3Par at, Bark bark)
     static const char* const WoundedLines[] = {"wounded_self", "wounded", nullptr};
     static const char* const DyingLines[] = {"killed_self", "killed", nullptr};
     static const char* const ManDownLines[] = {"killed_team", "curse", nullptr};
+    static const char* const ManHurtLines[] = {"wounded_team", "curse", nullptr};
     static const char* const GrenadeLines[] = {"grenade", nullptr};
     static const char* const SpottedLines[] = {"detect_generic", "detect_guard", nullptr};
     static const char* const DetectedLines[] = {"detected", nullptr};
@@ -161,6 +162,7 @@ void Say(const AIUnit* unit, Vector3Par at, Bark bark)
                                : bark == Bark::Wounded ? WoundedLines
                                : bark == Bark::Dying   ? DyingLines
                                : bark == Bark::ManDown ? ManDownLines
+                               : bark == Bark::ManHurt ? ManHurtLines
                                : bark == Bark::Grenade ? GrenadeLines
                                : bark == Bark::Detected ? DetectedLines
                                                        : SpottedLines;

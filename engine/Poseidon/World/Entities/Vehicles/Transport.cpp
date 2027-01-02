@@ -339,6 +339,8 @@ const EnumName* Foundation::GetEnumNames(UIActionType dummy)
                                              EnumName(ATPackWeapon, "PACK WEAPON"),
                                              EnumName(ATDeployVehicle, "DEPLOY VEHICLE"),
                                              EnumName(ATStowVehicle, "STOW VEHICLE"),
+                                             EnumName(ATTreat, "TREAT"),
+                                             EnumName(ATCallAid, "CALL FOR AID"),
                                              EnumName(ATOpenCrate, "OPEN CRATE"),
 
                                              EnumName()};

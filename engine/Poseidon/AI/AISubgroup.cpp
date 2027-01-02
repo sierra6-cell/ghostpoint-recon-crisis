@@ -1419,6 +1419,10 @@ void AISubgroup::RemoveFromGroup()
 
 void AISubgroup::JoinToSubgroup(AISubgroup* subgrp)
 {
+    if (NUnits() == 1 && Leader() && Leader()->GetLifeState() == AIUnit::LSUnconscious)
+    {
+        return; // (a casualty: he lies where he is, and is no part of the formation)
+    }
     AI_ERROR(subgrp);
     AI_ERROR(subgrp != this);
     if (subgrp == this)

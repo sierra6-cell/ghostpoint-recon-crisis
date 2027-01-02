@@ -1833,7 +1833,7 @@ void InGameUI::DrawGroupInfo(EntityAI* vehicle)
         }
 
         AIUnit::ResourceState problemStatus = group->GetWorstStateReported(u);
-        bool problems = problemStatus >= AIUnit::RSCritical;
+        bool problems = problemStatus >= AIUnit::RSCritical || u->GetLifeState() == AIUnit::LSUnconscious;
         if (problems != info.problems)
         {
             info.problems = problems;

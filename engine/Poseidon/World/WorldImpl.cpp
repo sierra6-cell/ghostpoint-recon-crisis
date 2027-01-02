@@ -557,7 +557,8 @@ void World::PerformAI(float deltaT, float noAccDeltaT)
                     {
                         Person* veh = GetRealPlayer();
                         AIUnit* unit = veh ? veh->Brain() : nullptr;
-                        if (!unit || unit->GetLifeState() == AIUnit::LSDead)
+                        if (!unit || unit->GetLifeState() == AIUnit::LSDead ||
+                            unit->GetLifeState() == AIUnit::LSUnconscious)
                         {
                             // Ghost Recon squad play: the player goes on in the next
                             // soldier of his squad; the mission is lost with the squad.
