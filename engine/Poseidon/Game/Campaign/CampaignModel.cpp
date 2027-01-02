@@ -825,7 +825,8 @@ std::vector<MissionOffer> Offers(const CampaignState& state)
             {
                 continue;
             }
-            o.gap = gap;
+            // (offered already, the gap since closed or never there: a plain assault)
+            o.gap = kept && gap < AttackGap ? -1 : gap;
             o.roadIn = state.roads.empty() || RoadLinked(state, site->id, Side::West);
             o.insertion = Towards(site->pos, from->pos, std::min(600.f, d * 0.8f));
             // what intel calls for, as far as manpower allows
