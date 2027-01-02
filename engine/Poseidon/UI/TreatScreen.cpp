@@ -15,8 +15,12 @@
 #include <imgui.h>
 #include <Poseidon/UI/GreenTheme.hpp>
 #include <Poseidon/UI/SoldierPicture.hpp>
+#include <Poseidon/Graphics/Textures/Image.hpp>
 
 #include <algorithm>
+#include <cstdlib>
+#include <filesystem>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -135,7 +139,7 @@ bool DrawPanel(const std::string& name, State& state, const Kit& his, const Kit&
     ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x / 2, io.DisplaySize.y / 2), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
     ImGui::SetNextWindowSize(size, ImGuiCond_Always);
     GreenTheme::Push();
-    ImGui::PushStyleColor(ImGuiCol_WindowBg, IM_COL32(6, 20, 8, 225)); // (the fight still shows behind it)
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, IM_COL32(6, 20, 8, 242)); // (the fight still shows behind it)
     ImGui::Begin("##treat", nullptr,
                  ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
     ImGui::SetWindowFontScale(scale);
@@ -258,7 +262,7 @@ bool DrawPanel(const std::string& name, State& state, const Kit& his, const Kit&
     }
     else
     {
-        ImGui::TextColored(ImColor(GreenTheme::Dim), "No wound looked at yet.");
+        ImGui::TextColored(ImColor(GreenTheme::Dim), "Click a wound to see what it is.");
         ImGui::TextUnformatted("");
     }
     if (s_working)
@@ -277,6 +281,98 @@ bool DrawPanel(const std::string& name, State& state, const Kit& his, const Kit&
     ImGui::PopStyleColor();
     GreenTheme::Pop();
     return leave;
+}
+
+// (automated tests: GP_TEST_TREAT=<folder> saves there the picture of every
+// kind of soldier in the mission, unhurt and with each treatment on him, 20 s
+// in; then a man of the player's squad beside him is hit, and the screen opens
+// on him)
+void Test(const char* folder)
+{
+    static float from = -1;
+    static bool saved = false, hit = false, opened = false;
+    Man* me = GWorld ? dynamic_cast<Man*>(GWorld->PlayerOn()) : nullptr;
+    if (!me || !me->Brain() || !me->Brain()->GetGroup() || me->Brain()->GetVehicleIn() || opened)
+    {
+        return;
+    }
+    from = from < 0 || from > Now() ? Now() : from;
+    if (Now() < from + 20)
+    {
+        return;
+    }
+    AIGroup* group = me->Brain()->GetGroup();
+    if (!saved)
+    {
+        saved = true;
+        std::error_code error;
+        std::filesystem::create_directories(folder, error);
+        State hurt;
+        const auto wound = [&](Region region, Side side, Kind kind, float minutes, int dressings, bool tourniquet, bool splinted)
+        {
+            Injury i;
+            i.place = {region, side};
+            i.kind = kind;
+            i.minutes = minutes;
+            i.dressings = dressings;
+            i.tourniquet = tourniquet;
+            i.splinted = splinted;
+            hurt.injuries.push_back(i);
+        };
+        wound(Region::Forearm, Side::Left, Kind::Artery, 4, 0, false, false);
+        wound(Region::UpperArm, Side::Right, Kind::Flesh, 30, 1, false, false);
+        wound(Region::Chest, Side::Right, Kind::Lung, 10, 1, false, false);
+        wound(Region::Abdomen, Side::Middle, Kind::Internal, 12, 0, false, false);
+        wound(Region::Thigh, Side::Left, Kind::Artery, 4, 0, true, false);
+        wound(Region::Calf, Side::Right, Kind::Bone, 40, 1, false, true);
+        wound(Region::Face, Side::Middle, Kind::Airway, 12, 0, false, false);
+        std::set<std::string> done;
+        for (int i = 0; i < GWorld->NVehicles() && done.size() < 40; i++)
+        {
+            Man* man = dynamic_cast<Man*>(GWorld->GetVehicle(i));
+            if (!man || !done.insert(static_cast<const char*>(man->Type()->GetName())).second)
+            {
+                continue;
+            }
+            SoldierPicture::Mesh mesh;
+            const bool whole = man->BodyMesh(mesh);
+            const SoldierPicture::Picture picture = SoldierPicture::Render(whole ? mesh : SoldierPicture::PlainFigure(), 900);
+            const std::string name = std::string(folder) + "/" + static_cast<const char*>(man->Type()->GetName());
+            for (const bool wounded : {false, true})
+            {
+                Image::FromRGBA(picture.width, picture.height, SoldierPicture::Paint(picture, wounded ? hurt : State(), false))
+                    .Save(name + (wounded ? "_hurt.png" : ".png"));
+            }
+            LOG_INFO(UI, "Treat test: {} {}, {}x{}", name, whole ? "drawn from his model" : "has no body: plain", picture.width, picture.height);
+        }
+    }
+    for (int i = 1; i <= MAX_UNITS_PER_GROUP; i++)
+    {
+        AIUnit* unit = group->UnitWithID(i);
+        Man* man = unit ? dynamic_cast<Man*>(unit->GetPerson()) : nullptr;
+        if (!man || man == me || unit->GetVehicleIn())
+        {
+            continue;
+        }
+        if (!hit)
+        {
+            hit = true;
+            man->SetPosition(me->Position() + me->Direction() * 1.5f);
+            for (int shot = 0; shot < 5 && !man->IsCasualty() && !man->IsDammageDestroyed(); shot++)
+            {
+                man->DoDammage(nullptr, Vector3(0.05f, 0.9f, 0), 12, 0.3f, "BulletSingleE");
+            }
+            LOG_INFO(UI, "Treat test: {} hit, {}", static_cast<const char*>(man->Type()->GetName()),
+                     man->IsCasualty() ? "down" : man->IsDammageDestroyed() ? "dead" : "still up");
+            return;
+        }
+        if (man->IsCasualty() && Now() > from + 25)
+        {
+            opened = true;
+            LOG_INFO(UI, "Treat test: screen {}", Open(me, man) ? "open" : "refused");
+            return;
+        }
+    }
 }
 } // namespace
 
@@ -340,6 +436,11 @@ void SetTextureFunctions(WeaponSelect::TextureMaker make, WeaponSelect::TextureF
 
 void Draw()
 {
+    static const char* const test = std::getenv("GP_TEST_TREAT");
+    if (test && !s_open)
+    {
+        Test(test);
+    }
     if (!s_open)
     {
         FreeTexture(); // (not as it closes: the frame then under way still shows it)

@@ -583,6 +583,13 @@ Point PointOf(const Picture& picture, Place place)
             }
             break;
         }
+        case Region::Chest:
+            // (not the shoulders, which move with it)
+            if (Middle(picture, [&](Place q, Point a) { return q.region == Region::Chest && (one || q.side == place.side) && std::fabs(a.x) < 0.085f; }, p))
+            {
+                return p;
+            }
+            break;
         default:
             if (at(place.region, place.side, one))
             {
@@ -728,6 +735,14 @@ std::vector<uint8_t> Paint(const Picture& picture, const State& state, bool dead
         const auto across = [&](Point p) { return (p.x - c.x) * axis.y - (p.y - c.y) * axis.x; };
         const auto onLimb = [&](size_t i)
         { return picture.part[i] && SameLimb(PlaceOf(picture.part[i]), injury.place); };
+        // how far out from its middle the limb goes here: pouches and the sleeve's
+        // edge, which move with the trunk, are bound in with it
+        float half = 0;
+        if (limb)
+        {
+            around(c, 0.08f, [&](size_t i, Point p) { half = onLimb(i) && std::fabs(along(p)) < 0.012f ? std::max(half, std::fabs(across(p))) : half; });
+        }
+        const auto bound = [&](size_t i, Point p) { return onLimb(i) || (picture.part[i] && std::fabs(across(p)) < half); };
         const bool head = injury.place.region == Region::Head || injury.place.region == Region::Face;
 
         // his blood in the cloth: a ragged stain with a dark middle
@@ -751,7 +766,7 @@ std::vector<uint8_t> Paint(const Picture& picture, const State& state, bool dead
                        float in = 0, shade = 1;
                        if (limb || head)
                        {
-                           const bool his = limb ? onLimb(i) : picture.part[i] && PlaceOf(picture.part[i]).region == Region::Head;
+                           const bool his = limb ? bound(i, p) : picture.part[i] && PlaceOf(picture.part[i]).region == Region::Head;
                            in = his ? soft(Half - std::fabs(a + 0.15f * b)) : 0;
                            const float turns = (a + 0.35f * b) / 0.012f; // its windings
                            shade = 0.78f + 0.22f * std::min(1.0f, std::fabs(turns - std::round(turns)) * 5);
@@ -779,8 +794,8 @@ std::vector<uint8_t> Paint(const Picture& picture, const State& state, bool dead
             around(c, 0.15f, [&](size_t i, Point p)
                    {
                        const float a = along(p) - at;
-                       blend(i, {20, 30, 15}, onLimb(i) ? soft(0.0105f - std::fabs(a)) : 0, 0.5f);
-                       blend(i, {235, 185, 60}, onLimb(i) ? soft(0.0080f - std::fabs(a)) : 0, 0.5f);
+                       blend(i, {20, 30, 15}, bound(i, p) ? soft(0.0105f - std::fabs(a)) : 0, 0.5f);
+                       blend(i, {235, 185, 60}, bound(i, p) ? soft(0.0080f - std::fabs(a)) : 0, 0.5f);
                        // (its stick)
                        const float stick = std::min(0.0032f - std::fabs(a - 0.35f * across(p)), 0.017f - std::fabs(across(p)));
                        blend(i, {35, 30, 20}, onLimb(i) ? soft(stick) : 0, 0.6f);

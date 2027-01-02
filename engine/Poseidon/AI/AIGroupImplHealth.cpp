@@ -722,6 +722,12 @@ void AIGroup::CheckAlive()
         if (GetReportBeforeTime(unit) < Glob.time)
         {
             SetReportBeforeTime(unit, TIME_MAX);
+            if (unit->GetLifeState() == AIUnit::LSUnconscious)
+            {
+                // (the call above only ever brings it forward: a dead man leaves the
+                // group, but a casualty stays and was reported again and again)
+                _reportBeforeTime[i] = TIME_MAX;
+            }
             SendIsDown(unit);
         }
     }
