@@ -238,7 +238,7 @@ the debriefing. The rules are in `Sample.*`.
   **Another town** on the island screen moves it.
 - The plan's **Test** tab: the garrison (6, 12 or 24 men); how many of the squad
   are wounded 20 s after it is on the ground (up to three); who has the medic's
-  bag; and no hit killing our men at once. Options for new features go there.
+  bag besides the roster's medics; and no hit killing our men at once. Options for new features go there.
 - **Play it again** on the debriefing goes back to the plan as it was.
 
 ## Strategic points
@@ -364,7 +364,9 @@ on offer, and he moves only once your own mission is over too.
 
 ## The wounded
 
-A man of ours badly hit goes down instead of dying at once (`MEDIC-PLAN.md`). Those
+A man of ours badly hit goes down instead of dying at once (`MEDIC-PLAN.md`). A
+"Medic" is a class on the roster and the gear screen (one starts in reserve, 80 to
+recruit); a rifle team's fourth man is one too. Those
 brought out alive are wounded, not lost (`Wounded.cpp`):
 
 - A wounded man costs the same manpower as a man lost, and gives it back when he

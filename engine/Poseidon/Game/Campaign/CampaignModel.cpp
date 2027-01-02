@@ -1647,12 +1647,12 @@ void EnsureRoster(CampaignState& state)
             r.kit = "Rifleman";
         }
     }
-    static const char* const reserves[] = {"Rifleman", "Support"};
+    static const char* const reserves[] = {"Rifleman", "Support", "Medic"};
     for (int i = 0; i < StartReserves; i++)
     {
         RosterEntry r;
         r.id = NewSoldierId(state);
-        r.kit = reserves[i % 2];
+        r.kit = reserves[i % int(std::size(reserves))];
         r.name = NewSoldierName(state);
         state.roster.push_back(r);
     }
@@ -2596,7 +2596,7 @@ std::vector<KitMan> TeamKitMen(TeamType type, int option)
             return {{"SoldierWSniper", rifleClass, false}, {"SoldierWSniper", rifleClass, false}, rifle, rifle};
         }
         default:
-            return std::vector<KitMan>(4, rifle);
+            return {rifle, rifle, rifle, {"SoldierWMedic", "", false}};
     }
 }
 
@@ -9141,8 +9141,9 @@ bool WeaponAllowed(const CampaignState& state, const std::string& weaponClass)
     return true;
 }
 
-bool OptionAllowed(const CampaignState& state, const std::string& label, const std::string& kit, bool pistol)
+bool OptionAllowed(const CampaignState& state, const std::string& label, const std::string& kitClass, bool pistol)
 {
+    const std::string kit = SameText(kitClass, "Medic") ? "Rifleman" : kitClass; // (he carries a rifleman's rifle)
     // a pistol's suppressor: from the start
     if (pistol && label.find("Suppress") != std::string::npos)
     {

@@ -1930,7 +1930,7 @@ const char* const EastTypes[] = {"SoldierEB",   "SoldierEB", "SoldierEMG", "Sold
 // two fire teams: leader, gunner, grenadier, AT; leader, gunner, grenadier,
 // rifleman
 const char* const WestTypes[] = {"SoldierWB", "SoldierWMG", "SoldierWG", "SoldierWLAW",
-                                 "SoldierWB", "SoldierWMG", "SoldierWG", "SoldierWB"};
+                                 "SoldierWB", "SoldierWMG", "SoldierWG", "SoldierWMedic"};
 
 AIGroup* NewGroup(TargetSide side, Pos at)
 {
@@ -16320,6 +16320,7 @@ int SoldierOfSquadId(int squadId)
 const char* SoldierClass(const std::string& kit)
 {
     return kit == "BlackOps" ? "SoldierWSaboteurDay" : kit == "Support" ? "SoldierWMG" : kit == "Specialist" ? "SoldierWLAW" : kit == "Sniper" ? "SoldierWSniper"
+           : kit == "Medic" ? "SoldierWMedic"
                                                                                                     : "SoldierWB";
 }
 
@@ -17194,7 +17195,7 @@ void DrawRoster(bool heading = true)
     {
         return; // (a special team's: made up to strength on its own)
     }
-    for (const char* kit : {"Rifleman", "Support", "Specialist", "Sniper"})
+    for (const char* kit : {"Rifleman", "Support", "Specialist", "Sniper", "Medic"})
     {
         const std::string why = CannotRecruit(s_state, kit);
         const std::string label = std::string("Recruit: ") + kit + " (" + std::to_string(RecruitCost(kit)) + ")";
@@ -18357,6 +18358,34 @@ void UpdateCutscene()
     LOG_INFO(Mission, "Campaign: cutscene view of its subject blocked: cut to {:.0f} {:.0f}, {:.0f} m up", spot.x, spot.z, h);
 }
 
+// The bag for whoever goes as a medic without being one by his soldier class:
+// the player, or a man whose class was picked on the gear screen.
+void IssueMedicBags()
+{
+    for (const auto& man : s_team)
+    {
+        Man* m = dyn_cast<Man>(man.GetLink());
+        if (!m || !m->Brain() || m->IsMedic())
+        {
+            continue;
+        }
+        const int id = m->Brain()->ID(), soldier = SoldierOfSquadId(id);
+        std::string kit;
+        for (const RosterEntry& r : s_state.roster)
+        {
+            kit = r.id == soldier ? r.kit : kit;
+        }
+        for (const WeaponSelect::Loadout& l : WeaponSelect::LastLoadouts())
+        {
+            kit = l.id == id && !l.kit.empty() ? l.kit : kit;
+        }
+        if (stricmp(kit.c_str(), "Medic") == 0)
+        {
+            m->MakeMedic();
+        }
+    }
+}
+
 // The sample mission's tests (SampleTests), as it goes in.
 void StartTests()
 {
@@ -18450,7 +18479,7 @@ void DrawTests()
     static const char* const wounded[] = {"Nobody", "One: leg and arm", "Two: and a chest", "Three: and a blast"};
     ImGui::SetNextItemWidth(ImGui::GetFontSize() * 14);
     ImGui::Combo("Wounded at the start", &s_tests.wounded, wounded, 4);
-    static const char* const medics[] = {"Nobody", "You", "A squad mate"};
+    static const char* const medics[] = {"The roster's medics", "You too", "A squad mate too"};
     ImGui::SetNextItemWidth(ImGui::GetFontSize() * 14);
     ImGui::Combo("Has the medic's bag", &s_tests.medic, medics, 3);
     ImGui::Checkbox("No hit kills our men at once", &s_tests.spare);
@@ -18468,6 +18497,7 @@ void StartRunning()
     s_nextWarning = 0;
     KeepStart(); // (a restart puts the campaign back as it is now)
     BuildMission();
+    IssueMedicBags();
     StartTests();
     // the mission's opening track
     const DateTime when = ClockAt(s_state, s_mission.start);

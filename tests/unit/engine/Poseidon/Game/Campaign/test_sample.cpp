@@ -69,6 +69,13 @@ TEST_CASE("The sample mission has a full roster, the top rank and the whole armo
     CHECK(s.rank == RankCount - 1);
     CHECK(TeamCount(s) == MaxTeam(s.rank));
     CHECK(s.roster.size() > size_t(TeamCount(s)));
+    bool medicOut = false;
+    for (const RosterEntry& r : s.roster)
+    {
+        medicOut = medicOut || (r.kit == "Medic" && r.team > 0);
+    }
+    CHECK(medicOut);
+    CHECK(KitAllowed(s, "Medic"));
     for (const ArmoryItem& item : Armory())
     {
         CHECK(Unlocked(s, item.id));
