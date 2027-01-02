@@ -24,6 +24,8 @@ void Invalidate();
 // True iff the GL-level cache agrees that `unit` is bound to `tex`.
 // OnTexDeleted keeps this accurate across texture deletion and handle recycling.
 bool IsTexBound(int unit, unsigned int tex);
+// The texture the cache knows bound on `unit` (0 when unknown).
+unsigned int BoundTex2D(int unit);
 
 // Test/diagnostic counters: total requests vs actual GL calls.
 unsigned long long VaoRequests();

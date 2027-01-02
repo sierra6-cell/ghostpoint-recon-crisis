@@ -8,6 +8,7 @@
 #include <Poseidon/Graphics/Core/Engine.hpp>
 #include <Poseidon/World/Terrain/Landscape.hpp>
 #include <Poseidon/World/Scene/Scene.hpp>
+#include <Poseidon/World/Simulation/FrameInv.hpp>
 #include <Random/randomGen.hpp>
 #include <Poseidon/Core/Global.hpp>
 #include <string.h>
@@ -250,6 +251,7 @@ void StreetLamp::CreateLight(Matrix4Par pos)
             _light = new LightPointVisible(shape, Type()->_colorDiffuse, Type()->_colorAmbient);
             _light->SetPosition(pos.FastTransform(_lightPos));
             _light->SetBrightness(Type()->_brightness);
+            _light->SetDownward(true); // a lamp's shade sends its light to the street
             //_light->SetDirection(Vector3(0,-1,0),Vector3(0,0,1));
             //	this,,Vector3(0,-1,0),0.5
             GLOB_SCENE->AddLight(_light);
@@ -373,6 +375,11 @@ ForestPlain::ForestPlain(LODShapeWithShadow* shape, int id) : base(shape, id)
         _singleMatrixT2 = true;
         InitSkewedShape(shape);
     }
+    else if (GEngine && GEngine->FoldsOnGround())
+    {
+        // (its points stay as they are: the renderer bends it)
+        shape->AllowAnimation(false);
+    }
 }
 
 DEFINE_FAST_ALLOCATOR(Forest)
@@ -397,9 +404,89 @@ Forest::~Forest()
 
 #define ANIM_FOREST 0
 
+// (what Object::Draw is drawing is folded by the renderer: not on its points too)
+static bool DrawingFolded = false;
+
 void ForestPlain::Draw(int forceLOD, ClipFlags clipFlags, const FrameBase& pos)
 {
-    base::Draw(forceLOD, clipFlags, pos);
+    if (!Folded())
+    {
+        base::Draw(forceLOD, clipFlags, pos);
+        return;
+    }
+    const GroundFold fold = Fold();
+    const FrameWithInverse frame(fold.transform, fold.transform.InverseGeneral());
+    GEngine->SetDrawFold(fold.rise, fold.line);
+    DrawingFolded = true;
+    base::Draw(forceLOD, clipFlags, frame);
+    DrawingFolded = false;
+    GEngine->SetDrawFold(0, 0);
+}
+
+bool ForestPlain::Folded() const
+{
+    return !_singleMatrixT1 && !_singleMatrixT2 && GEngine->FoldsOnGround();
+}
+
+GroundFold ForestPlain::Fold() const
+{
+    const int x = toIntFloor(Position().X() * InvLandGrid);
+    const int z = toIntFloor(Position().Z() * InvLandGrid);
+    const int subdiv = 1 << (TerrainRangeLog - LandRangeLog);
+    const int xs = x * subdiv, zs = z * subdiv;
+    const Landscape* land = GLandscape;
+    return GroundFold::Make(Transform(), land->GetHeight(zs, xs), land->GetHeight(zs, xs + subdiv),
+                            land->GetHeight(zs + subdiv, xs), land->GetHeight(zs + subdiv, xs + subdiv), x, z, LandGrid,
+                            _shape->BoundingCenter().Y());
+}
+
+bool ForestPlain::DrawnInRun(int level, Matrix4& transform, float& rise, double& line) const
+{
+    if (!Folded())
+    {
+        return base::DrawnInRun(level, transform, rise, line);
+    }
+    const GroundFold fold = Fold();
+    transform = fold.transform, rise = fold.rise, line = fold.line;
+    return true;
+}
+
+// (from the box's corners alone, as Animate has it, without bending every point)
+void ForestPlain::AnimatedMinMax(int level, Vector3* minMax)
+{
+    if (!Folded())
+    {
+        base::AnimatedMinMax(level, minMax);
+        return;
+    }
+    Shape* shape = _shape->Level(level);
+    shape->SaveOriginalPos();
+    const GroundFold fold = Fold();
+    const Matrix4 fromWorld = GetInvTransform();
+    minMax[0] = Vector3(1e10, 1e10, 1e10), minMax[1] = Vector3(-1e10, -1e10, -1e10);
+    for (int i = 0; i < 8; i++)
+    {
+        const Vector3 corner = fold.Place(shape->MinMaxOrigCorner(i & 1, (i >> 1) & 1, i >> 2));
+        CheckMinMax(minMax[0], minMax[1], Vector3(VFastTransform, fromWorld, corner));
+    }
+}
+
+void ForestPlain::AnimatedBSphere(int level, Vector3& bCenter, float& bRadius, bool isAnimated)
+{
+    if (!Folded())
+    {
+        base::AnimatedBSphere(level, bCenter, bRadius, isAnimated);
+        return;
+    }
+    Vector3 minMax[2];
+    AnimatedMinMax(level, minMax);
+    bCenter = (minMax[0] + minMax[1]) * 0.5f;
+    bRadius = minMax[0].Distance(bCenter);
+    if (DrawingFolded)
+    {
+        // (asked for in the frame it is drawn with)
+        bCenter = Vector3(VFastTransform, Fold().transform.InverseGeneral(), PositionModelToWorld(bCenter));
+    }
 }
 
 bool ForestPlain::IsAnimated(int level) const
@@ -512,7 +599,7 @@ namespace Poseidon
 void ForestPlain::Animate(int level)
 {
     Shape* shape = _shape->Level(level);
-    if (!shape)
+    if (!shape || DrawingFolded)
     {
         return;
     }

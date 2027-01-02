@@ -419,6 +419,22 @@ TEST_CASE("a scope with a small exit pupil is dark sooner, a near eyepiece goes 
     CHECK(FieldFrom > 1); // (the field's edge out of sight while the eyepiece is in the middle)
 }
 
+TEST_CASE("what a scope's lens shows at its rim is all drawn", "[weapons][scope]")
+{
+    using namespace ScopeEyepiece;
+    // (the lens shader's furthest look: its red, bent the most, and the blur's taps)
+    const auto furthest = [](float radius, float bend, float blur) { return radius * (1 + bend * 1.4f + 0.004f) + blur; };
+    for (const float radius : {0.36f, 0.415f, 0.51f})
+    {
+        CHECK(SeenRadius(radius, -1, 0) > furthest(radius, 0.08f, 0));
+        CHECK(SeenRadius(radius, 0.04f, 0.003f) > furthest(radius, 0.04f * 1.35f, 0.003f));
+        CHECK(SeenRadius(radius, 0, 0) > radius);
+    }
+    // and most of a wide screen is left out
+    const float seen = SeenRadius(GlassOf("sight_pso-1") * 1.012f, 0.05f, 0.002f);
+    CHECK(H_PI * seen * seen < 0.45f * 16 / 9);
+}
+
 TEST_CASE("ScopeEyepiece: binoculars' rear is their rearmost points, the eyepieces", "[weapons][scope]")
 {
     // two eyepiece tubes' ends at z -0.09 (x +-0.035, 2 cm round), objectives wider ahead

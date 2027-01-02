@@ -91,6 +91,13 @@ bool IsTexBound(int unit, unsigned int tex)
     return unit >= 0 && unit < kUnits && g_tex[unit] == tex;
 }
 
+unsigned int BoundTex2D(int unit)
+{
+    if (unit < 0 || unit >= kUnits || g_tex[unit] == kUnknown)
+        return 0;
+    return g_tex[unit];
+}
+
 void Invalidate()
 {
     g_vao = kUnknown;

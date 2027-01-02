@@ -2000,7 +2000,7 @@ bool AIUnit::Think(ThinkImportance prec)
                 if (night > 0)
                 {
                     // check light intensity
-                    float dark = 1.02f - sun->Ambient().Brightness() - sun->Diffuse().Brightness();
+                    float dark = 1.02f - sun->AmbientNoMoon().Brightness() - sun->DiffuseNoMoon().Brightness(); // (moonlight: AI night sight unchanged)
                     saturateMin(night, dark);
 
                     float thold = 0.5f + ID() * 0.02f - GetAbility() * 0.2f;

@@ -98,12 +98,19 @@ extern Input GInput;
 // UIMapDisplayBriefing.cpp at global scope.  Used by triCursorMoveControl to
 // aim the synthetic cursor at a 3D control's true projected quad centre.
 extern DrawCoord SceneToScreen(Vector3Par pos);
+#include <Poseidon/World/Terrain/Occlusion.hpp>
 #include <SDL3/SDL.h>
 #include <cmath>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
 
+namespace Poseidon
+{
+SRef<Occlusion>& GetOcclusions();
+extern int GPerfVertexUploads;
+extern int GPerfVertexSame;
+} // namespace Poseidon
 using Poseidon::Foundation::LoggingSystem;
 using Poseidon::Foundation::MemoryUsed;
 using Poseidon::Foundation::Time;
@@ -419,7 +426,7 @@ GameValue TriPerfStats(const GameState* /*state*/, GameValuePar /*arg*/)
         return GameValue("FAIL:no_frames");
     const auto total = perf.TotalStats();
     const auto draw = perf.DrawStats();
-    char buf[768];
+    char buf[4096];
     int off = snprintf(buf, sizeof(buf), "fps=%.1f frame=%.2f/%.2f/%.2f setup=%.2f/%.2f draw=%.2f/%.2f", perf.AvgFps(),
                        total.avgMs, total.p95Ms, total.maxMs, perf.Stats(Dev::FrameProfiler::PhaseSetup).avgMs,
                        perf.Stats(Dev::FrameProfiler::PhaseSetup).p95Ms, draw.avgMs, draw.p95Ms);
@@ -435,6 +442,34 @@ GameValue TriPerfStats(const GameState* /*state*/, GameValuePar /*arg*/)
         const auto s = perf.Stats(static_cast<Dev::FrameProfiler::Phase>(p));
         off +=
             snprintf(buf + off, sizeof(buf) - off, " %s=%.2f/%.2f", Dev::FrameProfiler::PhaseName(p), s.avgMs, s.p95Ms);
+    }
+    // the last frame's occluders (parts met / drawn) and the vertices of
+    // bent models sent to the card again / left there, being the same
+    off += snprintf(buf + off, sizeof(buf) - off, " occparts=%d/%d uploads=%d/%d", GetOcclusions()->PartsMet(),
+             GetOcclusions()->PartsDrawn(), GPerfVertexUploads, GPerfVertexSame);
+    // the graphics card's own time, and how far behind the processor it was
+    if (perf.GpuFrameCount() > 0)
+    {
+        off += snprintf(buf + off, sizeof(buf) - off, " gpuframes=%d", perf.GpuFrameCount());
+        for (int p = 0; p < Dev::FrameProfiler::PhaseCount; p++)
+        {
+            off += snprintf(buf + off, sizeof(buf) - off, " gpu:%s=%.2f/behind%.2f", Dev::FrameProfiler::PhaseName(p),
+                            perf.GpuAvgMs(p), perf.GpuAvgBehindMs(p));
+        }
+        // the frame the card took longest over, phase by phase
+        for (int p = 0; p < Dev::FrameProfiler::PhaseCount; p++)
+        {
+            if (perf.GpuSlowest().ms[p] >= 1.0f)
+            {
+                off += snprintf(buf + off, sizeof(buf) - off, " gpumax:%s=%.1f", Dev::FrameProfiler::PhaseName(p),
+                                perf.GpuSlowest().ms[p]);
+            }
+        }
+        if (const auto mem = perf.GpuMemorySince(); mem.freeMb >= 0)
+        {
+            off += snprintf(buf + off, sizeof(buf) - off, " vramfree=%dMB evicted=%d/%dMB", mem.freeMb, mem.evictions,
+                            mem.evictedMb);
+        }
     }
     LOG_INFO(Core, "[tri] triPerfStats {}", buf);
     return GameValue(buf);

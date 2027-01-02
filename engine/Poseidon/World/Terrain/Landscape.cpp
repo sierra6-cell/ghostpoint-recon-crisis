@@ -3,6 +3,7 @@
 #include <Poseidon/Core/Application.hpp>
 #include <Poseidon/Core/Config/EngineConfig.hpp>
 #include <Poseidon/Graphics/Rendering/Lighting/Lights.hpp>
+#include <Poseidon/World/Season.hpp>
 #include <Poseidon/World/Scene/Camera/Camera.hpp>
 #include <Poseidon/Graphics/Core/TLVertex.hpp>
 #include <Poseidon/World/World.hpp>
@@ -660,13 +661,15 @@ void Weather::MoveClouds(float deltaT)
 
     {
         // night and weather visibility
-        // (snow hides more than rain: a heavy snowstorm down to about 150 m)
-        const float precipFar = Poseidon::Season().snowPrecip ? 150.0f : 350.0f;
+        // (snow hides more than rain: a heavy snowstorm down to about 150 m; the
+        // season's own fog, fall mornings and the snowstorm's, on top of the set fog)
+        const Poseidon::SeasonState& season = Poseidon::Season();
+        const float precipFar = season.snowPrecip ? 150.0f : 350.0f;
         float rainVisibility = (1 - _rainDensity) * TACTICAL_VISIBILITY + precipFar * _rainDensity;
         // night: very limited visibility
         const LightSun* sun = GLOB_SCENE->MainLight();
         float nightVisibility = sun->GetDiffuse().R() * 4;
-        float fogVisibility = 1.0f - _fogSet * 0.95f;
+        float fogVisibility = 1.0f - floatMax(_fogSet, season.fogBoost) * 0.95f;
         saturate(nightVisibility, 0.75f, 1);
 
         float noFogVisibility = rainVisibility * nightVisibility;
@@ -697,6 +700,12 @@ void Weather::MoveClouds(float deltaT)
         _windSpeed[0] += GRandGen.PlusMinus(0, 1);
         _windSpeed[2] += GRandGen.PlusMinus(0, 1);
         float maxWind = _overcastSetClouds * 4 + 1;
+        // (a snowstorm: a strong wind driving the snow)
+        const Poseidon::SeasonState& season = Poseidon::Season();
+        if (season.snowPrecip && _rainDensity > 0.5f)
+        {
+            maxWind *= 1 + 1.6f * (_rainDensity - 0.5f) * 2;
+        }
         saturate(_windSpeed[0], -maxWind, +maxWind);
         saturate(_windSpeed[2], -maxWind, +maxWind);
 
@@ -2457,6 +2466,41 @@ Object* Landscape::AddObject(Vector3Par pos, float head, LODShapeWithShadow* sha
     return obj;
 }
 
+// Islands built by tools/island (Everon XL) raise a few building models a little: their
+// own ground point leaves them looking sunk on level ground. The world's CfgWorlds class
+// names them in keepBuildingHeights[] (model paths as the island file has them); one of
+// those standing up to KeepBuildingRise above its ground point keeps its height instead
+// of being dropped onto it. Every other object is placed as before.
+static constexpr float KeepBuildingRise = 2.5f;
+
+static bool KeepBuildingHeight(const char* model)
+{
+    static char cached[sizeof(Glob.header.worldname)] = {};
+    static std::vector<RStringB> models;
+    if (strcmp(cached, Glob.header.worldname) != 0)
+    {
+        strncpy(cached, Glob.header.worldname, sizeof(cached) - 1);
+        models.clear();
+        const ParamEntry* world = (Pars >> "CfgWorlds").FindEntry(Glob.header.worldname);
+        const ParamEntry* list = world ? world->FindEntry("keepBuildingHeights") : nullptr;
+        if (list && list->IsArray())
+        {
+            for (int i = 0; i < list->GetSize(); i++)
+            {
+                models.push_back((*list)[i].GetValue());
+            }
+        }
+    }
+    for (const RStringB& m : models)
+    {
+        if (_stricmp(m, model) == 0)
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
 Object* Landscape::ObjectCreate(int id, const char* name, const Matrix4& transform, int* x, int* z,
                                 bool avoidRecalculation)
 {
@@ -2515,7 +2559,8 @@ Object* Landscape::ObjectCreate(int id, const char* name, const Matrix4& transfo
         // Forests stand on the ground: the map placed each block for the model it
         // was made with, and a replacement block (a mod's) may be taller, so its
         // origin is put back on the ground from below as well.
-        if (above > 0 || shape->GetPropertyClass() == forestString)
+        bool keep = above > 0 && above <= KeepBuildingRise && KeepBuildingHeight(name);
+        if ((above > 0 && !keep) || shape->GetPropertyClass() == forestString)
         {
             oPos[1] -= above;
             obj->SetPosition(oPos);

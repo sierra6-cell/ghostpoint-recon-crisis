@@ -36,12 +36,12 @@ void ObserveRenderedFrame(Engine& engine, Scene& scene)
     // The tri harness (--autotest) keeps full per-frame coverage because
     // tests assert on observer output (pass shape, viewport, near-black)
     // at exact frames.
+    // POSEIDON_OBSERVER_SAMPLE=1 forces sampling under the harness so
+    // the perf bench can measure normal-play behavior.
+    static const bool s_everyFrame =
+        Foundation::AppConfig::Instance().AutoTest() && getenv("POSEIDON_OBSERVER_SAMPLE") == nullptr;
     {
         static int s_sampleCountdown = 0;
-        // POSEIDON_OBSERVER_SAMPLE=1 forces sampling under the harness so
-        // the perf bench can measure normal-play behavior.
-        static const bool s_everyFrame =
-            Foundation::AppConfig::Instance().AutoTest() && getenv("POSEIDON_OBSERVER_SAMPLE") == nullptr;
         if (!s_everyFrame)
         {
             if (--s_sampleCountdown > 0)
@@ -153,8 +153,12 @@ void ObserveRenderedFrame(Engine& engine, Scene& scene)
     // can't see.  Counts opaque + transparent world buckets as the
     // "3D content was meant to be drawn" signal; HUD-only frames
     // (menus, options screen) are intentionally exempt.
+    // Under the harness only (or GPDBG_BLACK_CHECK=1): reading the pixel back
+    // makes the processor wait for the graphics card to finish the whole
+    // picture, a hitch of a frame's length every 16th frame in play.
+    static const bool s_readBack = s_everyFrame || getenv("GPDBG_BLACK_CHECK") != nullptr;
     const bool had3DContent = !si.worldOpaqueDraws.empty() || !si.worldTransparentDraws.empty();
-    if (had3DContent)
+    if (s_readBack && had3DContent)
     {
         const int cx = f.camera.viewport.x + f.camera.viewport.width / 2;
         const int cy = f.camera.viewport.y + f.camera.viewport.height / 2;

@@ -1,5 +1,5 @@
 #include <PoseidonGL33/EngineGL33.hpp>
-#include <Poseidon/World/Season.hpp>
+#include <Poseidon/Graphics/Core/GLPipelineState.hpp>
 #include <Poseidon/Graphics/Core/MatrixConversion.hpp>
 #include <Poseidon/World/Scene/Scene.hpp>
 #include <Poseidon/Graphics/Rendering/Lighting/Lights.hpp>
@@ -40,7 +40,35 @@ void EngineGL33::UpdateProjection()
     }
 }
 
-bool EngineGL33::InstancedRunAdd(const Matrix4& modelToWorld)
+void EngineGL33::SetDepthOnly(bool on)
+{
+    if (on == _depthOnly)
+    {
+        return;
+    }
+    FlushAndFreeAllQueues(_queueNo, true); // (what waits keeps its colour)
+    _depthOnly = on;
+    Poseidon::render::pipeline::SetColorMask(!on);
+    // (each model sets this for itself; the sprites of the sky, drawn next, don't)
+    _psConstants.objFade[2] = on ? 1.0f : 0.0f;
+    UploadPSConstant(PSConstants::SlotObjFade, _psConstants.objFade);
+}
+
+bool EngineGL33::FoldsOnGround() const
+{
+    static const bool off = std::getenv("GPDBG_CPU_FOLD") != nullptr; // tests: bent point by point, as before
+    return !off;
+}
+
+// (in the matrix's last row, else 0 0 0 1: the vertex shader takes them out)
+static void PutFold(GfxMatrix& m, float rise, double line, const float cameraPos[3], float own)
+{
+    m._14 = rise;
+    m._24 = rise != 0 ? static_cast<float>(line - cameraPos[0] - cameraPos[2]) : 0.0f;
+    m._34 = own;
+}
+
+bool EngineGL33::InstancedRunAdd(const Matrix4& modelToWorld, float rise, double line, float own)
 {
     if (_instPending >= 256)
         return false;
@@ -49,6 +77,7 @@ bool EngineGL33::InstancedRunAdd(const Matrix4& modelToWorld)
     m._41 -= _frameState.cameraPos[0];
     m._42 -= _frameState.cameraPos[1];
     m._43 -= _frameState.cameraPos[2];
+    PutFold(m, rise, line, _frameState.cameraPos, own);
     ++_instPending;
     return true;
 }
@@ -80,6 +109,7 @@ void EngineGL33::PrepareMeshTLImpl(const FrameState& frame, const Matrix4& model
     worldMatrix._41 += _meshCorrection[0];
     worldMatrix._42 += _meshCorrection[1];
     worldMatrix._43 += _meshCorrection[2];
+    PutFold(worldMatrix, _drawFoldRise, _drawFoldLine, frame.cameraPos, 0);
 
     _currentDrawItem = DrawItem{};
     _currentDrawItem.worldMatrix = worldMatrix;
@@ -156,21 +186,21 @@ void EngineGL33::PrepareMeshTLImpl(const FrameState& frame, const Matrix4& model
         UploadPSConstant(PSConstants::SlotConstColor, _psConstants.constColor);
     }
     // (an object near the end of its range: dissolving)
-    const float objFade[4] = {0.88f * _objectRange, _objectRange, 0.0f, 0.0f};
+    const float objFade[4] = {0.88f * _objectRange, _objectRange, _depthOnly ? 1.0f : 0.0f, 0.0f};
     if (memcmp(objFade, _psConstants.objFade, sizeof(objFade)) != 0)
     {
         memcpy(_psConstants.objFade, objFade, sizeof(objFade));
         UploadPSConstant(PSConstants::SlotObjFade, _psConstants.objFade);
     }
-    // the season's colours: what is drawn (its sections use it as they are drawn)
-    memcpy(_seasonMesh, _drawSeason, sizeof(_seasonMesh));
-    memcpy(_snowMesh, _drawSnow, sizeof(_snowMesh));
-    memcpy(_snowMoveMesh, _drawSnowMove, sizeof(_snowMoveMesh));
-    memcpy(_snowDirtMesh, _drawSnowDirt, sizeof(_snowDirtMesh));
-    UploadSeason();
+    // the season: its kind of tree, its own number, the snow it takes
+    UploadSeasonObject(_drawSeason);
+    UploadSeasonObject2(_drawSeason2);
     // FLIR: what is drawn, its heat
     const bool thermalOn = ThermalScene();
-    const float thermal[4] = {thermalOn ? _drawHeat : 0.0f, thermalOn ? 1.0f : 0.0f, 0.0f, 1.0f};
+    // (z: it stands still, so the rain may streak down it; not through the FLIR,
+    // where z = 1 means a sight's overlay drawn inverted)
+    const float thermal[4] = {thermalOn ? _drawHeat : 0.0f, thermalOn ? 1.0f : 0.0f,
+                              !thermalOn && _drawStatic ? 1.0f : 0.0f, 1.0f};
     if (memcmp(thermal, _psConstants.thermal, sizeof(thermal)) != 0)
     {
         memcpy(_psConstants.thermal, thermal, sizeof(thermal));
@@ -178,53 +208,23 @@ void EngineGL33::PrepareMeshTLImpl(const FrameState& frame, const Matrix4& model
     }
 }
 
-// the seasons' colours: the scene's (the date's) and what is drawn
-void EngineGL33::UploadSeason()
+// the season's per-object constant (c6): the grass shader uses the slot too
+void EngineGL33::UploadSeasonObject(const float v[4])
 {
-    const Poseidon::SeasonState& s = Poseidon::Season();
-    const float scene[4] = {s.autumn, s.leafLoss, s.springGreen, s.grassDry};
-    const float obj[4] = {_seasonMesh[0], _seasonMesh[1], _seasonMesh[2], _seasonNeedles};
-    static float sentScene[4] = {-1, -1, -1, -1}, sentObj[4] = {-1, -1, -1, -1};
-    if (memcmp(scene, sentScene, sizeof(scene)) != 0)
+    if (memcmp(v, _seasonObjSent, sizeof(_seasonObjSent)) != 0)
     {
-        memcpy(sentScene, scene, sizeof(scene));
-        UploadPSConstant(PSConstants::SlotSeasonScene, scene);
+        memcpy(_seasonObjSent, v, sizeof(_seasonObjSent));
+        UploadPSConstant(6, _seasonObjSent);
     }
-    if (memcmp(obj, sentObj, sizeof(obj)) != 0)
+}
+
+// and its dirt (c5): the grass shader's grassCoef1 slot
+void EngineGL33::UploadSeasonObject2(const float v[4])
+{
+    if (memcmp(v, _seasonObj2Sent, sizeof(_seasonObj2Sent)) != 0)
     {
-        memcpy(sentObj, obj, sizeof(obj));
-        UploadPSConstant(PSConstants::SlotSeasonObj, obj);
-    }
-    // the snow: the scene's and what is drawn
-    const float snow[4] = {s.snow, s.melt, s.thaw, s.on ? 1.0f : 0.0f};
-    static float sentSnow[4] = {-1, -1, -1, -1}, sentSnowObj[4] = {-1, -1, -1, -1};
-    if (memcmp(snow, sentSnow, sizeof(snow)) != 0)
-    {
-        memcpy(sentSnow, snow, sizeof(snow));
-        UploadPSConstant(PSConstants::SlotSeasonSnow, snow);
-    }
-    if (memcmp(_snowMesh, sentSnowObj, sizeof(_snowMesh)) != 0)
-    {
-        memcpy(sentSnowObj, _snowMesh, sizeof(_snowMesh));
-        UploadPSConstant(PSConstants::SlotSnowObj, _snowMesh);
-    }
-    // men and vehicles: late in the winter, their own snow and dirt
-    const float snow2[4] = {s.topGone, s.slush, s.mud, s.stormStart ? 1.0f : 0.0f};
-    static float sentSnow2[4] = {-1, -1, -1, -1}, sentMove[4] = {-1, -1, -1, -1}, sentDirt[4] = {-1, -1, -1, -1};
-    if (memcmp(snow2, sentSnow2, sizeof(snow2)) != 0)
-    {
-        memcpy(sentSnow2, snow2, sizeof(snow2));
-        UploadPSConstant(PSConstants::SlotSeasonSnow2, snow2);
-    }
-    if (memcmp(_snowMoveMesh, sentMove, sizeof(sentMove)) != 0)
-    {
-        memcpy(sentMove, _snowMoveMesh, sizeof(sentMove));
-        UploadPSConstant(PSConstants::SlotSnowMove, _snowMoveMesh);
-    }
-    if (memcmp(_snowDirtMesh, sentDirt, sizeof(sentDirt)) != 0)
-    {
-        memcpy(sentDirt, _snowDirtMesh, sizeof(sentDirt));
-        UploadPSConstant(PSConstants::SlotSnowDirt, _snowDirtMesh);
+        memcpy(_seasonObj2Sent, v, sizeof(_seasonObj2Sent));
+        UploadPSConstant(5, _seasonObj2Sent);
     }
 }
 

@@ -3,6 +3,7 @@
 #include <Poseidon/Core/Global.hpp>
 #include <Poseidon/Graphics/Core/Engine.hpp> // pulls Engine + extern GEngine
 #include <Poseidon/World/Scene/Scene.hpp>
+#include <Poseidon/World/Terrain/GroundClutterModel.hpp>
 
 namespace Poseidon
 {
@@ -30,6 +31,27 @@ float TerrainGridForTier(GraphicsConfig::Tier tier)
         default:
             return 6.25f;
     }
+}
+
+ShadowTierParams ShadowParamsForTier(GraphicsConfig::Tier tier)
+{
+    ShadowTierParams p;
+    switch (tier)
+    {
+        case GraphicsConfig::TierOff:
+            p.enabled = false;
+            break;
+        case GraphicsConfig::TierLow:
+            p = {true, 1024, 3, 0.6f, 150.0f};
+            break;
+        case GraphicsConfig::TierMedium:
+            p = {true, 2048, 4, 0.8f, 300.0f};
+            break;
+        default: // High and above
+            p = {true, 2048, 4, 1.0f, 500.0f};
+            break;
+    }
+    return p;
 }
 
 namespace
@@ -96,6 +118,18 @@ void ApplyGraphicsConfigToEngine(const GraphicsConfig& cfg)
         GEngine->SetRenderScale(cfg.renderScale);
         GEngine->SetMsaaSamples(cfg.msaaSamples);
         GEngine->SetMultitexturing(cfg.multitexturing);
+        // Sun shadows from depth maps (sharp, steady, leaf-shaped under trees)
+        // instead of the old projected ones, sized by the Shadow Quality tier.
+        const ShadowTierParams sp = ShadowParamsForTier(cfg.shadowQuality);
+        Engine::ShadowMapTuning t = GEngine->GetShadowMapTuning();
+        t.enabled = sp.enabled;
+        t.resolution = sp.resolution;
+        t.cascadeCount = sp.cascadeCount;
+        t.distanceCoef = sp.distanceCoef;
+        t.maxRange = sp.maxRange;
+        GEngine->SetShadowMapTuning(t);
+        // grass drawn out to a range set by Terrain Detail (none on Low)
+        GEngine->SetGrassRange(GroundClutter::DrawRangeForTerrainTier(static_cast<int>(cfg.terrainDetail)));
     }
     gUserFpsCap = cfg.fpsCap;
 }

@@ -182,6 +182,7 @@ class Scene
 
     FindArray<Link<Light>> _lights;
     LightList _aLights;
+    bool _anyDayLights = false; // some active light shows in daylight too (flashes, fires)
 
     Ref<Object> _collisionStar;
 
@@ -214,6 +215,13 @@ class Scene
     mutable int _lastComplexity[NStoreComplexities]; // complexity history
 
     mutable SortObjectList _drawObjects;
+
+  public:
+    // what is drawn this frame (for the grass parting round soldiers and vehicles)
+    const SortObjectList& DrawObjects() const { return _drawObjects; }
+
+  private:
+    bool _pass1Prepared = false;
     mutable SortObjectList _drawMergers;
 
     mutable ShadowCache _shadowCache;
@@ -285,6 +293,8 @@ class Scene
 
     // Select light affecting given object
     const LightList& SelectLights(Matrix4Par objPos, const Object* object, int level, LightList& work);
+    bool UnlitByLamps(const Object* object, int level);
+    const LightList& SelectLightsImpl(Matrix4Par objPos, const Object* object, int level, LightList& work, const char*& why);
 
     LightSun* MainLight() const { return _mainLight; }
     void SetMainLight(LightSun* light) { _mainLight = light; }
@@ -344,14 +354,19 @@ class Scene
 
     void EndObjects(); // sort all objects
     void DrawReflections(const WaterLevel& water);
+    // Pass 1's list, sorted, with what is hidden behind other objects left out;
+    // Pass 1 does it itself unless it was done before
+    void PrepareObjectsPass1();
+    void DrawForestDepth(); // the near forest's depth alone, before the rest (Engine::SetDepthOnly)
     void DrawObjectsAndShadowsPass1();
     void DrawObjectsAndShadowsPass2();
     // Shadow-map depth pass (off by default): collect the visible casters and render
     // the cascade depth maps from the sun.  Lives in SceneShadowPass.cpp to keep
     // Scene.cpp under the file-size limit.  Called from Pass2 when shadow maps are on.
-    void RenderShadowMapDepthPass(int nDraw);
+    void RenderShadowMapDepthPass(int nDraw, bool sunShadows = true, bool rainCover = false);
     void DrawObjectsAndShadowsPass3(); // last draw cockpits
     void ObjectsDrawn();               // release all temporary information
+    void DrawHeatHaze();               // (HeatHaze.hpp: the air over fires, blasts, hot barrels)
 
     // light color and position
     void DrawFlare(ColorVal color, Vector3Par pos, bool secondary = true);
@@ -359,7 +374,6 @@ class Scene
 
     void DrawRainLevel(float alpha, float yDensity, float xOffset, float yOffset, float z);
     void DrawRain();
-    void DrawBlastHalos();
 
     void DrawDiagModel(Vector3Par pos, LODShapeWithShadow* shape, float size = 0.1, PackedColor color = PackedWhite);
     void DrawCollisionStar(Vector3Par pos, float size = 0.1, PackedColor color = PackedWhite);

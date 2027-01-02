@@ -1,6 +1,7 @@
 #pragma once
 
 #include <Poseidon/World/Entities/Infantry/Person.hpp>
+#include <memory>
 #include <Poseidon/World/Entities/Infantry/Casualty.hpp>
 #include <Poseidon/World/Entities/Infantry/LegWounds.hpp>
 #include <Poseidon/World/Entities/Weapons/BoltAction.hpp>
@@ -859,6 +860,19 @@ class Man : public Person
     char _lastBlastFrom = 'f';
     Foundation::Time _lastBlastTime;
     bool _blasted = false;
+    Vector3 _lastHitModelPos = VZero, _lastHitModelDir = VZero; // (for the ragdoll's push)
+    Vector3 _lastBlastWorld = VZero;
+    float _lastBlastStrength = 0;
+    // His body once dead (Ragdoll.hpp), null while alive or without one.
+    std::shared_ptr<class Ragdoll> _ragdoll;
+    std::vector<int> _ragdollDrawLogged; // (GPDBG_RAGDOLL draw log: second*64 + proxy, logged)
+    bool _ragdollTried = false;
+    mutable bool _ragdollBypass = false; // (the animation's own pose, to pull the ragdoll along)
+    void SimulateRagdoll(float deltaT, SimulationImportance prec);
+    bool RagdollActive() const { return _ragdoll != nullptr; }
+    // GP_TEST_SHOOT / GP_TEST_BLAST (ManTestShots.cpp), run from the player
+    void RunBodyTests();
+    bool RagdollSettled() const;
     LegWounds::Legs _legs; // how hurt each leg is (the hit zone is both)
     // His death move, fixed when he dies (-1: not yet).
     int _deathMove = -1;
@@ -868,6 +882,10 @@ class Man : public Person
     bool _launcherExtended = false; // his LAW opened out (it stays so: UpdateLauncherExtended)
     // What dying leaves behind (the blood pool) is done.
     bool _deadActionDone = false;
+    // where his body lies once he is down (a death animation or the ragdoll
+    // carries it a metre or more from his position): drawn and reached there
+    Vector3 _bodyCentre = VZero;
+    bool _bodyCentreOk = false;
     // Ghost Recon's death for the way he was killed (CfgGRDeaths), or MoveIdNone.
     MoveId ChooseDeathMove(MoveId& dying) const;
     LODShapeWithShadow* LauncherModel(const WeaponType* launcher) const;
@@ -879,6 +897,11 @@ class Man : public Person
     // The centre of his body as it is posed now (a corpse: where it came to rest), in
     // world space.
     Vector3 RestingBodyPosition();
+    float DrawRadius() const override
+    {
+        return _bodyCentreOk ? GetRadius() + Position().Distance(_bodyCentre) : GetRadius();
+    }
+    Vector3 SupplyWorldPosition() const override;
 
   protected:
     bool _nearCover; // weapon can rest on an obstacle just in front
@@ -1304,6 +1327,9 @@ class Man : public Person
     float _toSights = 0;
     void DrawScopeWeapon();
     float ScopeHalfHeight() const { return _scopeHalfHeight; }
+    // The circle of the view his scope's picture shows (off the middle of the screen and
+    // radius, screen heights); false: none, or not known.
+    bool ScopeCircle(float& right, float& up, float& radius);
     void PoseWeapon(const WeaponType* weapon, LODShapeWithShadow* pshape, int pLevel,
                     const AnimationAnimatedTexture* animFire) const;
     bool _scopeAimed = false;

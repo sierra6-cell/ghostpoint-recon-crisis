@@ -266,6 +266,11 @@ CascadeSet BuildShadowCascadesTiered(const CascadeBuildParams& p);
 int SelectShadowTier(float dist3D, float eyeDepth, const float* omniRadius, int omniCount, const float* splitViewDist,
                      int count);
 
+// Which tiers a caster can leave anything in: bit c set when the sphere (camera-
+// relative, like camRelVP) reaches into tier c's box. A tier left out would have
+// clipped the whole caster away, so not drawing it there changes no texel.
+unsigned CascadeMaskForSphere(const CascadeSet& set, const Vec3& center, float radius);
+
 // Per-face shadow-caster mode from its model "Special" flag bitmask. Pure policy,
 // flag-agnostic — the engine passes the actual masks. `skipMask` = flags that
 // mean "never cast" (NoShadow / ShadowDisabled / hidden / proxy); `alphaMask` =

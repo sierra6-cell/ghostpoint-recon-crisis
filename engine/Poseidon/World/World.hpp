@@ -339,6 +339,7 @@ class World
     bool _nightSightOn = false;
     bool _nightSightWas = false;
     bool _scopeSurroundingsPass = false;
+    bool _plainSurroundings = false;
     // an armoured vehicle's gunner down his sight (GHPC's way): the mouse moves a
     // stick (-1..1, right and up of the sight's centre, drawn there), the gun
     // traversing and elevating at a rate by how far it is out
@@ -648,12 +649,20 @@ class World
     float NvSwitchDarkness() const;
     Texture* PipTexture() const { return _pipScreenTexture.GetRef(); }
     bool IsNightVisionPictureInPicture() const { return _nvPip; }
+    // the naked-eye night round the goggles made from the goggles' own frame
+    // (no second scene pass); GHOSTPOINT_NV_SURROUND_PASS=1 draws it as before
+    static bool NightVisionSurroundFromFrame();
+    void DrawScreenRain(Object* camInsideVehicle);
+    void AddHotBarrels(); // (HeatHaze.hpp: the air over hot gun barrels)
     bool ThermalAvailable() const { return _thermalAvailable; }
     void CycleThermal() { _thermalMode = (_thermalMode + 1) % 3; }
     bool NightSightAvailable() const { return _nightSightAvailable; }
     void ToggleNightSight() { _nightSightOn = !_nightSightOn; }
     bool NightSightOn() const { return _nightSightAvailable && _nightSightOn; }
     bool IsDrawingScopeSurroundings() const { return _scopeSurroundingsPass; }
+    // the blurred view round a scope, without what the blur hides
+    // (GPDBG_SCOPE_FULL=1: all of it, at full size, as before)
+    bool IsDrawingPlainSurroundings() const { return _plainSurroundings; }
     void PerformAI(float deltaT, float noAccDeltaT);
     void ProcessNetwork();
     void SimulateAllVehicles(float deltaT, float noAccDeltaT, Entity* cameraVehicle);

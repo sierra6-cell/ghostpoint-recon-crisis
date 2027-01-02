@@ -1,3 +1,4 @@
+#include <Poseidon/World/Entities/Infantry/BreathVapour.hpp>
 #include <Poseidon/AI/GhostReconVoice.hpp>
 #include <Poseidon/World/Entities/Infantry/SoldierOldCommon.hpp>
 #include <Poseidon/AI/CrewServed.hpp>
@@ -257,10 +258,18 @@ void Man::BasicSimulationCore(float deltaT, SimulationImportance prec)
             _externalMove = MotionPathItem((MoveId)MoveIdNone);
         }
         _head.SetMimicMode("dead");
+        // (a man of ours down wounded lies in the death pose too, _isDead, but
+        // isn't dead until Man::DieOfWounds: his ragdoll only then)
+        if (IsDammageDestroyed())
+        {
+            SimulateRagdoll(deltaT, prec);
+        }
     }
     else
     {
         _deathMove = -1; // (brought back to life)
+        _ragdoll.reset();
+        _ragdollTried = false;
         if (_queueMove.Size() == 0 && _primaryFactor >= 0.99f)
         {
             _settledUpDegree = GetActUpDegree();
@@ -482,6 +491,7 @@ void Man::ThrowLoadedCase()
 
 void Man::Simulate(float deltaT, SimulationImportance prec)
 {
+    SimulateBreath(this, deltaT); // (his breath in the cold)
     SimulateCasualty();
     // (a pistol drawn: its holster's sound as his pistol's moves begin, drawSound)
     if (const bool out = !_isDead && IsHandGunSelected() && IsHandGunInMove(); out != _handGunOut)
@@ -494,6 +504,10 @@ void Man::Simulate(float deltaT, SimulationImportance prec)
                 PlayBoltSound(pistol->_drawSound);
             }
         }
+    }
+    if (this == GWorld->PlayerOn())
+    {
+        RunBodyTests();
     }
     // (tests: GP_TEST_TAKE=<s>: then the player takes, one at a time a second
     // apart, each weapon of the dead men within 5 m, the result logged)
@@ -566,6 +580,12 @@ void Man::Simulate(float deltaT, SimulationImportance prec)
     }
 
     BasicSimulationCore(deltaT, prec);
+    // (a body still falling limp keeps being simulated and redrawn)
+    if (RagdollActive() && !RagdollSettled())
+    {
+        change = true;
+        IsMoved();
+    }
 
     // if object is frozen, do not simulate it
     if (!CheckPredictionFrozen())

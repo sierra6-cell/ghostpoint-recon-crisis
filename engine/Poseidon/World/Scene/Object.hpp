@@ -316,6 +316,14 @@ class Object: public NetworkObject, public FrameBase, public IAnimator
 
 	// Get min-max of object after animate. Default (generic) implementation may be slow when shape is complex.
 	virtual void AnimatedMinMax( int level, Vector3 *minMax );
+	// Can it be drawn along with others of its shape, only its place (and its fold on
+	// the ground, GroundFold.hpp) its own? Where, if so.
+	virtual bool DrawnInRun( int level, Matrix4 &transform, float &rise, double &line ) const
+	{
+		if( IsAnimated(level) ) return false; // (damaged, or its points moved to the ground: its own shape)
+		transform=Transform(), rise=0, line=0;
+		return true;
+	}
 	// Get bounding sphere of object after animate. Default (generic) implementation may be slow when shape is complex.
 	virtual void AnimatedBSphere( int level, Vector3 &bCenter, float &bRadius, bool isAnimated );
 
@@ -592,6 +600,9 @@ class Object: public NetworkObject, public FrameBase, public IAnimator
 
 	// Get shape bounding sphere radius
 	float GetRadius() const {return	(_shape ? _shape->BoundingSphere()*Scale() : 0);}
+	// the sphere it is drawn within about its position (a dead man's body lies
+	// off it: culled by his feet, it vanished close up, its shadow left)
+	virtual float DrawRadius() const {return GetRadius();}
 
 	// Get total dammage (non-clipped). Value may be greater than 1.
 	float GetRawTotalDammage() const

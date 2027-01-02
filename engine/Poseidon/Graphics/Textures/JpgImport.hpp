@@ -51,4 +51,9 @@ class TextureSourceJPEGFactory : public ITextureSourceFactory
 };
 
 extern TextureSourceJPEGFactory* GTextureSourceJPEGFactory;
+
+// Loads a JPEG or PNG file from disk as RGBA8, resized to size x size (for
+// textures the renderer uses directly, e.g. the sea's normal and foam maps).
+// False (and `out` empty) when the file is missing or unreadable.
+bool LoadImageFileRGBA(const char* path, int size, std::vector<uint8_t>& out);
 } // namespace Poseidon

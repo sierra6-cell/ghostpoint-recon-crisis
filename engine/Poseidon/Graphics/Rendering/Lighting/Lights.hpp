@@ -37,6 +37,8 @@ class Light: public RefCountWithLinks, virtual public Poseidon::Frame
 {
 protected:
 	bool _on;
+	bool _downward = false; // shines down only (street lamps), not all round
+	float _dayStrength = 0; // how much of it still shows in full daylight (flashes, fires); 0 = night only
 
 	public:
 	virtual float FlareIntensity( Vector3Par camPos, Vector3Par camDir ) const {return 0;}
@@ -57,6 +59,10 @@ protected:
 	~Light() override;
 
 	bool IsOn() const {return _on;}
+	void SetDownward(bool downward) {_downward = downward;}
+	bool Downward() const {return _downward;}
+	void SetDayStrength(float strength) {_dayStrength = strength;}
+	float DayStrength() const {return _dayStrength;}
 	void Switch(bool on = true) {_on = on;}
 	// (an infrared one: it lights the scene only as night vision shows it,
 	// never in a pass drawn for the naked eye, the night round the goggles'
@@ -103,6 +109,11 @@ class LightSun
 
 	private:
 	float _moonPhase; // 0.5 - full moon
+	float _moonShare = 0; // part of _colorFull that is moonlight (clouds hide it fully)
+	Color _ambientBase; // night/day sky ambient without the moon
+	Color _moonAmbient; // extra ambient a clear moonlit night adds
+	float _moonK = 0; // moon brightness from phase and height (0..1, clear sky)
+	float _moonLevel = 0; // the same through the clouds
 	float _nightEffect;
 	float _starsVisible;
 
@@ -112,6 +123,14 @@ class LightSun
 	LightSun();
 
 	float NightEffect() const {return _nightEffect;}
+	// Sun (or by night moon) diffuse and ambient through the clouds; skyThrough 1 = clear.
+	void ApplySkyThrough(float skyThrough);
+	// How moonlit the night is (0 moonless/overcast .. 1 clear full moon high up).
+	float MoonLevel() const {return _moonLevel;}
+	// Light levels as if there were no moon: AI night sight, NV and FLIR gain keep
+	// their tuned moonless values.
+	Color AmbientNoMoon() const {return _ambientBase;}
+	Color DiffuseNoMoon() const {return _diffuse * (1 - _moonShare);}
 	float StarsVisibility() const {return _starsVisible;}
 
 	void SetMaterial( const TLMaterial &mat );

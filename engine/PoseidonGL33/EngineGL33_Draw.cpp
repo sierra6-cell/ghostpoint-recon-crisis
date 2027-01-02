@@ -108,4 +108,6 @@ void EngineGL33::DoSetGrassParamsPS()
     _psConstants.grassCoef2[3] = _grassParam[1];
     UploadPSConstant(PSConstants::SlotGrassCoef1, _psConstants.grassCoef1);
     UploadPSConstant(PSConstants::SlotGrassCoef2, _psConstants.grassCoef2);
+    _seasonObjSent[3] = -1; // (the season's constant shares the slot: sent again on the next mesh)
+    _seasonObj2Sent[3] = -1;
 }

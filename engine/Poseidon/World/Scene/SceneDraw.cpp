@@ -9,6 +9,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <cmath>
+#include <cstdlib>
 #include <Poseidon/Foundation/Common/FltOpts.hpp>
 #include <Poseidon/Foundation/Containers/BankArray.hpp>
 #include <Poseidon/Foundation/Containers/StaticArray.hpp>
@@ -26,6 +27,7 @@
 using Poseidon::Foundation::IsOutOfMemory;
 using Poseidon::Foundation::MStorage;
 using Poseidon::Foundation::Time;
+#include <Poseidon/World/MapTypes.hpp>
 #include <Poseidon/World/Scene/Scene.hpp>
 #include <Poseidon/World/Terrain/Precipitation.hpp>
 #include <Poseidon/Foundation/Platform/AppConfig.hpp>
@@ -33,7 +35,7 @@ using Poseidon::Foundation::Time;
 #include <Poseidon/Graphics/Core/Engine.hpp>
 #include <Poseidon/Graphics/Textures/TextureBank.hpp>
 #include <Poseidon/Graphics/Rendering/Lighting/Lights.hpp>
-#include <Poseidon/Graphics/Rendering/Effects/BlastHalo.hpp>
+#include <Poseidon/Graphics/Rendering/Effects/HeatHaze.hpp>
 #include <Poseidon/World/Terrain/Landscape.hpp>
 #include <Poseidon/Graphics/Textures/TexturePreload.hpp>
 #include <Poseidon/World/Scene/Object.hpp>
@@ -57,6 +59,7 @@ using Poseidon::Foundation::Time;
 #include <Poseidon/UI/Locale/StringtableExt.hpp>
 #include <time.h>
 #include <Poseidon/Dev/Diag/DiagModes.hpp>
+#include <Poseidon/Dev/Diag/FrameProfiler.hpp>
 #include <Poseidon/World/Terrain/Occlusion.hpp>
 
 using namespace Poseidon;
@@ -67,7 +70,11 @@ namespace Poseidon
 {
 extern bool EnableObjOcc;
 SRef<Occlusion>& GetOcclusions();
+extern int GPerfVertexUploads;
+extern int GPerfVertexSame;
 } // namespace Poseidon
+
+float SeasonOwnOf(const Poseidon::Object* obj); // (ShapeDraw.cpp)
 
 typedef Ref<SortObject> SortObjectItem;
 
@@ -125,15 +132,21 @@ static int CmpShapeObj(const SortObjectItem* p1, const SortObjectItem* p2)
         }
         return sDif;
     }
-    // sort by LOD - fine LODs (small LOD numbers) last
+    // Pass 1 draws only solid and cutout sections (the see-through ones follow in
+    // pass 2, sorted by distance), so the order doesn't show: nearest first, fine
+    // LODs before coarse, and the depth test saves shading what a nearer tree
+    // hides. Whole see-through objects stay back first, and so does what lies on
+    // the ground without writing depth (roads: the last one drawn shows).
+    // (tests: GPDBG_BACK_FIRST: all back first, as before)
+    static const bool backFirst = std::getenv("GPDBG_BACK_FIRST") != nullptr;
+    const bool flat = (s1->Special() & (OnSurface | IsOnSurface | NoZWrite)) != 0;
+    const int order = o1->passNum <= 1 && !flat && !backFirst ? -1 : 1;
     sDif = o2->drawLOD - o1->drawLOD;
     if (sDif)
     {
-        return sDif;
+        return sDif * order;
     }
-    // first draw
-    // same shape sort by distance, back first (helps to alpha transparency)
-    Coord fDif = o2->distance2 - o1->distance2;
+    Coord fDif = (o2->distance2 - o1->distance2) * order;
     if (fDif < 0)
     {
         return -1;
@@ -364,6 +377,73 @@ void Scene::DrawRain()
         return;
     }
     float density = GetLandscape()->GetRainDensity();
+    // (no rain under the sea)
+    if (GetCamera() && GetCamera()->Position().Y() < GetLandscape()->GetSeaLevel())
+    {
+        return;
+    }
+    // falling drops, lit (GHOSTPOINT_NO_RAIN3D: the old screen overlay)
+    static const bool rain3D = std::getenv("GHOSTPOINT_NO_RAIN3D") == nullptr;
+    if (rain3D && density > 0.02f && GetCamera())
+    {
+        Engine::RainFrame f;
+        f.density = std::min(density, 1.0f);
+        const Vector3 wind = GetLandscape()->GetWind();
+        f.wind[0] = wind.X(), f.wind[1] = wind.Y(), f.wind[2] = wind.Z();
+        const Vector3 cv = GetCamera()->Speed();
+        f.cameraVelocity[0] = cv.X(), f.cameraVelocity[1] = cv.Y(), f.cameraVelocity[2] = cv.Z();
+        if (const LightSun* sun = MainLight())
+        {
+            const Color dif = sun->Diffuse(), amb = sun->Ambient();
+            const Color accom = GEngine->GetAccomodateEye();
+            f.sunDiffuse[0] = dif.R() * accom.R(), f.sunDiffuse[1] = dif.G() * accom.G(), f.sunDiffuse[2] = dif.B() * accom.B();
+            f.ambient[0] = amb.R() * accom.R(), f.ambient[1] = amb.G() * accom.G(), f.ambient[2] = amb.B() * accom.B();
+        }
+        f.time = Glob.time.toFloat();
+        f.snow = Poseidon::Season().snowPrecip;
+        // the lamps, headlights and fires round the camera, nearest first
+        const Vector3 camPos = GetCamera()->Position();
+        LightList work, near;
+        const LightList& found = SelectLights(camPos, 200.0f, work);
+        std::vector<Light*> sorted;
+        for (int i = 0; i < found.Size(); i++)
+        {
+            if (found[i])
+                sorted.push_back(found[i]);
+        }
+        // (fires and flashes first, then the nearest)
+        std::sort(sorted.begin(), sorted.end(), [&](const Light* a, const Light* b)
+                  {
+                      const bool fa = a->DayStrength() > 0, fb = b->DayStrength() > 0;
+                      if (fa != fb)
+                          return fa;
+                      return a->SquareDistance(camPos) < b->SquareDistance(camPos);
+                  });
+        for (Light* l : sorted)
+        {
+            near.Add(l);
+        }
+        f.lights = &near;
+        static const bool dbgRain = std::getenv("GPDBG_RAIN") != nullptr;
+        static float dbgNext = 0;
+        if (dbgRain && Glob.time.toFloat() >= dbgNext)
+        {
+            dbgNext = Glob.time.toFloat() + 2.0f;
+            for (int i = 0; i < near.Size() && i < 10; i++)
+            {
+                LightDescription d;
+                near[i]->GetDescription(d);
+                LOG_INFO(Graphics, "GPDBG rain light {}: type {} at {:.1f} m, start {:.1f}, diffuse {:.2f} {:.2f} {:.2f}, day {:.2f}",
+                         i, static_cast<int>(d.type), std::sqrt(near[i]->SquareDistance(camPos)), d.startAtten,
+                         d.diffuse.R(), d.diffuse.G(), d.diffuse.B(), near[i]->DayStrength());
+            }
+        }
+        GEngine->FlushQueues();
+        if (GEngine->DrawRain(f))
+        {
+            return;
+        }
+    }
     if (density >= 0.1)
     {
         Vector3Val dir = GetCamera()->Direction();
@@ -378,32 +458,6 @@ void Scene::DrawRain()
         float xOffset = atan2(dir.X(), dir.Z()) * 0.3f;
         float yDensity = 0.3f + fabs(dir.Y()) + speed;
         saturate(yDensity, 0.1f, 1);
-        // (winter: snow, ported from the graphics build, the owner 12-08: the rain's
-        // streaks cut into short flakes (the picture tiled many times down),
-        // falling slowly, drifting with the wind and swaying, at three depths,
-        // each at its own pace)
-        if (Poseidon::Season().snowPrecip)
-        {
-            static float snowOffset;
-            snowOffset += deltaRT;
-            const Vector3 wind = GetLandscape()->GetWind();
-            const Vector3 right(dir.Z(), 0, -dir.X());
-            const float across = (wind * right) * 0.02f;
-            const float t = Glob.time.toFloat();
-            const float flake = yDensity * 7.0f;
-            const float a = density * 0.32f;
-            // (a heavy snowfall: a fourth sheet far off, dense and fine)
-            static const float depths[4] = {14, 6, 2.5f, 20}, falls[4] = {0.05f, 0.09f, 0.16f, 0.04f};
-            const float heavy = Poseidon::Precipitation::Downpour(density);
-            const float shares[4] = {1.0f + 0.35f * heavy, 1.0f + 0.35f * heavy, 0.7f, 1.2f * heavy};
-            for (int i = 0; i < (heavy > 0 ? 4 : 3); i++)
-            {
-                const float sway = 0.04f * std::sin(t * (0.5f + 0.2f * i) + i * 1.7f);
-                DrawRainLevel(a * shares[i], flake, xOffset + across * snowOffset * (i + 1) + sway + i * 0.31f,
-                              -fastFmod(snowOffset * falls[i] + i * 0.37f, 1), depths[i]);
-            }
-            return;
-        }
         // draw all levels
         // (a downpour: both thicker, and two more sheets between and beyond them,
         // falling a little out of step)
@@ -419,27 +473,38 @@ void Scene::DrawRain()
     }
 }
 
-void Scene::DrawBlastHalos()
+void Scene::DrawHeatHaze()
 {
-    if (!GetCamera() || !GEngine || !MainLight())
+    if (!Poseidon::HeatHaze::Enabled() || !GetCamera() || !GEngine || GWorld->IsDrawingPlainSurroundings())
     {
         return;
     }
     const Vector3 at = GetCamera()->Position();
-    const float eye[3] = {at.X(), at.Y(), at.Z()};
-    const auto spots = Poseidon::BlastHalo::Take(eye, Glob.time.toFloat(), MainLight()->NightEffect());
-    if (!spots.empty())
+    const float cam[3] = {at.X(), at.Y(), at.Z()};
+    const std::vector<Poseidon::HeatHaze::Source> spots = Poseidon::HeatHaze::Take(cam, Glob.time.toFloat(), 64);
+    if (spots.empty())
     {
-        GEngine->DrawBlastHalos(spots.data(), static_cast<int>(spots.size()));
+        return;
     }
+    std::vector<Engine::HeatHazeSpot> out(spots.size());
+    for (size_t i = 0; i < spots.size(); i++)
+    {
+        const Poseidon::HeatHaze::Source& s = spots[i];
+        out[i] = {{s.pos[0], s.pos[1], s.pos[2]}, s.radius, s.strength, s.rise, s.seed, s.blur, s.shock};
+    }
+    GEngine->FlushQueues();
+    GEngine->DrawHeatHaze(out.data(), static_cast<int>(out.size()), Glob.time.toFloat());
 }
 
 void Scene::ObjectsDrawn()
 {
     // release all references
+    // (rain before the see-through pass: drawn after it, it came over the
+    // inside of the cab seen from a driver's seat)
     DrawRain();
-    // (before the see-through pass: the fire and smoke, the cockpits over them)
-    DrawBlastHalos();
+    // the air over fires, blasts and hot barrels shimmering, before the
+    // cockpits and the player's own gun (HeatHaze.hpp)
+    DrawHeatHaze();
 
     DrawObjectsAndShadowsPass3();
 
@@ -1346,8 +1411,9 @@ static void DrawSortObject(SortObject* oi)
     GEngine->SetPassKindHint(savedHint);
 }
 
-void Scene::DrawObjectsAndShadowsPass1()
+void Scene::PrepareObjectsPass1()
 {
+    _pass1Prepared = true;
     // select first objects - those with highest visual priority
 
     int s = 0, t = 0;
@@ -1378,6 +1444,7 @@ void Scene::DrawObjectsAndShadowsPass1()
     // remove all objects that should not be used
 
     AdjustComplexity();
+    Dev::GFrameProfiler().Mark(Dev::FrameProfiler::PhaseDrawObjPrep);
 
     // copy objects to working list (mergers)
     // do not copy objects that are not drawn
@@ -1448,7 +1515,12 @@ void Scene::DrawObjectsAndShadowsPass1()
     }
 #endif
 
-    if (EnableObjOcc)
+    // (tests: nothing hidden behind other objects)
+    static const bool noObjOcc = std::getenv("GPDBG_NO_OBJ_OCC") != nullptr;
+    GetOcclusions()->ResetCounts();
+    GPerfVertexUploads = 0;
+    GPerfVertexSame = 0;
+    if (EnableObjOcc && !noObjOcc)
     {
         // sort only what needs to checked/drawn for occlusion
         // this will remove especially cloudlets from occlusion testing
@@ -1578,7 +1650,82 @@ void Scene::DrawObjectsAndShadowsPass1()
         }
     }
 
+    Dev::GFrameProfiler().Mark(Dev::FrameProfiler::PhaseDrawObjOcclusion);
+
     QSort(_drawMergers.Data(), _drawMergers.Size(), CmpShapeObj);
+}
+
+// No lamp, fire or flash lights it (all a batch's objects get the first one's light)
+bool Scene::UnlitByLamps(const Object* object, int level)
+{
+    if (_aLights.Size() == 0 || (MainLight()->NightEffect() < 0.01 && !_anyDayLights))
+    {
+        return true;
+    }
+    LightList work(true);
+    return SelectLights(object->Transform(), object, level, work).Size() == 0;
+}
+
+static bool IsForestBlock(const SortObject* oi)
+{
+    const MapType type = oi->object->GetShape()->GetMapType();
+    return type == MapForestBorder || type == MapForestTriangle || type == MapForestSquare;
+}
+
+// (tests: GPDBG_GPU_OBJ)
+static Engine::GpuKind GpuKindOf(const SortObject* oi)
+{
+    if (IsForestBlock(oi))
+    {
+        return oi->distance2 < Square(100) ? Engine::GpuKind::NearForest : Engine::GpuKind::FarForest;
+    }
+    const MapType type = oi->object->GetShape()->GetMapType();
+    return type == MapTree || type == MapSmallTree || type == MapBush ? Engine::GpuKind::Plants : Engine::GpuKind::Other;
+}
+
+// The forest DrawForestDepth draws, reach2 metres squared about the camera
+static bool LeavesDepthFirst(const SortObject* oi, float reach2)
+{
+    return oi->distance2 < reach2 && IsForestBlock(oi) && oi->drawLOD != LOD_INVISIBLE && oi->passNum <= 1 &&
+           oi->object->Static();
+}
+
+// Of a block's many layers of leaves only the front one is then lit and shaded,
+// and nothing of the ground and sky behind them (GTX 1050, inside a forest: 6 ms
+// a frame for the leaves alone). GPDBG_LEAF_PREPASS=metres sets how far, 0 none.
+void Scene::DrawForestDepth()
+{
+    static const float reach = []
+    {
+        const char* e = std::getenv("GPDBG_LEAF_PREPASS");
+        return e ? static_cast<float>(std::atof(e)) : 100.0f;
+    }();
+    if (reach <= 0)
+    {
+        return;
+    }
+    GSectionFilter = SectionClassFilter::OpaqueAndCutout;
+    // (not where objects begin to dissolve towards the end of their range)
+    const float reach2 = Square(std::min(reach, 0.75f * ENGINE_CONFIG.objectsZ));
+    GEngine->CountGpu(Engine::GpuKind::DepthFirst);
+    for (int i = 0; i < _drawMergers.Size(); i++)
+    {
+        if (LeavesDepthFirst(_drawMergers[i], reach2))
+        {
+            DrawSortObject(_drawMergers[i]);
+        }
+    }
+    GEngine->CountGpu(Engine::GpuKind::None);
+    GSectionFilter = SectionClassFilter::All;
+}
+
+void Scene::DrawObjectsAndShadowsPass1()
+{
+    if (!_pass1Prepared)
+    {
+        PrepareObjectsPass1();
+    }
+    _pass1Prepared = false;
     // first of all draw non-alpha objects
 
 #if DRAW_OBJS
@@ -1588,10 +1735,27 @@ void Scene::DrawObjectsAndShadowsPass1()
         // the head once inside Begin/EndInstancedRun — every TL section then
         // renders all K instances from the WorldInstances matrix array. The
         // predicate keeps per-object state out of batches: static, proxy-free,
-        // not OnSurface/IsColored, equal obj-special, no local lights in the
-        // scene, and a tight distance band so the head's constant-fog value
-        // is representative for the whole batch.
-        const bool noLocalLights = NLights() == 0;
+        // not OnSurface/IsColored, equal obj-special, not lit by any lamp or
+        // fire, its own shape as made (undamaged), and a tight distance band so
+        // the head's constant-fog value is representative for the whole batch.
+        // Its place, fold on the ground and season's number go along with each.
+        // (GPDBG_BATCH_BY_SCENE: none at all while the mission has a light
+        // anywhere, an unlit campfire's too, as before: every campaign mission)
+        static const bool byScene = std::getenv("GPDBG_BATCH_BY_SCENE") != nullptr;
+        const bool mayBatch = !byScene || NLights() == 0;
+        const auto addToRun = [this](const SortObject* oi, float headOwn)
+        {
+            Matrix4 at;
+            float rise;
+            double line;
+            if (!oi->object->DrawnInRun(oi->drawLOD, at, rise, line) || !UnlitByLamps(oi->object, oi->drawLOD))
+            {
+                return false;
+            }
+            return GEngine->InstancedRunAdd(at, rise, line, SeasonOwnOf(oi->object) - headOwn);
+        };
+        const bool counted = GEngine->CountsGpu();
+        Engine::GpuKind counting = Engine::GpuKind::None;
         for (int i = 0; i < _drawMergers.Size();)
         {
             SortObject* oi = _drawMergers[i];
@@ -1617,14 +1781,16 @@ void Scene::DrawObjectsAndShadowsPass1()
             int runEnd = i + 1;
             const int headSpecial = sShape->Special() | oi->object->GetObjSpecial();
             const render::LegacySpec headSpec = render::SplitLegacy(headSpecial);
-            const bool headBatchable = noLocalLights && oi->object->Static() && sShape->NProxies() == 0 &&
+            const bool headBatchable = mayBatch && oi->object->Static() && sShape->NProxies() == 0 &&
                                        !render::Has(headSpec.routing, render::Routing::OnSurface) &&
                                        !render::Has(headSpec.routing, render::Routing::IsColored) &&
                                        oi->object != GWorld->CameraOn();
             if (headBatchable)
             {
                 GEngine->InstancedRunReset();
-                if (GEngine->InstancedRunAdd(oi->object->Transform()))
+                const float headOwn = SeasonOwnOf(oi->object);
+                const float headHeat = oi->object->ThermalHeat();
+                if (addToRun(oi, headOwn))
                 {
                     // Fog band: keep members within ~5% of the head's distance so
                     // the head's per-object constant fog approximates all of them.
@@ -1636,11 +1802,12 @@ void Scene::DrawObjectsAndShadowsPass1()
                         if (oj->object->GetShape() != shape || oj->drawLOD != oi->drawLOD ||
                             oj->passNum != oi->passNum || !oj->object->Static() ||
                             (sShape->Special() | oj->object->GetObjSpecial()) != headSpecial || oj->distance2 < d2lo ||
-                            oj->distance2 > d2hi)
+                            oj->distance2 > d2hi || oj->object == GWorld->CameraOn() ||
+                            (GEngine->ThermalScene() && oj->object->ThermalHeat() != headHeat))
                         {
                             break;
                         }
-                        if (!GEngine->InstancedRunAdd(oj->object->Transform()))
+                        if (!addToRun(oj, headOwn))
                         {
                             break;
                         }
@@ -1650,6 +1817,14 @@ void Scene::DrawObjectsAndShadowsPass1()
             }
 
             const int runLen = runEnd - i;
+            if (counted)
+            {
+                const Engine::GpuKind kind = GpuKindOf(oi);
+                if (kind != counting)
+                {
+                    GEngine->CountGpu(counting = kind);
+                }
+            }
             GSectionFilter = SectionClassFilter::OpaqueAndCutout;
             if (headBatchable && runLen >= 4)
             {
@@ -1677,6 +1852,10 @@ void Scene::DrawObjectsAndShadowsPass1()
             Opaque.Count(shape->Name());
 #endif
             i = runEnd;
+        }
+        if (counted)
+        {
+            GEngine->CountGpu(Engine::GpuKind::None);
         }
     }
 #endif
@@ -1779,15 +1958,23 @@ void Scene::DrawObjectsAndShadowsPass2()
             // it is fully dark (nothing would be visible, and a stale map is hidden
             // because the darkness factor is 0).
             float sunFactor = 1.0f - _mainLight->NightEffect();
+            // a clear moonlit night casts moon shadows (the main light is then the moon)
+            sunFactor = floatMax(sunFactor, _mainLight->MoonLevel() * 0.85f);
             sunFactor = floatMax(0.0f, floatMin(1.0f, sunFactor));
             if (std::getenv("GPDBG_NOSHADOWMAP")) // (tests: the shadow maps' darkness off)
             {
                 sunFactor = 0;
             }
             GEngine->SetShadowMapSunFactor(sunFactor);
-            if (sunFactor > 0.01f)
+            // (in rain, or while the world is still wet, the casters also make the rain's cover map)
+            const bool rainCover = GEngine->WantRainCover();
+            // (not for the blurred view round a scope: the scope's own view then
+            // drew them all again, each kept shape made anew for the other's
+            // detail; that view has the last one's, as it had before)
+            const bool aroundScope = GWorld->IsDrawingPlainSurroundings();
+            if ((sunFactor > 0.01f || rainCover) && !aroundScope)
             {
-                RenderShadowMapDepthPass(nDraw);
+                RenderShadowMapDepthPass(nDraw, sunFactor > 0.01f, rainCover);
             }
         }
 
@@ -1877,6 +2064,12 @@ void Scene::DrawObjectsAndShadowsPass3()
 #if DRAW_OBJS
     int i, nDraw = _drawMergers.Size();
     // pass 3 - draw cockpits after all external alpha effects
+    // (their glass marked for the rain on it: EngineGL33::ApplyScreenRain)
+    GEngine->SetCockpitPass(true);
+    struct CockpitPassEnd
+    {
+        ~CockpitPassEnd() { GEngine->SetCockpitPass(false); }
+    } cockpitPassEnd;
     for (i = 0; i < nDraw; i++)
     {
         SortObject* oi = _drawMergers[i];
