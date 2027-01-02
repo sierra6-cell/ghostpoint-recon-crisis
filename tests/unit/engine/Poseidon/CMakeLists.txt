@@ -452,9 +452,13 @@ list(APPEND POSEIDON_TEST_SOURCES
     Game/Campaign/test_positions.cpp
     Game/Campaign/test_position_plan.cpp
     Game/Campaign/test_contact_report.cpp
+    Game/Campaign/test_unattended.cpp
+    Game/Campaign/test_patrol_plan.cpp
     AI/test_crew_served_model.cpp
     AI/test_ghost_recon_voice_lines.cpp
     AI/test_quick_command_wheel.cpp
+    AI/test_return_fire.cpp
+    Graphics/test_flip_swing.cpp
     AI/test_stoppage_chance.cpp
     World/Entities/Weapons/test_cook_off.cpp
     AI/test_under_fire_model.cpp

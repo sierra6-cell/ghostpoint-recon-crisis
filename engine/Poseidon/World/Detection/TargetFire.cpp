@@ -1896,6 +1896,10 @@ void EntityAI::SelectFireWeapon(FireDecision& fire)
             {
                 continue;
             }
+            if (!unit->IsFireEnabled(tgtI))
+            {
+                continue; // (only returning fire, and not at this one)
+            }
             if (WhatFireResult(tResult, *tgtI, timeToLive))
             {
 #if DIAG_TARGET

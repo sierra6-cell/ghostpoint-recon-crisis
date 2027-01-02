@@ -13,6 +13,7 @@
 #include <Poseidon/Graphics/Core/Engine.hpp>
 #include <Poseidon/Input/InputSubsystem.hpp>
 #include <Poseidon/AI/SquadControl.hpp>
+#include <Poseidon/AI/QuickCommand.hpp>
 #include <Poseidon/World/Entities/Infantry/SoldierOld.hpp>
 #include <Poseidon/World/Entities/Infantry/MoveActions.hpp>
 #include <Poseidon/Graphics/Rendering/Effects/EffectTuning.hpp>
@@ -1751,12 +1752,13 @@ void World::Simulate(float deltaT, bool& enableDraw)
         zoomTaps = muzzle && !locks && !man->BinocularSelected();
     }
     {
-        const bool allowed = zoomTaps && !_cameraEffect && IsSimulationEnabled() && !HasMap();
+        // (the order menu open: the right button held looks round, no sight, no zoom; the owner 12-31)
+        const bool allowed = zoomTaps && !_cameraEffect && IsSimulationEnabled() && !HasMap() && !QuickCommand::IsOpen();
         zoomTapped = _zoomKey.Update(input.GetAction(UALockTarget) > 0, input.GetActionToDo(UALockTarget, false), allowed,
                                      Glob.uiTime - _zoomKeyTime);
         _zoomKeyTime = Glob.uiTime;
     }
-    const bool zoomHeld = zoomTaps ? _zoomKey.Held() : input.GetAction(UALockTarget) > 0;
+    const bool zoomHeld = !QuickCommand::IsOpen() && (zoomTaps ? _zoomKey.Held() : input.GetAction(UALockTarget) > 0);
 
     if (!_cameraEffect && IsSimulationEnabled())
     {
@@ -2080,7 +2082,7 @@ void World::Simulate(float deltaT, bool& enableDraw)
             _camTypeMain = CamInternal;
         }
         _camType = _camTypeMain;
-        if (input.GetAction(UALockTarget) && (_camType == CamInternal || _camType == CamExternal))
+        if (input.GetAction(UALockTarget) && !QuickCommand::IsOpen() && (_camType == CamInternal || _camType == CamExternal))
         {
             // zoom in
             forcedZoom = true;

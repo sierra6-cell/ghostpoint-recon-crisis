@@ -103,6 +103,9 @@ class InputSubsystem
     // The left button for a menu over the game: whether it was pressed this
     // frame, then up for everything after, till it is pressed again.
     bool TakeMouseLeft();
+    // The right button held for that menu: its press does nothing else (no
+    // sight, no lock, no target revealed); still down for IsMouseButtonDown.
+    void TakeMouseRightPress();
 
     // Cursor position reset
     void ResetCursorPosition();

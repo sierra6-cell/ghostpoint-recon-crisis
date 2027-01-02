@@ -278,6 +278,8 @@ struct MissionOffer
     int allotManpower = -1, allotRequisition = -1;
     // a raid's target: one of his HQ assets (Asset::id, EnemyAssets)
     int raidAsset = -1;
+    // an urgent one: the chance it goes well without the player (Unattended; -1: not one)
+    float withoutYou = -1;
     // his submarine's: the battery's fire missions given for it, not bought
     bool strikeGranted = false;
     // a field position's recon, raid or defence (PositionMissions.hpp):
@@ -295,14 +297,16 @@ struct MissionOffer
 // how many, and where (a 6-figure grid reference: 100 m squares).
 enum class ReportKind
 {
-    Infantry,
+    Infantry, // his garrison: at the objective, in its posts, on its squares
     Armour,
     Vehicles, // trucks and cars
     Support,  // supply trucks and ammo
     Aircraft,
     StaticWeapon, // machine guns and grenade launchers on mounts
+    Roving,       // infantry on a roving patrol
+    PatrolCamp,   // a patrol camp of his (the owner 12-29: found by following its patrol)
 };
-constexpr int ReportKindCount = 6;
+constexpr int ReportKindCount = 8;
 const char* ReportKindName(ReportKind kind);
 
 struct ReportLine
@@ -311,6 +315,7 @@ struct ReportLine
     int count = 0;
     Pos pos;            // the middle of the reported grid square
     bool right = false; // roughly right (the game checks it against what was there)
+    int unitId = -1;    // ... of this enemy unit's men (-1: the one nearest)
 };
 
 // A 6-figure grid reference ("034071": easting 034, northing 071, in 100 m
@@ -343,10 +348,21 @@ struct ReportSighting
 {
     ReportKind kind = ReportKind::Infantry;
     Pos pos;
+    int group = -1;  // the men of one group: reported as one
+    int unitId = -1; // the enemy unit it is of
+    bool hasHome = false; // it has a square of its own, or a place it roves round
+    Pos home;
 };
 using ReportSnapshot = std::vector<ReportSighting>;
 int ReportCount(const ReportSnapshot& snapshot, ReportKind kind, Pos middle);
 bool ReportLineRight(const ReportLine& line, const std::vector<ReportSnapshot>& history, int& actual);
+// The whole report (the owner 12-29): sets each line's `right` (and `unitId`).
+// Infantry goes by its groups: a line is right for one group's count, where
+// that group was seen or at its own square (a roving patrol: within
+// ReportRovingReach of either), however many others were near; or for the
+// count of all of them there. One group is not paid for twice.
+constexpr float ReportRovingReach = 500;
+void ScoreReport(std::vector<ReportLine>& lines, const std::vector<ReportSnapshot>& history, std::vector<int>& actual);
 
 // What happened in a mission, as the director collects it.
 struct Spotted
@@ -374,6 +390,7 @@ struct MissionResult
     int m2Lost = 0;       // the M2 team's men lost
     int minutes = 0; // how long the mission took, insertion to the end
     bool documents = false; // the command post's map table and radio searched
+    bool campPapers = false; // the papers in a patrol camp of his taken
     bool alerted = false;   // a patrol or checkpoint saw the team before the assault
     bool secondaryDone = false; // the checkpoint on the way cleared
     std::vector<int> fireTeamLost; // men lost by each fire team sent, in order (Bravo, Charlie)
@@ -617,6 +634,20 @@ struct PositionGap
     int until = 0;
 };
 
+// An urgent mission the player did not take, and what goes to it in his place
+// (Unattended.hpp).
+struct Unattended
+{
+    MissionType type = MissionType::Defend;
+    int id = -1; // the enemy unit, or the crew down (Downed::id)
+    Pos at;
+    int holders = 0; // our men there already
+    int teams = 0;   // fire teams sent
+    bool guns = false, aircraft = false, vehicles = false;
+    float theirs = 0;
+    float chance = 0; // that it goes our way
+};
+
 struct CampaignState
 {
     int version = 1;
@@ -652,6 +683,10 @@ struct CampaignState
     float hqReady = 1, hqGain = 0.5f;
     bool scudAimSet = false;
     Pos scudAimPos;
+    // the word he had of the HQ there: which camp of ours (hqMoves), when, and
+    // how exactly (metres either way); ScudError
+    int scudAimMove = -1, scudAimTurn = 0;
+    float scudAimError = 0;
     // his radar BRM-1Ks out in the woods (Radar), the last one's id, and no new
     // one before radarNextTurn (one lost is replaced in time)
     std::vector<Radar> radars;
@@ -666,6 +701,7 @@ struct CampaignState
     std::vector<int> eastKnows;  // our sites his recon patrols have seen and reported (ScoutPatrols)
     std::vector<int> eastAssets; // our assets he has learned of otherwise (Asset::id)
     int lastSpetsnazTurn = -100; // his last sabotage operation
+    int lastTeamTurn = -100;     // the last team of his of any kind to come in (EnemyTeamDue)
     // what he has given up on (ScoutGiveUp, ...): our sites his recon patrols
     // were stopped going to and our assets his saboteurs were stopped going
     // for (id, how many); our sites his counterattacks were beaten off at
@@ -735,6 +771,9 @@ struct CampaignState
     std::vector<FieldPosition> positions;
     std::vector<PositionGap> positionGaps;
     int positionsTurn = -1;
+    // what goes to the urgent missions the last one left (Apply to EnemyTurn,
+    // the same moment: not saved)
+    std::vector<Unattended> unattended;
     std::vector<std::string> log;
     std::vector<std::string> unlocked; // the armory's items bought (ArmoryItem::id)
     std::vector<RosterEntry> roster;   // the team's classes and loadouts, kept from mission to mission
@@ -964,6 +1003,9 @@ bool RoadLinked(const CampaignState& state, int siteId, Side side);
 bool Supplied(const CampaignState& state, int siteId);
 // A site of ours cut off too far for the team to get there in time.
 bool OutOfReach(const CampaignState& state, int siteId);
+// Our men holding a site of ours, and what a site is worth.
+int Holders(const CampaignState& state, const Site& site);
+float SiteWorth(const CampaignState& state, const Site& site);
 // The enemy garrisons' morale by their supply (cut off: CutMorale); lines
 // for the debriefing on what was cut off or opened again.
 std::vector<std::string> UpdateSupply(CampaignState& state);
@@ -1004,6 +1046,11 @@ constexpr float SpetsnazScoutSeen = 0.35f;
 bool IsSpetsnazScout(const Unit& u);
 void SetWoodsProbe(std::function<bool(Pos)> woods);
 std::vector<std::string> ScoutPatrols(CampaignState& state);
+// His teams behind our lines (recon patrols, Spetsnaz recon, saboteurs) come
+// in one a turn at most, and for two turns after one no other does (the owner
+// 12-31); those already out go on.
+constexpr int EnemyTeamGap = 3;
+bool EnemyTeamDue(const CampaignState& state);
 
 // Our strategic assets (OurAssets), from the sites held: at the base, the
 // command post with its officer, the command M113, ammunition crates and
@@ -1093,7 +1140,8 @@ std::vector<std::string> AssetDestroyed(CampaignState& state, const Asset& asset
 // where his strategic points' garrisons are.
 constexpr int SpetsnazMen = 5;
 constexpr float SpetsnazInsert = 1500;
-constexpr int SpetsnazCooldown = 3;
+// (the owner 12-29: later in the war than they came, and rarer)
+constexpr int SpetsnazFirstTurn = 12, SpetsnazCooldown = 5;
 constexpr int SaboteurCaptureReward = 100, SaboteurKillReward = 15;
 std::vector<std::string> SpetsnazOps(CampaignState& state);
 // HQ assets (both sides): a command post (ours the 5t, his the Ural) and a
@@ -1131,6 +1179,16 @@ bool EastLeaderless(const CampaignState& state);
 // for ScudReplaceTurns.
 constexpr int ScudCooldown = 3, ScudReplaceTurns = 6, EnemyScudReward = 100;
 constexpr int ScudStrikeManpower = 8, ScudStrikeRequisition = 40;
+// How close it lands (the owner 12-31): within ScudError of where he last had
+// word of our HQ: seen by a patrol, near exact; told, or a radar's fix from
+// far off, rougher; and wider for every turn since. Within ScudDirect of the
+// HQ it does all of the above, within ScudNear half, further off nothing. He
+// is not told which: his next goes to the same place, until a recon of his
+// finds the HQ elsewhere or that place empty (HqSeenFrom).
+constexpr float ScudErrorSeen = 60, ScudErrorTold = 150, ScudErrorRadar = 0.06f, ScudErrorPerTurn = 120;
+constexpr float ScudDirect = 150, ScudNear = 400, HqSeenFrom = 600;
+void HqSighted(CampaignState& state, float error);
+float ScudError(const CampaignState& state);
 std::vector<std::string> ScudStrikes(CampaignState& state);
 // The HQ camp (its command post, officer, M577, ammo crates, helicopter;
 // the owner 12-08): at the base at first, then out in the field: on level, open

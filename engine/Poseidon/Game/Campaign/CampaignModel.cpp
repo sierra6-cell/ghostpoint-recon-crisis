@@ -1,5 +1,6 @@
 #include <Poseidon/Game/Campaign/CampaignModel.hpp>
 #include <Poseidon/Game/Campaign/PositionEffects.hpp>
+#include <Poseidon/Game/Campaign/Unattended.hpp>
 #include <Poseidon/Game/Campaign/PositionMissions.hpp>
 #include <Poseidon/World/Terrain/Precipitation.hpp>
 
@@ -10,6 +11,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <functional>
+#include <set>
 #include <sstream>
 
 namespace Poseidon::Campaign
@@ -957,7 +959,7 @@ std::vector<MissionOffer> Offers(const CampaignState& state)
             o.brief = "The enemy is forming up to retake " + site->name + ": intel puts " +
                       RangeText(known ? known->low : attack->strength, high) + " men " +
                       Km(Distance(site->pos, attack->pos)) + " " + Bearing(site->pos, attack->pos) +
-                      " of it. Hold it. If you go elsewhere, it falls." +
+                      " of it. Hold it." +
                       (o.friendlySupport ? " " + Capitalised(SupportText(o.friendlySupport)) + " holds with you (" +
                                                std::to_string(o.friendlySupport / FireTeam * SupportTeamCost) +
                                                " manpower)."
@@ -1374,6 +1376,19 @@ std::vector<MissionOffer> Offers(const CampaignState& state)
                        " requisition, " + std::to_string(SiteManpower(o.siteFeatures)) + " manpower).";
         }
     }
+    // the urgent ones: what becomes of them without the player
+    for (const Unattended& u : PlanUnattended(state, nullptr))
+    {
+        for (MissionOffer& o : offers)
+        {
+            const bool crew = o.type == MissionType::Rescue || o.type == MissionType::Hunt;
+            if (o.type == u.type && (crew ? o.downedId : o.targetUnitId) == u.id)
+            {
+                o.withoutYou = u.chance;
+                o.brief += UnattendedText(u);
+            }
+        }
+    }
     return offers;
 }
 
@@ -1780,11 +1795,11 @@ int GarrisonFor(uint32_t features)
 
 int ReportLineManpower(const ReportLine& line)
 {
-    if (line.kind == ReportKind::Armour || line.kind == ReportKind::Aircraft)
+    if (line.kind == ReportKind::Armour || line.kind == ReportKind::Aircraft || line.kind == ReportKind::PatrolCamp)
     {
         return 3;
     }
-    if (line.kind != ReportKind::Infantry)
+    if (line.kind != ReportKind::Infantry && line.kind != ReportKind::Roving)
     {
         return 2;
     }
@@ -2264,7 +2279,7 @@ const char* ReportKindName(ReportKind kind)
     switch (kind)
     {
         case ReportKind::Infantry:
-            return "Infantry";
+            return "Infantry Garrison";
         case ReportKind::Armour:
             return "Armour";
         case ReportKind::Vehicles:
@@ -2275,6 +2290,10 @@ const char* ReportKindName(ReportKind kind)
             return "Aircraft";
         case ReportKind::StaticWeapon:
             return "Static weapons (MG, AGS)";
+        case ReportKind::Roving:
+            return "Infantry Roving Patrol";
+        case ReportKind::PatrolCamp:
+            return "Patrol camp";
     }
     return "?";
 }
@@ -2697,6 +2716,100 @@ bool ReportLineRight(const ReportLine& line, const std::vector<ReportSnapshot>& 
     return false;
 }
 
+void ScoreReport(std::vector<ReportLine>& lines, const std::vector<ReportSnapshot>& history, std::vector<int>& actual)
+{
+    actual.assign(lines.size(), 0);
+    std::set<int> paid; // (groups)
+    for (size_t k = 0; k < lines.size(); k++)
+    {
+        ReportLine& line = lines[k];
+        line.unitId = -1;
+        if (line.kind != ReportKind::Infantry && line.kind != ReportKind::Roving)
+        {
+            line.right = ReportLineRight(line, history, actual[k]);
+            continue;
+        }
+        line.right = false;
+        const bool roving = line.kind == ReportKind::Roving;
+        const auto near = [&](Pos p)
+        {
+            const float box = 50 + ReportSlack;
+            return roving ? Distance(p, line.pos) <= ReportRovingReach
+                          : std::abs(p.x - line.pos.x) <= box && std::abs(p.z - line.pos.z) <= box;
+        };
+        int bestMiss = -1, group = -1;
+        std::vector<int> together; // (a count of all of them there: which groups)
+        // one group at a time, the count nearest first; then all of them there
+        for (const ReportSnapshot& snapshot : history)
+        {
+            struct Group
+            {
+                int men = 0, unitId = -1;
+                bool near = false;
+            };
+            std::map<int, Group> groups;
+            int all = 0;
+            bool fresh = false; // (some of them not reported yet)
+            for (const ReportSighting& s : snapshot)
+            {
+                if (s.kind != line.kind)
+                {
+                    continue;
+                }
+                Group& g = groups[s.group];
+                g.men++;
+                g.unitId = s.unitId;
+                const bool here = near(s.pos);
+                g.near = g.near || here || (s.hasHome && near(s.home));
+                all += here ? 1 : 0;
+                fresh = fresh || (here && !paid.count(s.group));
+            }
+            const auto take = [&](int n)
+            {
+                const int miss = std::abs(n - line.count);
+                if (n > 0 && (bestMiss < 0 || miss < bestMiss))
+                {
+                    bestMiss = miss;
+                    actual[k] = n;
+                    return true;
+                }
+                return false;
+            };
+            for (const auto& [id, g] : groups)
+            {
+                // (men of no group: only all together)
+                if (id >= 0 && g.near && !paid.count(id) && take(g.men) && ReportRight(line.count, g.men))
+                {
+                    line.right = true;
+                    line.unitId = g.unitId;
+                    group = id;
+                    together.clear();
+                }
+            }
+            if (fresh && take(all) && ReportRight(line.count, all))
+            {
+                line.right = true;
+                group = -1;
+                line.unitId = -1;
+                together.clear();
+                for (const ReportSighting& s : snapshot)
+                {
+                    if (s.kind == line.kind && near(s.pos))
+                    {
+                        together.push_back(s.group);
+                    }
+                }
+            }
+        }
+        if (line.right)
+        {
+            together.push_back(group);
+            paid.insert(together.begin(), together.end());
+            paid.erase(-1);
+        }
+    }
+}
+
 namespace
 {
 int ReportRightLines(const MissionResult& result)
@@ -2752,6 +2865,7 @@ int RequisitionFor(const MissionOffer& offer, const MissionResult& result)
     {
         points += 25;
     }
+    points += result.campPapers ? 15 : 0;
     if (result.secondaryDone && offer.secondaryUnitId >= 0)
     {
         points += SecondaryReward;
@@ -2977,12 +3091,47 @@ void Occupy(CampaignState& state, Unit& attack, Site& site)
 
 void RadarResult(CampaignState& state, const MissionOffer& offer, const MissionResult& result, std::vector<std::string>& lines);
 
+namespace
+{
+// A crew down the player did not go for: whether those sent got to it.
+bool UnattendedCrew(CampaignState& state, const Downed& d, std::vector<std::string>& lines)
+{
+    const auto u = std::find_if(state.unattended.begin(), state.unattended.end(), [&](const Unattended& x)
+                                { return x.id == d.id && (x.type == MissionType::Rescue || x.type == MissionType::Hunt); });
+    if (u == state.unattended.end() || u->chance <= 0)
+    {
+        return false;
+    }
+    const bool ours = d.side == Side::West, done = Rand01(state) < u->chance;
+    const int lossCost = HeldFeature(state, FeatureHospital) ? HospitalLossCost : SupportLossCost;
+    const int men = ours ? RandInt(state, done ? 0 : 1, 2) : 0;
+    const int cost = men * OtherSquadLossCost(lossCost);
+    state.manpower = std::max(0, state.manpower - cost);
+    const std::string how = " (" + UnattendedForces(*u) + (cost ? "; -" + std::to_string(cost) + " manpower" : std::string()) + ").";
+    if (ours)
+    {
+        state.manpower += done ? RescueManpower : 0;
+        lines.push_back(done ? "Our men brought the " + d.aircraft + " crew out without you: +" + std::to_string(RescueManpower) +
+                                   " manpower" + how
+                             : "Our men could not get to the " + d.aircraft + " crew" + how);
+    }
+    else
+    {
+        lines.push_back(done ? "Our men caught the enemy " + d.aircraft + " crew without you" + how
+                             : "Our men did not find the enemy " + d.aircraft + " crew" + how);
+    }
+    return done;
+}
+} // namespace
+
 std::vector<std::string> Apply(CampaignState& state, const MissionOffer& offer, const MissionResult& result)
 {
     std::vector<std::string> lines;
     Site* site = state.FindSite(offer.siteId);
     const std::string siteName = site ? site->name : !offer.place.empty() ? offer.place : "the objective";
     const bool offensive = IsOffensive(offer);
+    // the urgent missions left to the others: what goes to each
+    state.unattended = PlanUnattended(state, &offer);
 
     int killed = 0;
     for (const EnemyLoss& loss : result.enemyLosses)
@@ -3033,18 +3182,33 @@ std::vector<std::string> Apply(CampaignState& state, const MissionOffer& offer, 
         std::vector<Pos> where;
         for (const ReportLine& line : result.report)
         {
-            if (line.kind != ReportKind::Infantry || line.count <= 0)
+            // (a patrol camp: one of his positions, known from now on)
+            if (line.kind == ReportKind::PatrolCamp && line.right)
+            {
+                for (FieldPosition& p : state.positions)
+                {
+                    if (p.side == Side::East && p.kind == PositionKind::PatrolCamp && Distance(p.pos, line.pos) < ReportReach &&
+                        !p.known)
+                    {
+                        p.known = true;
+                        lines.push_back("Your report of his patrol camp at grid " + GridText(p.pos) + " puts it on the map.");
+                    }
+                }
+            }
+            if ((line.kind != ReportKind::Infantry && line.kind != ReportKind::Roving) || line.count <= 0)
             {
                 continue;
             }
-            const Unit* nearest = nullptr;
+            // (right for one of his groups: of the unit it is from, however far out its square)
+            const Unit* of = line.unitId >= 0 ? state.FindUnit(line.unitId) : nullptr;
+            const Unit* nearest = of && of->strength > 0 ? of : nullptr;
             float best = ReportReach;
             for (const Unit& u : state.units)
             {
                 // a road patrol from anywhere on its road
                 const float d = u.kind == UnitKind::Patrol ? Distance(ClosestOnRoad(u.pos, u.route, line.pos), line.pos)
                                                            : Distance(u.pos, line.pos);
-                if (u.side == Side::East && u.strength > 0 && d <= best)
+                if (!of && u.side == Side::East && u.strength > 0 && d <= best)
                 {
                     nearest = &u;
                     best = d;
@@ -3627,6 +3791,22 @@ std::vector<std::string> Apply(CampaignState& state, const MissionOffer& offer, 
         lines.push_back("Documents from the command post: " + std::to_string(pinned) + " garrison" +
                         (pinned == 1 ? "" : "s") + " within 3 km pinned down.");
     }
+    if (result.campPapers)
+    {
+        int found = 0;
+        for (FieldPosition& p : state.positions)
+        {
+            if (p.side == Side::East && !p.known && Distance(p.pos, offer.objective) <= Vicinity)
+            {
+                p.known = true;
+                found++;
+            }
+        }
+        lines.push_back("Papers from his patrol camp: " +
+                        (found == 0 ? std::string("patrol routes, and no position of his near there we did not know of")
+                                    : std::to_string(found) + (found == 1 ? " position" : " positions") + " of his within 3 km given away") +
+                        ".");
+    }
     if (offer.type == MissionType::Recon)
     {
         if (result.report.empty())
@@ -3924,6 +4104,10 @@ std::vector<std::string> Apply(CampaignState& state, const MissionOffer& offer, 
             {
                 lines.push_back(std::to_string(result.crewKilled) + " of the enemy " + d.aircraft + " crew killed.");
             }
+        }
+        else if (UnattendedCrew(state, d, lines))
+        {
+            left = 0; // (others went, and got to them)
         }
         if (left <= 0)
         {
@@ -4299,8 +4483,6 @@ void ArmourTurn(CampaignState& state)
 
 namespace
 {
-bool Prevails(CampaignState& state, float ours, float theirs, bool defending); // (below: multi-prong attacks)
-int Holders(const CampaignState& state, const Site& site);
 float Prize(const CampaignState& state, const Site& s);
 } // namespace
 
@@ -4452,7 +4634,62 @@ void PositionMuster(CampaignState& state, std::vector<std::string>& lines)
     }
 }
 
-// ... and nobody went to help: its own men against them.
+// A helicopter sent without the player, now and then lost.
+void UnattendedAirLoss(CampaignState& state, const Unattended& u, bool won, std::vector<std::string>& lines)
+{
+    if (u.aircraft && state.westAir > 0 && Rand01(state) < (won ? 0.04f : 0.12f))
+    {
+        state.westAir--;
+        lines.push_back("Papa Bear: the helicopter sent to help was shot down.");
+    }
+}
+
+// His saboteurs and recon patrols the player did not go after: caught by what
+// was sent, or not.
+void UnattendedHunts(CampaignState& state, std::vector<std::string>& lines)
+{
+    const int lossCost = HeldFeature(state, FeatureHospital) ? HospitalLossCost : SupportLossCost;
+    for (const Unattended& u : state.unattended)
+    {
+        if (u.type != MissionType::Saboteurs && u.type != MissionType::Intercept)
+        {
+            continue;
+        }
+        Unit* team = state.FindUnit(u.id);
+        if (!team || team->strength <= 0 || u.chance <= 0)
+        {
+            continue;
+        }
+        const bool saboteurs = u.type == MissionType::Saboteurs;
+        const bool caught = Rand01(state) < u.chance;
+        // (a patrol not caught costs nothing; saboteurs fight)
+        const int men = saboteurs ? RandInt(state, caught ? 1 : 2, 3) : caught ? RandInt(state, 0, 1) : 0;
+        const int cost = men * OtherSquadLossCost(lossCost);
+        state.manpower = std::max(0, state.manpower - cost);
+        const std::string how = " (" + UnattendedForces(u) + (cost ? "; -" + std::to_string(cost) + " manpower" : std::string()) + ").";
+        UnattendedAirLoss(state, u, caught, lines);
+        if (!caught)
+        {
+            lines.push_back(saboteurs ? "The saboteurs got past our men without you" + how
+                                      : "The enemy recon patrol slipped away from our men" + how);
+            continue;
+        }
+        lines.push_back(saboteurs ? "Our men stopped the saboteurs without you" + how
+                                  : "Our men caught the enemy recon patrol without you" + how);
+        // (stopped: counts towards his giving up, as when the player does it)
+        if (saboteurs)
+        {
+            state.saboteursStopped[team->guards]++;
+        }
+        else if (const int to = team->guards >= 0 ? team->guards : -2 - team->guards; to >= 0)
+        {
+            state.scoutsStopped[to]++;
+        }
+        team->strength = 0;
+    }
+}
+
+// ... and nobody went to help: its own men, and what was sent, against them.
 void PositionAttacked(CampaignState& state, Unit& attack, int id, int lossCost, std::vector<std::string>& lines)
 {
     const int came = attack.strength;
@@ -4461,15 +4698,16 @@ void PositionAttacked(CampaignState& state, Unit& attack, int id, int lossCost, 
     {
         const std::string place = PositionPlace(*p);
         const int men = p->strength;
-        // (dug in, behind its guns: worth half as much again when set up)
-        const bool held = Prevails(state, float(men) * (1 + 0.5f * p->ready) * GunsWeigh(state, Side::West, p->pos),
-                                   float(came) * GunsWeigh(state, Side::East, p->pos), true);
+        // (dug in, behind its guns, and what we send: Unattended)
+        const Unattended u = UnattendedFor(state, attack.id);
+        const bool held = Rand01(state) < u.chance;
+        UnattendedAirLoss(state, u, held, lines);
         const int lost = held ? std::min(men - 1, 1 + int(Rand01(state) * men * 0.4f)) : men - men / 3;
         const int cost = lost * lossCost;
         state.manpower = std::max(0, state.manpower - cost);
         back = held ? came / 2 : came - std::min(came - 1, men / 3);
         lines.push_back("Papa Bear: " + place + (held ? " held against " : " fell to ") + std::to_string(came) + " enemy (" +
-                        std::to_string(men) + " of ours; -" + std::to_string(cost) + " manpower).");
+                        UnattendedForces(u) + "; -" + std::to_string(cost) + " manpower).");
         if (held)
         {
             PositionHeld(state, id, men - lost);
@@ -4581,6 +4819,11 @@ std::vector<std::string> EnemyTurn(CampaignState& state)
     ArmourTurn(state); // (his vehicles repaired, made good)
     ForgetGivenUp(state); // (a site of ours he holds again: a fresh start there)
 
+    // what the player's mission left to the others (Apply's plan; none: as of now)
+    if (state.unattended.empty())
+    {
+        state.unattended = PlanUnattended(state, nullptr);
+    }
     // the counterattack nobody came to stop goes in
     for (size_t k = 0; k < state.units.size(); k++)
     {
@@ -4595,65 +4838,33 @@ std::vector<std::string> EnemyTurn(CampaignState& state)
             continue;
         }
         Site* site = state.FindSite(attack.guards);
-        if (site && site->owner == Side::West && HisProngAttack(state, attack.id))
+        if (site && site->owner == Side::West)
         {
-            // one of his multi-prong attacks we did not go to: the men there
-            // (and what the player left them) against it
-            const int prongs = int(state.eastProng.attacks.size());
-            const int holders = Holders(state, *site) + state.eastProng.bonusMen / std::max(1, prongs - 1);
-            const bool held = Prevails(state, float(holders) * GunsWeigh(state, Side::West, site->pos),
-                                       float(attack.strength) * GunsWeigh(state, Side::East, site->pos), true);
-            const int cost = (held ? 2 : 4) * OtherSquadLossCost(lossCost);
+            // decided by strength (the owner 12-29: what we have there and can
+            // send, Unattended), one of his multi-prong attacks or not
+            const Unattended u = UnattendedFor(state, attack.id);
+            const int came = attack.strength;
+            const std::string name = site->name;
+            const bool held = Rand01(state) < u.chance;
+            const int men = held ? RandInt(state, 1, 3) : CounterattackHolders + u.teams;
+            const int cost = men * OtherSquadLossCost(lossCost);
             state.manpower = std::max(0, state.manpower - cost);
+            const std::string how = " (" + UnattendedForces(u) + " against " + std::to_string(came) + " men; -" +
+                                    std::to_string(cost) + " manpower).";
+            UnattendedAirLoss(state, u, held, lines);
             if (held)
             {
                 if (Unit* refuge = NearestGarrison(state, attack.pos, -1))
                 {
-                    refuge->strength += attack.strength / 2;
+                    refuge->strength += came / 2;
                 }
-                lines.push_back(site->name + " held against his attack (" + std::to_string(holders) + " of ours against " +
-                                std::to_string(attack.strength) + "; -" + std::to_string(cost) + " manpower).");
+                lines.push_back(name + " held against his attack without you" + how);
                 RetakeFailed(state, site->id, attack.startStrength, lines);
                 attack.strength = 0;
                 continue;
             }
-            lines.push_back(site->name + " fell to his attack (" + std::to_string(holders) + " of ours against " +
-                            std::to_string(attack.strength) + "; -" + std::to_string(cost) + " manpower).");
-            attack.strength = std::max(Rearguard, attack.strength - holders / 2);
-            Occupy(state, attack, *site);
-            continue;
-        }
-        if (site && site->owner == Side::West && OutOfReach(state, site->id))
-        {
-            // cut off, with no one able to get there: its own men against
-            // the attack (more with sites of ours close by)
-            int holders = CutGarrisonHolders;
-            for (const Site& other : state.sites)
-            {
-                holders += other.owner == Side::West && other.id != site->id && Distance(other.pos, site->pos) <= 1500 ? 2 : 0;
-            }
-            holders += PositionHolders(state, Side::West, *site);
-            const float ours = float(holders) * GunsWeigh(state, Side::West, site->pos);
-            const float odds = ours / (ours + 0.8f * float(attack.strength) * GunsWeigh(state, Side::East, site->pos));
-            if (Rand01(state) < odds)
-            {
-                if (Unit* refuge = NearestGarrison(state, attack.pos, -1))
-                {
-                    refuge->strength += attack.strength / 2;
-                }
-                attack.strength = 0;
-                const int cost = 2 * OtherSquadLossCost(lossCost);
-                state.manpower = std::max(0, state.manpower - cost);
-                lines.push_back(site->name + ", cut off, held on its own against the counterattack (-" +
-                                std::to_string(cost) + " manpower).");
-                RetakeFailed(state, site->id, attack.startStrength, lines);
-                continue;
-            }
-        }
-        if (site && site->owner == Side::West)
-        {
-            attack.strength = std::max(Rearguard, attack.strength - RandInt(state, 1, 3));
-            const std::string name = site->name;
+            lines.push_back(name + " fell to his attack" + how);
+            attack.strength = std::max(Rearguard, came - u.holders / 2);
             Occupy(state, attack, *site);
             // what he finds there: the supply routes by it, and by chance
             // where one of our assets is
@@ -4679,10 +4890,6 @@ std::vector<std::string> EnemyTurn(CampaignState& state)
                     }
                 }
             }
-            const int cost = CounterattackHolders * OtherSquadLossCost(lossCost);
-            state.manpower = std::max(0, state.manpower - cost);
-            lines.push_back("With no one sent to hold it, " + name + " has fallen to the counterattack (-" +
-                            std::to_string(cost) + " manpower).");
         }
         else
         {
@@ -4811,15 +5018,19 @@ std::vector<std::string> EnemyTurn(CampaignState& state)
         }
     }
 
+    // his teams nobody went after: what we sent instead
+    UnattendedHunts(state, lines);
+    state.unattended.clear();
+    // his saboteurs: a team not stopped strikes; a new one put down (first: one team
+    // of his a turn, and the saboteurs the rarer)
+    {
+        const std::vector<std::string> ops = EastLeaderless(state) ? std::vector<std::string>() : SpetsnazOps(state);
+        lines.insert(lines.end(), ops.begin(), ops.end());
+    }
     // his recon patrols: on their way, seen or not; a new one out
     {
         const std::vector<std::string> scouts = ScoutPatrols(state);
         lines.insert(lines.end(), scouts.begin(), scouts.end());
-    }
-    // his saboteurs: a team not stopped strikes; a new one put down
-    {
-        const std::vector<std::string> ops = EastLeaderless(state) ? std::vector<std::string>() : SpetsnazOps(state);
-        lines.insert(lines.end(), ops.begin(), ops.end());
     }
     // his radar BRM-1Ks: what they tell him, and their signals
     {
@@ -5279,6 +5490,31 @@ void SetWoodsProbe(std::function<bool(Pos)> woods)
     s_woods = std::move(woods);
 }
 
+// His teams come in one at a time (the owner 12-31): a recon patrol, a Spetsnaz
+// recon team or saboteurs, never two in one turn, and turns with none after.
+bool EnemyTeamDue(const CampaignState& state)
+{
+    return state.turn - state.lastTeamTurn >= EnemyTeamGap;
+}
+
+// Our HQ camp found (the owner 12-31): where, and how exactly (`error`, metres
+// either way). Found again where he has it already: the better of the two.
+void HqSighted(CampaignState& state, float error)
+{
+    const Pos at = HqPos(state);
+    const bool same = state.scudAimSet && state.scudAimMove == state.hqMoves;
+    state.scudAimError = same ? std::min(error, ScudError(state)) : error;
+    state.scudAimSet = true;
+    state.scudAimPos = at;
+    state.scudAimMove = state.hqMoves;
+    state.scudAimTurn = state.turn;
+}
+
+float ScudError(const CampaignState& state)
+{
+    return state.scudAimError + ScudErrorPerTurn * std::max(0, state.turn - state.scudAimTurn);
+}
+
 std::vector<std::string> ScoutPatrols(CampaignState& state)
 {
     std::vector<std::string> lines;
@@ -5306,6 +5542,22 @@ std::vector<std::string> ScoutPatrols(CampaignState& state)
                     ours.known = true;
                 }
             }
+            // (on our HQ camp; or on the empty field it has left: his Scuds are
+            // not wasted on it again)
+            if (!EastRadioDown(state) && state.hqField && Distance(state.hqPos, p) <= HqSeenFrom && Rand01(state) < 0.3f)
+            {
+                const int track = 200000 + state.hqMoves * 16 + int(AssetKind::CommandTrack);
+                if (std::find(state.eastAssets.begin(), state.eastAssets.end(), track) == state.eastAssets.end())
+                {
+                    state.eastAssets.push_back(track);
+                }
+                HqSighted(state, ScudErrorSeen);
+            }
+            else if (!EastRadioDown(state) && state.scudAimSet && Distance(state.scudAimPos, p) <= HqSeenFrom &&
+                     Distance(state.scudAimPos, HqPos(state)) > ScudNear)
+            {
+                state.scudAimSet = false;
+            }
             if (Rand01(state) < SeenAt(state, p) * (IsSpetsnazScout(u) ? SpetsnazScoutSeen : 1.f))
             {
                 Report(state, u, std::max(1, u.strength - 1), u.strength + 1, 0.7f);
@@ -5330,6 +5582,10 @@ std::vector<std::string> ScoutPatrols(CampaignState& state)
         {
             // home: what it saw reported
             Learned(state, ScoutTarget(u));
+            if (!EastRadioDown(state) && !state.hqField && ScoutTarget(u) == state.baseSiteId)
+            {
+                HqSighted(state, ScudErrorSeen);
+            }
             ReturnMen(state, u.pos, u.strength);
             if (state.FindIntel(u.id))
             {
@@ -5345,7 +5601,7 @@ std::vector<std::string> ScoutPatrols(CampaignState& state)
     // (his patrol camps: another one out, sooner)
     const float camps = PositionReady(state, Side::East, PositionKind::PatrolCamp, {}, 1e9f);
     const int most = (EnemyPosture(state) >= 1 ? 2 : 1) + (camps >= 0.5f ? 1 : 0);
-    if (!state.landed || out >= most || Rand01(state) >= 0.6f + 0.2f * camps)
+    if (!state.landed || !EnemyTeamDue(state) || out >= most || Rand01(state) >= 0.6f + 0.2f * camps)
     {
         return lines;
     }
@@ -5442,6 +5698,7 @@ std::vector<std::string> ScoutPatrols(CampaignState& state)
     Unit& scout = AddUnit(state, Side::East, UnitKind::Scout, men, start, -1);
     scout.route = to->pos;
     scout.guards = bestTo;
+    state.lastTeamTurn = state.turn;
     if (spetsnaz)
     {
         scout.morale = SpetsnazScout;
@@ -6251,6 +6508,8 @@ std::vector<std::string> RadarTurn(CampaignState& state)
         if (state.hqField && Distance(state.hqPos, radar.pos) <= RadarRange && !HqKnown(state) && Rand01(state) < 0.25f)
         {
             state.eastAssets.push_back(200000 + state.hqMoves * 16 + int(AssetKind::CommandTrack));
+            // (a fix from far off: rougher the further)
+            HqSighted(state, ScudErrorSeen + ScudErrorRadar * Distance(state.hqPos, radar.pos));
         }
         // the signal, picked up from somewhere in our area
         const Site* from = nullptr;
@@ -6490,39 +6749,48 @@ std::vector<std::string> ScudStrikes(CampaignState& state)
     {
         return lines;
     }
-    // aimed at our HQ where he knows it to be, else where he last knew it
-    // (the owner 12-07: the HQ moves after each hit, and the next Scud misses until
-    // his recon finds it again and gets away)
+    // aimed at our HQ where he last had word of it (the owner 12-07, 12-31): as
+    // exact as what he knows, wider the older it is. He never learns what it
+    // did, so goes on at the same place until a recon of his finds the HQ
+    // somewhere else, or nothing there.
     const Pos hq = HqPos(state);
-    if (HqKnown(state))
+    if (HqKnown(state) && !(state.scudAimSet && state.scudAimMove == state.hqMoves))
     {
-        state.scudAimSet = true;
-        state.scudAimPos = hq;
+        HqSighted(state, ScudErrorTold); // (told of it some other way)
     }
     if (!state.scudAimSet)
     {
         return lines;
     }
     state.lastScudTurn = state.turn;
-    if (Distance(state.scudAimPos, hq) > 300)
+    const float bearing = Rand01(state) * 6.2831853f, off = ScudError(state) * std::sqrt(Rand01(state));
+    const Pos impact{state.scudAimPos.x + off * std::sin(bearing), state.scudAimPos.z + off * std::cos(bearing)};
+    const float miss = Distance(impact, hq);
+    if (miss > ScudNear)
     {
-        lines.push_back("Papa Bear: a Scud came down at grid " + GridText8(state.scudAimPos) +
-                        ", where our HQ was. It has moved since: no harm done.");
-        state.scudAimSet = false; // (he saw it miss)
+        lines.push_back("Papa Bear: a Scud came down at grid " + GridText8(impact) + ", " +
+                        (Distance(state.scudAimPos, hq) > ScudNear
+                             ? "near where our HQ was. It has moved since: no harm done."
+                             : Km(miss) + " " + Bearing(hq, impact) + " of our HQ: no harm done, but he knows roughly where it is."));
         return lines;
     }
-    state.manpower = std::max(0, state.manpower - ScudStrikeManpower);
-    state.requisition = std::max(0, state.requisition - ScudStrikeRequisition);
-    lines.push_back("Papa Bear: a Scud hit our HQ (" + HqWhere(state) + "; -" + std::to_string(ScudStrikeManpower) +
-                    " manpower, -" + std::to_string(ScudStrikeRequisition) +
+    const bool direct = miss <= ScudDirect;
+    const int men = direct ? ScudStrikeManpower : ScudStrikeManpower / 2;
+    const int stores = direct ? ScudStrikeRequisition : ScudStrikeRequisition / 2;
+    const int turns = direct ? HqStruckTurns : std::max(1, HqStruckTurns / 2);
+    state.manpower = std::max(0, state.manpower - men);
+    state.requisition = std::max(0, state.requisition - stores);
+    lines.push_back(std::string("Papa Bear: a Scud ") + (direct ? "hit our HQ (" : "came down just short of our HQ (") +
+                    HqWhere(state) + "; -" + std::to_string(men) + " manpower, -" + std::to_string(stores) +
                     " requisition). Find the launcher: recon his rear, then raid it or call a fire mission.");
     state.cutscenes.push_back({CutsceneKind::Sabotage, Side::East, hq, 1, "a Scud strike on our HQ"});
-    state.hqReady = HqStruckReady;
-    state.hqGain = (1 - HqStruckReady) / HqStruckTurns;
+    state.hqReady = direct ? HqStruckReady : (1 + HqStruckReady) / 2;
+    state.hqGain = (1 - state.hqReady) / turns;
     const std::vector<std::string> moved = MoveHq(state, true);
     lines.insert(lines.end(), moved.begin(), moved.end());
-    lines.push_back("Papa Bear: it will take the HQ and the vehicle pool " + std::to_string(HqStruckTurns) +
-                    " turns to be back to full strength.");
+    lines.push_back("Papa Bear: it will take the HQ and the vehicle pool " + std::to_string(turns) +
+                    (turns == 1 ? " turn" : " turns") +
+                    " to be back to full strength.");
     return lines;
 }
 
@@ -6772,7 +7040,7 @@ std::vector<std::string> SpetsnazOps(CampaignState& state)
     const int64_t minuteOfDay = (state.minutes + PlanningMinutes) % 1440;
     const bool dark = minuteOfDay >= 20 * 60 || minuteOfDay < 4 * 60;
     if (!state.landed || EnemyPosture(state) < 1 || state.eastAir <= 0 || !dark ||
-        state.turn - state.lastSpetsnazTurn < SpetsnazCooldown || Rand01(state) >= 0.6f)
+        state.turn < SpetsnazFirstTurn || !EnemyTeamDue(state) || state.turn - state.lastSpetsnazTurn < SpetsnazCooldown || Rand01(state) >= 0.6f)
     {
         return lines;
     }
@@ -6820,7 +7088,7 @@ std::vector<std::string> SpetsnazOps(CampaignState& state)
     Unit& team = AddUnit(state, Side::East, UnitKind::Spetsnaz, SpetsnazMen, lz, -1);
     team.route = target.pos;
     team.guards = target.id;
-    state.lastSpetsnazTurn = state.turn;
+    state.lastSpetsnazTurn = state.lastTeamTurn = state.turn;
     Report(state, team, SpetsnazMen - 2, SpetsnazMen + 3, 0.6f);
     IntelOn(state, team).pos = rough;
     lines.push_back("Papa Bear: an enemy helicopter put men down near " + GridText(rough) +
@@ -7111,6 +7379,13 @@ bool Prevails(CampaignState& state, float ours, float theirs, bool defending)
     return a + b > 0 && Rand01(state) < a / (a + b);
 }
 
+} // namespace
+
+float SiteWorth(const CampaignState& state, const Site& site)
+{
+    return LocationWorth(state, site);
+}
+
 // Our men holding a site of ours (as CutGarrisonHolders): more with our
 // sites near it.
 int Holders(const CampaignState& state, const Site& site)
@@ -7123,6 +7398,8 @@ int Holders(const CampaignState& state, const Site& site)
     return holders + PositionHolders(state, Side::West, site);
 }
 
+namespace
+{
 // Men a share of manpower buys (fire teams at SupportTeamCost each).
 int MenFor(int manpower)
 {
@@ -7595,6 +7872,8 @@ std::string Save(const CampaignState& s)
     o << "lastcounter " << s.lastCounterattackTurn << "\n";
     o << "hqassets " << s.eastRadioDownUntil << " " << s.eastReinforceSlowUntil << " " << s.westRadioDownUntil << " "
       << s.westReinforceSlowUntil << " " << s.eastHqLost << " " << s.eastReconLost << " " << s.lastHqFireTurn << "\n";
+    o << "scudword " << s.scudAimMove << " " << s.scudAimTurn << " " << s.scudAimError << "\n";
+    o << "enemyteam " << s.lastTeamTurn << "\n";
     o << "scud " << s.eastScudDownUntil << " " << s.eastScudLost << " " << s.lastScudTurn << "\n";
     for (const auto& [key, b] : {std::pair<const char*, const CampaignState::Berth&>{"shipberth", s.shipBerth},
                                  std::pair<const char*, const CampaignState::Berth&>{"subberth", s.subBerth}})
@@ -7894,6 +8173,14 @@ bool Load(const std::string& text, CampaignState& out)
         {
             ls >> s.eastRadioDownUntil >> s.eastReinforceSlowUntil >> s.westRadioDownUntil >> s.westReinforceSlowUntil >>
                 s.eastHqLost >> s.eastReconLost >> s.lastHqFireTurn;
+        }
+        else if (key == "scudword")
+        {
+            ls >> s.scudAimMove >> s.scudAimTurn >> s.scudAimError;
+        }
+        else if (key == "enemyteam")
+        {
+            ls >> s.lastTeamTurn;
         }
         else if (key == "scud")
         {

@@ -608,6 +608,7 @@ LSError AIUnit::Serialize(ParamArchive& ar)
 
     PARAM_CHECK(ar.SerializeRef("VehicleAssigned", _vehicleAssigned, 1))
     PARAM_CHECK(ar.SerializeEnum("semaphore", _semaphore, 1, SemaphoreYellow))
+    PARAM_CHECK(ar.Serialize("returnFire", _returnFire, 1, false))
     PARAM_CHECK(ar.SerializeEnum("combatModeMajor", _combatModeMajor, 1, CMAware))
     PARAM_CHECK(ar.Serialize("dangerUntil", _dangerUntil, 1, Time(0)))
     PARAM_CHECK(ar.Serialize("captive", _captive, 1, false))

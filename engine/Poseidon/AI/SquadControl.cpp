@@ -734,6 +734,8 @@ const char* RulesName(Rules rules)
             return "Aggressive";
         case Rules::Suppress:
             return "Suppress";
+        case Rules::ReturnFire:
+            return "Return Fire";
         default:
             return "Assault";
     }
@@ -745,10 +747,21 @@ namespace
 // fire discipline (Suppress fires as Aggressive does).
 void ApplyRules(AIGroup* group, const PackedBoolArray& list, Rules rules)
 {
+    for (int i = 0; i < MAX_UNITS_PER_GROUP; i++)
+    {
+        if (AIUnit* unit = list.Get(i) ? group->UnitWithID(i + 1) : nullptr)
+        {
+            unit->SetReturnFire(rules == Rules::ReturnFire);
+        }
+    }
     switch (rules)
     {
+        case Rules::ReturnFire:
+            group->SendBehaviour(CMAware, list);
+            group->SendSemaphore(AI::SemaphoreGreen, list);
+            break;
         case Rules::Recon:
-            // sneak, fire only when fired upon
+            // sneak, hold fire
             group->SendBehaviour(CMStealth, list);
             group->SendSemaphore(AI::SemaphoreGreen, list);
             break;
@@ -776,8 +789,14 @@ void ApplyTeamRulesTo(AIUnit* unit)
     }
     const Team team = GetTeam(unit->ID() - 1);
     // (set on him silently, as he already heard them given)
-    switch (GOrders[TeamIndex(IsFireTeam(team) ? team : TeamMain)].rules)
+    const Rules rules = GOrders[TeamIndex(IsFireTeam(team) ? team : TeamMain)].rules;
+    unit->SetReturnFire(rules == Rules::ReturnFire);
+    switch (rules)
     {
+        case Rules::ReturnFire:
+            unit->SetCombatModeMajor(CMAware);
+            unit->SetSemaphore(AI::SemaphoreGreen);
+            break;
         case Rules::Recon:
             unit->SetCombatModeMajor(CMStealth);
             unit->SetSemaphore(AI::SemaphoreGreen);
@@ -2625,7 +2644,11 @@ void Update()
     if (input.GetActionToDo(UATeamRules))
     {
         Orders orders = GOrders[TeamIndex(GOrderTeam)];
-        orders.rules = static_cast<Rules>((static_cast<int>(orders.rules) + 1) % 3);
+        // Recon, Return Fire, Assault, Aggressive, and round again
+        orders.rules = orders.rules == Rules::Recon        ? Rules::ReturnFire
+                       : orders.rules == Rules::ReturnFire ? Rules::Assault
+                       : orders.rules == Rules::Assault    ? Rules::Aggressive
+                                                           : Rules::Recon;
         Hint(OrderAll(group, GOrderTeam, orders) ? RString(who) + ": rules of engagement " + RulesName(orders.rules)
                                                  : RString(who) + ": nobody to order");
     }

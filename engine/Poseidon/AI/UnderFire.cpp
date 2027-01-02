@@ -374,25 +374,56 @@ int RecentShooters(const GroupState& gs, float now)
     return n;
 }
 
-namespace
-{
 // `shooter` fired at the group now: noted (one entry each, the oldest given up)
-void NoteShooter(GroupState& gs, const void* shooter, float now)
+void NoteShooter(GroupState& gs, const void* shooter, const void* shooterGroup, float now)
 {
-    int oldest = 0;
+    int slot = 0;
     for (int i = 0; i < 8; i++)
     {
         if (gs.shooters[i] == shooter)
         {
-            gs.shotAt[i] = now;
-            return;
+            slot = i;
+            break;
         }
-        oldest = gs.shotAt[i] < gs.shotAt[oldest] ? i : oldest;
+        slot = !gs.shooters[slot] ? slot : !gs.shooters[i] || gs.shotAt[i] < gs.shotAt[slot] ? i : slot;
     }
-    gs.shooters[oldest] = shooter;
-    gs.shotAt[oldest] = now;
+    gs.shooters[slot] = shooter;
+    gs.shooterGroups[slot] = shooterGroup;
+    gs.shotAt[slot] = now;
 }
-} // namespace
+
+bool InContact(const GroupState& gs, float now)
+{
+    for (int i = 0; i < 8; i++)
+    {
+        if (gs.shooters[i] && now - gs.shotAt[i] < ReturnFireMemory)
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool FiredAtUs(const GroupState& gs, const void* target, const void* targetGroup, float now)
+{
+    for (int i = 0; i < 8 && target; i++)
+    {
+        if (gs.shooters[i] && now - gs.shotAt[i] < ReturnFireMemory &&
+            (gs.shooters[i] == target || (targetGroup && gs.shooterGroups[i] == targetGroup)))
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+void NoteHit(AIGroup* group, EntityAI* shooter)
+{
+    if (group && shooter)
+    {
+        NoteShooter(group->UnderFireState(), shooter, shooter->GetGroup(), Now());
+    }
+}
 
 bool NearMiss(AIUnit* unit, EntityAI* shooter, Vector3Par pass, Vector3Par flight, float passDistance, float caliber)
 {
@@ -429,7 +460,7 @@ bool NearMiss(AIUnit* unit, EntityAI* shooter, Vector3Par pass, Vector3Par fligh
     {
         return reacts;
     }
-    NoteShooter(group->UnderFireState(), shooter, now);
+    NoteShooter(group->UnderFireState(), shooter, shooter->GetGroup(), now);
 
     // where he thinks it came from
     const float range = shooter->Position().Distance(pass);
@@ -1988,6 +2019,11 @@ bool GroupThink(AIGroup* group, bool wouldFlee)
     }
     GroupState& gs = group->UnderFireState();
     if (gs.noDrill)
+    {
+        return false;
+    }
+    // (only returning fire: no going in after them. Each man still takes cover)
+    if (const AIUnit* leader = group->Leader(); leader && leader->IsReturningFireOnly())
     {
         return false;
     }

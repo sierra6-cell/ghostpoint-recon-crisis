@@ -1654,6 +1654,13 @@ void Car::Simulate(float deltaT, SimulationImportance prec)
                 saturate(dustColor, 0, 1);
                 Color color = GroundDustColor(lPos) * dustColor + Color(0.5f, 0.5f, 0.5f) * (1 - dustColor);
                 // color.SetA(0.3);
+                if (EffectTuning::SnowSpray())
+                {
+                    color = GroundDustColor(lPos);
+                    density = EffectTuning::SnowSprayDensity(speedSize);
+                }
+                EffectTuning::VehicleDustSeason(_leftDust);
+                EffectTuning::VehicleDustSeason(_rightDust);
                 _leftDust.SetColor(color);
                 _rightDust.SetColor(color);
                 _leftDust.Simulate(lPos + _speed * 0.2f, _speed * 0.5f, density, deltaT);
