@@ -2034,6 +2034,7 @@ void Init(SDL_Window* window, void* glContext)
     };
     WeaponSelect::SetTextureFunctions(makeTexture, freeTexture);
     Campaign::SetTextureFunctions(makeTexture, freeTexture);
+    TreatScreen::SetTextureFunctions(makeTexture, freeTexture);
     LOG_INFO(Graphics, "DebugOverlay: ImGui initialized (press Ctrl+` / Ctrl+; to toggle)");
 }
 

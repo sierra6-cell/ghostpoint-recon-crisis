@@ -519,6 +519,7 @@ list(APPEND POSEIDON_TEST_SOURCES
     UI/test_display_page.cpp
     UI/test_displayUI.cpp
     UI/test_audio_page.cpp
+    UI/test_soldier_picture.cpp
     UI/test_flat_menu_page.cpp
     UI/test_game_page.cpp
     UI/test_font_renderer.cpp

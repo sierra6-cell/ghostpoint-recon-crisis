@@ -14,10 +14,11 @@
 #endif
 #include <imgui.h>
 #include <Poseidon/UI/GreenTheme.hpp>
-#include <Poseidon/UI/TreatDiagram.hpp>
+#include <Poseidon/UI/SoldierPicture.hpp>
 
 #include <algorithm>
 #include <string>
+#include <vector>
 
 namespace Poseidon::TreatScreen
 {
@@ -63,14 +64,59 @@ void Begin(bool medic, State& state, Tool tool, Place place)
     s_said = std::string(ToolName(tool)) + "...";
 }
 
-// What is at his own wound nearest the click, within `reach`; -1: nothing.
-int WoundAt(const State& state, float x, float y, float reach)
+// His picture (UI/SoldierPicture.hpp), made when the screen opens, and its
+// texture: painted again when his wounds or what was done for them change.
+SoldierPicture::Picture s_picture;
+std::vector<SoldierPicture::Point> s_marks; // his wounds on it
+unsigned int s_texture = 0;
+uint32_t s_painted = 0;
+WeaponSelect::TextureMaker s_makeTexture = nullptr;
+WeaponSelect::TextureFreer s_freeTexture = nullptr;
+
+void FreeTexture()
 {
-    int nearest = -1;
+    if (s_texture && s_freeTexture)
+    {
+        s_freeTexture(s_texture);
+    }
+    s_texture = 0;
+}
+
+void MakePicture(Man* man)
+{
+    FreeTexture();
+    SoldierPicture::Mesh mesh;
+    if (!man || !man->BodyMesh(mesh))
+    {
+        mesh = SoldierPicture::PlainFigure();
+    }
+    s_picture = SoldierPicture::Render(mesh, std::clamp(int(ImGui::GetIO().DisplaySize.y * 0.85f), 600, 1600));
+}
+
+void PaintPicture(const State& state, bool dead)
+{
+    const uint32_t key = SoldierPicture::PaintKey(state, dead);
+    if ((s_texture && key == s_painted) || !s_picture.Valid() || !s_makeTexture)
+    {
+        return;
+    }
+    FreeTexture();
+    s_painted = key;
+    s_marks.clear();
     for (size_t i = 0; i < state.injuries.size(); i++)
     {
-        const TreatDiagram::Point p = TreatDiagram::WoundPoint(state, i);
-        const float d = TreatDiagram::Away(p, {x, y});
+        s_marks.push_back(SoldierPicture::WoundPoint(s_picture, state, i));
+    }
+    s_texture = s_makeTexture(SoldierPicture::Paint(s_picture, state, dead).data(), s_picture.width, s_picture.height);
+}
+
+// What is at his own wound nearest the click, within `reach`; -1: nothing.
+int WoundAt(SoldierPicture::Point at, float reach)
+{
+    int nearest = -1;
+    for (size_t i = 0; i < s_marks.size(); i++)
+    {
+        const float d = SoldierPicture::Away(s_marks[i], at);
         if (d < reach)
         {
             reach = d;
@@ -152,15 +198,32 @@ bool DrawPanel(const std::string& name, State& state, const Kit& his, const Kit&
     // the body, his head to the left
     ImGui::BeginChild("##body", ImVec2(0, -foot));
     const ImVec2 at = ImGui::GetCursorScreenPos(), room = ImGui::GetContentRegionAvail();
-    TreatDiagram::View view = TreatDiagram::Fit(at, room);
-    TreatDiagram::Draw(ImGui::GetWindowDrawList(), view, state, s_wound, float(ImGui::GetTime()), dead);
+    PaintPicture(state, dead);
+    const float fit = std::min(room.x / std::max(1, s_picture.width), room.y / std::max(1, s_picture.height));
+    const ImVec2 corner(at.x + (room.x - s_picture.width * fit) / 2, at.y + (room.y - s_picture.height * fit) / 2);
+    if (s_texture)
+    {
+        ImDrawList* list = ImGui::GetWindowDrawList();
+        list->AddImage(static_cast<ImTextureID>(s_texture), corner, ImVec2(corner.x + s_picture.width * fit, corner.y + s_picture.height * fit));
+        for (size_t i = 0; i < s_marks.size() && i < state.injuries.size(); i++)
+        {
+            if (state.injuries[i].found)
+            {
+                const bool on = int(i) == s_wound;
+                list->AddCircle(ImVec2(corner.x + (s_picture.headX + s_marks[i].y * s_picture.length) * fit,
+                                       corner.y + (s_picture.midY - s_marks[i].x * s_picture.length) * fit),
+                                0.045f * s_picture.length * fit, on ? GreenTheme::Accent : GreenTheme::Ink, 32, (on ? 3.0f : 1.5f) * scale);
+            }
+        }
+    }
     ImGui::InvisibleButton("##place", ImVec2(std::max(1.0f, room.x), std::max(1.0f, room.y)));
     if (ImGui::IsItemClicked(ImGuiMouseButton_Left) && !s_working && !dead)
     {
-        const TreatDiagram::Point click = TreatDiagram::FromScreen(view, io.MousePos);
-        const int wound = WoundAt(state, click.x, click.y, 0.075f);
+        const SoldierPicture::Point click{(s_picture.midY - (io.MousePos.y - corner.y) / fit) / s_picture.length,
+                                          ((io.MousePos.x - corner.x) / fit - s_picture.headX) / s_picture.length};
+        const int wound = WoundAt(click, 0.075f);
         Place place;
-        const bool body = TreatDiagram::PlaceAt(click, place);
+        const bool body = SoldierPicture::PlaceAt(s_picture, click, place);
         if (wound >= 0)
         {
             state.injuries[wound].found = true;
@@ -234,6 +297,7 @@ bool Open(Man* helper, Man* casualty)
     s_tool = s_wound = -1;
     s_working = false;
     s_said = "Look him over: click where he may be hit.";
+    MakePicture(casualty);
     s_grab = GEngine && GEngine->IsMouseGrabbed();
     if (GEngine)
     {
@@ -253,6 +317,8 @@ void Close()
     s_open = false;
     s_working = false;
     FirstAid::PlayerTreats(nullptr, false);
+    s_picture = {};
+    s_marks.clear();
     if (GEngine)
     {
         GEngine->SetMouseGrab(s_grab);
@@ -266,10 +332,17 @@ void Close()
     s_man = nullptr;
 }
 
+void SetTextureFunctions(WeaponSelect::TextureMaker make, WeaponSelect::TextureFreer free)
+{
+    s_makeTexture = make;
+    s_freeTexture = free;
+}
+
 void Draw()
 {
     if (!s_open)
     {
+        FreeTexture(); // (not as it closes: the frame then under way still shows it)
         return;
     }
     Man* me = s_helper;

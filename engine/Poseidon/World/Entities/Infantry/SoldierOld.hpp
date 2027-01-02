@@ -35,6 +35,10 @@ MoveIdNone = -1 DEFINE_ENUM_END(MoveId)
 
                  class MotionType;
 class AIGroup;
+namespace SoldierPicture
+{
+struct Mesh;
+}
 
 float SoldierStealthStanceExposure(AIGroup* group, bool holdingFire, int x, int z);
 
@@ -1230,6 +1234,9 @@ class Man : public Person
     const Casualty::State& GetCasualty() const { return _casualty; }
     // His tourniquet and dressings, or the medic's bag.
     Casualty::Kit& GetAidKit();
+    // His own model as he stands, for his picture on the treatment screen;
+    // false: it has no body to draw.
+    bool BodyMesh(SoldierPicture::Mesh& mesh);
     bool IsMedic() const { return Type()->IsAttendant(); }
     // He dies of it after all.
     void DieOfWounds();

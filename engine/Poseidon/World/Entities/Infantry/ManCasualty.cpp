@@ -6,9 +6,15 @@
 
 #include <Poseidon/AI/GhostReconVoice.hpp>
 #include <Poseidon/AI/SquadControl.hpp>
+#include <Poseidon/Graphics/Textures/PAADecoder.hpp>
+#include <Poseidon/Graphics/Textures/TextureBank.hpp>
+#include <Poseidon/IO/FileServer.hpp>
+#include <Poseidon/UI/SoldierPicture.hpp>
 #include <Random/randomGen.hpp>
 
 #include <algorithm>
+#include <cstring>
+#include <map>
 
 namespace Poseidon
 {
@@ -18,6 +24,53 @@ struct GameRolls : Casualty::Rolls
 {
     float Next() override { return std::min(GRandGen.RandomValue(), 0.9999f); }
 };
+
+// A texture's picture, from the game's files; empty: it can't be read.
+SoldierPicture::Skin SkinOf(const char* name)
+{
+    SoldierPicture::Skin skin;
+    const size_t length = name ? std::strlen(name) : 0;
+    if (length < 5 || name[0] == '#')
+    {
+        return skin;
+    }
+    QIFStream in;
+    GFileServer->Open(in, name);
+    const int size = in.fail() ? 0 : in.rest();
+    if (size <= 0)
+    {
+        return skin;
+    }
+    std::vector<char> data(size);
+    in.read(data.data(), size);
+    DecodedImage image = DecodePAABuffer(data.data(), data.size(), name[length - 1] == 'a' || name[length - 1] == 'A');
+    if (!image.valid())
+    {
+        return skin;
+    }
+    skin.width = image.width, skin.height = image.height;
+    skin.rgba = std::move(image.rgba);
+    // (the large ones halved: he is drawn no finer)
+    while (skin.width > 1024 && skin.height > 1 && skin.width % 2 == 0 && skin.height % 2 == 0)
+    {
+        const int w = skin.width / 2, h = skin.height / 2;
+        for (int y = 0; y < h; y++)
+        {
+            for (int x = 0; x < w; x++)
+            {
+                for (int c = 0; c < 4; c++)
+                {
+                    const size_t a = (size_t(y) * 2 * skin.width + x * 2) * 4 + c, b = a + size_t(skin.width) * 4;
+                    skin.rgba[(size_t(y) * w + x) * 4 + c] =
+                        uint8_t((skin.rgba[a] + skin.rgba[a + 4] + skin.rgba[b] + skin.rgba[b + 4]) / 4);
+                }
+            }
+        }
+        skin.width = w, skin.height = h;
+        skin.rgba.resize(size_t(w) * h * 4);
+    }
+    return skin;
+}
 } // namespace
 
 bool Man::CanBeCasualty() const
@@ -39,6 +92,114 @@ bool Man::CanBeCasualty() const
     }
     // (the player's last man: the mission is lost with him, as before)
     return player != this || Squad::FightsOn();
+}
+
+bool Man::BodyMesh(SoldierPicture::Mesh& mesh)
+{
+    mesh = {};
+    Shape* body = _shape ? _shape->Level(0) : nullptr;
+    const Skeleton* skeleton = Type()->_moveType ? Type()->_moveType->GetSkeleton() : nullptr;
+    if (!body || !skeleton || body->NPos() < 50)
+    {
+        return false;
+    }
+    const AnimationRTWeights& weights = Type()->GetWeights()[0];
+    if (!weights.Data())
+    {
+        return false;
+    }
+    // (animated only for his face, his wounds and what is hidden; the points are
+    // the model's own, standing straight)
+    Animate(0);
+    const int n = body->NPos();
+    mesh.vertices.resize(n);
+    Vector3 left = VZero, right = VZero;
+    int lefts = 0, rights = 0;
+    for (int i = 0; i < n; i++)
+    {
+        SoldierPicture::Vertex& v = mesh.vertices[i];
+        v.u = body->U(i), v.v = body->V(i);
+        const AnimationRTWeight& w = weights[i];
+        float most = 0;
+        for (int k = 0; k < w.Size(); k++)
+        {
+            Casualty::Place place;
+            if (!Casualty::RegionOfBone(skeleton->GetBone(w[k].GetSel()), place))
+            {
+                continue;
+            }
+            const float part = w[k].GetWeight();
+            if (part > most)
+            {
+                most = part;
+                v.known = true;
+                v.place = place;
+            }
+            v.arm += Casualty::IsArm(place.region) ? part : 0;
+        }
+        v.arm = std::min(v.arm, 1.0f);
+        if (v.known && v.place.side == Casualty::Side::Left)
+        {
+            left += body->OrigPos(i);
+            lefts++;
+        }
+        else if (v.known && v.place.side == Casualty::Side::Right)
+        {
+            right += body->OrigPos(i);
+            rights++;
+        }
+    }
+    // which way he faces: from his own left and right, never from the model's axes
+    Vector3 across = lefts && rights ? right * (1.0f / rights) - left * (1.0f / lefts) : VZero;
+    across[1] = 0;
+    const bool whole = across.SquareSize() > 1e-6f;
+    if (whole)
+    {
+        across.Normalize();
+        const Vector3 front = across.CrossProduct(VUp);
+        const auto seen = [&](Vector3Val p) { return SoldierPicture::Vec{-(p * across), -p.Y(), p * front}; };
+        for (int i = 0; i < n; i++)
+        {
+            mesh.vertices[i].at = seen(body->OrigPos(i));
+            mesh.vertices[i].normal = seen(body->OrigNorm(i));
+        }
+        std::map<const Texture*, int> skins;
+        for (Offset o = body->BeginFaces(); o < body->EndFaces(); body->NextFace(o))
+        {
+            const Poly& face = body->Face(o);
+            const Texture* texture = face.GetTexture();
+            if (!texture || (face.Special() & (IsHidden | IsHiddenProxy)) || face.N() < 3)
+            {
+                continue;
+            }
+            bool his = false; // (a weapon on his back moves with no part of him)
+            for (int k = 0; k < face.N(); k++)
+            {
+                his = his || mesh.vertices[face.GetVertex(k)].known;
+            }
+            if (!his)
+            {
+                continue;
+            }
+            const auto [it, fresh] = skins.try_emplace(texture, int(mesh.skins.size()));
+            if (fresh)
+            {
+                mesh.skins.push_back(SkinOf(texture->Name()));
+            }
+            for (int k = 1; k + 1 < face.N(); k++)
+            {
+                mesh.triangles.push_back({{face.GetVertex(0), face.GetVertex(k), face.GetVertex(k + 1)}, it->second});
+            }
+        }
+    }
+    Deanimate(0);
+    if (!whole || mesh.triangles.size() < 50 || !SoldierPicture::Normalize(mesh))
+    {
+        LOG_WARN(AI, "Casualty: no picture of {} ({} faces)", (const char*)GetDebugName(), mesh.triangles.size());
+        return false;
+    }
+    SoldierPicture::LayArms(mesh);
+    return true;
 }
 
 bool Man::StrikeOf(const RString& ammo, Casualty::Strike& strike)

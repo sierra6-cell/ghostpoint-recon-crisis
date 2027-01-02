@@ -16,7 +16,10 @@ not exact physiology.
   `IsDammageDestroyed()` false and the life state `LSUnconscious`. He becomes
   really dead in `Man::DieOfWounds`: anything that starts on a death (a ragdoll)
   must wait for `IsDammageDestroyed()`, not `_isDead`.
-- **"Treat"** opens `UI/TreatScreen.*` (the body: `UI/TreatDiagram.*`). The game
+- **"Treat"** opens `UI/TreatScreen.*` (the body: `UI/SoldierPicture.*`,
+  drawn from the casualty's own model in the style of the weapon pictures, his
+  blood and what was done for him painted on it; a click goes by the part of his
+  model under it). The game
   goes on behind it.
 - **"Call for aid"** on the casualty, or "Aid" on the Tab wheel when it points at
   him: the medic, else the nearest rifleman (`AI/FirstAid.*`). The other teams go
