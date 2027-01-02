@@ -64,6 +64,9 @@ class Smoke: public Vehicle
 	// holding the last frame as it fades: a slow puff still churning; the owner 12-09)
 	void SetFlipbookRate(float rate) {_flipRate = rate;}
 	float _flipRate = 1;
+	// (or there and back through it every `period` s, all its life: FlipSwing.hpp)
+	void SetFlipbookSwing(float period, float offset) {_swing = period; _swingOffset = offset;}
+	float _swing = 0, _swingOffset = 0;
 	void Simulate( float deltaT, SimulationImportance prec ) override;
 
 	bool IsAnimated( int level ) const override; // appearence changed with Animate
@@ -228,6 +231,7 @@ class CloudletSource: public SerializeClass
 	float _cloudletGrowUp;
 	float _cloudletGrowFrom = 0;
 	float _cloudletFlipRate = 1;
+	float _cloudletSwing = 0;
 	float _cloudletFadeIn;
 	float _cloudletFadeOut;
 	float _cloudletAccY;
@@ -258,6 +262,8 @@ class CloudletSource: public SerializeClass
 	void SetGrowFrom( float fraction ) {_cloudletGrowFrom=fraction;}
 	// (Cloudlet::SetFlipbookRate)
 	void SetFlipbookRate( float rate ) {_cloudletFlipRate=rate;}
+	// (Cloudlet::SetFlipbookSwing, each from its own place and a little quicker or slower)
+	void SetFlipbookSwing( float period ) {_cloudletSwing=period;}
 	void SetTimes( float duration, float animPeriod )
 	{
 		_cloudletDuration=duration;
@@ -327,6 +333,9 @@ class DustSource: public CloudletSource
 	);
 	float GetSize() const {return _size;}
 	float GetSourceSize() const {return _sourceSize;}
+	// (a vehicle's: its dust as tuned, to go back to from the snow's spray;
+	// EffectTuning::VehicleDustSeason)
+	float _dustSize = 0, _dustSource = 0, _dustAlpha = 0;
 
 	void SetSize( float size ) {_size=_sourceSize=size;}
 	void SetSize( float size, float sSize ) {_size=size,_sourceSize=sSize;}

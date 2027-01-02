@@ -48,10 +48,11 @@ void SetTextureFunctions(unsigned int (*make)(const unsigned char* rgba, int wid
 
 // A Sergeant First Class (and up) orders the other squads with the team
 // (Bravo, Charlie) from the map, each as a whole: its rules of engagement
-// (0 Recon, 1 Assault, 2 Aggressive: Squad::Rules), its pace (0 walk,
+// (0 Recon, 1 Assault, 2 Aggressive, 4 Return Fire: Squad::Rules), its pace (0 walk,
 // 1 normal, 2 fast: Squad::Pace; always standing when fast), a route of
 // waypoints, a Suppress waypoint at its end (fired at, not gone to), STOP and
 // clear route. Once ordered, the campaign no longer moves it on its own.
+constexpr int SquadRulesReturnFire = 4; // Squad::Rules::ReturnFire
 struct SquadWaypoint
 {
     float x = 0, z = 0;

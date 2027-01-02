@@ -1052,7 +1052,7 @@ bool Transport::SimulateUnits(float deltaT)
                         {
                             FireResult tResult;
                             Target* tgtI = list[i];
-                            if (!tgtI->IsKnownBy(gunnerUnit))
+                            if (!tgtI->IsKnownBy(gunnerUnit) || !gunnerUnit->IsFireEnabled(tgtI))
                             {
                                 continue;
                             }

@@ -130,7 +130,7 @@ std::vector<MissionOffer> PositionOffers(const CampaignState& state)
         o.title = "Defend " + o.place;
         o.brief = "The enemy knows where it is and is coming for it: intel puts " + std::to_string(low) + " to " +
                   std::to_string(high) + " men against the " + std::to_string(p->strength) +
-                  " there. Hold it. If you go elsewhere, they hold it alone." + SupportLine(o, "holds") +
+                  " there. Hold it." + SupportLine(o, "holds") +
                   " Held, it moves before he tries again" + (Hill(p->kind) ? " if another hill near will do" : "") + ".";
         offers.push_back(o);
     }

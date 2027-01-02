@@ -3006,7 +3006,8 @@ GameValue SquadTeamOrder(const GameState* state, GameValuePar oper1)
         orders.rules = Squad::Rules::Aggressive;
         return Squad::OrderAll(group, team, orders);
     }
-    for (Squad::Rules rules : {Squad::Rules::Recon, Squad::Rules::Assault, Squad::Rules::Aggressive})
+    for (Squad::Rules rules :
+         {Squad::Rules::Recon, Squad::Rules::ReturnFire, Squad::Rules::Assault, Squad::Rules::Aggressive})
     {
         if (stricmp(order, Squad::RulesName(rules)) == 0)
         {

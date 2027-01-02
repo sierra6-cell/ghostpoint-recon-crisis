@@ -1875,6 +1875,13 @@ void Tank::Simulate(float deltaT, SimulationImportance prec)
                 float dustColor = dSoft * 8;
                 saturate(dustColor, 0, 1);
                 Color color = GroundDustColor(lPos) * dustColor + Color(0.5f, 0.5f, 0.5f) * (1 - dustColor);
+                if (EffectTuning::SnowSpray())
+                {
+                    color = GroundDustColor(lPos);
+                    lDensity = rDensity = EffectTuning::SnowSprayDensity(speedSize);
+                }
+                EffectTuning::VehicleDustSeason(_leftDust);
+                EffectTuning::VehicleDustSeason(_rightDust);
                 _leftDust.SetColor(color);
                 _rightDust.SetColor(color);
                 if (lDensity > 0.2f)
