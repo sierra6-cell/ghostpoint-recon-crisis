@@ -345,6 +345,10 @@ struct MissionOffer
     int raidAsset = -1;
     // an urgent one: the chance it goes well without the player (Unattended; -1: not one)
     float withoutYou = -1;
+    // one of the special teams' (SpecialKind, BetweenTurns.hpp): extra, before the turn's own
+    int special = 0;
+    // a sniper's: the garrison's officer (a raid, with no raidAsset)
+    bool officer = false;
     // his submarine's: the battery's fire missions given for it, not bought
     bool strikeGranted = false;
     // the player's plan (MissionPlan): how he goes in, and the point moved by
@@ -484,6 +488,22 @@ struct MissionResult
     };
     std::vector<AircraftDown> aircraftDown;
     std::vector<int> soldiersLost; // the roster's soldiers killed (their ids)
+    // men brought back alive but hurt (the medic system): not among the lost above
+    enum class WoundedOf
+    {
+        Team,
+        Support, // (Bravo, Charlie)
+        Garrison,
+        Delta
+    };
+    struct WoundedMan
+    {
+        WoundedOf of = WoundedOf::Team;
+        int soldier = -1;     // the roster's (his id), -1: no name of his own
+        bool returns = false; // false: he lives, but goes home
+        int days = 0;         // in hospital
+    };
+    std::vector<WoundedMan> wounded;
     int crewRescued = 0;  // a rescue: brought out
     int crewCaptured = 0; // a hunt: taken
     int crewKilled = 0;   // either: dead
@@ -500,6 +520,7 @@ struct MissionResult
     int enemyShipLaunchers = 0;    // ... its missile launchers knocked out (0 to 2), afloat or not
     bool enemyShipCrippled = false; // ... a satchel charge aboard: afloat, nothing on it works
     bool enemySubHit = false;      // his submarine sunk
+    bool officerKilled = false;    // the garrison's officer (MissionOffer::officer)
     int commander = 0;             // General Guba: 1 taken alive, 2 killed
     // his radar BRM-1K in the area (MissionOffer::radarId): its guards saw the
     // team; its logs taken (a recon); destroyed; taken intact (an assault)
@@ -586,6 +607,9 @@ bool AssignTeam(CampaignState& state, int id, int team);
 // A campaign begun before the roster (its soldiers unnamed): names them, the
 // first the leader, all in Alpha-1, and adds StartReserves.
 void EnsureRoster(CampaignState& state);
+// A name no soldier of the roster has.
+std::string SoldierName(CampaignState& state);
+int SoldierId(const CampaignState& state); // a new one
 
 // The player's rank: PFC, Specialist, Corporal, Sergeant, Sergeant First
 // Class, Master Sergeant. Rank points come from missions done (an assault
@@ -603,6 +627,23 @@ constexpr int RankAssault = 40, RankDefend = 35, RankRescue = 30, RankHunt = 25,
 constexpr int RankPerReportLine = 4, RankPerManLost = 8, RankPerOtherLost = 4, RankSeenOnRecon = 10;
 struct MissionOffer;
 struct MissionResult;
+struct Patient
+{
+    int64_t back = 0; // the campaign clock
+    int manpower = 0;
+    int soldier = -1;
+};
+// The wounded (the medic system, docs/MEDIC-PLAN.md): a man brought back alive
+// costs the manpower of a man lost, and gives it back when he returns from the
+// hospital. The roster's stays on it meanwhile, out of the teams.
+const Patient* InHospital(const CampaignState& state, int soldier); // null: he is not
+std::string HospitalText(const CampaignState& state, const Patient& patient); // "back in 5 days"
+int WoundedManpower(const MissionOffer& offer, const MissionResult& result);
+void TakeWounded(CampaignState& state, const MissionOffer& offer, const MissionResult& result, std::vector<std::string>& lines);
+// Those whose time has come, back.
+void ReturnWounded(CampaignState& state, std::vector<std::string>& lines);
+// A man fit to lead made the leader when there is none (a new one, if nobody is).
+void ReplaceLeader(CampaignState& state, std::vector<std::string>& lines);
 // A mission's rank points: what it earned and what it cost.
 void RankPointsFor(const MissionOffer& offer, const MissionResult& result, int& earned, int& lost);
 
@@ -770,7 +811,7 @@ struct CampaignState
     // the last mission planned (MissionPlan: KeepPlan, RecallPlan)
     struct Plan
     {
-        int turn = -1, type = 0, siteId = -1, unitId = -1;
+        int turn = -1, type = 0, siteId = -1, unitId = -1, special = 0;
         Pos objective;
         int insertBy = 0;
         bool moved = false;
@@ -865,12 +906,46 @@ struct CampaignState
     std::vector<FieldPosition> positions;
     std::vector<PositionGap> positionGaps;
     int positionsTurn = -1;
+    // what is done between turns (BetweenTurns.hpp)
+    struct Between
+    {
+        int points = 3; // operations points
+        struct Upgrade
+        {
+            int level = 0;
+            int turn = -1; // the last one built
+        };
+        std::map<int, Upgrade> upgrades; // by site
+        std::map<int, int> shaken;       // his units: until which turn
+        struct Alarm
+        {
+            Pos at;
+            int until = 0;
+        };
+        std::vector<Alarm> alarms; // his garrisons near here are on alert
+        struct Team
+        {
+            int usedTurn = -1;
+            int readyTurn = 0; // after losses
+            std::vector<RosterEntry> roster;
+        };
+        Team teams[3];      // by SpecialKind (0: none)
+        int rosterOut = 0;  // whose men `roster` holds: the regulars', or a special team's
+        std::vector<RosterEntry> regulars; // ... kept here while it is not theirs
+        int huntTurn = -1, hunted = -1;    // a fire team sent after the saboteurs: when, and which
+        std::vector<Pos> spoiled;          // his positions destroyed: he does not come back there
+        std::vector<int> assaults;         // the sites on offer to assault when a special team went out
+        int assaultsTurn = -1;
+    } between;
     // what goes to the urgent missions the last one left (Apply to EnemyTurn,
     // the same moment: not saved)
     std::vector<Unattended> unattended;
     std::vector<std::string> log;
     std::vector<std::string> unlocked; // the armory's items bought (ArmoryItem::id)
     std::vector<RosterEntry> roster;   // the team's classes and loadouts, kept from mission to mission
+    // the wounded who will be back: when (the campaign clock), the manpower that
+    // comes back with him, and who he is (the roster's id, -1: one of the others)
+    std::vector<Patient> hospital;
     std::vector<TeamRecord> teams;     // each callsign's missions and men lost
     // the last fight (an assault, or the team seen): what puts the lines on alert
     Pos lastFight;
@@ -1371,6 +1446,8 @@ std::vector<std::string> RadarTurn(CampaignState& state);
 std::vector<std::string> RadarLogs(const CampaignState& state);
 bool RadarFireAvailable(const CampaignState& state, const Radar& radar, std::string* why);
 std::vector<std::string> RadarFireMission(CampaignState& state, int radarId);
+// (fire on the area it is in: destroyed, or off somewhere else)
+std::vector<std::string> RadarShelled(CampaignState& state, int radarId);
 
 // The initiative and multi-prong attacks (both sides). A commander with the
 // initiative (the other has not made him answer an attack for

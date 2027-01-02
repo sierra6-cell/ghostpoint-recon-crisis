@@ -984,7 +984,7 @@ void AIGroup::AssignTargets()
         {
             continue;
         }
-        if (tar->idExact->IsDammageDestroyed())
+        if (tar->idExact->IsOutOfFight())
         {
             continue;
         }
@@ -1226,7 +1226,7 @@ void AIGroup::AssignTargets()
             {
                 continue;
             }
-            if (tar->idExact->IsDammageDestroyed())
+            if (tar->idExact->IsOutOfFight())
             {
                 continue;
             }

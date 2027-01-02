@@ -17,6 +17,8 @@
 #include <Poseidon/World/World.hpp>
 
 #include <cstdio>
+#include <Poseidon/AI/FirstAid.hpp>
+#include <Poseidon/World/Entities/Infantry/SoldierOld.hpp>
 #include <string>
 #include <vector>
 
@@ -37,6 +39,7 @@ enum class Act
     Move,
     Assault,
     Engage,
+    Aid,
     Suppress,
     Regroup,
     Hold,
@@ -64,6 +67,7 @@ struct Seen
 {
     OLink<EntityAI> enemy, vehicle; // a known enemy; a friendly or empty vehicle with room
     std::string enemyName, vehicleName;
+    OLink<Man> casualty; // one of ours down where it points
 };
 
 bool s_open = false;
@@ -235,7 +239,9 @@ std::vector<Item> Items(AIGroup* group)
             break;
     }
     return {{Act::Move, 0, "Move there"},
-            s_seen.enemy ? Item{Act::Engage, 0, "Engage " + s_seen.enemyName} : Item{Act::Assault, 0, "Assault there"},
+            s_seen.enemy      ? Item{Act::Engage, 0, "Engage " + s_seen.enemyName}
+            : s_seen.casualty ? Item{Act::Aid, 0, "Aid " + FirstAid::NameOf(s_seen.casualty)}
+                              : Item{Act::Assault, 0, "Assault there"},
             {Act::Suppress, 0, s_seen.enemy ? "Suppress " + s_seen.enemyName : "Suppress there"},
             {Act::Regroup, 0, "Regroup on me"},
             {Act::Hold, 0, "Hold"},
@@ -302,6 +308,10 @@ bool Give(AIGroup* group, const Item& item)
             }
             said = "engage " + s_seen.enemyName;
             break;
+        case Act::Aid:
+            // (the medic, else the nearest rifleman: it tells who goes)
+            FirstAid::CallForAid(s_seen.casualty);
+            return true;
         case Act::Suppress:
         {
             const Vector3 at = s_seen.enemy ? s_seen.enemy->Position() : s_point;
@@ -471,6 +481,7 @@ void Update(AIGroup* group, bool leader)
     }
     s_point = Squad::AimedPoint();
     s_seen = LookAt(group);
+    s_seen.casualty = s_seen.enemy ? nullptr : FirstAid::NearestCasualty(s_point, 4);
 
     const bool click = input.TakeMouseLeft(); // (his weapon does not fire)
     bool letGo = false;

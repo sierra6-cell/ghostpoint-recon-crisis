@@ -51,6 +51,7 @@ enum class Bark
     Wounded,
     Dying,
     ManDown,
+    ManHurt, // a man of his down, not dead
     Grenade,
     Spotted,
     Detected, // the enemy has seen us: "We've been made" (SquadDetected)

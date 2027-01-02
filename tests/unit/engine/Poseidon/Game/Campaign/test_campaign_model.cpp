@@ -3062,7 +3062,7 @@ TEST_CASE("Campaign: his missile ship keeps our helicopters out until it is sunk
     const Asset* ship = AssetOf(his, AssetKind::MissileShip);
     REQUIRE(ship);
     CHECK(EnemyAssetKnown(s, *ship)); // (it gives itself away)
-    CHECK_FALSE(HqFireAvailable(s, *ship, nullptr));
+    CHECK(HqFireAvailable(s, *ship, nullptr)); // (the battery can go for it: the owner 12-29)
 
     const int before = s.requisition;
     EnemyAssetDestroyed(s, AssetKind::MissileShip, "sunk");
@@ -3102,7 +3102,7 @@ TEST_CASE("Campaign: the submarine is struck by fire the team calls, once a reco
         std::vector<MissionOffer> found;
         for (const MissionOffer& o : Offers(s))
         {
-            if (o.strikeGranted)
+            if (o.strikeGranted && !o.special)
             {
                 found.push_back(o);
             }

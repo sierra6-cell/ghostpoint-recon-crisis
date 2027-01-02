@@ -1436,7 +1436,15 @@ void EntityAI::TrackTargets(TargetList& res, AIUnit* unit, int canSee, bool init
                 target->side = side;
             }
         }
-        if (!target->destroyed && ai->IsDammageDestroyed())
+        // (a casualty of ours is as good as dead to them: they leave him alone)
+        bool finished = ai->IsDammageDestroyed();
+        if (!finished && ai->IsOutOfFight())
+        {
+            const AIUnit* his = ai->CommanderUnit();
+            const AICenter* theirs = his && his->GetGroup() ? his->GetGroup()->GetCenter() : nullptr;
+            finished = theirs && center->IsEnemy(theirs->GetSide());
+        }
+        if (!target->destroyed && finished)
         {
             target->destroyed = true;
             target->timeReported = TIME_MIN;

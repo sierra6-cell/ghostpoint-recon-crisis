@@ -1,5 +1,7 @@
 #include <Poseidon/Game/Campaign/PositionEffects.hpp>
 
+#include <Poseidon/Game/Campaign/BetweenTurns.hpp>
+
 #include <algorithm>
 #include <cmath>
 
@@ -121,11 +123,7 @@ bool PositionFireAvailable(const CampaignState& state, const FieldPosition& p, s
 {
     const std::optional<Pos> battery = BatteryAt(state);
     const char* no = nullptr;
-    if (state.rank < ArtilleryRank)
-    {
-        no = "no battery of ours to call on yet";
-    }
-    else if (!battery)
+    if (!battery)
     {
         no = "the battery was destroyed, and is not replaced yet";
     }
@@ -164,6 +162,7 @@ std::vector<std::string> PositionFireMission(CampaignState& state, int id)
     const std::string what = "his " + std::string(PositionName(p->kind)) + " at grid " + GridText(p->pos);
     const std::string cost = " (-" + std::to_string(PositionFireCost) + " requisition).";
     std::vector<std::string> lines;
+    PayForTown(state, p->pos, lines);
     if (WarRoll(state) >= FireChance(state, PositionFireHit, p->pos))
     {
         lines.push_back("Papa Bear: the battery fired on " + what + ": the rounds fell wide" + cost);

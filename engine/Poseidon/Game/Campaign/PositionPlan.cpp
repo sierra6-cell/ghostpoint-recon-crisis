@@ -363,8 +363,19 @@ std::string At(const CampaignState& state, const FieldPosition& p)
     return "grid " + GridText(p.pos) + (near ? ", by " + near->name : std::string());
 }
 
-std::optional<Position> Find(const CampaignState& state, const Ground& ground, PositionRequest request, int salt, int except)
+std::optional<Position> Find(const CampaignState& state, const Ground& ground, PositionRequest request, int salt, int except, Side side)
 {
+    // (his destroyed somewhere: he does not come back to that spot, the owner 12-29)
+    if (side == Side::East && !state.between.spoiled.empty())
+    {
+        const auto worth = request.worth;
+        request.worth = [&state, worth](Pos q) -> std::optional<float>
+        {
+            const std::vector<Pos>& spots = state.between.spoiled;
+            const bool spoiled = std::any_of(spots.begin(), spots.end(), [&](Pos s) { return Distance(s, q) < SpoiledReach; });
+            return spoiled ? std::nullopt : worth ? worth(q) : std::optional<float>(0.0f);
+        };
+    }
     request.seed = uint32_t(1 + Roll(state, salt, Side::None, int(request.kind), except) * 1e6f);
     std::vector<Position> taken = Standing(state, except);
     auto found = FindPosition(ground, request, taken);
@@ -675,6 +686,10 @@ std::vector<std::string> PositionLost(CampaignState& state, int id, Side taker)
         p->gain = 1 - MovedReady;
         return {};
     }
+    if (side == Side::East)
+    {
+        state.between.spoiled.push_back(p->pos);
+    }
     state.positions.erase(state.positions.begin() + (p - state.positions.data()));
     return PositionDisrupts(state, side, kind, true);
 }
@@ -769,7 +784,7 @@ std::vector<std::string> PositionTurn(CampaignState& state, const Ground& ground
             const auto worth = HillWorth(state, side, q);
             return Distance(q, from) > 600 && worth && *worth >= (stale ? 0.5f : now + 0.4f) ? worth : std::nullopt;
         };
-        if (auto to = Find(state, ground, r, state.turn, p.id))
+        if (auto to = Find(state, ground, r, state.turn, p.id, p.side))
         {
             Set(p, *to, state.turn);
             p.siteId = near->id;
@@ -835,7 +850,7 @@ std::vector<std::string> PositionTurn(CampaignState& state, const Ground& ground
                 // (another hill, not the next square; and one that matters now)
                 return Distance(q, from) > 600 && worth && *worth >= 0.5f ? worth : std::nullopt;
             };
-            to = Find(state, ground, r, state.turn, p.id);
+            to = Find(state, ground, r, state.turn, p.id, p.side);
         }
         else if (w != wanted.end())
         {
@@ -845,7 +860,7 @@ std::vector<std::string> PositionTurn(CampaignState& state, const Ground& ground
             const float away = Family(p.kind) == PositionKind::OverlookForest ? 200.f : 500.f;
             r.worth = [worth, from, away](Pos q) -> std::optional<float>
             { return Distance(q, from) < away ? std::nullopt : worth ? worth(q) : std::optional<float>(0.0f); };
-            to = Find(state, ground, r, state.turn, p.id);
+            to = Find(state, ground, r, state.turn, p.id, p.side);
         }
         if (to)
         {
@@ -930,7 +945,7 @@ std::vector<std::string> PositionTurn(CampaignState& state, const Ground& ground
         {
             r.kind = Other(r.kind);
         }
-        if (auto at = Find(state, ground, r, state.turn * 64 + t.w->siteId, -1))
+        if (auto at = Find(state, ground, r, state.turn * 64 + t.w->siteId, -1, t.w->side))
         {
             FieldPosition p;
             p.id = state.nextId++;

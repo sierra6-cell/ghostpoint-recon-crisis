@@ -662,6 +662,8 @@ class Object: public NetworkObject, public FrameBase, public IAnimator
 	virtual void Destroy( EntityAI *owner, float overkill, float minExp, float maxExp );
 	// Check if object is destroyed (checks also fatal local dammage)
 	virtual bool IsDammageDestroyed() const;
+	// dead, or badly hurt and out of it (Man: a casualty): not one to shoot at
+	virtual bool IsOutOfFight() const { return IsDammageDestroyed(); }
 
 	// Perform dammage on object (when direct hit is detected). Converts hit data to LocalDammage.
 	void DirectDammage

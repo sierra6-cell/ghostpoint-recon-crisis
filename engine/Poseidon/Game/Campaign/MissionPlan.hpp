@@ -121,7 +121,8 @@ std::vector<Reinforcement> ReinforcementsExpected(const CampaignState& state, co
 bool EscapeRoute(const CampaignState& state, const MissionOffer& offer, Pos& to);
 // The garrison breaks: of `start` men this few left.
 constexpr int RoutFrom = 6;
-bool GarrisonBreaks(int start, int alive);
+// (shelled lately, or its officer dead: at half of them)
+bool GarrisonBreaks(int start, int alive, bool shaken = false);
 
 // Whether a team holding goes in now. `radio`: the call was given; `opened`:
 // the assault has opened; `underFire`: it is being fired at.

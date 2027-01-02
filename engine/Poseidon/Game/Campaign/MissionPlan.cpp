@@ -402,9 +402,9 @@ bool EscapeRoute(const CampaignState& state, const MissionOffer& o, Pos& to)
     return true;
 }
 
-bool GarrisonBreaks(int start, int alive)
+bool GarrisonBreaks(int start, int alive, bool shaken)
 {
-    return start >= RoutFrom && alive > 0 && alive * 4 <= start;
+    return start >= RoutFrom && alive > 0 && alive * (shaken ? 2 : 4) <= start;
 }
 
 bool TeamGoes(TeamGo go, bool radio, bool opened, bool underFire, bool inPosition)
@@ -481,6 +481,7 @@ void KeepPlan(CampaignState& state, const MissionOffer& o)
     CampaignState::Plan& p = state.plan;
     p.turn = state.turn;
     p.type = int(o.type);
+    p.special = o.special;
     p.siteId = o.siteId;
     p.unitId = o.targetUnitId;
     p.objective = o.objective;
@@ -507,7 +508,7 @@ int RecallPlan(const CampaignState& state, std::vector<MissionOffer>& offers)
     for (size_t k = 0; k < offers.size(); k++)
     {
         MissionOffer& o = offers[k];
-        if (int(o.type) != p.type || o.siteId != p.siteId || o.targetUnitId != p.unitId || Distance(o.objective, p.objective) > 1)
+        if (int(o.type) != p.type || o.special != p.special || o.siteId != p.siteId || o.targetUnitId != p.unitId || Distance(o.objective, p.objective) > 1)
         {
             continue;
         }
@@ -533,7 +534,7 @@ int RecallPlan(const CampaignState& state, std::vector<MissionOffer>& offers)
                              state.requisition >= SquadVehicleCost(SquadVehicle(p.vehicle));
         o.squadVehicle = vehicle ? p.vehicle : -1;
         o.squadVehicleFor = std::clamp(p.vehicleFor, 0, 1);
-        o.artillery = o.artilleryAvailable && p.artillery;
+        o.artillery = o.strikeGranted || (o.artilleryAvailable && p.artillery);
         o.airSupport = o.airAvailable ? p.air : o.airSupport;
         o.casBought = o.strikeGranted ? o.casBought : p.cas & o.casAvailable;
         if (TeamsPlannable(o))

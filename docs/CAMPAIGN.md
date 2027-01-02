@@ -256,7 +256,7 @@ campaign begun before gets them when it is next opened. Neither sails.
 - **The missile ship** ties up from turn 4 and is reported at once. While it is
   in, no helicopter of ours comes within 4 km of it: no Black Hawk insertion, no
   Cobra, no UH-60, AH-1 or AH-64 close air support. The A-10 still comes.
-  A raid goes aboard by its jetty and gangway: one satchel charge aboard
+  The special forces' raid goes aboard by its jetty and gangway: one satchel charge aboard
   cripples it (its missiles out for 8 turns), a second sinks it, or its papers
   are taken (they pin down his garrisons near by, and leave it afloat). Two of
   the battery's shells on it sink it as well.
@@ -308,6 +308,54 @@ landing that we have held at once: a site won back does not make it relax):
   never take their waiting position within 300 m of an enemy intel knows of
   (the objective's own garrison aside). Like a patrol, a line that makes the
   team out warns the garrison.
+
+## Between turns
+
+Extra moves before the enemy's turn (`BetweenTurns.*`). The turn's missions stay
+on offer, and he moves only once your own mission is over too.
+
+- **Operations points**: a pool apart from requisition. 2 a turn, 4 for each site
+  taken (2 more for a strategic one), 2 for a recon (1 more for a right report),
+  2 for a command post's papers, 1 for prisoners. The special teams and the
+  upgrades are paid from it; artillery stays on requisition.
+- **Special Forces** (from Sergeant, 6 points) and the **sniper pair** (from
+  Corporal, 3 points): played by you, with men and gear of their own, each out
+  once a turn. Special Forces: 4 men with rifles, submachine guns, LAW and AT4, no
+  machine guns; raids on HQ assets and the missile ship (no longer a regular
+  squad's), deep recon, marking targets with fire missions given, hunting
+  saboteurs. The pair: recon, the officer of a garrison, spotting for the battery.
+  Seen, the garrisons near there are on alert for your own mission that turn. Men
+  lost are made up after 2 turns and one more for each.
+- **Artillery on an area**: any point in the battery's range, 100 requisition.
+  The better the intel, the more men it costs him. It never takes a site; the
+  garrison is shaken (sends no one against us, breaks at half) and on alert. His
+  outlying positions move away, or are gone and never put back at that spot.
+  The missile ship can be sunk or hurt. A town shelled from the campaign map costs
+  25 rank points and 75 requisition, asked about first; military sites and fire
+  called in a mission cost nothing.
+- **Charlie after saboteurs**: decided by strength at once; Charlie is not there
+  for your own mission that turn.
+- **Defences of our sites**, a level a turn: sandbags and 4 more men (4 points);
+  two machine guns (6); two anti-tank men and a mortar (8). They raise the odds of a
+  mission skipped there, and stand there when you defend it. A site lost loses
+  them; a defence with 6 or more of ours dead costs a level.
+- **Mortars when defending**: a level 3 site's own, or a mortar pit of ours within
+  2.5 km, at any rank and free: 4 fire missions (radio Echo), till the crew is
+  killed.
+
+## The wounded
+
+A man of ours badly hit goes down instead of dying at once (`MEDIC-PLAN.md`). Those
+brought out alive are wounded, not lost (`Wounded.cpp`):
+
+- A wounded man costs the same manpower as a man lost, and gives it back when he
+  returns. He costs no rank points.
+- His wounds decide the days: 5 for a flesh wound, 2 weeks for an artery, 5 to 6
+  weeks for the chest or the abdomen; some go home for good. Shorter with a hospital
+  held. The days are the campaign clock's.
+- A man of the roster stays on it, marked "wounded, back in 5 days", and can't be
+  put in a team until then. If it is the leader, another leads from then on.
+- A special team's wounded count as its losses for the turns it sits out.
 
 ## The enemy's turn
 
@@ -490,6 +538,7 @@ plain text.
 
 - `Game/Campaign/CampaignModel.*`: the rules, no engine code: generation,
   offers, results, save format. Tests: `tests/unit/engine/Poseidon/Game/Campaign/test_campaign_model.cpp`.
+- `Game/Campaign/BetweenTurns.*`: what can be done before the enemy's turn
 - `Game/Campaign/Unattended.*`, `PatrolPlan.*`: what happens without you, and
   the garrison's patrols; no engine code either, tests beside the others.
 - `Game/Campaign/MissionPlan.*`: the planning screen's rules (where and how

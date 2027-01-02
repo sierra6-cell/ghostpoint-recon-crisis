@@ -1,3 +1,5 @@
+#include <Poseidon/UI/TreatScreen.hpp>
+#include <Poseidon/AI/FirstAid.hpp>
 #include <Poseidon/UI/WeaponSelect.hpp>
 #include <Poseidon/AI/SquadControl.hpp>
 #include <Poseidon/AI/CrewServed.hpp>
@@ -532,6 +534,19 @@ void Man::StartActionProcessing(const UIAction& action, AIUnit* unit)
                 PlayGRSound2D("crateOpen");
                 WeaponSelect::OpenCrate(this, action.target);
             }
+            break;
+        }
+        case ATTreat:
+        {
+            if (GWorld && GWorld->PlayerOn() == this)
+            {
+                TreatScreen::Open(this, dyn_cast<Man, EntityAI>(action.target));
+            }
+            break;
+        }
+        case ATCallAid:
+        {
+            FirstAid::CallForAid(dyn_cast<Man, EntityAI>(action.target));
             break;
         }
         case ATHeal:
@@ -1399,6 +1414,12 @@ float Man::NeedsInfantryRearm() const
 void Man::SetDammage(float dammage)
 {
     bool wasDead = _isDead;
+    if (_casualty.down)
+    {
+        // (a script's word: he dies of it, or is well again)
+        _casualty = Casualty::State();
+        _isDead = false;
+    }
     base::SetDammage(dammage);
     if (wasDead && !_isDead)
     {

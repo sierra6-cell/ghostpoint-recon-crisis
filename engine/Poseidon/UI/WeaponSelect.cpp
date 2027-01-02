@@ -1020,7 +1020,7 @@ bool ChangedInBriefing()
     return s_changedInBriefing;
 }
 
-bool OpenFor(AIGroup* group, WeaponFilter allowed, OptionFilter options, KitFilter kits)
+bool OpenFor(AIGroup* group, WeaponFilter allowed, OptionFilter options, KitFilter kits, bool playerKitOnly)
 {
     // as from the briefing: the briefing (still to close) takes the picks
     // from the soldiers rather than put its own loadouts back over them
@@ -1032,6 +1032,7 @@ bool OpenFor(AIGroup* group, WeaponFilter allowed, OptionFilter options, KitFilt
     s_allowed = allowed;
     s_options = options;
     s_kits = kits;
+    s_kitsPlayerOnly = playerKitOnly;
     const bool opened = Open(group, true);
     s_startWith.clear();
     if (!opened)
@@ -1039,6 +1040,7 @@ bool OpenFor(AIGroup* group, WeaponFilter allowed, OptionFilter options, KitFilt
         s_allowed = nullptr;
         s_options = nullptr;
         s_kits = nullptr;
+        s_kitsPlayerOnly = false;
     }
     return opened;
 }

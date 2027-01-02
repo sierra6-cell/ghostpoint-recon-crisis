@@ -993,6 +993,14 @@ RString EntityAI::GetActionName(const UIAction& action)
     {
         return RString("Pack up for the road");
     }
+    if (action.type == ATTreat)
+    {
+        return RString("Treat");
+    }
+    if (action.type == ATCallAid)
+    {
+        return RString("Call for aid");
+    }
     if (action.type == ATOpenCrate)
     {
         return RString("Open crate");

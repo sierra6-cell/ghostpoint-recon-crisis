@@ -27,6 +27,7 @@
 namespace Poseidon::Campaign
 {
 
+constexpr float SpoiledReach = 600; // one of his destroyed: none of his this near that spot again
 constexpr int PositionGapTurns = 3;
 constexpr float OutpostFollows = 5000;   // how far one goes to keep up with the front
 constexpr float OutpostMoveReach = 2500; // another hill "near"

@@ -2,6 +2,7 @@
 
 #include <Poseidon/World/Entities/Infantry/Person.hpp>
 #include <memory>
+#include <Poseidon/World/Entities/Infantry/Casualty.hpp>
 #include <Poseidon/World/Entities/Infantry/LegWounds.hpp>
 #include <Poseidon/World/Entities/Weapons/BoltAction.hpp>
 #include <Poseidon/World/Entities/Weapons/BurstFire.hpp>
@@ -35,6 +36,10 @@ MoveIdNone = -1 DEFINE_ENUM_END(MoveId)
 
                  class MotionType;
 class AIGroup;
+namespace SoldierPicture
+{
+struct Mesh;
+}
 
 float SoldierStealthStanceExposure(AIGroup* group, bool holdingFire, int x, int z);
 
@@ -833,6 +838,18 @@ class Man : public Person
     static constexpr float TorsoRealignAngle = 20 * 3.14159265f / 180;
     static constexpr float ProneTorsoRealignAngle = 10 * 3.14159265f / 180;
 
+    // A man of ours badly hit, alive but out of it (the medic system,
+    // ManCasualty.cpp): he lies as the dead do (_isDead), his life state
+    // LSUnconscious, and his condition falls until he is treated or dies.
+    Casualty::State _casualty;
+    OLink<EntityAI> _casualtyBy; // who hit him
+    Foundation::Time _casualtyAt; // his condition was last looked at
+    Casualty::Kit _aidKit; // what he carries to treat a man with
+    bool _aidKitIssued = false;
+    // the hit being taken, kept by DoDammage for HitBy
+    Vector3 _strikeAt = VZero; // (model space)
+    float _strikeRange = 0;    // a blast's (direct: less than 0)
+
     HitDecals _hitDecals; // where bullets struck him
     // The last bullet that struck him, for the way he falls (ChooseDeathMove).
     int _lastHitZone = -1; // 0 head, 1 torso, 2 arm, 3 leg
@@ -1232,6 +1249,35 @@ class Man : public Person
 
     void Destroy(EntityAI* owner, float overkill, float minExp, float maxExp) override;
     void HitBy(EntityAI* owner, float howMuch, RString ammo) override;
+    bool IsDammageDestroyed() const override { return !_casualty.down && base::IsDammageDestroyed(); }
+    bool IsOutOfFight() const override { return _casualty.down || base::IsDammageDestroyed(); }
+    // Badly hurt, not dead: his injuries and condition.
+    bool IsCasualty() const { return _casualty.down; }
+    Casualty::State& GetCasualty() { return _casualty; }
+    const Casualty::State& GetCasualty() const { return _casualty; }
+    // His tourniquet and dressings, or the medic's bag.
+    Casualty::Kit& GetAidKit();
+    // His own model as he stands, for his picture on the treatment screen;
+    // false: it has no body to draw.
+    bool BodyMesh(SoldierPicture::Mesh& mesh);
+    bool IsMedic() const { return Type()->IsAttendant(); }
+    // He dies of it after all.
+    void DieOfWounds();
+
+  private:
+    // Would a hit that kills put him down instead (our side, on foot, in a
+    // mission of ours).
+    bool CanBeCasualty() const;
+    // What struck him, as the injury rules want it; false: nothing they know
+    // (a fall, a vehicle).
+    bool StrikeOf(const RString& ammo, Casualty::Strike& strike);
+    // A hit on him: true when it left him a casualty instead of dead.
+    bool TakeHitAsCasualty(EntityAI* owner, float howMuch, const RString& ammo);
+    void GoDown(EntityAI* owner);
+    void KeepAlive(); // his hits held just short of killing
+    void SimulateCasualty();
+
+  public:
     void Scream(EntityAI* killer);
     void ShowDammage(int part) override;
 
@@ -1268,7 +1314,15 @@ class Man : public Person
     // weapon drawn round it, half the view's height as ScopeHalfHeight
     bool AimScopeWeapon(const Matrix4& camera);
     void FollowScope(const Matrix4& camera);   // _scopeLag: what is left behind as the view turns
-    void DrawBinoculars(LODShapeWithShadow* picture, PackedColor color, bool preserve4x3);
+    // (the binoculars' picture; `pip`: their model round it, AimScopeWeapon's)
+    void DrawBinoculars(LODShapeWithShadow* picture, PackedColor color, bool preserve4x3, bool pip);
+    bool AimBinoculars(const Matrix4& camera);
+    // a laser rangefinder's range (m) along his view, to the ground or the first thing in the
+    // way (-1: nothing within `most`); and its readout, about (centreX, centreY) (screen
+    // heights from the top left), measured five times a second
+    float MeasureRange(float most) const;
+    void DrawRangeReadout(const WeaponType* weapon, float centreX, float centreY);
+    float _rangeSeen = -1, _rangeSeenAt = -1e6f;
     void EaseToSights(float share) { _toSights = share; } // the eye's way to the weapon (SightRaise)
     float _toSights = 0;
     void DrawScopeWeapon();
