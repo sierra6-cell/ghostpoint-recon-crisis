@@ -126,6 +126,16 @@ TEST_CASE("Mission plan: kept through a save, for the same mission the same turn
     o.friendlySupport = FireTeam;
     o.m2Team = true;
     o.deltaKind = 1;
+    o.teamPlan[0].placed = true;
+    o.teamPlan[0].at = {5400, 5200};
+    o.teamPlan[0].watch = 270;
+    o.teamPlan[0].go = TeamGo::Radio;
+    o.teamPlan[0].task = TeamTask::CutOff;
+    o.teamPlan[0].route = {{{5800, 5300}, 0, 0, 1}, {{5600, 5300}, 2, 4, 0}};
+    o.teamPlan[2].started = true;
+    o.teamPlan[2].start = {6000, 5000};
+    o.teamPlan[2].fire = FireRule::Area;
+    o.teamPlan[2].reposition = true;
     KeepPlan(s, o);
 
     CampaignState loaded;
@@ -146,6 +156,20 @@ TEST_CASE("Mission plan: kept through a save, for the same mission the same turn
     CHECK(offers[1].m2Team);
     CHECK(offers[1].deltaKind == 1);
     CHECK_FALSE(offers[0].insertionMoved);
+    const TeamPlan& bravo = offers[1].teamPlan[0];
+    CHECK(bravo.placed);
+    CHECK(Distance(bravo.at, {5400, 5200}) < 1);
+    CHECK(bravo.watch == 270);
+    CHECK(bravo.go == TeamGo::Radio);
+    CHECK(bravo.task == TeamTask::CutOff);
+    REQUIRE(bravo.route.size() == 2);
+    CHECK(bravo.route[0].stance == 1);
+    CHECK(bravo.route[1].pace == 2);
+    CHECK(bravo.route[1].rules == 4);
+    CHECK_FALSE(offers[1].teamPlan[1].placed);
+    CHECK(offers[1].teamPlan[2].started);
+    CHECK(offers[1].teamPlan[2].fire == FireRule::Area);
+    CHECK(offers[1].teamPlan[2].reposition);
 
     offers = {Assault()};
     loaded.turn = 6;
@@ -161,4 +185,43 @@ TEST_CASE("Mission plan: Delta takes a team's place only when there is no manpow
     CHECK(PlannedSupport(o) == FireTeam);
     o.friendlySupport = FireTeam; // (one left at home already)
     CHECK(PlannedSupport(o) == FireTeam);
+}
+
+TEST_CASE("Mission plan: what sends a team in is its SOP", "[campaign][plan]")
+{
+    for (const TeamGo go : {TeamGo::Opens, TeamGo::AtOnce, TeamGo::Contact, TeamGo::Radio})
+    {
+        CHECK(TeamGoes(go, true, false, false, false)); // (the radio call always does)
+        CHECK_FALSE(TeamGoes(go, false, false, false, false));
+        CHECK(TeamGoes(go, false, true, false, false) == (go != TeamGo::Radio));
+        CHECK(TeamGoes(go, false, false, true, false) == (go == TeamGo::Contact));
+        CHECK(TeamGoes(go, false, false, false, true) == (go == TeamGo::AtOnce));
+    }
+}
+
+TEST_CASE("Mission plan: a team waits in reach, clear of the enemy we know of", "[campaign][plan]")
+{
+    CampaignState s;
+    MissionOffer o = Assault();
+    const Pos obj = o.objective;
+    CHECK_FALSE(TeamPlaceProblem(s, o, 0, {obj.x + 100, obj.z}).empty());
+    CHECK(TeamPlaceProblem(s, o, 0, {obj.x + 400, obj.z}).empty());
+    CHECK_FALSE(TeamPlaceProblem(s, o, 1, {obj.x + 1300, obj.z}).empty());
+    // Delta by its weapon
+    o.deltaKind = int(DeltaKind::M2);
+    CHECK_FALSE(TeamPlaceProblem(s, o, DeltaTeam, {obj.x + 1000, obj.z}).empty());
+    o.deltaKind = int(DeltaKind::Mortar);
+    CHECK(TeamPlaceProblem(s, o, DeltaTeam, {obj.x + 1000, obj.z}).empty());
+    Unit enemy;
+    enemy.id = 31;
+    enemy.side = Side::East;
+    enemy.strength = 6;
+    s.units.push_back(enemy);
+    Intel seen;
+    seen.unitId = 31;
+    seen.pos = {obj.x + 400, obj.z};
+    s.intel.push_back(seen);
+    CHECK_FALSE(TeamPlaceProblem(s, o, 0, {obj.x + 430, obj.z}).empty());
+    CHECK(TeamPlaceProblem(s, o, 0, {obj.x + 400, obj.z + 150}).empty());
+    CHECK_FALSE(DeltaStartProblem(s, o, {obj.x + 400, obj.z + 150}).empty());
 }

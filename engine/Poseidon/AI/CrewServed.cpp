@@ -1354,19 +1354,20 @@ bool OrderDeploy(Team team)
     return true;
 }
 
-bool OrderPackUp(Team team)
+// The gun packed by its crew: the first of them `ours` allows.
+// (the assistant packs it, the gunner getting out to help; else whoever is left)
+template <class Ours>
+bool PackByCrew(Emplacement* e, const Ours& ours)
 {
-    Emplacement* e = TeamEmplacement(team);
     if (!e || e->packing)
     {
         return false;
     }
-    // (the assistant packs it, the gunner getting out to help; else whoever is left)
     EntityAI* packer = nullptr;
     for (int r :
          {static_cast<int>(Role::Assistant), static_cast<int>(Role::AmmoBearer), static_cast<int>(Role::Gunner)})
     {
-        if (!packer && InTeam(e->role[r], team))
+        if (!packer && ours(e->role[r]))
         {
             packer = e->role[r];
         }
@@ -1378,6 +1379,23 @@ bool OrderPackUp(Team team)
     }
     StartPacking(e->gun, unit);
     return true;
+}
+
+bool OrderPackUp(Team team)
+{
+    return PackByCrew(TeamEmplacement(team), [&](const EntityAI* man) { return InTeam(man, team); });
+}
+
+bool PackUp(const EntityAI* gunner)
+{
+    for (Emplacement& e : s_guns)
+    {
+        if (gunner && e.gun && e.role[static_cast<int>(Role::Gunner)] == gunner)
+        {
+            return PackByCrew(&e, [](const EntityAI* man) { return Alive(man); });
+        }
+    }
+    return false;
 }
 
 bool CancelDeploy(Team team)

@@ -58,6 +58,36 @@ void ResetInsertion(MissionOffer& offer);
 // Delta in place of one of them if so.
 int PlannedSupport(const MissionOffer& offer);
 
+// --- the teams: Bravo (0), Charlie (1), Delta (2) ---
+
+constexpr int DeltaTeam = 2;
+// Where a team may wait: no nearer the objective than this, no nearer an enemy
+// intel knows of, and not out of the mission's reach. Delta by its weapon
+// (TeamReach): the M2 to where it still hits, the TOW and the mortar farther.
+constexpr float TeamNearest = 150, TeamClear = 100;
+struct Reach
+{
+    float nearest = TeamNearest, farthest = 1200;
+};
+Reach TeamReach(const MissionOffer& offer, int team);
+// What is wrong with it waiting at `at` ("": nothing, but for the ground).
+std::string TeamPlaceProblem(const CampaignState& state, const MissionOffer& offer, int team, Pos at);
+// ... with Delta going in at `at`.
+std::string DeltaStartProblem(const CampaignState& state, const MissionOffer& offer, Pos at);
+// Whether its positions are his to choose: any mission with an objective to go
+// to on foot (not a defence, and the landing's teams fly in).
+bool TeamsPlannable(const MissionOffer& offer);
+
+// Whether a team holding goes in now. `radio`: the call was given; `opened`:
+// the assault has opened; `underFire`: it is being fired at.
+bool TeamGoes(TeamGo go, bool radio, bool opened, bool underFire, bool inPosition);
+const char* TeamGoName(TeamGo go);
+const char* TeamRoleName(TeamRole role);
+const char* TeamTaskName(TeamTask task);
+const char* FireRuleName(FireRule rule);
+// What it comes to, in a sentence: "Attacks the objective on the radio call or once the assault opens."
+std::string TeamPlanText(const TeamPlan& plan);
+
 // The plan kept with the campaign (CampaignState::plan), for the mission
 // started again or the campaign loaded: made from the offer, and put back on
 // the same one the same turn, as far as it can still be had.

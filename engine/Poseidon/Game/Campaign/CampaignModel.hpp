@@ -206,6 +206,60 @@ constexpr int RescueReward = 60, CaptureReward = 120, HuntKillReward = 20;
 constexpr int RescueManpower = 10; // (a crew brought back is a crew that flies again)
 constexpr int FreedManpower = 5;   // each prisoner freed
 
+// How a team of ours carries out its part, as planned on the planning screen
+// (the owner 12-29). Bravo and Charlie, and as far as it goes for them, Delta.
+// What sends it in:
+enum class TeamGo
+{
+    Opens,   // the radio call, or the assault opening (your fire, a defender down)
+    AtOnce,  // as soon as it is in position
+    Contact, // as Opens, and once it is fired at itself
+    Radio,   // the radio call only, whatever happens
+};
+enum class TeamRole
+{
+    Assault,
+    SupportByFire, // closes up to a firing position only
+    AntiTank,      // his vehicles first
+};
+enum class TeamTask
+{
+    Attack,
+    Suppress, // from where it is, on the objective
+    CutOff,   // from where it is, on whoever leaves the objective or comes to it
+};
+// Delta's M2: at the enemy it sees, at the objective whether it sees him or not, or both
+enum class FireRule
+{
+    Both,
+    Aimed,
+    Area,
+};
+// A point of a team's way in, and how it goes there from the one before.
+struct PlanPoint
+{
+    Pos at;
+    int pace = 1;   // slow, normal, fast
+    int rules = 4;  // as its orders in the mission (UI SquadRules): Recon, Assault, Aggressive, 4 Return Fire
+    int stance = 0; // as it likes, crouched, down
+};
+constexpr int PlanRouteMost = 8;
+struct TeamPlan
+{
+    bool placed = false; // `at` is his choice, else the game's suggestion stands
+    Pos at;
+    float watch = -1; // the bearing it watches from there, degrees (-1: the objective)
+    TeamGo go = TeamGo::Opens;
+    TeamRole role = TeamRole::Assault;
+    TeamTask task = TeamTask::Attack;
+    std::vector<PlanPoint> route; // on its way there
+    // Delta only
+    bool started = false; // it goes in at `start`
+    Pos start;
+    FireRule fire = FireRule::Both;
+    bool reposition = false; // the M2 or TOW moves when it can't see the objective
+};
+
 // How the player has the team go in (MissionPlan.hpp); Suggested: as the game picks.
 enum class InsertBy
 {
@@ -299,6 +353,7 @@ struct MissionOffer
     Pos suggestedInsertion, suggestedCentre;
     float suggestedBoundary = 0;
     int supportOffered = -1;
+    TeamPlan teamPlan[3]; // Bravo's, Charlie's and Delta's
     // a field position's recon, raid or defence (PositionMissions.hpp):
     // FieldPosition::id, no site; what the texts call it
     int positionId = -1;
@@ -715,6 +770,7 @@ struct CampaignState
         int support = 0, delta = -1, vehicle = -1, vehicleFor = 0;
         bool artillery = false, air = false;
         uint32_t cas = 0;
+        TeamPlan teams[3];
     };
     Plan plan;
     // his radar BRM-1Ks out in the woods (Radar), the last one's id, and no new
@@ -1687,7 +1743,7 @@ enum class TeamType
     Sniper,
 };
 constexpr int TeamTypeCount = 7;
-constexpr int TeamKitRank = 4; // SFC
+constexpr int TeamKitRank = 0; // any: he plans the teams whatever his rank (the owner 12-29; was an SFC's)
 constexpr int TeamTypeCost = 200;
 constexpr int TeamOptionCost = 100;
 const char* TeamTypeName(TeamType type);

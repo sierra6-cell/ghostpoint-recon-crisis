@@ -302,6 +302,7 @@ enum class SquadPhase
     Flanking,   // on its way to its position
     InPosition, // waiting there, the radio call on offer
     Assault,
+    Task, // sent in to do its part from its position (TeamTask)
 };
 struct Squad
 {
@@ -337,7 +338,16 @@ struct Squad
     float nextContactCall = 0; // (it says it is under fire no sooner)
     int orderPace = 1;  // normal
     std::vector<SquadWaypoint> route;
-    bool suppressing = false;
+    // its part in the plan (MissionPlan), and whether it has been sent in
+    TeamPlan plan;
+    bool go = false;
+    size_t routeNext = 0;      // the plan's next waypoint
+    bool hasFirePoint = false; // closing up to fire (TeamRole::SupportByFire): to firePoint
+    Pos firePoint;
+    float hunting = -1; // going for a vehicle of his since then (TeamRole::AntiTank)
+    bool suppressing = false; // firing at the area round suppressAt (UpdateSquadFire)
+    Pos suppressAt;
+    float suppressRadius = 25, burstPause = 1.5f; // (s, and up to as much again)
     float burstUntil[MAX_UNITS_PER_GROUP] = {};
     float nextBurst[MAX_UNITS_PER_GROUP] = {};
     Pos aim[MAX_UNITS_PER_GROUP] = {};
@@ -3930,6 +3940,21 @@ Flank FlankPosition(Pos objective, Pos approach, int side = 0, const std::vector
     return {Nearest({objective.x + StepOffSeen * std::sin(a), objective.z + StepOffSeen * std::cos(a)}, 150, StandingGround), false, s};
 }
 
+// Where a fire team waits to go in: where the player has it wait, if that
+// still does, else the game's choice.
+Flank TeamFlank(const MissionOffer& o, int team, int side, const std::vector<Pos>& taken)
+{
+    if (team < 2 && TeamsPlannable(o) && o.teamPlan[team].placed &&
+        TeamPlaceProblem(s_state, o, team, o.teamPlan[team].at).empty())
+    {
+        const Pos at = o.teamPlan[team].at;
+        const float cross = (o.insertion.z - o.objective.z) * (at.x - o.objective.x) -
+                            (o.insertion.x - o.objective.x) * (at.z - o.objective.z);
+        return {at, Woods(at), cross >= 0 ? 1 : -1};
+    }
+    return FlankPosition(o.objective, o.insertion, side, taken);
+}
+
 // The turn's positions, once a turn; the lines for the log.
 std::vector<std::string> TurnPositions()
 {
@@ -6408,7 +6433,8 @@ void BuildMission()
             squad.name = FireTeamCallsign(t);
             squad.group = support.group;
             squad.soldiers = support.soldiers;
-            const Flank flank = FlankPosition(s_mission.objective, s_mission.insertion, -side, taken);
+            squad.plan = TeamsPlannable(s_mission) && t < 2 ? s_mission.teamPlan[t] : TeamPlan();
+            const Flank flank = TeamFlank(s_mission, t, -side, taken);
             squad.position = flank.at;
             squad.woods = flank.woods;
             side = side == 0 ? flank.side : side;
@@ -7362,59 +7388,352 @@ void SquadAssault(Squad& squad)
                       "gpcampgroup setBehaviour \"AWARE\"; gpcampgroup setSpeedMode \"FULL\"");
 }
 
-// Every team goes in (a team still in its helicopter, once it is out).
-void SquadsAssault(const std::string& why)
+// How a team goes to its plan's waypoint `next` (on from the last: as to it):
+// at its pace, rules and stance; with no waypoints, alert and holding its fire.
+void TravelOrder(const Squad& squad, size_t next)
 {
-    s_assaulting = true;
-    if (!s_assaultMusic)
+    PlanPoint how;
+    if (!squad.plan.route.empty())
     {
-        s_assaultMusic = true;
-        PlayMusic(s_mission.landing || s_mission.friendlySupport > FireTeam ? MusicBigAssault : MusicSmallAssault, 1);
+        how = squad.plan.route[std::min(next, squad.plan.route.size() - 1)];
     }
-    for (Squad& squad : s_squads)
+    static const char* const behaviour[] = {"STEALTH", "AWARE", "COMBAT"};
+    static const char* const combat[] = {"GREEN", "YELLOW", "RED"};
+    static const char* const speed[] = {"LIMITED", "NORMAL", "FULL"};
+    static const char* const stance[] = {"AUTO", "MIDDLE", "DOWN"};
+    const bool back = how.rules == SquadRulesReturnFire;
+    const int rules = back ? 1 : std::clamp(how.rules, 0, 2);
+    SquadOrder(squad, std::string("gpcampgroup setBehaviour \"") + behaviour[rules] + "\"; gpcampgroup setCombatMode \"" +
+                          combat[back ? 0 : rules] + "\"; gpcampgroup setSpeedMode \"" + speed[std::clamp(how.pace, 0, 2)] +
+                          "\"; {_x setUnitPos \"" + stance[std::clamp(how.stance, 0, 2)] + "\"} forEach units gpcampgroup");
+}
+
+// Its men watching that way (a bearing, degrees; each a little to one side).
+void SquadWatch(const Squad& squad, Pos at, float bearing)
+{
+    int k = 0;
+    for (const auto& man : squad.soldiers)
     {
-        if (squad.phase != SquadPhase::Aboard && squad.phase != SquadPhase::Assault)
+        Person* person = Alive(man) ? dyn_cast<Person>(man.GetLink()) : nullptr;
+        if (AIUnit* unit = person ? person->Brain() : nullptr)
         {
-            SquadAssault(squad);
+            const float a = (bearing + (k % 2 ? 1 : -1) * (k + 1) / 2 * 15.f) / 57.29578f;
+            k++;
+            Vector3 to = ToVector(Pos{at.x + 200 * std::sin(a), at.z + 200 * std::cos(a)});
+            to[1] += 1.5f;
+            unit->SetWatchPosition(to);
         }
     }
-    if (s_squadArmour.crew && !s_squadArmour.lost)
+    SquadOrder(squad, "gpcampgroup setFormDir " + Num(bearing));
+}
+
+// At its position and sent in, with a part to do from there: firing on the
+// objective, or stopping whoever leaves it or comes to it.
+void StartTask(Squad& squad)
+{
+    squad.phase = SquadPhase::Task;
+    if (const AIUnit* leader = squad.group ? squad.group->Leader() : nullptr; leader && leader->GetPerson())
     {
-        Waypoints(s_squadArmour.crew, "gpcampgroup setBehaviour \"COMBAT\"; gpcampgroup setCombatMode \"RED\"");
+        squad.position = ToPos(leader->GetPerson()->Position()); // (to come back to, beaten off it)
     }
-    // the radio call and the action are spent
-    Exec("1 setRadioMsg \"NULL\"; if (gpcampact >= 0) then {player removeAction gpcampact}; gpcampact = -1");
-    Hint(std::string(s_squads.size() > 1 ? "Bravo and Charlie" : "Bravo") + ": going in (" + why + ").");
+    squad.suppressing = false;
+    const bool fires = squad.plan.task == TeamTask::Suppress;
+    squad.suppressAt = s_mission.objective;
+    squad.suppressRadius = 30;
+    squad.burstPause = 4; // (it has to last)
+    SquadOrder(squad, std::string("{_x setUnitPos \"") + (fires ? "AUTO" : "DOWN") +
+                          "\"; doStop _x} forEach units gpcampgroup; gpcampgroup setBehaviour \"COMBAT\"; "
+                          "gpcampgroup setCombatMode \"YELLOW\"");
+    Hint(squad.name + (fires ? ": suppressing the objective." : ": in place, nobody gets past us."));
+    if (fires)
+    {
+        Says(SquadVoice(squad), "gp_suppressing");
+    }
+    LOG_INFO(Mission, "Campaign: {} {} from its position", squad.name, fires ? "suppresses the objective" : "cuts the objective off");
+}
+
+// Ours close to the objective: no more firing into it at large.
+bool OursAtObjective(const Squad& but)
+{
+    constexpr float Close = 70;
+    for (const auto& man : s_team)
+    {
+        if (Alive(man) && Distance(ToPos(man->Position()), s_mission.objective) < Close)
+        {
+            return true;
+        }
+    }
+    for (const Squad& squad : s_squads)
+    {
+        for (const auto& man : squad.soldiers)
+        {
+            if (&squad != &but && Alive(man) && Distance(ToPos(man->Position()), s_mission.objective) < Close)
+            {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+void UpdateTask(Squad& squad, Pos at)
+{
+    if (squad.group->UnderFireState().retreating)
+    {
+        squad.suppressing = false;
+        return;
+    }
+    if (Distance(at, squad.position) > 60)
+    {
+        squad.suppressing = false;
+        squad.phase = SquadPhase::Flanking; // (back to it, and on with its part)
+        squad.nextOrder = 0;
+        LOG_INFO(Mission, "Campaign: {} goes back to its position", squad.name);
+        return;
+    }
+    if (squad.plan.task == TeamTask::CutOff)
+    {
+        if (s_clock >= squad.nextOrder)
+        {
+            squad.nextOrder = s_clock + 30;
+            SquadWatch(squad, at,
+                       squad.plan.watch >= 0
+                           ? squad.plan.watch
+                           : std::atan2(s_mission.objective.x - at.x, s_mission.objective.z - at.z) * 57.29578f);
+        }
+        return;
+    }
+    const bool lift = OursAtObjective(squad);
+    if (lift == squad.suppressing)
+    {
+        squad.suppressing = !lift;
+        LOG_INFO(Mission, "Campaign: {} {}", squad.name, lift ? "lifts its fire, ours are at the objective" : "fires on the objective");
+        if (lift)
+        {
+            Hint(squad.name + ": lifting fire, firing only at what we see.");
+        }
+    }
+}
+
+int ViewOfObjective(Pos from, Pos objective);
+
+// Where a team closing up to fire goes: 150 to 300 m out on its side, with the
+// most of the objective in view, clear of the enemy we know of; where it is,
+// when that sees enough.
+Pos FirePoint(Pos at, Pos objective)
+{
+    Pos best = at;
+    const float d0 = Distance(at, objective);
+    const int now = ViewOfObjective(at, objective);
+    if (d0 <= 350 && now >= 3)
+    {
+        return at;
+    }
+    const float bearing = std::atan2(at.x - objective.x, at.z - objective.z);
+    float bestScore = d0 <= 400 ? now * 40.f - d0 * 0.1f : -1e9f;
+    for (float r = 150; r <= std::min(300.f, d0 + 50); r += 50)
+    {
+        for (int k = -4; k <= 4; k++)
+        {
+            const float a = bearing + k * 10 / 57.29578f;
+            const Pos p{objective.x + r * std::sin(a), objective.z + r * std::cos(a)};
+            if (!StandingGround(p) || KnownEnemyNear(p, objective, 100))
+            {
+                continue;
+            }
+            const float score = ViewOfObjective(p, objective) * 40.f - r * 0.1f - std::abs(k) * 2.f;
+            if (score > bestScore)
+            {
+                bestScore = score;
+                best = p;
+            }
+        }
+    }
+    return best;
+}
+
+// His nearest vehicle the team knows of, crewed and whole, within 700 m; null: none.
+EntityAI* KnownEnemyVehicle(const Squad& squad, Pos at)
+{
+    AIGroup* group = squad.group;
+    AICenter* center = group ? group->GetCenter() : nullptr;
+    EntityAI* best = nullptr;
+    float nearest = 700;
+    for (int i = 0; center && i < group->GetTargetList().Size(); i++)
+    {
+        const Target* t = group->GetTargetList()[i];
+        EntityAI* ai = t ? t->idExact.GetLink() : nullptr;
+        Transport* vehicle = ai && t->IsKnown() && !t->destroyed ? dyn_cast<Transport>(ai) : nullptr;
+        if (vehicle && vehicle->CommanderUnit() && !vehicle->IsDammageDestroyed() &&
+            center->IsEnemy(vehicle->GetTargetSide()) && Distance(ToPos(vehicle->Position()), at) < nearest)
+        {
+            nearest = Distance(ToPos(vehicle->Position()), at);
+            best = vehicle;
+        }
+    }
+    return best;
+}
+
+// He has an anti-tank weapon with something in it.
+bool HasAntiTank(const EntityAI* ai)
+{
+    for (int i = 0; ai && i < ai->NMagazineSlots(); i++)
+    {
+        const MagazineSlot& slot = ai->GetMagazineSlot(i);
+        const WeaponModeType* mode = ai->GetWeaponMode(i);
+        if (slot._magazine && slot._magazine->_ammo > 0 && mode && mode->_ammo &&
+            (mode->_ammo->_simulation == AmmoShotRocket || mode->_ammo->_simulation == AmmoShotMissile))
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+// An anti-tank team sent in: his vehicles first, one at a time from within
+// 200 m, till it has nothing left for them or has tried this one 2 minutes.
+// True while it is at it.
+bool HuntVehicles(Squad& squad, Pos at)
+{
+    EntityAI* vehicle = KnownEnemyVehicle(squad, at);
+    const bool armed = std::any_of(squad.soldiers.begin(), squad.soldiers.end(),
+                                   [](const OLink<EntityAI>& man) { return Alive(man) && HasAntiTank(man); });
+    if (!vehicle || !armed)
+    {
+        if (squad.hunting >= 0)
+        {
+            squad.hunting = -1;
+            squad.nextOrder = 0; // (on with the attack)
+        }
+        return false;
+    }
+    if (squad.hunting < 0)
+    {
+        squad.hunting = s_clock;
+        squad.nextOrder = 0;
+        Hint(squad.name + ": going for the vehicle.");
+        LOG_INFO(Mission, "Campaign: {} goes for a vehicle {:.0f} m off", squad.name, Distance(ToPos(vehicle->Position()), at));
+    }
+    if (s_clock - squad.hunting > 120)
+    {
+        return false;
+    }
+    if (s_clock >= squad.nextOrder || Distance(at, squad.leg) < 20)
+    {
+        squad.nextOrder = s_clock + 15;
+        const Pos to = ToPos(vehicle->Position());
+        GWorld->GetGameState()->VarSet("gpcampveh", GameValueExt(static_cast<Object*>(vehicle)));
+        if (Distance(at, to) > 200)
+        {
+            SquadMoveTowards(squad, at, to);
+        }
+        else
+        {
+            SquadOrder(squad, "{doStop _x} forEach units gpcampgroup");
+        }
+        for (const auto& man : squad.soldiers)
+        {
+            if (Alive(man) && HasAntiTank(man))
+            {
+                GWorld->GetGameState()->VarSet("gpcampman", GameValueExt(static_cast<Object*>(man.GetLink())));
+                Exec("gpcampman doTarget gpcampveh; gpcampman doFire gpcampveh");
+            }
+        }
+    }
+    return true;
+}
+
+// The teams sent in, each to its part (TeamPlan), or to begin it once it is in
+// position. `why`: what sent them.
+void SendTeams(const std::vector<Squad*>& teams, const std::string& why)
+{
+    std::string names;
+    for (Squad* squad : teams)
+    {
+        squad->go = true;
+        names += (names.empty() ? "" : " and ") + squad->name;
+        if (squad->plan.task == TeamTask::Attack)
+        {
+            SquadAssault(*squad);
+        }
+        else if (squad->phase == SquadPhase::InPosition)
+        {
+            StartTask(*squad);
+        }
+        if (s_squadArmour.crew && !s_squadArmour.lost && s_squadArmour.squad == squad->name)
+        {
+            Waypoints(s_squadArmour.crew, "gpcampgroup setBehaviour \"COMBAT\"; gpcampgroup setCombatMode \"RED\"");
+        }
+    }
+    if (std::all_of(s_squads.begin(), s_squads.end(),
+                    [](const Squad& squad) { return squad.go || squad.ordered || CountAlive(squad.soldiers) == 0; }))
+    {
+        // the radio call and the action are spent
+        Exec("1 setRadioMsg \"NULL\"; if (gpcampact >= 0) then {player removeAction gpcampact}; gpcampact = -1");
+    }
+    Hint(names + ": going in (" + why + ").");
     if (EvalBool("gpcampgo"))
     {
         // the player's call, and the teams' answers
-        RadioFrom(GWorld->PlayerOn(), s_squads.size() > 1 ? PickLine({"GP_WeaponsFree", "GP_MoveOut"})
-                                                         : PickLine({"GP_EngageWhenReady", "GP_MoveOut"}));
-        for (size_t i = 0; i < s_squads.size(); i++)
+        RadioFrom(GWorld->PlayerOn(), teams.size() > 1 ? PickLine({"GP_WeaponsFree", "GP_MoveOut"})
+                                                      : PickLine({"GP_EngageWhenReady", "GP_MoveOut"}));
+        for (const Squad* squad : teams)
         {
-            RadioFrom(SquadVoice(s_squads[i]), i == 0 ? PickLine({"GP_BravoAttacking", "GP_Wilco"})
-                                                  : PickLine({"GP_Wilco", "GP_YesSir", "GP_Acknowledged"}));
+            RadioFrom(SquadVoice(*squad), squad->index == 0 ? PickLine({"GP_BravoAttacking", "GP_Wilco"})
+                                                            : PickLine({"GP_Wilco", "GP_YesSir", "GP_Acknowledged"}));
         }
     }
-    else if (!s_squads.empty())
+    else
     {
-        // the team seen or shot at (why: "Charlie spotted") calls it
-        const Squad* caller = &s_squads[0];
-        for (const Squad& squad : s_squads)
-        {
-            caller = why.rfind(squad.name + " ", 0) == 0 ? &squad : caller;
-        }
-        RadioFrom(SquadVoice(*caller), caller->index == 0
-                                           ? PickLine({"GP_BravoContacts", "GP_BravoCampAhead", "GP_Ruskies"})
-                                           : PickLine({"GP_Ruskies", "GP_MoreRussians"}));
+        // (the first of them calls it)
+        const Squad& caller = *teams.front();
+        RadioFrom(SquadVoice(caller), caller.index == 0
+                                          ? PickLine({"GP_BravoContacts", "GP_BravoCampAhead", "GP_Ruskies"})
+                                          : PickLine({"GP_Ruskies", "GP_MoreRussians"}));
     }
-    LOG_INFO(Mission, "Campaign: fire teams assault ({})", why);
+    LOG_INFO(Mission, "Campaign: {} sent in ({})", names, why);
 }
 
 // --- a Sergeant First Class's orders to the other squads -------------------------
 
 constexpr int SquadOrdersRank = 4; // SFC
 constexpr float SquadWaypointArrive = 25;
+
+// Every frame: a team told to suppress, each man in bursts at a point of the
+// area, a new one each time (none with a friend in the way: Man::AimWeaponForceFire).
+void UpdateSquadFire(Squad& squad)
+{
+    if (!squad.suppressing || s_fallingBack || squad.barrageHold || squad.phase == SquadPhase::Aboard)
+    {
+        return;
+    }
+    const float now = Glob.time.toFloat();
+    for (size_t k = 0; k < squad.soldiers.size() && k < MAX_UNITS_PER_GROUP; k++)
+    {
+        Man* man = dyn_cast<Man>(squad.soldiers[k].GetLink());
+        AIUnit* unit = man ? man->Brain() : nullptr;
+        if (!unit || !Alive(squad.soldiers[k]))
+        {
+            continue;
+        }
+        if (now >= squad.nextBurst[k])
+        {
+            squad.burstUntil[k] = now + 1.5f + 1.5f * GRandGen.RandomValue();
+            squad.nextBurst[k] = squad.burstUntil[k] + squad.burstPause * (1 + GRandGen.RandomValue());
+            const float a = 6.2831853f * GRandGen.RandomValue();
+            const float r = squad.suppressRadius * std::sqrt(GRandGen.RandomValue());
+            squad.aim[k] = {squad.suppressAt.x + r * std::cos(a), squad.suppressAt.z + r * std::sin(a)};
+        }
+        Vector3 aim = ToVector(squad.aim[k]);
+        aim[1] = GLandscape ? GLandscape->SurfaceYAboveWater(aim.X(), aim.Z()) + 1 : 1;
+        man->SetAreaFire(aim, now + 0.5f);
+        unit->SetWatchPosition(aim);
+        if (const int slot = man->PrimaryFireSlot(); now < squad.burstUntil[k] && slot >= 0)
+        {
+            man->ForceFire(slot);
+        }
+    }
+}
 
 // The squad ordered from the map: its rules and pace taken up, on along its
 // route, firing at its Suppress waypoint (each man bursts at a point of the
@@ -7442,40 +7761,15 @@ void UpdateOrderedSquad(Squad& squad, Pos at)
     const Pos to{w.x, w.z};
     if (w.suppress)
     {
-        // where it stands, firing at the area
-        const float radius = std::clamp(25.0f * Distance(at, to) / 300.0f, 4.0f, 60.0f);
-        const float now = Glob.time.toFloat();
+        // where it stands, firing at the area (UpdateSquadFire)
+        squad.suppressAt = to;
+        squad.suppressRadius = std::clamp(25.0f * Distance(at, to) / 300.0f, 4.0f, 60.0f);
         if (!squad.suppressing)
         {
             squad.suppressing = true;
             SquadOrder(squad, "{doStop _x} forEach units gpcampgroup");
             Hint(squad.name + ": suppressing.");
             Says(SquadVoice(squad), "gp_suppressing");
-        }
-        for (size_t k = 0; k < squad.soldiers.size() && k < MAX_UNITS_PER_GROUP; k++)
-        {
-            Man* man = dyn_cast<Man>(squad.soldiers[k].GetLink());
-            AIUnit* unit = man ? man->Brain() : nullptr;
-            if (!unit || !Alive(squad.soldiers[k]))
-            {
-                continue;
-            }
-            if (now >= squad.nextBurst[k])
-            {
-                squad.burstUntil[k] = now + 1.5f + 1.5f * GRandGen.RandomValue();
-                squad.nextBurst[k] = squad.burstUntil[k] + 1.5f + 1.5f * GRandGen.RandomValue();
-                const float a = 6.2831853f * GRandGen.RandomValue();
-                const float r = radius * std::sqrt(GRandGen.RandomValue());
-                squad.aim[k] = {to.x + r * std::cos(a), to.z + r * std::sin(a)};
-            }
-            Vector3 aim = ToVector(squad.aim[k]);
-            aim[1] = GLandscape ? GLandscape->SurfaceYAboveWater(aim.X(), aim.Z()) + 1 : 1;
-            man->SetAreaFire(aim, now + 0.5f);
-            unit->SetWatchPosition(aim);
-            if (const int slot = man->PrimaryFireSlot(); now < squad.burstUntil[k] && slot >= 0)
-            {
-                man->ForceFire(slot);
-            }
         }
         return;
     }
@@ -7587,10 +7881,33 @@ void UpdateSquad(Squad& squad)
         squad.phase = SquadPhase::Flanking;
         squad.nextOrder = 0;
         LOG_INFO(Mission, "Campaign: {} out, flanking", squad.name);
-        if (s_assaulting)
+    }
+    if (squad.phase == SquadPhase::Task)
+    {
+        UpdateTask(squad, at);
+        return;
+    }
+    // closing up to fire: to its firing position, and firing from there
+    if (squad.phase == SquadPhase::Assault && squad.plan.role == TeamRole::SupportByFire)
+    {
+        if (!squad.hasFirePoint)
         {
-            SquadAssault(squad);
+            squad.hasFirePoint = true;
+            squad.firePoint = FirePoint(at, s_mission.objective);
+            LOG_INFO(Mission, "Campaign: {} closes up to fire, {:.0f} m from the objective", squad.name,
+                     Distance(squad.firePoint, s_mission.objective));
         }
+        if (Distance(at, squad.firePoint) < 25)
+        {
+            squad.plan.task = TeamTask::Suppress;
+            StartTask(squad);
+        }
+        else if (squad.nextOrder == 0 || s_clock >= squad.nextOrder || Distance(at, squad.leg) < 20)
+        {
+            SquadMoveTowards(squad, at, squad.firePoint);
+            squad.nextOrder = s_clock + 25;
+        }
+        return;
     }
     if (squad.phase == SquadPhase::Assault)
     {
@@ -7622,6 +7939,10 @@ void UpdateSquad(Squad& squad)
             squad.nextOrder = 0;
         }
         SquadSmoke(squad);
+        if (squad.plan.role == TeamRole::AntiTank && !squad.clearing && HuntVehicles(squad, at))
+        {
+            return;
+        }
         // win the firefight before closing in (a section attack): while the
         // enemy it knows of near it is not suppressed enough, it holds where it
         // is and fights them (COMBAT: in cover, keeping up its fire); then on.
@@ -7681,10 +8002,27 @@ void UpdateSquad(Squad& squad)
     }
     if (squad.phase == SquadPhase::Flanking)
     {
-        if (Distance(at, squad.position) < 40)
+        // (past the plan's waypoints, one by one)
+        if (squad.routeNext < squad.plan.route.size() && Distance(at, squad.plan.route[squad.routeNext].at) < 30)
+        {
+            squad.routeNext++;
+            squad.nextOrder = 0;
+            LOG_INFO(Mission, "Campaign: {} at waypoint {} of {}", squad.name, squad.routeNext, squad.plan.route.size());
+        }
+        if (squad.routeNext >= squad.plan.route.size() && Distance(at, squad.position) < 40)
         {
             squad.phase = SquadPhase::InPosition;
-            SquadOrder(squad, "{_x setUnitPos \"DOWN\"} forEach units gpcampgroup; gpcampgroup setBehaviour \"STEALTH\"");
+            SquadOrder(squad, "{_x setUnitPos \"DOWN\"} forEach units gpcampgroup; gpcampgroup setBehaviour \"STEALTH\"; "
+                              "gpcampgroup setCombatMode \"GREEN\"");
+            if (squad.plan.watch >= 0)
+            {
+                SquadWatch(squad, at, squad.plan.watch);
+            }
+            if (squad.go)
+            {
+                StartTask(squad); // (sent in on its way here)
+                return;
+            }
             if (!s_radioOffered)
             {
                 // the call: radio Alpha (on the map's radio too), and the
@@ -7700,7 +8038,9 @@ void UpdateSquad(Squad& squad)
                                                           : PickLine({"GP_CharlieReady", "GP_CharlieInPlace"}));
             Hint(squad.name + ": in position in the " + (squad.woods ? "woods" : "open") + ", " +
                  std::to_string(int(Distance(squad.position, s_mission.objective))) +
-                 " m from the objective. Radio Alpha (or the action menu) sends the fire teams in.");
+                 " m from the objective. " +
+                 (squad.plan.go == TeamGo::AtOnce ? "Going in now."
+                                                  : "Radio Alpha (or the action menu) sends the fire teams in."));
             LOG_INFO(Mission, "Campaign: {} in position", squad.name);
         }
         else if (squad.nextOrder == 0 || s_clock >= squad.nextOrder || Distance(at, squad.leg) < 30)
@@ -7711,11 +8051,21 @@ void UpdateSquad(Squad& squad)
                      stalled ? " (has not moved)" : "");
             if (squad.nextOrder == 0)
             {
-                SquadOrder(squad, "gpcampgroup setBehaviour \"AWARE\"; gpcampgroup setCombatMode \"GREEN\"; "
-                                  "gpcampgroup setSpeedMode \"NORMAL\"");
+                TravelOrder(squad, squad.routeNext);
             }
             squad.lastAt = at;
-            PlanFlank(squad, at);
+            if (squad.routeNext < squad.plan.route.size())
+            {
+                squad.flankTarget = squad.plan.route[squad.routeNext].at; // (the way he drew)
+            }
+            else if (!squad.plan.route.empty())
+            {
+                squad.flankTarget = squad.position;
+            }
+            else
+            {
+                PlanFlank(squad, at);
+            }
             SquadMoveTowards(squad, at, squad.flankTarget);
             squad.nextOrder = s_clock + 25;
         }
@@ -8407,10 +8757,90 @@ const EntityAI* M2Contact(Pos at)
     return nullptr;
 }
 
-void SpawnM2Team()
+// --- Delta as planned (TeamPlan, MissionPlan.hpp) ---
+
+// Walking in to its position before it sets its weapon up there (the mortar,
+// the Stingers and the TOW; the M2 team has its own way in, UpdateM2Team).
+bool s_deltaWalking = false;
+float s_deltaMoveFor = 150; // s it may take to get there before it sets up short of it
+// It can't see the objective nor anyone else, since then (-1: it can); the
+// moves it has made for that; packing its gun up for one.
+float s_deltaBlindSince = -1;
+int s_deltaMoves = 0;
+bool s_deltaPacking = false;
+
+const TeamPlan& DeltaPlan()
+{
+    static const TeamPlan none;
+    return TeamsPlannable(s_mission) ? s_mission.teamPlan[DeltaTeam] : none;
+}
+
+// Where Delta goes: where the player has it, if that still does, else `suggested`.
+Pos DeltaPosition(const MissionOffer& o, Pos suggested)
+{
+    const TeamPlan& p = o.teamPlan[DeltaTeam];
+    return TeamsPlannable(o) && p.placed && TeamPlaceProblem(s_state, o, DeltaTeam, p.at).empty() ? p.at : suggested;
+}
+
+// Where it goes in, if it walks: the start he gave it, else (with waypoints
+// of its own) by the insertion point; false: where the game puts it.
+bool DeltaStart(const MissionOffer& o, Pos& at)
+{
+    const TeamPlan& p = o.teamPlan[DeltaTeam];
+    if (!TeamsPlannable(o) || (!p.started && p.route.empty()))
+    {
+        return false;
+    }
+    at = p.started && DeltaStartProblem(s_state, o, p.start).empty()
+             ? p.start
+             : Nearest(Away(o.insertion, o.objective, 60), 100, StandingGround);
+    return true;
+}
+
+// How long it may take on its way: 150 s, and its walk at 1.5 m/s beyond the
+// short one the game gives it.
+float DeltaMoveFor(Pos from, const std::vector<Pos>& way)
+{
+    float metres = 0;
+    for (const Pos& p : way)
+    {
+        metres += Distance(from, p);
+        from = p;
+    }
+    return 150 + std::max(0.f, metres - 200) / 1.5f;
+}
+
+void ResetDelta()
 {
     s_m2 = Squad();
     s_m2Phase = M2Phase::None;
+    s_deltaWalking = false;
+    s_deltaBlindSince = -1;
+    s_deltaMoves = 0;
+    s_deltaPacking = false;
+    s_m2.plan = DeltaPlan();
+}
+
+// On foot from `from` to its position by its waypoints; then UpdateDeltaWalk
+// has it set up there.
+void DeltaWalks(Pos from)
+{
+    s_deltaWalking = true;
+    std::vector<Pos> way;
+    for (size_t k = s_m2.routeNext; k < s_m2.plan.route.size(); k++)
+    {
+        way.push_back(s_m2.plan.route[k].at);
+    }
+    way.push_back(s_m2.position);
+    s_m2MoveSince = s_clock;
+    s_deltaMoveFor = DeltaMoveFor(from, way);
+    s_m2.nextOrder = 0;
+    LOG_INFO(Mission, "Campaign: {} walks in, {} waypoints", M2Callsign, way.size() - 1);
+}
+
+void SpawnM2Team()
+{
+    ResetDelta();
     s_m2Firing = false;
     s_m2Holding = false;
     s_m2Ordered = false;
@@ -8422,7 +8852,8 @@ void SpawnM2Team()
     s_m2Told = false;
     s_m2MoveSince = s_clock;
     int view = 0;
-    const Pos position = SupportByFirePosition(s_mission.objective, s_mission.insertion, &view);
+    const Pos position = DeltaPosition(s_mission, SupportByFirePosition(s_mission.objective, s_mission.insertion, &view));
+    view = ViewOfObjective(position, s_mission.objective);
     // it starts a short walk behind its position, not with the team: laden
     // and slow, it would be caught on the way and never get the gun up
     Pos at = Nearest(Away(position, s_mission.objective, 150), 100, StandingGround);
@@ -8430,6 +8861,7 @@ void SpawnM2Team()
     {
         at = Away(s_mission.insertion, s_mission.objective, -30);
     }
+    DeltaStart(s_mission, at);
     Spawned team = SpawnGroup(TWest, M2Group, 3, at, 4, 0.7f, 0, "SoldierWB");
     if (team.soldiers.size() < 3)
     {
@@ -8449,8 +8881,18 @@ void SpawnM2Team()
     s_m2.soldiers = team.soldiers;
     s_m2.position = position;
     s_m2Facing = std::atan2(s_mission.objective.x - s_m2.position.x, s_mission.objective.z - s_m2.position.z) * 57.29578f;
-    // its way there, 300 m clear of the objective and every enemy known
-    s_m2Route = M2Route(at, s_m2.position);
+    // its way there: by the waypoints he gave it, and on 300 m clear of the
+    // objective and every enemy known
+    s_m2Route.clear();
+    Pos from = at;
+    for (const PlanPoint& w : s_m2.plan.route)
+    {
+        s_m2Route.push_back(w.at);
+        from = w.at;
+    }
+    const std::vector<Pos> last = M2Route(from, s_m2.position);
+    s_m2Route.insert(s_m2Route.end(), last.begin(), last.end());
+    s_deltaMoveFor = DeltaMoveFor(at, s_m2Route);
     s_m2Next = 0;
     s_m2Phase = M2Phase::Moving;
     s_spawned.push_back(std::move(team));
@@ -8462,49 +8904,69 @@ void SpawnM2Team()
 // Delta with a mortar: three men a few hundred metres back from the
 // insertion point (away from the objective), its fire missions called on
 // the map's radio (Echo) or the action menu.
+void DeltaMortarUp()
+{
+    SquadOrder(s_m2, "gpcampgroup setBehaviour \"AWARE\"; {_x stop true} forEach units gpcampgroup");
+    s_mortarLeft = MortarMissions;
+    Exec("gpcampmortar = false; gpcampmtrig = createTrigger [\"EmptyDetector\", " + ScriptPos(s_mission.insertion) +
+         "]; gpcampmtrig setTriggerActivation [\"ECHO\", \"PRESENT\", true]; gpcampmtrig setTriggerText "
+         "\"Mortar fire mission\"; gpcampmtrig setTriggerStatements [\"this\", \"gpcampmortar = true\", \"\"]; "
+         "5 setRadioMsg \"Mortar fire mission\"; player addAction [\"Mortar fire mission\", \"gpcampmortar.sqs\"]");
+    LOG_INFO(Mission, "Campaign: {} (a mortar) set up {:.0f} m from the objective, {} fire missions", M2Callsign,
+             Distance(s_m2.position, s_mission.objective), MortarMissions);
+}
+
 void SpawnDeltaMortar()
 {
-    s_m2 = Squad();
-    s_m2Phase = M2Phase::None;
-    const Pos at = Nearest(Away(s_mission.insertion, s_mission.objective, 300), 150, StandingGround);
-    Spawned team = SpawnGroup(TWest, M2Group, 3, at, 4, 0.7f, 0, "SoldierWB");
+    ResetDelta();
+    const Pos at = DeltaPosition(
+        s_mission, Nearest(Away(s_mission.insertion, s_mission.objective, 300), 150, StandingGround));
+    Pos start = at;
+    const bool walks = DeltaStart(s_mission, start);
+    Spawned team = SpawnGroup(TWest, M2Group, 3, start, 4, 0.7f, 0, "SoldierWB");
     if (team.soldiers.empty())
     {
         LOG_WARN(Mission, "Campaign: the mortar team could not be made");
         return;
     }
-    Waypoints(team.group, "gpcampgroup setBehaviour \"AWARE\"; {_x stop true} forEach units gpcampgroup");
     s_m2.index = 9;
     s_m2.name = M2Callsign;
     s_m2.group = team.group;
     s_m2.soldiers = team.soldiers;
     s_m2.position = at;
     s_spawned.push_back(std::move(team));
-    s_mortarLeft = MortarMissions;
-    Exec("gpcampmortar = false; gpcampmtrig = createTrigger [\"EmptyDetector\", " + ScriptPos(s_mission.insertion) +
-         "]; gpcampmtrig setTriggerActivation [\"ECHO\", \"PRESENT\", true]; gpcampmtrig setTriggerText "
-         "\"Mortar fire mission\"; gpcampmtrig setTriggerStatements [\"this\", \"gpcampmortar = true\", \"\"]; "
-         "5 setRadioMsg \"Mortar fire mission\"; player addAction [\"Mortar fire mission\", \"gpcampmortar.sqs\"]");
     FixedMarker("gpc_m2", at, "Dot", "ColorBlue", std::string(M2Callsign) + " (mortar)");
-    LOG_INFO(Mission, "Campaign: {} (a mortar) set up {:.0f} m from the objective, {} fire missions", M2Callsign,
-             Distance(at, s_mission.objective), MortarMissions);
+    if (walks)
+    {
+        DeltaWalks(start);
+        return;
+    }
+    DeltaMortarUp();
 }
 
 // Delta with Stingers: three Stinger men by the insertion point,
 // holding there, firing on any enemy aircraft that comes.
+void DeltaStingerUp()
+{
+    SquadOrder(s_m2, "gpcampgroup setBehaviour \"AWARE\"; gpcampgroup setCombatMode \"RED\"; "
+                     "{_x stop true} forEach units gpcampgroup");
+    LOG_INFO(Mission, "Campaign: {} (Stingers) in place {:.0f} m from the objective", M2Callsign,
+             Distance(s_m2.position, s_mission.objective));
+}
+
 void SpawnDeltaStinger()
 {
-    s_m2 = Squad();
-    s_m2Phase = M2Phase::None;
-    const Pos at = Nearest(Away(s_mission.insertion, s_mission.objective, 120), 100, StandingGround);
-    Spawned team = SpawnGroup(TWest, M2Group, 3, at, 4, 0.75f, 0, "SoldierWAA");
+    ResetDelta();
+    const Pos at = DeltaPosition(
+        s_mission, Nearest(Away(s_mission.insertion, s_mission.objective, 120), 100, StandingGround));
+    Pos start = at;
+    const bool walks = DeltaStart(s_mission, start);
+    Spawned team = SpawnGroup(TWest, M2Group, 3, start, 4, 0.75f, 0, "SoldierWAA");
     if (team.soldiers.empty())
     {
         LOG_WARN(Mission, "Campaign: the Stinger team could not be made");
         return;
     }
-    Waypoints(team.group, "gpcampgroup setBehaviour \"AWARE\"; gpcampgroup setCombatMode \"RED\"; "
-                          "{_x stop true} forEach units gpcampgroup");
     s_m2.index = 9;
     s_m2.name = M2Callsign;
     s_m2.group = team.group;
@@ -8512,7 +8974,12 @@ void SpawnDeltaStinger()
     s_m2.position = at;
     s_spawned.push_back(std::move(team));
     FixedMarker("gpc_m2", at, "Dot", "ColorBlue", std::string(M2Callsign) + " (Stingers)");
-    LOG_INFO(Mission, "Campaign: {} (Stingers) by the insertion point", M2Callsign);
+    if (walks)
+    {
+        DeltaWalks(start);
+        return;
+    }
+    DeltaStingerUp();
 }
 
 // Delta with a TOW: its team of four, a few metres back from a position
@@ -8524,39 +8991,218 @@ bool s_towSettingUp = false;
 float s_towSince = 0;
 float s_towFacing = 0;
 
+// At its position: the launcher in its parts set up, facing the objective.
+void DeltaTowSetUp()
+{
+    EntityAI* gunner = s_m2.soldiers.empty() ? nullptr : s_m2.soldiers[0].GetLink();
+    if (!Alive(gunner))
+    {
+        return;
+    }
+    const Pos at = ToPos(gunner->Position());
+    s_towFacing = std::atan2(s_mission.objective.x - at.x, s_mission.objective.z - at.z) * 57.29578f;
+    GWorld->GetGameState()->VarSet("gpcampman", GameValueExt(static_cast<Object*>(gunner)));
+    Exec("gpcampman setDir " + Num(s_towFacing) + "; gpcampman selectWeapon \"GR_TOWTraverse\"");
+    SquadOrder(s_m2, "gpcampgroup setBehaviour \"AWARE\"; gpcampgroup setCombatMode \"GREEN\"; "
+                     "{doStop _x} forEach units gpcampgroup");
+    s_towSettingUp = true;
+    s_towSince = s_clock;
+    LOG_INFO(Mission, "Campaign: {} (a TOW) setting up {:.0f} m from the objective", M2Callsign,
+             Distance(at, s_mission.objective));
+}
+
 void SpawnDeltaTow()
 {
-    s_m2 = Squad();
-    s_m2Phase = M2Phase::None;
+    ResetDelta();
     s_towSettingUp = false;
-    const Pos at = SupportByFirePosition(s_mission.objective, s_mission.insertion, nullptr);
-    Spawned team = SpawnGroup(TWest, M2Group, 4, Away(at, s_mission.objective, 3), 3, 0.75f, 0, "SoldierWB");
+    const Pos at = DeltaPosition(s_mission, SupportByFirePosition(s_mission.objective, s_mission.insertion, nullptr));
+    Pos start = Away(at, s_mission.objective, 3);
+    const bool walks = DeltaStart(s_mission, start);
+    Spawned team = SpawnGroup(TWest, M2Group, 4, start, 3, 0.75f, 0, "SoldierWB");
     if (team.soldiers.empty())
     {
         LOG_WARN(Mission, "Campaign: the TOW team could not be made");
         return;
     }
-    s_towFacing = std::atan2(s_mission.objective.x - at.x, s_mission.objective.z - at.z) * 57.29578f;
     const char* parts[] = {"GR_TOWTraverse", "GR_TOWTripod", "GR_TOWSight", "GR_TOWMissiles"};
     for (size_t k = 0; k < team.soldiers.size() && k < 4; k++)
     {
         GiveWeapon(team.soldiers[k].GetLink(), parts[k]);
     }
-    GWorld->GetGameState()->VarSet("gpcampman", GameValueExt(static_cast<Object*>(team.soldiers[0].GetLink())));
-    Exec("gpcampman setDir " + Num(s_towFacing) + "; gpcampman selectWeapon \"GR_TOWTraverse\"");
-    Waypoints(team.group, "gpcampgroup setBehaviour \"AWARE\"; gpcampgroup setCombatMode \"GREEN\"; "
-                          "{doStop _x} forEach units gpcampgroup");
     s_m2.index = 9;
     s_m2.name = M2Callsign;
     s_m2.group = team.group;
     s_m2.soldiers = team.soldiers;
     s_m2.position = at;
     s_spawned.push_back(std::move(team));
-    s_towSettingUp = true;
-    s_towSince = s_clock;
     FixedMarker("gpc_m2", at, "Dot", "ColorBlue", std::string(M2Callsign) + " (TOW)");
-    LOG_INFO(Mission, "Campaign: {} (a TOW) setting up {:.0f} m from the objective", M2Callsign,
-             Distance(at, s_mission.objective));
+    if (walks)
+    {
+        DeltaWalks(start);
+        return;
+    }
+    DeltaTowSetUp();
+}
+
+// Delta on its way in on foot (DeltaWalks), by its waypoints; then set up. Held
+// up too long: set up where it is, if it reaches the objective from there.
+void UpdateDeltaWalk()
+{
+    AIUnit* leader = s_deltaWalking && s_m2.group ? s_m2.group->Leader() : nullptr;
+    if (!leader || !leader->GetPerson())
+    {
+        return;
+    }
+    ReturnsFire(s_m2.group);
+    const Pos at = ToPos(leader->GetPerson()->Position());
+    if (s_m2.routeNext < s_m2.plan.route.size() && Distance(at, s_m2.plan.route[s_m2.routeNext].at) < 30)
+    {
+        s_m2.routeNext++;
+        s_m2.nextOrder = 0;
+    }
+    const bool onRoute = s_m2.routeNext < s_m2.plan.route.size();
+    const bool late = s_clock - s_m2MoveSince > s_deltaMoveFor;
+    if ((!onRoute && Distance(at, s_m2.position) < 15) ||
+        (late && TeamPlaceProblem(s_state, s_mission, DeltaTeam, at).empty()))
+    {
+        s_deltaWalking = false;
+        s_m2.position = at;
+        MoveMarker("gpc_m2", at, std::string(M2Callsign) + ": in position");
+        Hint(std::string(M2Callsign) + (late ? ": can't get to the position, setting up here." : ": in position, setting up."));
+        Says(SquadVoice(s_m2), "gp_deltasetup");
+        switch (DeltaKind(s_mission.deltaKind))
+        {
+            case DeltaKind::Mortar:
+                DeltaMortarUp();
+                break;
+            case DeltaKind::TOW:
+                DeltaTowSetUp();
+                break;
+            default:
+                DeltaStingerUp();
+                break;
+        }
+        return;
+    }
+    if (s_m2.nextOrder == 0 || s_clock >= s_m2.nextOrder || Distance(at, s_m2.leg) < 30)
+    {
+        if (s_m2.nextOrder == 0)
+        {
+            TravelOrder(s_m2, s_m2.routeNext);
+        }
+        SquadMoveTowards(s_m2, at, onRoute ? s_m2.plan.route[s_m2.routeNext].at : s_m2.position);
+        s_m2.nextOrder = s_clock + 25;
+    }
+}
+
+// The best place for its gun within 250 m of `at` that sees the objective, in
+// reach and clear of the enemy we know of; false: none.
+bool BetterDeltaPosition(Pos at, Pos& out)
+{
+    float bestScore = -1e9f;
+    for (float r = 40; r <= 250; r += 35)
+    {
+        for (int k = 0; k < 16; k++)
+        {
+            const float a = k * 6.2831853f / 16;
+            const Pos p{at.x + r * std::sin(a), at.z + r * std::cos(a)};
+            if (!StandingGround(p) || Woods(p) || !TeamPlaceProblem(s_state, s_mission, DeltaTeam, p).empty())
+            {
+                continue;
+            }
+            const int view = ViewOfObjective(p, s_mission.objective);
+            const float score = view * 40.f - r * 0.3f;
+            if (view >= 3 && score > bestScore)
+            {
+                bestScore = score;
+                out = p;
+            }
+        }
+    }
+    return bestScore > -1e9f;
+}
+
+// The M2 or the TOW up and blind for 45 s (none of the objective in view, no
+// enemy its team knows of lately): with the plan's leave, packed up and moved
+// to where it sees, three times at most.
+void UpdateDeltaReposition()
+{
+    const DeltaKind kind = DeltaKind(s_mission.deltaKind);
+    if (!s_mission.m2Team || !s_m2.plan.reposition || (kind != DeltaKind::M2 && kind != DeltaKind::TOW) || s_m2.soldiers.empty())
+    {
+        return;
+    }
+    EntityAI* gunner = s_m2.soldiers[0].GetLink();
+    if (!Alive(gunner))
+    {
+        return;
+    }
+    if (s_deltaPacking)
+    {
+        // (packed: on foot with its parts again)
+        if (!CrewServed::OnGun(gunner) && !Aboard(s_m2.soldiers[0]))
+        {
+            s_deltaPacking = false;
+            s_m2.plan.route.clear();
+            s_m2.routeNext = 0;
+            if (kind == DeltaKind::TOW)
+            {
+                DeltaWalks(ToPos(gunner->Position()));
+                return;
+            }
+            const Pos from = ToPos(gunner->Position());
+            s_m2Route = {s_m2.position};
+            s_m2Next = 0;
+            s_m2MoveSince = s_clock;
+            s_deltaMoveFor = DeltaMoveFor(from, s_m2Route);
+            s_m2Firing = false;
+            s_m2.nextOrder = 0;
+            s_m2Phase = M2Phase::Moving;
+        }
+        return;
+    }
+    static float next = 0;
+    if (!CrewServed::OnGun(gunner) || s_deltaMoves >= 3)
+    {
+        s_deltaBlindSince = -1;
+        return;
+    }
+    if (s_clock < next && next - s_clock < 10)
+    {
+        return;
+    }
+    next = s_clock + 5;
+    bool sees = ViewOfObjective(s_m2.position, s_mission.objective) > 0;
+    AICenter* center = s_m2.group ? s_m2.group->GetCenter() : nullptr;
+    for (int i = 0; !sees && center && i < s_m2.group->GetTargetList().Size(); i++)
+    {
+        const Target* t = s_m2.group->GetTargetList()[i];
+        sees = t && t->IsKnown() && !t->destroyed && Glob.time - t->lastSeen < 30 && center->IsEnemy(t->side);
+    }
+    if (sees)
+    {
+        s_deltaBlindSince = -1;
+        return;
+    }
+    s_deltaBlindSince = s_deltaBlindSince < 0 ? s_clock : s_deltaBlindSince;
+    Pos to;
+    if (s_clock - s_deltaBlindSince < 45)
+    {
+        return;
+    }
+    s_deltaBlindSince = -1;
+    s_deltaMoves++;
+    if (!BetterDeltaPosition(s_m2.position, to) || !CrewServed::PackUp(gunner))
+    {
+        LOG_INFO(Mission, "Campaign: {} sees nothing, and there is no better place near", M2Callsign);
+        return;
+    }
+    s_deltaPacking = true;
+    s_m2.position = to;
+    MoveMarker("gpc_m2", to, std::string(M2Callsign) + ": moving here");
+    Hint(std::string(M2Callsign) + ": can't see the objective from here, moving.");
+    Says(SquadVoice(s_m2), "gp_deltamoving");
+    LOG_INFO(Mission, "Campaign: {} sees nothing, moves {:.0f} m", M2Callsign, Distance(ToPos(gunner->Position()), to));
 }
 
 // The TOW team setting its launcher up (CrewServed, from the parts they
@@ -8698,7 +9344,7 @@ void UpdateM2Team()
         // keeps going to ground): the gun up where it is, if the objective is
         // in reach from there
         const bool nearEnough = Distance(at, s_mission.objective) < M2SetUpWithin;
-        if (nearEnough && s_clock - s_m2MoveSince > 150)
+        if (nearEnough && s_clock - s_m2MoveSince > s_deltaMoveFor)
         {
             setUp(": can't get to the position, setting up the M2 here.");
             return;
@@ -8751,8 +9397,7 @@ void UpdateM2Team()
         const Pos target = s_m2Next < s_m2Route.size() ? s_m2Route[s_m2Next] : s_m2.position;
         if (s_m2.nextOrder == 0 || s_clock >= s_m2.nextOrder || Distance(at, s_m2.leg) < 30)
         {
-            SquadOrder(s_m2, "gpcampgroup setBehaviour \"AWARE\"; gpcampgroup setCombatMode \"GREEN\"; "
-                             "gpcampgroup setSpeedMode \"NORMAL\"");
+            TravelOrder(s_m2, s_m2Next);
             SquadMoveTowards(s_m2, at, target);
             s_m2.nextOrder = s_clock + 25;
         }
@@ -8788,7 +9433,10 @@ void UpdateM2Team()
     {
         s_m2Firing = s_m2Wanted;
         s_m2NextBurst = s_clock;
-        SquadOrder(s_m2, s_m2Firing ? "gpcampgroup setCombatMode \"RED\"; gpcampgroup setBehaviour \"COMBAT\""
+        // (area fire only: none of its own at what it sees)
+        SquadOrder(s_m2, s_m2Firing ? std::string("gpcampgroup setCombatMode \"") +
+                                          (s_m2.plan.fire == FireRule::Area ? "GREEN" : "RED") +
+                                          "\"; gpcampgroup setBehaviour \"COMBAT\""
                                     : "gpcampgroup setCombatMode \"GREEN\"");
         Hint(std::string(M2Callsign) + (s_m2Firing ? ": firing on the objective." : ": ceasing fire."));
         Says(SquadVoice(s_m2), s_m2Firing ? "gp_deltafiring" : "gp_deltaceasing");
@@ -8802,7 +9450,7 @@ void UpdateM2Team()
 void UpdateM2AreaFire()
 {
     constexpr float BurstLength = 2.5f, BurstEvery = 5.0f, AreaRadius = 25.0f;
-    if (s_m2Phase != M2Phase::Up || !s_m2Firing || s_m2.soldiers.empty())
+    if (s_m2Phase != M2Phase::Up || !s_m2Firing || s_deltaPacking || s_m2.plan.fire == FireRule::Aimed || s_m2.soldiers.empty())
     {
         return;
     }
@@ -9048,21 +9696,48 @@ void UpdateSquads()
         }
         return;
     }
-    if (!s_assaulting)
+    const std::string why = AssaultSignal();
+    if (!why.empty() && BarrageOn())
     {
-        const std::string why = AssaultSignal();
-        if (!why.empty() && BarrageOn())
+        static float told = -1e9f;
+        if (s_clock - told > 30)
         {
-            static float told = -1e9f;
-            if (s_clock - told > 30)
+            told = s_clock;
+            LOG_INFO(Mission, "Campaign: the assault waits for the barrage to lift ({})", why);
+        }
+    }
+    else
+    {
+        if (!why.empty() && !s_assaulting)
+        {
+            s_assaulting = true;
+            if (!s_assaultMusic)
             {
-                told = s_clock;
-                LOG_INFO(Mission, "Campaign: the assault waits for the barrage to lift ({})", why);
+                s_assaultMusic = true;
+                PlayMusic(s_mission.landing || s_mission.friendlySupport > FireTeam ? MusicBigAssault : MusicSmallAssault, 1);
             }
         }
-        else if (!why.empty())
+        // each team as its plan has it (TeamGoes); one under the player's orders as he says
+        const bool radio = EvalBool("gpcampgo");
+        std::vector<Squad*> going;
+        std::string reason = why;
+        for (Squad& squad : s_squads)
         {
-            SquadsAssault(why);
+            if (squad.go || squad.ordered || squad.phase == SquadPhase::Aboard || CountAlive(squad.soldiers) == 0)
+            {
+                continue;
+            }
+            const bool hit = squad.plan.go == TeamGo::Contact && SquadUnderFire(squad);
+            const bool there = squad.phase == SquadPhase::InPosition;
+            if (TeamGoes(squad.plan.go, radio, s_assaulting, hit, there))
+            {
+                going.push_back(&squad);
+                reason = !reason.empty() ? reason : hit ? "under fire" : there ? "in position" : "the assault has opened";
+            }
+        }
+        if (!going.empty())
+        {
+            SendTeams(going, reason);
         }
     }
     for (Squad& squad : s_squads)
@@ -12066,6 +12741,12 @@ void AdvanceStage()
         squad.reengaged = 0;
         squad.smokes = 0;
         squad.nextOrder = 0;
+        // (its route and the place he gave it were for the first objective; its part goes on)
+        squad.go = squad.hasFirePoint = squad.suppressing = false;
+        squad.hunting = -1;
+        squad.plan.route.clear();
+        squad.plan.watch = -1;
+        squad.routeNext = 0;
         MoveMarker("gpc_post" + std::to_string(squad.index), squad.position, squad.name + ": position");
         if (!squad.ordered)
         {
@@ -12427,6 +13108,10 @@ void UpdateRunning()
         return;
     }
     UpdateM2AreaFire(); // (every frame: its bursts)
+    for (Squad& squad : s_squads)
+    {
+        UpdateSquadFire(squad);
+    }
     UpdateFire();       // (the battery's rounds)
     UpdateCas();        // (close air support on its targets)
     UpdateMoorings();   // (his ship and submarine, going down once hit)
@@ -12546,6 +13231,8 @@ void UpdateRunning()
     UpdateM2Team();
     UpdateContactReports();
     UpdateDeltaTow();
+    UpdateDeltaWalk();
+    UpdateDeltaReposition();
     UpdateWalkers();
     UpdateCamps();
     UpdateOffDuty();
@@ -15611,13 +16298,16 @@ struct PlanTeam
     std::string name;
     Pos at;
     bool woods = false;
+    int view = 0; // of the objective (ViewOfObjective)
 };
 struct MissionPlan
 {
+    bool stale = false; // the teams' own plans have changed since
     int offerId = -1, support = -1, delta = -1; // what it was made for
     std::vector<PlanTeam> teams; // Bravo, Charlie: their step-off points
     bool deltaOverlooks = false; // Delta fires on the objective from deltaAt (the M2, the TOW)
     Pos deltaAt;
+    int deltaView = 0;
     InsertionPlan ride;
     Orders orders;
     Pos corner;         // the map's south-west corner
@@ -15636,18 +16326,29 @@ enum class PlanTab
     Teams,
     Support,
 };
+PlanTab s_planTab = PlanTab::Plan; // the one open
+// On the Teams tab: whose plan, and what a click on the map sets for it.
+int s_planTeam = 0;
+enum class PlanTool
+{
+    Position,
+    Waypoint,
+    Start,
+};
+PlanTool s_planTool = PlanTool::Position;
 bool s_planning = false; // the plan of s_offers[s_selected] is up (Phase::Choosing), not the island
 bool s_geared = false;   // the squad's gear has been picked for it
 
 void MakePlan(const MissionOffer& o)
 {
     const int support = PlannedSupport(o), delta = o.m2Team ? o.deltaKind : -1;
-    if (s_plan.offerId == o.id && s_plan.support == support && s_plan.delta == delta &&
+    if (!s_plan.stale && s_plan.offerId == o.id && s_plan.support == support && s_plan.delta == delta &&
         Distance(s_plan.insertion, o.insertion) < 1)
     {
         return;
     }
     bool sameGround = s_plan.offerId == o.id && s_plan.texture;
+    s_plan.stale = false;
     s_plan.insertion = o.insertion;
     s_plan.offerId = o.id;
     s_plan.support = support;
@@ -15663,10 +16364,10 @@ void MakePlan(const MissionOffer& o)
         int side = 0;
         for (int t = 0; t < std::max(1, support / FireTeam); t++)
         {
-            const Flank flank = FlankPosition(o.objective, o.insertion, -side, taken);
+            const Flank flank = TeamFlank(o, t, -side, taken);
             side = side == 0 ? flank.side : side;
             taken.push_back(flank.at);
-            s_plan.teams.push_back({FireTeamCallsign(t), flank.at, flank.woods});
+            s_plan.teams.push_back({FireTeamCallsign(t), flank.at, flank.woods, ViewOfObjective(flank.at, o.objective)});
         }
     }
     s_plan.deltaOverlooks = false;
@@ -15685,16 +16386,17 @@ void MakePlan(const MissionOffer& o)
                 squad.position = t.at;
                 s_squads.push_back(std::move(squad));
             }
-            s_plan.deltaAt = SupportByFirePosition(o.objective, o.insertion);
+            s_plan.deltaAt = DeltaPosition(o, SupportByFirePosition(o.objective, o.insertion));
             s_squads.swap(running);
         }
         else
         {
             const bool mortar = kind == DeltaKind::Mortar;
-            s_plan.deltaAt =
-                Nearest(Away(o.insertion, o.objective, mortar ? 300.f : 120.f), mortar ? 150.f : 100.f, StandingGround);
+            s_plan.deltaAt = DeltaPosition(
+                o, Nearest(Away(o.insertion, o.objective, mortar ? 300.f : 120.f), mortar ? 150.f : 100.f, StandingGround));
         }
     }
+    s_plan.deltaView = o.m2Team ? ViewOfObjective(s_plan.deltaAt, o.objective) : 0;
     // the map: the mission's area, and everything the plan has in it, with room
     // round the objective to go in from any side of it
     float half = std::max(600.f, o.boundary);
@@ -15973,13 +16675,56 @@ void DrawPlanMap(const MapView& v, const MissionOffer& o)
     d->AddCircle(in, 12, Friendly, 0, 2.5f);
     MapText(d, ImVec2(in.x + 15, in.y + 6), Friendly,
             o.boat ? "beach" : s_plan.ride.ride == Ride::Blackhawk ? "LZ" : "insertion");
-    for (const PlanTeam& t : s_plan.teams)
+    // (a way in by its waypoints, numbered; the team being planned in the accent colour)
+    auto way = [&](Pos from, const TeamPlan& plan, Pos to, bool picked)
     {
-        const ImVec2 at = v.To(t.at);
-        PlanArrow(d, in, at, Friendly, 2, 6, 18);
-        if (attack)
+        const ImU32 col = picked ? Accent : Friendly;
+        ImVec2 a = v.To(from);
+        int n = 0;
+        for (const PlanPoint& w : plan.route)
         {
-            PlanArrow(d, at, obj, Friendly, 3, 0, 26);
+            const ImVec2 b = v.To(w.at);
+            PlanArrow(d, a, b, col, 2, 6, 6, false);
+            d->AddCircleFilled(b, 7, IM_COL32(0, 0, 0, 190));
+            d->AddCircle(b, 7, col, 0, 1.5f);
+            snprintf(label, sizeof label, "%d", ++n);
+            const ImVec2 size = ImGui::CalcTextSize(label);
+            d->AddText(ImVec2(b.x - size.x / 2, b.y - size.y / 2), col, label);
+            a = b;
+        }
+        PlanArrow(d, a, v.To(to), col, 2, 6, 18);
+    };
+    // (fire onto either side of the objective)
+    auto fire = [&](ImVec2 at)
+    {
+        const float len = std::max(1.f, std::hypot(obj.x - at.x, obj.y - at.y));
+        const ImVec2 n(-(obj.y - at.y) / len * 20, (obj.x - at.x) / len * 20);
+        const ImU32 col = IM_COL32(255, 214, 90, 220);
+        d->AddLine(at, ImVec2(obj.x + n.x, obj.y + n.y), col, 1.5f);
+        d->AddLine(at, ImVec2(obj.x - n.x, obj.y - n.y), col, 1.5f);
+    };
+    const bool planTeams = s_planTab == PlanTab::Teams && TeamsPlannable(o);
+    for (size_t k = 0; k < s_plan.teams.size(); k++)
+    {
+        const PlanTeam& t = s_plan.teams[k];
+        const ImVec2 at = v.To(t.at);
+        const TeamPlan plan = TeamsPlannable(o) && k < 2 ? o.teamPlan[k] : TeamPlan();
+        way(o.insertion, plan, t.at, planTeams && s_planTeam == int(k));
+        if (attack && plan.task == TeamTask::Suppress)
+        {
+            fire(at);
+        }
+        else if (attack && plan.task == TeamTask::Attack)
+        {
+            PlanArrow(d, at, obj, Friendly, 3, plan.role == TeamRole::SupportByFire ? 4.f : 0.f,
+                      plan.role == TeamRole::SupportByFire ? std::max(26.f, v.Metres(200)) : 26.f);
+        }
+        if (plan.watch >= 0)
+        {
+            // the way it watches
+            const float a = plan.watch / 57.29578f;
+            const ImVec2 to(at.x + 60 * std::sin(a), at.y - 60 * std::cos(a));
+            PlanArrow(d, at, to, Accent, 2, 0, 0);
         }
         Symbol(d, placer.Clear(at), true, UnitKind::Infantry, Echelon::Team, false, t.name);
     }
@@ -15988,12 +16733,15 @@ void DrawPlanMap(const MapView& v, const MissionOffer& o)
         const ImVec2 at = v.To(s_plan.deltaAt);
         if (s_plan.deltaOverlooks)
         {
-            // its fire: two lines onto either side of the objective
-            const float len = std::max(1.f, std::hypot(obj.x - at.x, obj.y - at.y));
-            const ImVec2 n(-(obj.y - at.y) / len * 20, (obj.x - at.x) / len * 20);
-            const ImU32 fire = IM_COL32(255, 214, 90, 220);
-            d->AddLine(at, ImVec2(obj.x + n.x, obj.y + n.y), fire, 1.5f);
-            d->AddLine(at, ImVec2(obj.x - n.x, obj.y - n.y), fire, 1.5f);
+            fire(at);
+        }
+        if (Pos start; DeltaStart(o, start))
+        {
+            way(start, o.teamPlan[DeltaTeam], s_plan.deltaAt, planTeams && s_planTeam == DeltaTeam);
+            const ImVec2 from = v.To(start);
+            d->AddCircle(from, 9, IM_COL32(0, 0, 0, 190), 0, 4);
+            d->AddCircle(from, 9, Friendly, 0, 2);
+            MapText(d, ImVec2(from.x + 12, from.y - 6), Friendly, "Delta in");
         }
         static const char* const what[DeltaKindCount] = {" (M2)", " (mortar)", " (Stingers)", " (TOW)"};
         Symbol(d, placer.Clear(at), true, UnitKind::Infantry, Echelon::Team, false,
@@ -16069,6 +16817,7 @@ bool FindInsertion(const MissionOffer& o, InsertBy by, Pos want, float reach, Po
 // The plan changed: kept with the campaign, for the mission started again.
 void PlanChanged(const MissionOffer& o)
 {
+    s_plan.stale = true;
     KeepPlan(s_state, o);
     WriteSave();
 }
@@ -16089,6 +16838,322 @@ void PlaceInsertion(MissionOffer& o, Pos p)
     MoveInsertion(o, at);
     LOG_INFO(Mission, "Campaign: insertion planned {} at {:.0f}, {:.0f}", InsertByName(by), at.x, at.z);
     PlanChanged(o);
+}
+
+// The teams that go with it (0 Bravo, 1 Charlie, DeltaTeam).
+std::vector<int> PlannableTeams(const MissionOffer& o)
+{
+    std::vector<int> teams;
+    if (TeamsPlannable(o))
+    {
+        for (int t = 0; t < std::min(2, PlannedSupport(o) / FireTeam); t++)
+        {
+            teams.push_back(t);
+        }
+        if (o.m2Team)
+        {
+            teams.push_back(DeltaTeam);
+        }
+    }
+    return teams;
+}
+
+std::string PlanTeamName(int team)
+{
+    return team == DeltaTeam ? std::string(M2Callsign) : FireTeamCallsign(team);
+}
+
+// Where the plan has the team wait.
+Pos PlanTeamAt(const MissionOffer& o, int team)
+{
+    return team == DeltaTeam ? s_plan.deltaAt : team < int(s_plan.teams.size()) ? s_plan.teams[team].at : o.insertion;
+}
+
+// What is wrong with what the tool sets at `p` ("": nothing).
+std::string PlanToolProblem(const MissionOffer& o, Pos p)
+{
+    if (!StandingGround(p))
+    {
+        return "Water, or too steep.";
+    }
+    switch (s_planTool)
+    {
+        case PlanTool::Start:
+            return DeltaStartProblem(s_state, o, p);
+        case PlanTool::Waypoint:
+            return int(o.teamPlan[s_planTeam].route.size()) >= PlanRouteMost
+                       ? "No more than " + std::to_string(PlanRouteMost) + " waypoints."
+                       : "";
+        default:
+            return TeamPlaceProblem(s_state, o, s_planTeam, p);
+    }
+}
+
+// The map on the Teams tab: a click sets what the tool says for the team
+// picked, a drag from its position the way it watches, a right click on a
+// waypoint takes it away.
+void PlanTeamInput(MissionOffer& o, const MapView& view, bool clicked)
+{
+    const std::vector<int> teams = PlannableTeams(o);
+    if (std::find(teams.begin(), teams.end(), s_planTeam) == teams.end())
+    {
+        return;
+    }
+    TeamPlan& plan = o.teamPlan[s_planTeam];
+    const ImVec2 mouse = ImGui::GetIO().MousePos;
+    const Pos at = view.From(mouse), stands = PlanTeamAt(o, s_planTeam);
+    auto near = [&](Pos p)
+    {
+        const ImVec2 q = view.To(p);
+        return std::hypot(q.x - mouse.x, q.y - mouse.y) < 14;
+    };
+    static bool watching = false, turned = false;
+    if (ImGui::IsItemActivated())
+    {
+        watching = s_planTeam != DeltaTeam && near(stands);
+        turned = false;
+    }
+    if (watching && ImGui::IsItemActive() && (turned || !near(stands)))
+    {
+        turned = true;
+        const float bearing = std::atan2(at.x - stands.x, at.z - stands.z) * 57.29578f;
+        plan.watch = bearing < 0 ? bearing + 360 : bearing;
+    }
+    if (watching && turned && ImGui::IsItemDeactivated())
+    {
+        watching = turned = false;
+        PlanChanged(o);
+        return;
+    }
+    if (ImGui::IsItemHovered() && ImGui::IsMouseClicked(ImGuiMouseButton_Right))
+    {
+        const auto hit = std::find_if(plan.route.begin(), plan.route.end(), [&](const PlanPoint& w) { return near(w.at); });
+        if (hit != plan.route.end())
+        {
+            plan.route.erase(hit);
+            PlanChanged(o);
+        }
+        return;
+    }
+    if (!clicked || turned)
+    {
+        if (ImGui::IsItemHovered() && !ImGui::IsItemActive())
+        {
+            const std::string why = PlanToolProblem(o, at);
+            ImGui::SetTooltip("%d m from the objective%s%s", int(Distance(at, o.objective)), why.empty() ? "" : "\n", why.c_str());
+        }
+        return;
+    }
+    // (the nearest that will do, if it is not far)
+    Pos p = Nearest(at, 40, StandingGround);
+    s_planNote = PlanToolProblem(o, p);
+    if (!s_planNote.empty())
+    {
+        return;
+    }
+    switch (s_planTool)
+    {
+        case PlanTool::Start:
+            plan.started = true;
+            plan.start = p;
+            break;
+        case PlanTool::Waypoint:
+        {
+            PlanPoint w = plan.route.empty() ? PlanPoint() : plan.route.back(); // (as the last one)
+            w.at = p;
+            plan.route.push_back(w);
+            break;
+        }
+        default:
+            plan.placed = true;
+            plan.at = p;
+            break;
+    }
+    PlanChanged(o);
+}
+
+// What each team does and how, on the Teams tab.
+void DrawTeamPlans(MissionOffer& o)
+{
+    ImGui::Spacing();
+    ImGui::TextColored(ImColor(Accent), "WHERE AND HOW");
+    const std::vector<int> teams = PlannableTeams(o);
+    if (teams.empty())
+    {
+        ImGui::TextColored(ImColor(Dim), "%s", TeamsPlannable(o) ? "You go alone." : "The mission decides it.");
+        return;
+    }
+    if (std::find(teams.begin(), teams.end(), s_planTeam) == teams.end())
+    {
+        s_planTeam = teams.front();
+    }
+    for (int t : teams)
+    {
+        if (t != teams.front())
+        {
+            ImGui::SameLine();
+        }
+        ImGui::RadioButton(PlanTeamName(t).c_str(), &s_planTeam, t);
+    }
+    const bool delta = s_planTeam == DeltaTeam;
+    const DeltaKind kind = DeltaKind(o.deltaKind);
+    if (!delta && s_planTool == PlanTool::Start)
+    {
+        s_planTool = PlanTool::Position;
+    }
+    TeamPlan& plan = o.teamPlan[s_planTeam];
+    bool changed = false;
+    ImGui::PushID(2600 + s_planTeam);
+    ImGui::PushTextWrapPos();
+    if (!delta)
+    {
+        auto pick = [&](const char* text, const char* id, int count, int value, auto name)
+        {
+            ImGui::AlignTextToFramePadding();
+            ImGui::TextColored(ImColor(Text), "%s", text);
+            ImGui::SameLine(80);
+            ImGui::SetNextItemWidth(220);
+            if (ImGui::BeginCombo(id, name(value)))
+            {
+                for (int k = 0; k < count; k++)
+                {
+                    if (ImGui::Selectable(name(k), k == value) && k != value)
+                    {
+                        value = k;
+                        changed = true;
+                    }
+                }
+                ImGui::EndCombo();
+            }
+            return value;
+        };
+        plan.task = TeamTask(pick("Task", "##task", 3, int(plan.task), [](int k) { return TeamTaskName(TeamTask(k)); }));
+        if (plan.task == TeamTask::Attack)
+        {
+            plan.role = TeamRole(pick("Role", "##role", 3, int(plan.role), [](int k) { return TeamRoleName(TeamRole(k)); }));
+        }
+        plan.go = TeamGo(pick("Goes in", "##go", 4, int(plan.go), [](int k) { return TeamGoName(TeamGo(k)); }));
+        ImGui::TextColored(ImColor(Dim), "%s", TeamPlanText(plan).c_str());
+        if (plan.task == TeamTask::Attack && plan.role == TeamRole::AntiTank &&
+            TeamType(s_state.supportKit[s_planTeam][0]) != TeamType::AT)
+        {
+            ImGui::TextColored(ImColor(Hostile), "Without the AT kit it has little to do it with.");
+        }
+    }
+    else if (kind == DeltaKind::M2)
+    {
+        ImGui::SetNextItemWidth(220);
+        if (ImGui::BeginCombo("##fire", FireRuleName(plan.fire)))
+        {
+            for (int k = 0; k < 3; k++)
+            {
+                if (ImGui::Selectable(FireRuleName(FireRule(k)), FireRule(k) == plan.fire))
+                {
+                    changed = changed || FireRule(k) != plan.fire;
+                    plan.fire = FireRule(k);
+                }
+            }
+            ImGui::EndCombo();
+        }
+    }
+    if (delta && (kind == DeltaKind::M2 || kind == DeltaKind::TOW))
+    {
+        changed = ImGui::Checkbox("May move when it can't see the objective", &plan.reposition) || changed;
+    }
+    // where: in reach, and what it sees from there
+    const Pos at = PlanTeamAt(o, s_planTeam);
+    const int view = delta ? s_plan.deltaView : s_planTeam < int(s_plan.teams.size()) ? s_plan.teams[s_planTeam].view : 0;
+    ImGui::TextColored(ImColor(Text), "%s %d m from the objective, %s.", delta ? "Sets up" : "Waits",
+                       int(Distance(at, o.objective)),
+                       view == 0                       ? "which it can't see from there"
+                       : view < 3                      ? "and sees little of it"
+                       : view < ObjectiveViewPoints    ? "and sees most of it"
+                                                       : "with all of it in view");
+    if (plan.watch >= 0)
+    {
+        ImGui::TextColored(ImColor(Text), "Watches %03d.", int(plan.watch + 0.5f) % 360);
+        ImGui::SameLine();
+        if (ImGui::SmallButton("Clear##watch"))
+        {
+            plan.watch = -1;
+            changed = true;
+        }
+    }
+    ImGui::TextColored(ImColor(Text), "A click on the map sets its");
+    const std::pair<PlanTool, const char*> tools[] = {
+        {PlanTool::Position, "position"}, {PlanTool::Waypoint, "next waypoint"}, {PlanTool::Start, "start"}};
+    for (const auto& [tool, name] : tools)
+    {
+        if (tool == PlanTool::Start && !delta)
+        {
+            continue;
+        }
+        if (tool != PlanTool::Position)
+        {
+            ImGui::SameLine();
+        }
+        if (ImGui::RadioButton(name, s_planTool == tool))
+        {
+            s_planTool = tool;
+            s_planNote.clear();
+        }
+    }
+    if (!s_planNote.empty())
+    {
+        ImGui::TextColored(ImColor(Hostile), "%s", s_planNote.c_str());
+    }
+    // its waypoints, and how it goes to each
+    static const char* const paces[] = {"slow", "normal", "fast"};
+    static const char* const stances[] = {"any stance", "crouched", "prone"};
+    static const char* const rules[] = {"Recon", "Assault", "Aggressive", "Return Fire"};
+    int removed = -1;
+    for (int k = 0; k < int(plan.route.size()); k++)
+    {
+        PlanPoint& w = plan.route[k];
+        ImGui::PushID(k);
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextColored(ImColor(Text), "%d", k + 1);
+        ImGui::SameLine(24);
+        ImGui::SetNextItemWidth(80);
+        changed = ImGui::Combo("##pace", &w.pace, paces, 3) || changed;
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(100);
+        changed = ImGui::Combo("##stance", &w.stance, stances, 3) || changed;
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(110);
+        int rule = w.rules == SquadRulesReturnFire ? 3 : w.rules;
+        if (ImGui::Combo("##rules", &rule, rules, 4))
+        {
+            w.rules = rule == 3 ? SquadRulesReturnFire : rule;
+            changed = true;
+        }
+        ImGui::SameLine();
+        if (ImGui::SmallButton("X"))
+        {
+            removed = k;
+        }
+        ImGui::PopID();
+    }
+    if (removed >= 0)
+    {
+        plan.route.erase(plan.route.begin() + removed);
+        changed = true;
+    }
+    ImGui::TextColored(ImColor(Dim), "%s",
+                       delta ? "With a start or waypoints it walks in from there. Right-click a waypoint to remove it."
+                             : "Drag from its position to set the way it watches. Right-click a waypoint to remove it.");
+    if ((plan.placed || plan.started || !plan.route.empty()) && ImGui::SmallButton("Back to the suggested position"))
+    {
+        plan.placed = plan.started = false;
+        plan.route.clear();
+        changed = true;
+    }
+    ImGui::PopTextWrapPos();
+    ImGui::PopID();
+    if (changed)
+    {
+        PlanChanged(o);
+    }
 }
 
 // How the team goes in, and where: the means to choose from, what speaks for
@@ -16205,13 +17270,14 @@ void DrawPlanText(const MissionOffer& o)
     paragraph("EXECUTION", s_plan.orders.execution);
     for (const PlanTeam& t : s_plan.teams)
     {
-        ImGui::TextColored(ImColor(Friendly), "%s: step-off %s, %d m from the objective", t.name.c_str(),
-                           t.woods ? "in the woods" : "on the open flank", int(Distance(t.at, o.objective)));
+        ImGui::TextColored(ImColor(Friendly), "%s: waits %s, %d m from the objective", t.name.c_str(),
+                           t.woods ? "in the woods" : "in the open", int(Distance(t.at, o.objective)));
     }
     if (o.m2Team)
     {
+        const bool placed = TeamsPlannable(o) && o.teamPlan[DeltaTeam].placed;
         ImGui::TextColored(ImColor(Friendly), "%s: %s, %d m from the objective", M2Callsign,
-                           s_plan.deltaOverlooks ? "overlooks the objective" : "stays by the insertion point",
+                           s_plan.deltaOverlooks ? "overlooks the objective" : placed ? "sets up" : "stays by the insertion point",
                            int(Distance(s_plan.deltaAt, o.objective)));
     }
     paragraph("SUPPORT", s_plan.orders.support);
@@ -16662,6 +17728,8 @@ void TakeSquad(Squad& s)
     {
         s.ordered = true;
         s.ordersChanged = true;
+        s.suppressing = false;
+        s.burstPause = 1.5f;
         s.flanking = false;
         s.clearing = false;
         LOG_INFO(Mission, "Campaign: {} under the player's orders", s.name);
@@ -16825,7 +17893,7 @@ void DrawOfferOptions(int i, PlanTab tab)
                                                           "Stingers: air defence",
                                                           "a TOW: anti-tank, overlooking the objective"};
         ImGui::SameLine();
-        ImGui::SetNextItemWidth(260);
+        ImGui::SetNextItemWidth(std::min(260.f, ImGui::GetContentRegionAvail().x));
         // (all of them Delta's from the start; the owner 12-07: only the
         // player's own team buys the mortar and the TOW)
         if (ImGui::BeginCombo("##deltakind", kinds[std::clamp(s_offers[i].deltaKind, 0, DeltaKindCount - 1)]))
@@ -16936,6 +18004,9 @@ void DrawOfferOptions(int i, PlanTab tab)
         o.squadVehicle != before.squadVehicle || o.squadVehicleFor != before.squadVehicleFor ||
         o.artillery != before.artillery || o.casBought != before.casBought || o.airSupport != before.airSupport)
     {
+        // (Delta's place by its weapon: one out of its new one's reach given up)
+        TeamPlan& delta = s_offers[i].teamPlan[DeltaTeam];
+        delta.placed = delta.placed && TeamPlaceProblem(s_state, o, DeltaTeam, delta.at).empty();
         PlanChanged(o);
     }
 }
@@ -17073,6 +18144,7 @@ void Draw()
     GreenTheme::Push();
     ImGui::PushStyleColor(ImGuiCol_WindowBg, GreenTheme::Screen);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0);
+    ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1); // (buttons and boxes stand out from the black)
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(io.DisplaySize.x * 0.03f, io.DisplaySize.y * 0.04f));
     ImGui::Begin("##campaign", nullptr,
                  ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
@@ -17116,7 +18188,12 @@ void Draw()
     {
         DrawMap(view, shown);
     }
-    if (planning && InsertionChoosable(*shown))
+    if (planning && s_planTab == PlanTab::Teams && TeamsPlannable(*shown))
+    {
+        const bool clicked = ImGui::InvisibleButton("##planmap", ImVec2(view.size, view.size));
+        PlanTeamInput(s_offers[s_selected], view, clicked);
+    }
+    else if (planning && s_planTab == PlanTab::Plan && InsertionChoosable(*shown))
     {
         if (ImGui::InvisibleButton("##planmap", ImVec2(view.size, view.size)))
         {
@@ -17197,8 +18274,10 @@ void Draw()
         if (ImGui::BeginTabBar("##plantabs"))
         {
             MissionOffer& offer = s_offers[s_selected];
+            const PlanTab was = s_planTab;
             if (ImGui::BeginTabItem("Plan"))
             {
+                s_planTab = PlanTab::Plan;
                 ImGui::PushTextWrapPos();
                 DrawOfferBrief(offer, false);
                 ImGui::PopTextWrapPos();
@@ -17209,25 +18288,34 @@ void Draw()
             }
             if (ImGui::BeginTabItem("Roster"))
             {
+                s_planTab = PlanTab::Roster;
                 DrawRoster(false);
                 ImGui::EndTabItem();
             }
             if (ImGui::BeginTabItem("Armory"))
             {
+                s_planTab = PlanTab::Armory;
                 DrawArmory(false);
                 ImGui::EndTabItem();
             }
             if (ImGui::BeginTabItem("Teams"))
             {
+                s_planTab = PlanTab::Teams;
                 DrawOfferOptions(s_selected, PlanTab::Teams);
+                DrawTeamPlans(offer);
                 ImGui::EndTabItem();
             }
             if (ImGui::BeginTabItem("Support"))
             {
+                s_planTab = PlanTab::Support;
                 DrawOfferOptions(s_selected, PlanTab::Support);
                 ImGui::EndTabItem();
             }
             ImGui::EndTabBar();
+            if (s_planTab != was)
+            {
+                s_planNote.clear();
+            }
         }
     }
     else
@@ -17512,7 +18600,7 @@ void Draw()
     }
 
     ImGui::End();
-    ImGui::PopStyleVar(2);
+    ImGui::PopStyleVar(3);
     ImGui::PopStyleColor();
     GreenTheme::Pop();
 }

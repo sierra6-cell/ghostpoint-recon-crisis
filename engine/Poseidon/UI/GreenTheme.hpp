@@ -24,7 +24,7 @@ inline constexpr ImU32 ButtonHover = IM_COL32(26, 72, 30, 255);
 inline constexpr ImU32 ButtonOn = IM_COL32(40, 120, 44, 255); // a choice that is on, the main button
 inline constexpr ImU32 ButtonOnHover = IM_COL32(60, 160, 64, 255);
 
-constexpr int PushedColours = 27;
+constexpr int PushedColours = 28;
 
 // ImGui's own widgets (buttons, headers, frames, separators...) in the
 // theme's colours, till Pop.
@@ -48,6 +48,7 @@ inline void Push()
         {ImGuiCol_HeaderActive, ButtonOn},
         {ImGuiCol_Separator, Line},
         {ImGuiCol_CheckMark, Accent},
+        {ImGuiCol_CheckboxSelectedBg, Picked},
         {ImGuiCol_SliderGrab, ButtonOn},
         {ImGuiCol_SliderGrabActive, ButtonOnHover},
         {ImGuiCol_ScrollbarBg, Screen},

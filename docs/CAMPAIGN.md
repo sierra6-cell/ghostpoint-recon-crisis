@@ -34,9 +34,25 @@ Missions.
    2.5 km, nor within 250 m of an enemy position we know of. Vehicles sent
    round his flank drive without lights. **Roster** and **Armory** are the
    island screen's own, **Teams** is which fire teams go, their kit, Delta and
-   the squad's vehicle, **Support** the artillery and aircraft. The plan is
+   the squad's vehicle (and each team's own plan, below), **Support** the artillery and aircraft. The plan is
    saved with the campaign, so a mission started again has it still. The
    landing, a defence and a mission by boat keep the insertion they come with.
+   **Each team's plan** (any rank; Teams tab): pick Bravo, Charlie or Delta, and
+   a click on the map sets its position, its next waypoint or (Delta) its start;
+   a drag from Bravo's or Charlie's position sets the way it watches, a right
+   click takes a waypoint away. Each waypoint has its pace, stance and rules
+   (Recon, Assault, Aggressive, Return Fire) for the way to it. The panel says how
+   much of the objective is seen from there. A fire team has a task (Attack,
+   Suppress from its position, or Cut off: hold and stop whoever leaves the
+   objective or comes to it), for an attack a role (Assault; Support by fire:
+   closes up to 150 to 300 m and fires on the objective till ours are there;
+   Anti-tank: his vehicles first), and what sends it in: the assault opening (your
+   fire, a defender down), at once when in position, on contact (also once it is
+   fired at), or the radio call only. The radio call always sends them all.
+   Delta's M2 fires aimed, at the area, or both; the M2 and the TOW may be let
+   move when they see neither the objective nor an enemy for 45 s (packed up and
+   set up again within 250 m, three times at most). On an offensive the places are
+   for its first objective, the tasks for all.
    **New campaign** starts over (asks first).
 2. **The first mission is the landing**, and where it goes in is the
    player's choice: up to five landing zones round the main island's coast

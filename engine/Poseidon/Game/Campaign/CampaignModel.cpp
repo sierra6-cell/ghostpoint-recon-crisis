@@ -1,4 +1,5 @@
 #include <Poseidon/Game/Campaign/CampaignModel.hpp>
+#include <Poseidon/Game/Campaign/MissionPlan.hpp>
 #include <Poseidon/Game/Campaign/PositionEffects.hpp>
 #include <Poseidon/Game/Campaign/Unattended.hpp>
 #include <Poseidon/Game/Campaign/PositionMissions.hpp>
@@ -2132,12 +2133,13 @@ Orders OrdersFor(const CampaignState& state, const MissionOffer& offer)
     }
     else if (offer.friendlySupport > 0)
     {
-        orders.execution += std::string(offer.friendlySupport > FireTeam
-                                            ? " The fire teams flank, one on each side: each"
-                                            : " The fire team flanks: it") +
-                            " takes up a position in the nearest woods within 500 m of " + name +
-                            " (off your line of approach), holding its fire, and goes in on your radio call (Alpha, "
-                            "once in position), when you open the assault, or if it is identified by the enemy.";
+        // (each as planned: MissionPlan; radio Alpha is there once one is in position)
+        for (int t = 0; t < std::min(2, std::max(1, offer.friendlySupport / FireTeam)); t++)
+        {
+            orders.execution += " " + FireTeamCallsign(t) + " waits off your line of approach, holding its fire. " +
+                                TeamPlanText(TeamsPlannable(offer) ? offer.teamPlan[t] : TeamPlan());
+        }
+        orders.execution += " Radio Alpha gives the call.";
     }
     orders.execution += " The mission area is " + std::to_string(int(offer.boundary * 2)) +
                         " m across (yellow on the map); leaving it fails the mission.";
@@ -7880,6 +7882,19 @@ std::string Save(const CampaignState& s)
           << p.objective.z << " " << p.insertBy << " " << int(p.moved) << " " << p.insertion.x << " " << p.insertion.z << " "
           << p.support << " " << p.delta << " " << p.vehicle << " " << p.vehicleFor << " " << int(p.artillery) << " "
           << int(p.air) << " " << p.cas << "\n";
+        for (int t = 0; t < 3; t++)
+        {
+            const TeamPlan& team = p.teams[t];
+            o << "planteam " << t << " " << int(team.placed) << " " << team.at.x << " " << team.at.z << " " << team.watch << " "
+              << int(team.go) << " " << int(team.role) << " " << int(team.task) << " " << int(team.started) << " "
+              << team.start.x << " " << team.start.z << " " << int(team.fire) << " " << int(team.reposition) << " "
+              << team.route.size();
+            for (const PlanPoint& w : team.route)
+            {
+                o << " " << w.at.x << " " << w.at.z << " " << w.pace << " " << w.rules << " " << w.stance;
+            }
+            o << "\n";
+        }
     }
     o << "enemyteam " << s.lastTeamTurn << "\n";
     o << "scud " << s.eastScudDownUntil << " " << s.eastScudLost << " " << s.lastScudTurn << "\n";
@@ -8192,6 +8207,30 @@ bool Load(const std::string& text, CampaignState& out)
             ls >> p.turn >> p.type >> p.siteId >> p.unitId >> p.objective.x >> p.objective.z >> p.insertBy >> p.moved >>
                 p.insertion.x >> p.insertion.z >> p.support >> p.delta >> p.vehicle >> p.vehicleFor >> p.artillery >>
                 p.air >> p.cas;
+        }
+        else if (key == "planteam")
+        {
+            int t = -1, go = 0, role = 0, task = 0, fire = 0, points = 0;
+            TeamPlan team;
+            ls >> t >> team.placed >> team.at.x >> team.at.z >> team.watch >> go >> role >> task >> team.started >>
+                team.start.x >> team.start.z >> fire >> team.reposition >> points;
+            if (ls && t >= 0 && t < 3)
+            {
+                team.go = TeamGo(std::clamp(go, 0, 3));
+                team.role = TeamRole(std::clamp(role, 0, 2));
+                team.task = TeamTask(std::clamp(task, 0, 2));
+                team.fire = FireRule(std::clamp(fire, 0, 2));
+                PlanPoint w;
+                while (int(team.route.size()) < std::min(points, PlanRouteMost) &&
+                       ls >> w.at.x >> w.at.z >> w.pace >> w.rules >> w.stance)
+                {
+                    w.pace = std::clamp(w.pace, 0, 2);
+                    w.rules = w.rules == 4 ? 4 : std::clamp(w.rules, 0, 2);
+                    w.stance = std::clamp(w.stance, 0, 2);
+                    team.route.push_back(w);
+                }
+                s.plan.teams[t] = team;
+            }
         }
         else if (key == "enemyteam")
         {

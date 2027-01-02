@@ -24,6 +24,21 @@ Pos Suggested(const MissionOffer& o)
 {
     return o.suggested ? o.suggestedInsertion : o.insertion;
 }
+
+// Intel has the enemy within `clear` of `at`.
+bool KnownEnemyWithin(const CampaignState& state, Pos at, float clear)
+{
+    for (const Intel& i : state.intel)
+    {
+        const Unit* u = state.FindUnit(i.unitId);
+        if (u && u->side == Side::East && u->strength > 0 && Distance(i.pos, at) < clear)
+        {
+            return true;
+        }
+    }
+    return std::any_of(state.positions.begin(), state.positions.end(), [&](const FieldPosition& f)
+                       { return f.side == Side::East && f.known && Distance(f.pos, at) < clear; });
+}
 } // namespace
 
 bool InsertionChoosable(const MissionOffer& o)
@@ -142,22 +157,7 @@ std::string InsertionProblem(const CampaignState& state, const MissionOffer& o, 
     {
         return "On foot you come from our side of the objective.";
     }
-    for (const Intel& i : state.intel)
-    {
-        const Unit* u = state.FindUnit(i.unitId);
-        if (u && u->side == Side::East && u->strength > 0 && Distance(i.pos, at) < InsertionClear)
-        {
-            return "Intel has the enemy there.";
-        }
-    }
-    for (const FieldPosition& f : state.positions)
-    {
-        if (f.side == Side::East && f.known && Distance(f.pos, at) < InsertionClear)
-        {
-            return "Intel has an enemy position there.";
-        }
-    }
-    return "";
+    return KnownEnemyWithin(state, at, InsertionClear) ? "Too near an enemy position we know of." : "";
 }
 
 void MoveInsertion(MissionOffer& o, Pos at)
@@ -193,6 +193,129 @@ int PlannedSupport(const MissionOffer& o)
     return o.m2Team && o.m2DropsTeam ? std::min(o.friendlySupport, std::max(0, offered - FireTeam)) : o.friendlySupport;
 }
 
+bool TeamsPlannable(const MissionOffer& o)
+{
+    return !o.landing && (o.type == MissionType::Assault || o.type == MissionType::Recon || o.type == MissionType::Raid ||
+                          o.type == MissionType::Rescue);
+}
+
+Reach TeamReach(const MissionOffer& o, int team)
+{
+    if (team != DeltaTeam)
+    {
+        return {};
+    }
+    switch (DeltaKind(o.deltaKind))
+    {
+        case DeltaKind::M2:
+            return {200, 900};
+        case DeltaKind::TOW:
+            return {300, 2000};
+        case DeltaKind::Mortar:
+            return {300, 2500};
+        default:
+            return {200, 2500};
+    }
+}
+
+std::string TeamPlaceProblem(const CampaignState& state, const MissionOffer& o, int team, Pos at)
+{
+    const Reach reach = TeamReach(o, team);
+    const float d = Distance(at, o.objective);
+    if (d < reach.nearest)
+    {
+        return "At least " + Metres(reach.nearest) + " from the objective.";
+    }
+    if (d > reach.farthest)
+    {
+        return "No more than " + Metres(reach.farthest) + " from the objective.";
+    }
+    return KnownEnemyWithin(state, at, TeamClear) ? "Too near an enemy position we know of." : "";
+}
+
+std::string DeltaStartProblem(const CampaignState& state, const MissionOffer& o, Pos at)
+{
+    const float d = Distance(at, o.objective);
+    if (d < FootNearest)
+    {
+        return "At least " + Metres(FootNearest) + " from the objective.";
+    }
+    if (d > InsertionFarthest)
+    {
+        return "No more than " + Metres(InsertionFarthest) + " from the objective.";
+    }
+    return KnownEnemyWithin(state, at, InsertionClear) ? "Too near an enemy position we know of." : "";
+}
+
+bool TeamGoes(TeamGo go, bool radio, bool opened, bool underFire, bool inPosition)
+{
+    switch (go)
+    {
+        case TeamGo::AtOnce:
+            return radio || opened || inPosition;
+        case TeamGo::Contact:
+            return radio || opened || underFire;
+        case TeamGo::Radio:
+            return radio;
+        default:
+            return radio || opened;
+    }
+}
+
+const char* TeamGoName(TeamGo go)
+{
+    static const char* const names[] = {"when the assault opens", "at once, when in position", "on contact", "on the radio call only"};
+    return names[std::clamp(int(go), 0, 3)];
+}
+
+const char* TeamRoleName(TeamRole role)
+{
+    static const char* const names[] = {"Assault", "Support by fire", "Anti-tank"};
+    return names[std::clamp(int(role), 0, 2)];
+}
+
+const char* TeamTaskName(TeamTask task)
+{
+    static const char* const names[] = {"Attack", "Suppress", "Cut off"};
+    return names[std::clamp(int(task), 0, 2)];
+}
+
+const char* FireRuleName(FireRule rule)
+{
+    static const char* const names[] = {"aimed and area fire", "aimed fire only", "area fire only"};
+    return names[std::clamp(int(rule), 0, 2)];
+}
+
+std::string TeamPlanText(const TeamPlan& p)
+{
+    std::string does;
+    if (p.task == TeamTask::Suppress)
+    {
+        does = "Fires on the objective from its position";
+    }
+    else if (p.task == TeamTask::CutOff)
+    {
+        does = "Holds its position and stops whoever leaves the objective or comes to it";
+    }
+    else
+    {
+        does = p.role == TeamRole::SupportByFire ? "Closes up to a firing position and fires on the objective"
+               : p.role == TeamRole::AntiTank    ? "Goes for his vehicles first, then the objective"
+                                                 : "Attacks the objective";
+    }
+    switch (p.go)
+    {
+        case TeamGo::AtOnce:
+            return does + ", as soon as it is in position.";
+        case TeamGo::Contact:
+            return does + ", on the radio call, once the assault opens or once it is fired at.";
+        case TeamGo::Radio:
+            return does + ", on the radio call only. Fired at, it fires back and stays.";
+        default:
+            return does + ", on the radio call or once the assault opens.";
+    }
+}
+
 void KeepPlan(CampaignState& state, const MissionOffer& o)
 {
     CampaignState::Plan& p = state.plan;
@@ -211,6 +334,7 @@ void KeepPlan(CampaignState& state, const MissionOffer& o)
     p.artillery = o.artillery;
     p.air = o.airSupport;
     p.cas = o.casBought;
+    std::copy(std::begin(o.teamPlan), std::end(o.teamPlan), std::begin(p.teams));
 }
 
 int RecallPlan(const CampaignState& state, std::vector<MissionOffer>& offers)
@@ -252,6 +376,10 @@ int RecallPlan(const CampaignState& state, std::vector<MissionOffer>& offers)
         o.artillery = o.artilleryAvailable && p.artillery;
         o.airSupport = o.airAvailable ? p.air : o.airSupport;
         o.casBought = o.strikeGranted ? o.casBought : p.cas & o.casAvailable;
+        if (TeamsPlannable(o))
+        {
+            std::copy(std::begin(p.teams), std::end(p.teams), std::begin(o.teamPlan));
+        }
         return int(k);
     }
     return -1;
