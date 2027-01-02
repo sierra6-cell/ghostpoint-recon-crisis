@@ -18,7 +18,24 @@ namespace Poseidon::Campaign
 constexpr float FootNearest = 300, FootNearestRecon = 400;
 constexpr float FootTurn = 60; // degrees
 // By vehicle or helicopter: from any side, no nearer than this.
-constexpr float VehicleNearest = 500, HelicopterNearest = 600;
+constexpr float VehicleNearest = 500;
+// A helicopter: anywhere, onto the objective too (the owner 12-29), but for a
+// recon, which is to stay unseen. A jump lands them scattered: not quite there.
+constexpr float HelicopterNearestRecon = 600, JumpNearest = 300;
+// The helicopter down this near the objective: its defenders shaken (the
+// mission's shock), and the fire teams with it go straight in.
+constexpr float HotLanding = 300;
+bool LandsHot(const MissionOffer& offer); // the helicopter put down that near, by his choice
+// By air, where he chose: what goes by road or on foot still comes from our side.
+bool ComesByAir(InsertBy by);
+Pos GroundWayIn(const MissionOffer& offer);
+// The Cobra sent with it escorts the helicopter in: first the guns intel or the
+// team knows of, then fire support for so long (s), on red smoke and IR strobes too.
+constexpr float EscortOnStation = 300;
+bool EscortGoes(const MissionOffer& offer, Ride ride);
+// People live there: no rockets or missiles from the helicopters with the
+// team (a stand-in until the campaign has civilians; the owner 12-29).
+bool CiviliansPresent(const Site& site);
 // However he goes in, no farther from it, and no nearer to an enemy intel knows of.
 constexpr float InsertionFarthest = 2500;
 constexpr float InsertionClear = 250;
@@ -39,7 +56,7 @@ struct InsertionOption
     std::string why;                // not allowed: why
     std::vector<std::string> notes; // '+' for, '-' against (MissionOffer::notes)
 };
-// All four, the suggestion first. `airDefence`: his anti-aircraft guns or
+// All of them, the suggestion first, in InsertBy's order. `airDefence`: his anti-aircraft guns or
 // missiles, as far as we know, near enough to keep a helicopter out.
 std::vector<InsertionOption> InsertionOptions(const CampaignState& state, const MissionOffer& offer, bool airDefence);
 const char* InsertByName(InsertBy by);

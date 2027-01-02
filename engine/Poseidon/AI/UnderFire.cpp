@@ -425,6 +425,20 @@ void NoteHit(AIGroup* group, EntityAI* shooter)
     }
 }
 
+void Shake(AIUnit* unit, float level)
+{
+    if (!unit || unit->GetLifeState() != AIUnit::LSAlive)
+    {
+        return;
+    }
+    Stress& s = unit->UnderFireState().stress;
+    const float now = Now(), before = Suppression(s, now);
+    if (before < level)
+    {
+        AddStress(s, level - before, now, true);
+    }
+}
+
 bool NearMiss(AIUnit* unit, EntityAI* shooter, Vector3Par pass, Vector3Par flight, float passDistance, float caliber)
 {
     AIGroup* group = unit ? unit->GetGroup() : nullptr;

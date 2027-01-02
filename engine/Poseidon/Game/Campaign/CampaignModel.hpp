@@ -268,6 +268,8 @@ enum class InsertBy
     Foot,
     Vehicle,
     Helicopter,
+    HelicopterJump, // by parachute from a Black Hawk
+    PlaneJump,      // ... from a plane, high over his air defences (an airfield held)
 };
 struct MissionOffer
 {
@@ -1586,11 +1588,14 @@ enum class Ride
     M2A2,
     Blackhawk,
     Boats, // the landing on a coast (MissionOffer::boat): Mark II boats, 6 men each
+    BlackhawkJump, // out of a Black Hawk by parachute, without it landing
+    PlaneJump,     // ... and out of a plane, too high to be seen here
 };
 const char* RideName(Ride ride);  // "a truck", "an M113", "HMMWVs"...
 const char* RideClass(Ride ride); // its vehicle's class ("" on foot)
 int RideSeats(Ride ride);         // the men each vehicle carries
 bool RideStays(Ride ride);        // it stays to support the assault (the armour)
+bool RideJumps(Ride ride);        // they come down by parachute
 
 // What the director knows of the insertion point.
 struct InsertionGround

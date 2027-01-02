@@ -194,6 +194,10 @@ float AimSpreadOf(const AIUnit* unit);
 constexpr float AlertRangeFactor = 1.8f;
 bool IsAlert(const AIUnit* unit);
 
+// Something overwhelming close by (a helicopter setting men down on top of
+// him): at least this suppressed from now.
+void Shake(AIUnit* unit, float level);
+
 // How suppressed a soldier is now (0 calm .. 1 pinned): any soldier, the
 // player and his squad too (all of them note the rounds past them), so each
 // side can tell how far it has won the firefight.

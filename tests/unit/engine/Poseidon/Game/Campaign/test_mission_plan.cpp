@@ -36,7 +36,8 @@ TEST_CASE("Mission plan: on foot only from our side, by vehicle from any", "[cam
     CHECK(InsertionProblem(s, o, InsertBy::Helicopter, north).empty());
     for (InsertBy by : {InsertBy::Foot, InsertBy::Vehicle, InsertBy::Helicopter})
     {
-        CHECK_FALSE(InsertionProblem(s, o, by, near).empty());
+        // (a helicopter onto the objective itself, the owner 12-29)
+        CHECK(InsertionProblem(s, o, by, near).empty() == (by == InsertBy::Helicopter));
         CHECK_FALSE(InsertionProblem(s, o, by, {5000, 1000}).empty());
     }
 }
@@ -330,4 +331,46 @@ TEST_CASE("Mission plan: his help, by what intel knows, and where his men run", 
     CHECK(GarrisonBreaks(12, 3));
     CHECK_FALSE(GarrisonBreaks(12, 4));
     CHECK_FALSE(GarrisonBreaks(4, 1));
+}
+
+TEST_CASE("Mission plan: down on the objective by helicopter, and by parachute", "[campaign][plan]")
+{
+    CampaignState s;
+    s.westAir = 1;
+    MissionOffer o = Assault();
+    KeepSuggestion(o);
+    const Pos from = o.insertion;
+    Site town;
+    town.id = 3;
+    town.kind = SiteKind::Village;
+    town.owner = Side::East;
+    s.sites.push_back(town);
+    // onto it by helicopter, among his men too; a recon stays off, a jump lands short
+    o.insertBy = InsertBy::Helicopter;
+    CHECK(InsertionProblem(s, o, InsertBy::Helicopter, o.objective).empty());
+    CHECK_FALSE(InsertionProblem(s, o, InsertBy::HelicopterJump, o.objective).empty());
+    MoveInsertion(o, {o.objective.x + 50, o.objective.z});
+    CHECK(LandsHot(o));
+    CHECK(Distance(GroundWayIn(o), from) < 1); // (the vehicles still from our side)
+    o.type = MissionType::Recon;
+    CHECK_FALSE(InsertionProblem(s, o, InsertBy::Helicopter, o.objective).empty());
+    o.type = MissionType::Assault;
+    // his air defences keep helicopters out, not the plane; that takes an airfield
+    CHECK_FALSE(InsertionOptions(s, o, true)[4].allowed);
+    CHECK(InsertionOptions(s, o, false)[4].allowed);
+    CHECK_FALSE(InsertionOptions(s, o, true)[5].allowed);
+    InsertionGround g = Good();
+    g.airDefence = true;
+    o.insertBy = InsertBy::PlaneJump;
+    CHECK(PlanInsertion(s, o, 6, g).ride == Ride::Foot);
+    s.sites[0].owner = Side::West;
+    s.sites[0].features = FeatureAirfield;
+    CHECK(InsertionOptions(s, o, true)[5].allowed);
+    CHECK(PlanInsertion(s, o, 6, g).ride == Ride::PlaneJump);
+    CHECK(InsertionText(PlanInsertion(s, o, 6, g), 6) == "6 men, inserted by parachute from a plane");
+    // the Cobra escorts a helicopter, not a plane
+    o.airSupport = true;
+    CHECK(EscortGoes(o, Ride::Blackhawk));
+    CHECK_FALSE(EscortGoes(o, Ride::PlaneJump));
+    CHECK(CiviliansPresent(s.sites[0]));
 }

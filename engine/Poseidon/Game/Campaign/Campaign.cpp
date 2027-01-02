@@ -181,6 +181,10 @@ uint32_t s_casUsed = 0;
 std::string s_casError;
 void OpenCas();
 void UpdateCas();
+void SpawnCas(CasAircraft a, const std::vector<Pos>& targets, const std::vector<int>& kinds, float attackFrom,
+              const Pos* escortOf = nullptr);
+void SpawnEscort(Pos liftFrom);
+void GunsOnly(EntityAI* heli, const std::string& var);
 void DrawCas();
 std::vector<ReportRow> s_reportRows;
 std::string s_reportError;
@@ -207,6 +211,8 @@ struct Lift
     std::string afterUnload;   // run for the cargo group (gpcampgroup) once out
     Pos lz, exit;
     bool landing = false, unloaded = false, ordered = false, leaving = false;
+    bool jump = false; // it does not land: they jump over `lz`, one by one (UpdateJumps)
+    float nextJump = 0;
     bool boat = false; // a Mark II boat putting its men ashore at `lz` (the water off a beach)
     float madeAt = 0;
     float landingAt = 0, unloadedAt = 0, nextGetOut = 0, leftAt = 0;
@@ -214,6 +220,12 @@ struct Lift
     float nextLandOrder = 0; // and one that has not landed is told to again
 };
 std::vector<Lift> s_lifts;
+std::vector<OLink<EntityAI>> s_jumpers; // the team, dropped from the plane: in the air till they are out of their parachutes
+// A helicopter down on or by the objective (LandsHot): its defenders near it
+// are shaken for a while.
+constexpr float ShockReach = 300, ShockFor = 30, ShockLevel = 0.75f;
+Pos s_shockAt;
+float s_shockUntil = -1;
 // what the enemy commander answers with this mission (AdaptationOf)
 EnemyAdaptation s_adapt;
 
@@ -234,12 +246,14 @@ struct Aircraft
     // close air support (CasAircraft; -1: not): where it came from, when it
     // goes back, its targets in order and the one it is on, its script name
     int cas = -1;
+    bool escort = false; // the Cobra in with the team's helicopter, not one called for
     Pos from;
     float leaveAt = 0;
     std::vector<OLink<EntityAI>> targets;
     std::vector<Pos> askedAt; // (the request's grids and kinds: looked over again when it runs out)
     std::vector<int> askedKinds;
     float nextScan = 0;
+    bool onMarked = false; // (the escort: on what our smoke or strobe marks)
     size_t next = 0;
     float nextLog = 0;
     float engagedAt = 0;
@@ -338,6 +352,9 @@ struct Squad
     float nextContactCall = 0; // (it says it is under fire no sooner)
     int orderPace = 1;  // normal
     std::vector<SquadWaypoint> route;
+    // came down by parachute: together again first, since (0: not begun)
+    bool regroups = false;
+    float regroupSince = 0;
     // the team is a vehicle and its crew (TeamPlan::vehicle; -1: on foot)
     int vehicleKind = -1;
     OLink<EntityAI> vehicle;
@@ -2392,11 +2409,15 @@ const char* BoatClass()
     return HaveVehicle("GR_CRRC") ? "GR_CRRC" : "BoatW";
 }
 
+// m over the ground they jump at from a helicopter, and leave the plane's
+// parachutes appear at; s between two men.
+constexpr float JumpHeight = 180, PlaneJumpHeight = 320, JumpGap = 0.6f;
+
 // A Black Hawk with its pilot in the air at `from`, flying to land at `lz`
 // with `cargo` aboard; it leaves for `exit` once they are out. False when
 // it could not be made.
 bool SpawnLift(Pos from, Pos lz, Pos exit, const std::vector<OLink<EntityAI>>& cargo, AIGroup* cargoGroup,
-               const std::string& afterUnload, const char* heliClass = nullptr, TargetSide side = TWest)
+               const std::string& afterUnload, const char* heliClass = nullptr, TargetSide side = TWest, bool jump = false)
 {
     heliClass = heliClass ? heliClass : LiftClass();
     Ref<Entity> veh = NewNonAIVehicle(heliClass, nullptr);
@@ -2416,13 +2437,14 @@ bool SpawnLift(Pos from, Pos lz, Pos exit, const std::vector<OLink<EntityAI>>& c
     transform.SetOrientation(orient);
     transform.SetPosition(Vector3(from.x, 0, from.z));
     heli->SetTransform(transform);
-    const float y = GLandscape->SurfaceYAboveWater(from.x, from.z) + (boat ? 0.f : heli->MakeAirborne());
+    const float y = GLandscape->SurfaceYAboveWater(from.x, from.z) + (boat ? 0.f : heli->MakeAirborne()) + (jump ? JumpHeight - 30 : 0.f);
     transform.SetPosition(Vector3(from.x, y, from.z));
     heli->SetTransform(transform);
     heli->Init(transform);
     GWorld->AddVehicle(heli);
 
     Lift lift;
+    lift.jump = jump;
     lift.index = int(s_lifts.size());
     lift.heli = heli;
     lift.crew = crew;
@@ -2451,7 +2473,8 @@ bool SpawnLift(Pos from, Pos lz, Pos exit, const std::vector<OLink<EntityAI>>& c
     }
     Waypoints(crew, "(leader gpcampgroup) moveInDriver " + h + "; (leader gpcampgroup) setCaptive true; "
                     "gpcampgroup setBehaviour \"CARELESS\"; gpcampgroup setCombatMode \"BLUE\"; " +
-                        (boat ? std::string() : h + " flyInHeight 45; ") + "gpcampwp = gpcampgroup addWaypoint [" + ScriptPos(lz) +
+                        (boat ? std::string() : h + " flyInHeight " + (jump ? Num(JumpHeight) : std::string("45")) + "; ") + "gpcampwp = gpcampgroup addWaypoint [" +
+                        ScriptPos(jump ? Away(lz, from, 1500) : lz) + // (a jump: straight on over it)
                         ", 0]; gpcampwp setWaypointType \"MOVE\"");
     // (setting the type is what gets a group with no waypoints left going
     // again: addWaypoint alone leaves it hanging where it is)
@@ -2463,7 +2486,7 @@ bool SpawnLift(Pos from, Pos lz, Pos exit, const std::vector<OLink<EntityAI>>& c
             Exec("gpcampman moveInCargo " + h);
         }
     }
-    if (!boat)
+    if (!boat && !jump)
     {
         Exec("gpcampobj = \"HeliHEmpty\" createVehicle " + ScriptPos(lz));
     }
@@ -2497,6 +2520,104 @@ int ReleaseFromCargo(const std::vector<OLink<EntityAI>>& cargo)
 }
 
 bool TeamInConvoy();
+
+// Each helicopter they jump from, every frame: over the landing point they
+// go, one after the other along its way, the middle one over it; then it goes
+// home. (A man out is under a parachute of his own: AIUnit::DoGetOut.)
+void UpdateJumps()
+{
+    for (Lift& lift : s_lifts)
+    {
+        if (!lift.jump || lift.leaving || !lift.heli || lift.heli->IsDammageDestroyed())
+        {
+            continue;
+        }
+        std::vector<AIUnit*> in;
+        for (const auto& man : lift.cargo)
+        {
+            Person* person = man ? dyn_cast<Person>(man.GetLink()) : nullptr;
+            AIUnit* unit = person ? person->Brain() : nullptr;
+            if (unit && Alive(man) && unit->GetVehicleIn() == dyn_cast<Transport>(lift.heli.GetLink()))
+            {
+                in.push_back(unit);
+            }
+        }
+        const Pos at = ToPos(lift.heli->Position());
+        const float speed = lift.heli->Speed().Size();
+        const float d = std::max(1.f, Distance(lift.exit, lift.lz));
+        const float ahead = ((lift.lz.x - at.x) * (lift.lz.x - lift.exit.x) + (lift.lz.z - at.z) * (lift.lz.z - lift.exit.z)) / d;
+        if (!lift.landing && ahead < in.size() * JumpGap * speed / 2)
+        {
+            lift.landing = true;
+            LOG_INFO(Mission, "Campaign: helicopter {}: {} men jump, {:.0f} m from the landing point, {:.0f} m/s", lift.index,
+                     in.size(), Distance(at, lift.lz), speed);
+        }
+        if (!lift.landing || s_clock < lift.nextJump)
+        {
+            continue;
+        }
+        if (!in.empty())
+        {
+            GWorld->GetGameState()->VarSet("gpcampman", GameValueExt(static_cast<Object*>(in.front()->GetPerson())));
+            Exec("unassignVehicle gpcampman; [gpcampman] allowGetIn false");
+            in.front()->ProcessGetOut(true);
+            lift.nextJump = s_clock + JumpGap;
+            continue;
+        }
+        lift.unloaded = lift.ordered = lift.leaving = true;
+        lift.unloadedAt = lift.leftAt = s_clock;
+        Waypoints(lift.crew, "gpcampwp = gpcampgroup addWaypoint [" + ScriptPos(lift.exit) +
+                                 ", 0]; gpcampwp setWaypointType \"MOVE\"");
+    }
+}
+
+// Out of the plane: each man under his parachute high over `at`, strung out
+// along the plane's way (`dir`, radians) and off it.
+void DropFromPlane(const std::vector<OLink<EntityAI>>& men, Pos at, float dir)
+{
+    const float n = float(men.size());
+    for (size_t k = 0; k < men.size(); k++)
+    {
+        Ref<Entity> made = NewNonAIVehicle("ParachuteWest", nullptr);
+        EntityAI* chute = dyn_cast<EntityAI>(made.GetRef());
+        if (!men[k] || !chute || !GLandscape)
+        {
+            continue;
+        }
+        const float along = (k - (n - 1) / 2) * 25 + 50 * (GRandGen.RandomValue() - 0.5f), off = 80 * (GRandGen.RandomValue() - 0.5f);
+        const Pos p{at.x + along * std::sin(dir) + off * std::cos(dir), at.z + along * std::cos(dir) - off * std::sin(dir)};
+        Matrix4 transform(MIdentity);
+        transform.SetPosition(Vector3(p.x, GLandscape->SurfaceYAboveWater(p.x, p.z) + PlaneJumpHeight + 60 * GRandGen.RandomValue(), p.z));
+        chute->SetTransform(transform);
+        chute->Init(transform);
+        GWorld->AddVehicle(chute);
+        GWorld->GetGameState()->VarSet("gpcampchute", GameValueExt(static_cast<Object*>(chute)));
+        GWorld->GetGameState()->VarSet("gpcampman", GameValueExt(static_cast<Object*>(men[k].GetLink())));
+        Exec("gpcampman moveInDriver gpcampchute; unassignVehicle gpcampman");
+    }
+    LOG_INFO(Mission, "Campaign: {} men under parachutes over {:.0f}, {:.0f}", men.size(), at.x, at.z);
+}
+
+// The defenders by a helicopter that has just set down on them: shaken, their
+// aim and their reactions the worse for it, till it wears off.
+void UpdateShock()
+{
+    if (s_clock > s_shockUntil)
+    {
+        return;
+    }
+    for (const Spawned& s : s_spawned)
+    {
+        for (const auto& man : s.soldiers)
+        {
+            Person* person = s.unitId >= 0 && Alive(man) ? dyn_cast<Person>(man.GetLink()) : nullptr;
+            if (person && person->Brain() && Distance(ToPos(person->Brain()->Position()), s_shockAt) < ShockReach)
+            {
+                UnderFire::Shake(person->Brain(), ShockLevel);
+            }
+        }
+    }
+}
 
 // A helicopter's (or boat's) pilot free to go: its landing over and no one
 // listed as getting in or out (the script's land "NONE" puts the pilot back
@@ -2546,6 +2667,7 @@ void UpdateLifts()
             continue;
         }
         const Pos at = ToPos(lift.heli->Position());
+        // (the men out, freed of its cargo: below; a jump's: UpdateJumps)
         // hanging in the air on the way: order the pilot on directly
         if ((!lift.landing || lift.leaving) && std::fabs(EvalFloat("speed " + h)) < 10 && s_clock >= lift.nextNudge)
         {
@@ -2553,8 +2675,12 @@ void UpdateLifts()
             {
                 ReleasePilot(lift.heli.GetLink());
             }
-            Exec("(driver " + h + ") doMove " + ScriptPos(lift.leaving ? lift.exit : lift.lz));
+            Exec("(driver " + h + ") doMove " + ScriptPos(lift.leaving ? lift.exit : lift.jump ? Away(lift.lz, lift.exit, 1500) : lift.lz));
             lift.nextNudge = s_clock + 8;
+        }
+        if (lift.jump && !lift.leaving)
+        {
+            continue;
         }
         if (!lift.landing && Distance(at, lift.lz) < 400)
         {
@@ -2616,6 +2742,12 @@ void UpdateLifts()
                 Exec(h + " land \"GET OUT\"");
                 lift.nextLandOrder = s_clock + 15;
             }
+        }
+        if (lift.unloaded && !lift.boat && !lift.jump && s_shockUntil < 0 && LandsHot(s_mission))
+        {
+            s_shockAt = at;
+            s_shockUntil = s_clock + ShockFor;
+            LOG_INFO(Mission, "Campaign: down {:.0f} m from the objective, its defenders shaken", Distance(at, s_mission.objective));
         }
         if (lift.unloaded)
         {
@@ -2704,7 +2836,19 @@ void UpdateLifts()
     {
         s_onGround = true;
         Equip(s_playerGroup, s_night);
-        Hint(s_mission.title + ": on the ground. " + s_mission.brief);
+        const bool jumped = !s_jumpers.empty() ||
+                            std::any_of(s_lifts.begin(), s_lifts.end(), [](const Lift& l) { return l.jump && !l.cargoGroup; });
+        if (jumped)
+        {
+            // (scattered: the others make for him)
+            for (const auto& man : s_team)
+            {
+                GWorld->GetGameState()->VarSet("gpcampman", GameValueExt(static_cast<Object*>(man.GetLink())));
+                Exec("unassignVehicle gpcampman; [gpcampman] allowGetIn true");
+            }
+            Waypoints(s_playerGroup, "{if (_x != leader gpcampgroup) then {_x doFollow (leader gpcampgroup)}} forEach units gpcampgroup");
+        }
+        Hint(s_mission.title + ": on the ground" + (jumped ? ", scattered: your men are making for you. " : ". ") + s_mission.brief);
         s_radioStartAt = s_clock + 3;
     }
 }
@@ -2839,7 +2983,7 @@ int TeamVehicle(const MissionOffer& o, int team)
 // `position`; false: it could not be made.
 bool SpawnVehicleTeam(int team, int kind, Pos position)
 {
-    const Pos at = Nearest(Away(s_mission.insertion, s_mission.objective, 120.f + 25 * team), 150, VehicleGround);
+    const Pos at = Nearest(Away(GroundWayIn(s_mission), s_mission.objective, 120.f + 25 * team), 150, VehicleGround);
     EntityAI* veh = nullptr;
     AIGroup* crew = nullptr;
     const std::string name = team == DeltaTeam ? std::string(M2Callsign) : FireTeamCallsign(team);
@@ -3164,6 +3308,10 @@ bool SpawnConvoy(const InsertionPlan& plan)
 
 bool TeamInConvoy()
 {
+    if (std::any_of(s_jumpers.begin(), s_jumpers.end(), [](const OLink<EntityAI>& man) { return Aboard(man); }))
+    {
+        return true; // (under their parachutes)
+    }
     for (const Convoy& c : s_convoys)
     {
         for (const auto& man : c.cargo)
@@ -6168,6 +6316,8 @@ void BuildMission()
     s_convoys.clear();
     s_squadArmour = SquadArmour();
     s_squads.clear();
+    s_jumpers.clear();
+    s_shockUntil = -1;
     s_m2Phase = M2Phase::None;
     s_m2 = Squad();
     ResetContactReports();
@@ -6321,23 +6471,37 @@ void BuildMission()
     // out, on the side away from the objective, and leave the same way),
     // driven in, or on foot from the insertion point; the mission's radio
     // calls once it is on the ground
-    const Pos from = Away(s_mission.insertion, s_mission.objective, 2500);
+    // (put down on the objective itself: in from our side all the same)
+    const Pos goesIn = s_mission.insertion, ourSide = GroundWayIn(s_mission);
+    const Pos from = LandsHot(s_mission) ? Away(goesIn, {2 * goesIn.x - ourSide.x, 2 * goesIn.z - ourSide.z}, 2500)
+                                         : Away(goesIn, s_mission.objective, 2500);
     const InsertionPlan insertion = MissionInsertion(s_mission);
     // with no road in, a ride in costs more
     s_mission.rideCost = s_mission.roadIn || s_mission.landing ? 0
                          : RideStays(insertion.ride)            ? TrackedRideCost
-                         : insertion.ride == Ride::Blackhawk    ? AirliftRideCost
+                         : insertion.ride == Ride::Blackhawk || RideJumps(insertion.ride) ? AirliftRideCost
                                                                 : 0;
     LOG_INFO(Mission, "Campaign: {}", InsertionText(insertion, TeamMen()));
-    if (insertion.ride == Ride::Blackhawk && SpawnLift(from, s_mission.insertion, from, s_team, nullptr, ""))
+    const bool jump = insertion.ride == Ride::BlackhawkJump;
+    if ((insertion.ride == Ride::Blackhawk || jump) && SpawnLift(from, goesIn, from, s_team, nullptr, "", nullptr, TWest, jump))
     {
         s_onGround = false;
+        if (EscortGoes(s_mission, insertion.ride))
+        {
+            SpawnEscort(from);
+        }
+    }
+    else if (insertion.ride == Ride::PlaneJump)
+    {
+        s_onGround = false;
+        s_jumpers = s_team;
+        DropFromPlane(s_team, goesIn, std::atan2(goesIn.x - from.x, goesIn.z - from.z));
     }
     else if (insertion.ride == Ride::Boats && SpawnBoats(s_team, nullptr, 0))
     {
         s_onGround = false;
     }
-    else if (insertion.ride != Ride::Foot && insertion.ride != Ride::Blackhawk && SpawnConvoy(insertion))
+    else if (insertion.ride != Ride::Foot && insertion.ride != Ride::Blackhawk && !RideJumps(insertion.ride) && SpawnConvoy(insertion))
     {
         s_onGround = false;
     }
@@ -6346,6 +6510,9 @@ void BuildMission()
         MoveTeamTo(s_mission.insertion, s_mission.objective);
     }
 
+    // (by air to where he chose: the rest laid out as if from our side; the
+    // enemy does not know where he comes, and Delta comes on foot)
+    s_mission.insertion = ourSide;
     int budget = MaxPhysicalEnemy;
     s_adapt = AdaptationOf(s_state);
     s_enemyRides.clear();
@@ -6471,10 +6638,12 @@ void BuildMission()
     }
     // a friendly rifle squad attacking alongside (on the landing, in the
     // second Black Hawk, to its own LZ beside the team's)
+    s_mission.insertion = goesIn;
     if (s_mission.friendlySupport > 0 && s_mission.type != MissionType::Defend)
     {
-        const float dir = std::atan2(s_mission.objective.x - s_mission.insertion.x,
-                                     s_mission.objective.z - s_mission.insertion.z);
+        const bool hot = LandsHot(s_mission) && !s_onGround;
+        const float dir = hot ? std::atan2(goesIn.x - ourSide.x, goesIn.z - ourSide.z)
+                              : std::atan2(s_mission.objective.x - s_mission.insertion.x, s_mission.objective.z - s_mission.insertion.z);
         // its LZ well clear of the team's (two helicopters landing side by
         // side collide): to the right, the left or behind, 180 m off
         const float right = std::atan2(1.f, 0.f); // 90 degrees
@@ -6562,6 +6731,12 @@ void BuildMission()
             const Flank flank = TeamFlank(s_mission, t, -side, taken);
             squad.position = flank.at;
             squad.woods = flank.woods;
+            squad.regroups = !s_onGround && RideJumps(insertion.ride);
+            if (hot && !squad.plan.placed && squad.plan.route.empty())
+            {
+                squad.position = at; // (down with him by the objective: straight in)
+                squad.plan.go = TeamGo::AtOnce;
+            }
             side = side == 0 ? flank.side : side;
             taken.push_back(flank.at);
             Waypoints(support.group, "gpcampgroup setCombatMode \"GREEN\"; gpcampgroup setGroupId [\"" + squad.name +
@@ -6575,18 +6750,23 @@ void BuildMission()
         }
         // all in one Black Hawk, coming in behind the first on its own line,
         // so the two never meet on the approach
-        const Pos from2 = Away(lz, s_mission.objective, 3300);
+        const Pos from2 = hot ? Away(from, goesIn, 800) : Away(lz, s_mission.objective, 3300);
         // (a boat landing: their boats beside the team's, along the beach)
         const auto onFoot = std::find_if(s_squads.begin(), s_squads.end(), [](const Squad& q) { return q.vehicleKind < 0; });
         if (!s_onGround && s_mission.boat && onFoot != s_squads.end())
         {
             SpawnBoats(aboard, onFoot->group, 60);
         }
+        else if (!s_onGround && onFoot != s_squads.end() && insertion.ride == Ride::PlaneJump)
+        {
+            DropFromPlane(aboard, lz, dir);
+        }
         else if (!s_onGround && onFoot != s_squads.end())
         {
-            SpawnLift(from2, lz, from2, aboard, onFoot->group, "");
+            SpawnLift(from2, lz, from2, aboard, onFoot->group, "", nullptr, TWest, jump);
         }
     }
+    s_mission.insertion = ourSide;
     // the M2 team, when the player chose to send it (after the fire teams:
     // its position clear of theirs)
     s_mortarLeft = 0;
@@ -6632,6 +6812,7 @@ void BuildMission()
     {
         BuildSaboteurs();
     }
+    s_mission.insertion = goesIn;
     int enemy = 0;
     for (const Spawned& s : s_spawned)
     {
@@ -8062,6 +8243,24 @@ void UpdateSquad(Squad& squad)
             subgroup->ClearAllCommands();
         }
         SquadOnFoot(squad);
+        // (a jump: on their leader, before they go anywhere)
+        if (squad.regroups)
+        {
+            if (squad.regroupSince == 0)
+            {
+                squad.regroupSince = s_clock;
+                squad.leg = at;
+                SquadOrder(squad, "{_x doMove " + ScriptPos(at) + "} forEach units gpcampgroup; gpcampgroup setSpeedMode \"FULL\"");
+                LOG_INFO(Mission, "Campaign: {} down, regrouping", squad.name);
+            }
+            const bool together = std::all_of(squad.soldiers.begin(), squad.soldiers.end(), [&](const OLink<EntityAI>& man)
+                                              { return !Alive(man) || Distance(ToPos(man->Position()), squad.leg) < 35; });
+            if (!together && s_clock - squad.regroupSince < 75)
+            {
+                return;
+            }
+            SquadOrder(squad, "gpcampgroup setSpeedMode \"NORMAL\"");
+        }
         squad.phase = SquadPhase::Flanking;
         squad.nextOrder = 0;
         LOG_INFO(Mission, "Campaign: {} out, flanking", squad.name);
@@ -9065,7 +9264,7 @@ bool DeltaStart(const MissionOffer& o, Pos& at)
     }
     at = p.started && DeltaStartProblem(s_state, o, p.start).empty()
              ? p.start
-             : Nearest(Away(o.insertion, o.objective, 60), 100, StandingGround);
+             : Nearest(Away(GroundWayIn(o), o.objective, 60), 100, StandingGround);
     return true;
 }
 
@@ -10142,8 +10341,8 @@ void Finish(bool won)
         {
             alive += Alive(man) ? 1 : 0;
         }
-        r.aircraftDown.push_back({air.ours ? Side::West : Side::East, air.wreck, alive, air.name, air.cas >= 0});
-        if (air.cas >= 0)
+        r.aircraftDown.push_back({air.ours ? Side::West : Side::East, air.wreck, alive, air.name, air.cas >= 0 && !air.escort});
+        if (air.cas >= 0 && !air.escort)
         {
             r.casLost.push_back(air.cas);
         }
@@ -10869,16 +11068,49 @@ std::vector<OLink<EntityAI>> CasTargets(CasAircraft a, const std::vector<Pos>& t
     return order;
 }
 
+// People in the place the mission is about (CiviliansPresent): a helicopter of
+// ours there takes its guns only.
+bool CiviliansAt(const MissionOffer& o)
+{
+    const Site* site = s_state.FindSite(o.siteId);
+    return site && CiviliansPresent(*site);
+}
+void GunsOnly(EntityAI* heli, const std::string& var)
+{
+    if (!CiviliansAt(s_mission))
+    {
+        return;
+    }
+    std::set<std::string> off;
+    for (int i = 0; i < heli->NMagazineSlots(); i++)
+    {
+        const MagazineSlot& slot = heli->GetMagazineSlot(i);
+        const WeaponModeType* mode = heli->GetWeaponMode(i);
+        if (slot._weapon && mode && mode->_ammo &&
+            (mode->_ammo->_simulation == AmmoShotRocket || mode->_ammo->_simulation == AmmoShotMissile))
+        {
+            off.insert((const char*)slot._weapon->GetName());
+        }
+    }
+    for (const std::string& weapon : off)
+    {
+        Exec(var + " removeWeapon \"" + weapon + "\"");
+    }
+    LOG_INFO(Mission, "Campaign: civilians there: {} rocket and missile launcher(s) left behind", off.size());
+}
+
 // The aircraft in from our nearest site (3-5 km out), its crew told of its
 // targets, the first of them engaged.
-void SpawnCas(CasAircraft a, const std::vector<Pos>& targets, const std::vector<int>& kinds, float attackFrom)
+// `escortOf`: where the helicopter it escorts sets out (the escort: ahead of it, SpawnEscort).
+void SpawnCas(CasAircraft a, const std::vector<Pos>& targets, const std::vector<int>& kinds, float attackFrom, const Pos* escortOf)
 {
     const Pos over = targets.front();
     const Site* base = NearestOwnedSite(over, Side::West, -1);
     const bool plane = a == CasAircraft::A10;
     // (in from the side asked for, else from our nearest site)
     const float out = plane ? 5000.f : 3000.f;
-    const Pos from = attackFrom >= 0 ? Pos{over.x + out * std::sin(attackFrom), over.z + out * std::cos(attackFrom)}
+    const Pos from = escortOf ? Towards(s_mission.insertion, *escortOf, 1700)
+                     : attackFrom >= 0 ? Pos{over.x + out * std::sin(attackFrom), over.z + out * std::cos(attackFrom)}
                      : base         ? Towards(over, base->pos, out)
                                     : Away(over, s_mission.insertion, -3000);
     Ref<Entity> veh = NewNonAIVehicle(CasClass(a), nullptr);
@@ -10912,10 +11144,20 @@ void SpawnCas(CasAircraft a, const std::vector<Pos>& targets, const std::vector<
     entry.over = over;
     // (a helicopter longer: its attack runs take a minute each)
     entry.leaveAt = s_clock + CasOnStation * (plane ? 1.f : 5.f / 3.f) + Distance(from, over) / (plane ? 120.f : 50.f);
-    entry.targets = CasTargets(a, targets, kinds);
+    if (escortOf)
+    {
+        entry.escort = true;
+        entry.name = "Cobra";
+        entry.from = *escortOf;
+        entry.leaveAt = s_clock + 60 + EscortOnStation;
+    }
+    else
+    {
+        entry.targets = CasTargets(a, targets, kinds);
+    }
     entry.askedAt = targets;
     entry.askedKinds = kinds;
-    entry.nextScan = s_clock + 15;
+    entry.nextScan = escortOf ? 0 : s_clock + 15;
     entry.attackFrom = attackFrom;
     const std::string h = "gpcampair" + std::to_string(s_aircraft.size());
     entry.var = h;
@@ -10955,9 +11197,140 @@ void SpawnCas(CasAircraft a, const std::vector<Pos>& targets, const std::vector<
             entry.men.push_back(OLink<EntityAI>(unit->GetPerson()));
         }
     }
+    if (escortOf)
+    {
+        GunsOnly(air, h);
+    }
     LOG_INFO(Mission, "Campaign: CAS {} in from {:.0f} m ({} of its first target), {} targets ({} lines)", CasName(a), Distance(from, over), GridText(from),
              entry.targets.size(), targets.size());
     s_aircraft.push_back(std::move(entry));
+}
+
+// What the escort goes for: whatever of his is by red smoke or an IR strobe of
+// ours; then the guns, AA and armour the team or intel knows of (the ones
+// that would fire on the landing); once the team is down, the men it knows of too.
+std::vector<OLink<EntityAI>> EscortTargets(bool& marked)
+{
+    constexpr float AtMarker = 80, Round = 900, NearOurs = 60;
+    std::vector<OLink<EntityAI>> order;
+    std::vector<const SmokeShell*> markers;
+    ActiveMarkers(markers);
+    const std::vector<EntityAI*> enemies = EnemyEntities();
+    auto add = [&](EntityAI* e)
+    {
+        if (std::none_of(order.begin(), order.end(), [&](const OLink<EntityAI>& o) { return o.GetLink() == e; }))
+        {
+            order.push_back(OLink<EntityAI>(e));
+        }
+    };
+    for (int pass = 0; pass < 2; pass++)
+    {
+        for (EntityAI* e : enemies)
+        {
+            if ((pass == 0) != !dyn_cast<Person>(e))
+            {
+                continue;
+            }
+            if (std::any_of(markers.begin(), markers.end(), [&](const SmokeShell* m)
+                            { return m->MarkerSide() == TWest && Distance(ToPos(m->Position()), ToPos(e->Position())) < AtMarker; }))
+            {
+                add(e);
+            }
+        }
+    }
+    marked = !order.empty();
+    auto known = [&](EntityAI* e)
+    {
+        const Pos p = ToPos(e->Position());
+        if ((PlayerGroup() && TargetIn(PlayerGroup(), e)) ||
+            std::any_of(s_squads.begin(), s_squads.end(), [&](const Squad& q) { return q.group && TargetIn(q.group, e); }))
+        {
+            return true;
+        }
+        return std::any_of(s_state.positions.begin(), s_state.positions.end(), [&](const FieldPosition& f)
+                           { return f.side == Side::East && f.known && Distance(f.pos, p) < 80; }) ||
+               std::any_of(s_state.intel.begin(), s_state.intel.end(), [&](const Intel& i) { return Distance(i.pos, p) < 80; });
+    };
+    auto byOurs = [&](Pos p)
+    {
+        return std::any_of(s_team.begin(), s_team.end(), [&](const OLink<EntityAI>& man)
+                           { return Alive(man) && Distance(ToPos(man->Position()), p) < NearOurs; }) ||
+               std::any_of(s_squads.begin(), s_squads.end(), [&](const Squad& q)
+                           { return std::any_of(q.soldiers.begin(), q.soldiers.end(), [&](const OLink<EntityAI>& man)
+                                                { return Alive(man) && Distance(ToPos(man->Position()), p) < NearOurs; }); });
+    };
+    for (int pass = 0; pass < (s_onGround ? 2 : 1); pass++)
+    {
+        for (EntityAI* e : enemies)
+        {
+            const Pos p = ToPos(e->Position());
+            AirThreat threat;
+            const bool gun = CasKindIs(e, 4) || CasKindIs(e, 2) || ThreatOf(e, threat);
+            if (pass == 0 ? gun : !gun)
+            {
+                if ((Distance(p, s_mission.objective) < Round || Distance(p, s_mission.insertion) < Round) && known(e) && !byOurs(p))
+                {
+                    add(e);
+                }
+            }
+        }
+    }
+    return order;
+}
+
+// The Cobra in ahead of the team's helicopter, from its side.
+void SpawnEscort(Pos liftFrom)
+{
+    s_ourAirSent = true;
+    SpawnCas(CasAircraft::AH1, {s_mission.objective}, {}, -1, &liftFrom);
+    Hint("A Cobra goes in with you: the guns we know of first, then fire support for " + std::to_string(int(EscortOnStation / 60)) +
+         " minutes. Red smoke or an IR strobe on them shows it where.");
+}
+
+// The escort's own part of UpdateCas: what it goes for looked over every few
+// seconds (something marked: that at once), a circle round the objective
+// while there is nothing.
+void UpdateEscort(Aircraft& air)
+{
+    if (s_clock >= air.nextScan)
+    {
+        air.nextScan = s_clock + 4;
+        bool marked = false;
+        std::vector<OLink<EntityAI>> found = EscortTargets(marked);
+        found.erase(std::remove_if(found.begin(), found.end(), [](const OLink<EntityAI>& t) { return CasTargetDone(t); }), found.end());
+        const EntityAI* on = air.next < air.targets.size() ? air.targets[air.next].GetLink() : nullptr;
+        const bool already = on && std::any_of(found.begin(), found.end(), [&](const OLink<EntityAI>& t) { return t.GetLink() == on; });
+        if (!found.empty() && (!on || (marked && !air.onMarked)))
+        {
+            air.onMarked = marked;
+            air.targets = found;
+            air.next = 0;
+            air.engaged = false;
+            air.run = 0;
+            air.runSince = 0;
+            air.runs = 0;
+            for (const auto& t : air.targets)
+            {
+                GWorld->GetGameState()->VarSet("gpcamptgt", GameValueExt(static_cast<Object*>(t.GetLink())));
+                Waypoints(air.crew, "gpcampgroup reveal gpcamptgt");
+            }
+            LOG_INFO(Mission, "Campaign: the escort on {} target(s){}", found.size(), marked ? ", marked" : "");
+            if (marked)
+            {
+                Hint("Cobra: your mark in sight, coming in on it.");
+            }
+        }
+        air.onMarked = air.onMarked && (marked || already);
+    }
+    if (air.next >= air.targets.size() && s_clock >= air.nextNudge)
+    {
+        air.nextNudge = s_clock + 10;
+        const Pos at = ToPos(air.heli->Position());
+        const float a = std::atan2(at.x - s_mission.objective.x, at.z - s_mission.objective.z) + 0.9f;
+        Exec("(driver " + air.var + ") doMove " +
+             ScriptPos({s_mission.objective.x + 700 * std::sin(a), s_mission.objective.z + 700 * std::cos(a)}) + "; " + air.var +
+             " flyInHeight 60");
+    }
 }
 
 // Each CAS aircraft on its targets in order, then back.
@@ -10978,9 +11351,13 @@ void UpdateCas()
             air.runSince = 0;
             air.runs = 0;
         }
+        if (air.escort)
+        {
+            UpdateEscort(air);
+        }
         // none left (or none found when it set out): the grids looked over
         // again for what has moved into reach since
-        if (air.next >= air.targets.size() && s_clock >= air.nextScan)
+        else if (air.next >= air.targets.size() && s_clock >= air.nextScan)
         {
             air.nextScan = s_clock + 15;
             std::vector<OLink<EntityAI>> found = CasTargets(CasAircraft(air.cas), air.askedAt, air.askedKinds);
@@ -11152,7 +11529,7 @@ void UpdateCas()
                 gunship->SetStrikeTarget(air.targets[air.next]);
             }
         }
-        if (s_clock >= air.leaveAt || air.next >= air.targets.size() && s_clock >= air.leaveAt - CasOnStation + 60)
+        if (s_clock >= air.leaveAt || !air.escort && air.next >= air.targets.size() && s_clock >= air.leaveAt - CasOnStation + 60)
         {
             air.leaving = true;
             if (auto* gunship = dynamic_cast<HelicopterAuto*>(air.heli.GetLink()))
@@ -11747,6 +12124,10 @@ void SpawnAircraft(bool ours, Pos from, Pos over, bool spotter, const char* type
         {
             air.men.push_back(OLink<EntityAI>(unit->GetPerson()));
         }
+    }
+    if (ours && !spotter)
+    {
+        GunsOnly(heli, h);
     }
     LOG_INFO(Mission, "Campaign: {} {} comes in from {:.0f} m{}", ours ? "our" : "an enemy", name,
              Distance(from, over), spotter ? " (spotting)" : "");
@@ -13398,6 +13779,7 @@ void UpdateRunning()
     }
     UpdateFire();       // (the battery's rounds)
     UpdateCas();        // (close air support on its targets)
+    UpdateJumps();      // (men out of a helicopter, by parachute)
     UpdateMoorings();   // (his ship and submarine, going down once hit)
     UpdateEnemyRides(); // (a counterattack's truck)
     UpdateRpgsOnGuns(); // (RPG-75s on our guns)
@@ -13509,6 +13891,7 @@ void UpdateRunning()
         return;
     }
     UpdateLifts();
+    UpdateShock();
     UpdateConvoys();
     UpdateSquadArmour();
     UpdateSquads();
@@ -16662,6 +17045,11 @@ void MakePlan(const MissionOffer& o)
         {
             Flank flank = TeamFlank(o, t, -side, taken);
             side = side == 0 ? flank.side : side;
+            if (t < 2 && LandsHot(o) && TeamVehicle(o, t) < 0 && !o.teamPlan[t].placed && o.teamPlan[t].route.empty())
+            {
+                flank.at = Nearest({o.insertion.x + (t ? -120.f : 120.f), o.insertion.z}, 60, LandingGround); // (down with him, straight in)
+                flank.woods = false;
+            }
             if (t < 2 && TeamVehicle(o, t) >= 0)
             {
                 flank.at = Nearest(flank.at, 150, VehicleGround);
@@ -16672,6 +17060,7 @@ void MakePlan(const MissionOffer& o)
         }
     }
     s_plan.deltaOverlooks = false;
+    const Pos ground = GroundWayIn(o); // (Delta and the vehicles, not by air)
     if (o.m2Team)
     {
         const DeltaKind kind = DeltaKind(o.deltaKind);
@@ -16688,7 +17077,7 @@ void MakePlan(const MissionOffer& o)
                 squad.position = t.at;
                 s_squads.push_back(std::move(squad));
             }
-            s_plan.deltaAt = DeltaPosition(o, SupportByFirePosition(o.objective, o.insertion));
+            s_plan.deltaAt = DeltaPosition(o, SupportByFirePosition(o.objective, ground));
             s_squads.swap(running);
             s_plan.deltaAt = vehicle ? Nearest(s_plan.deltaAt, 150, VehicleGround) : s_plan.deltaAt;
         }
@@ -16696,7 +17085,7 @@ void MakePlan(const MissionOffer& o)
         {
             const bool mortar = kind == DeltaKind::Mortar;
             s_plan.deltaAt = DeltaPosition(
-                o, Nearest(Away(o.insertion, o.objective, mortar ? 300.f : 120.f), mortar ? 150.f : 100.f, StandingGround));
+                o, Nearest(Away(ground, o.objective, mortar ? 300.f : 120.f), mortar ? 150.f : 100.f, StandingGround));
         }
     }
     s_plan.coming = ReinforcementsExpected(s_state, o);
@@ -16774,6 +17163,15 @@ void PlanArrow(ImDrawList* d, ImVec2 a, ImVec2 b, ImU32 col, float width, float 
         d->AddTriangleFilled(ImVec2(tip.x - u.x, tip.y - u.y), ImVec2(base.x - u.y * 5, base.y + u.x * 5),
                              ImVec2(base.x + u.y * 5, base.y - u.x * 5), col);
     }
+}
+
+InsertBy MeansOfRide(Ride r)
+{
+    return r == Ride::Foot            ? InsertBy::Foot
+           : r == Ride::Blackhawk     ? InsertBy::Helicopter
+           : r == Ride::BlackhawkJump ? InsertBy::HelicopterJump
+           : r == Ride::PlaneJump     ? InsertBy::PlaneJump
+                                      : InsertBy::Vehicle;
 }
 
 // "M60A3" for the map, not "an M60A3".
@@ -17007,9 +17405,7 @@ void DrawPlanMap(const MapView& v, const MissionOffer& o)
     if (InsertionChoosable(o))
     {
         const InsertBy by = o.insertBy != InsertBy::Suggested           ? o.insertBy
-                            : s_plan.ride.ride == Ride::Blackhawk ? InsertBy::Helicopter
-                            : s_plan.ride.ride == Ride::Foot      ? InsertBy::Foot
-                                                                  : InsertBy::Vehicle;
+                                                                            : MeansOfRide(s_plan.ride.ride);
         const ImVec2 at = v.To(o.objective);
         const float r = v.Metres(InsertionNearest(o, by));
         const ImU32 line = IM_COL32(150, 210, 255, 130);
@@ -17037,14 +17433,16 @@ void DrawPlanMap(const MapView& v, const MissionOffer& o)
     if (o.boat || s_plan.ride.ride != Ride::Foot)
     {
         // (the ride in: from the sea, or from our side of it)
-        const ImVec2 from = v.To(o.boat ? o.seaward : Away(o.insertion, o.objective, 3300));
+        const ImVec2 from = v.To(o.boat        ? o.seaward
+                               : LandsHot(o) ? Away(GroundWayIn(o), o.insertion, 3300)
+                                             : Away(o.insertion, o.objective, 3300));
         const float len = std::max(1.f, std::hypot(from.x - in.x, from.y - in.y)), show = std::min(len, 130.f);
         PlanArrow(d, ImVec2(in.x + (from.x - in.x) / len * show, in.y + (from.y - in.y) / len * show), in, Friendly, 2, 5, 20);
     }
     d->AddCircle(in, 12, IM_COL32(0, 0, 0, 190), 0, 5);
     d->AddCircle(in, 12, Friendly, 0, 2.5f);
     MapText(d, ImVec2(in.x + 15, in.y + 6), Friendly,
-            o.boat ? "beach" : s_plan.ride.ride == Ride::Blackhawk ? "LZ" : "insertion");
+            o.boat ? "beach" : s_plan.ride.ride == Ride::Blackhawk ? "LZ" : RideJumps(s_plan.ride.ride) ? "drop zone" : "insertion");
     // (a way in by its waypoints, numbered; the team being planned in the accent colour)
     auto way = [&](Pos from, const TeamPlan& plan, Pos to, bool picked)
     {
@@ -17079,7 +17477,7 @@ void DrawPlanMap(const MapView& v, const MissionOffer& o)
         const PlanTeam& t = s_plan.teams[k];
         const ImVec2 at = v.To(t.at);
         const TeamPlan plan = TeamsPlannable(o) && k < 2 ? o.teamPlan[k] : TeamPlan();
-        way(o.insertion, plan, t.at, planTeams && s_planTeam == int(k));
+        way(k < 2 && TeamVehicle(o, int(k)) >= 0 ? GroundWayIn(o) : o.insertion, plan, t.at, planTeams && s_planTeam == int(k));
         if (attack && plan.task == TeamTask::Suppress)
         {
             fire(at);
@@ -17107,7 +17505,7 @@ void DrawPlanMap(const MapView& v, const MissionOffer& o)
         const TeamPlan& plan = o.teamPlan[DeltaTeam];
         if (vehicle >= 0)
         {
-            way(o.insertion, plan, s_plan.deltaAt, planTeams && s_planTeam == DeltaTeam);
+            way(GroundWayIn(o), plan, s_plan.deltaAt, planTeams && s_planTeam == DeltaTeam);
         }
         if (vehicle >= 0 ? attack && plan.task == TeamTask::Suppress : s_plan.deltaOverlooks)
         {
@@ -17163,6 +17561,18 @@ std::string InsertionGroundProblem(const MissionOffer& o, InsertBy by, Pos p)
     {
         return "Water, or too steep.";
     }
+    if (by == InsertBy::HelicopterJump || by == InsertBy::PlaneJump)
+    {
+        // (they come down all round it)
+        for (int k = 0; k < 8; k++)
+        {
+            if (!DryLand({p.x + 180 * std::sin(k * 0.785f), p.z + 180 * std::cos(k * 0.785f)}))
+            {
+                return "Too near the water to come down scattered.";
+            }
+        }
+        return WoodsDistance(p, 80) < 60 ? "Woods: no place to come down by parachute." : "";
+    }
     return by == InsertBy::Vehicle && WoodsDistance(p, 80) < 60 ? "Woods: no way in there for vehicles." : "";
 }
 
@@ -17174,7 +17584,7 @@ InsertBy MeansOf(const MissionOffer& o)
         return o.insertBy;
     }
     const Ride r = MissionInsertion(o).ride;
-    return r == Ride::Foot ? InsertBy::Foot : r == Ride::Blackhawk ? InsertBy::Helicopter : InsertBy::Vehicle;
+    return MeansOfRide(r);
 }
 
 // The nearest spot to `want` where he can go in so: false, none within reach.
@@ -17689,6 +18099,20 @@ void DrawInsertion(MissionOffer& o)
     if (!s_planNote.empty())
     {
         ImGui::TextColored(ImColor(Hostile), "%s", s_planNote.c_str());
+    }
+    if (const Ride ride = s_plan.ride.ride; ride == Ride::Blackhawk || ride == Ride::BlackhawkJump)
+    {
+        if (EscortGoes(o, ride))
+        {
+            ImGui::TextColored(ImColor(Text), "A Cobra goes in with you: the guns we know of first, then %d minutes of fire support, "
+                                              "on red smoke and IR strobes too.%s",
+                               int(EscortOnStation / 60),
+                               CiviliansAt(o) ? " There are civilians: its gun only, no rockets or missiles." : "");
+        }
+        else if (o.airAvailable)
+        {
+            ImGui::TextColored(ImColor(Dim), "A Cobra can go in with you (Support tab).");
+        }
     }
     ImGui::TextColored(ImColor(Dim), "%d m from the objective. Click the map to go in elsewhere.%s",
                        int(Distance(o.insertion, o.objective)),
@@ -18492,9 +18916,14 @@ void DrawOfferOptions(int i, PlanTab tab)
     if (support && o.airAvailable)
     {
         bool air = o.airSupport;
+        MissionOffer sent = o;
+        sent.airSupport = true;
         const std::string label = "Send a Cobra (" + std::to_string(AirSupportCost) + " manpower; " +
                                   std::to_string(s_state.westAir) +
-                                  " with the task force): it comes in when the assault opens";
+                                  " with the task force): " +
+                                  (EscortGoes(sent, MissionInsertion(o).ride) ? "it goes in with your helicopter"
+                                                                                    : "it comes in when the assault opens") +
+                                  (CiviliansAt(o) ? ", its gun only (civilians there)" : "");
         if (ImGui::Checkbox(label.c_str(), &air))
         {
             s_offers[i].airSupport = air;

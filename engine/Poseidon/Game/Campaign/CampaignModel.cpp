@@ -8998,7 +8998,10 @@ const char* RideName(Ride ride)
         case Ride::M2A2:
             return "an M2A2";
         case Ride::Blackhawk:
+        case Ride::BlackhawkJump:
             return "an MH-60K";
+        case Ride::PlaneJump:
+            return "a plane";
         case Ride::Boats:
             return "rubber boats";
         default:
@@ -9019,6 +9022,7 @@ const char* RideClass(Ride ride)
         case Ride::M2A2:
             return "Bradley";
         case Ride::Blackhawk:
+        case Ride::BlackhawkJump:
             return "GR_MH60K_Grey";
         case Ride::Boats:
             return "GR_CRRC";
@@ -9040,6 +9044,8 @@ int RideSeats(Ride ride)
         case Ride::M2A2:
             return 6;
         case Ride::Blackhawk:
+        case Ride::BlackhawkJump:
+        case Ride::PlaneJump:
             return 12;
         case Ride::Boats:
             return 6;
@@ -9051,6 +9057,11 @@ int RideSeats(Ride ride)
 bool RideStays(Ride ride)
 {
     return ride == Ride::M113 || ride == Ride::M2A2;
+}
+
+bool RideJumps(Ride ride)
+{
+    return ride == Ride::BlackhawkJump || ride == Ride::PlaneJump;
 }
 
 InsertionPlan PlanInsertion(const CampaignState& state, const MissionOffer& offer, int men,
@@ -9090,6 +9101,14 @@ InsertionPlan PlanInsertion(const CampaignState& state, const MissionOffer& offe
     if (offer.insertBy == InsertBy::Helicopter)
     {
         return helicopter && ground.open ? ride(Ride::Blackhawk) : foot("the Black Hawk cannot land there");
+    }
+    if (offer.insertBy == InsertBy::HelicopterJump)
+    {
+        return helicopter ? ride(Ride::BlackhawkJump) : foot("no helicopter can get there");
+    }
+    if (offer.insertBy == InsertBy::PlaneJump)
+    {
+        return HeldFeature(state, FeatureAirfield) ? ride(Ride::PlaneJump) : foot("no airfield held for the plane");
     }
     if (offer.insertBy == InsertBy::Vehicle)
     {
@@ -9169,6 +9188,10 @@ std::string InsertionText(const InsertionPlan& plan, int men)
     if (plan.ride == Ride::Foot)
     {
         return text + "on foot" + (plan.why.empty() ? "" : " (" + plan.why + ")");
+    }
+    if (RideJumps(plan.ride))
+    {
+        return text + "by parachute from " + RideName(plan.ride);
     }
     if (plan.ride == Ride::Humvees)
     {

@@ -79,6 +79,10 @@ const char* InsertByName(InsertBy by)
             return "By vehicle";
         case InsertBy::Helicopter:
             return "By helicopter";
+        case InsertBy::HelicopterJump:
+            return "Jump from a helicopter";
+        case InsertBy::PlaneJump:
+            return "Jump from a plane";
         default:
             return "As suggested";
     }
@@ -86,14 +90,14 @@ const char* InsertByName(InsertBy by)
 
 std::vector<InsertionOption> InsertionOptions(const CampaignState& state, const MissionOffer& o, bool airDefence)
 {
-    std::vector<InsertionOption> options(4);
-    options[0].by = InsertBy::Suggested;
-    options[1].by = InsertBy::Foot;
-    options[2].by = InsertBy::Vehicle;
-    options[3].by = InsertBy::Helicopter;
+    std::vector<InsertionOption> options(6);
+    for (int k = 0; k < 6; k++)
+    {
+        options[k].by = InsertBy(k);
+    }
     if (!InsertionChoosable(o))
     {
-        for (int k = 1; k < 4; k++)
+        for (int k = 1; k < 6; k++)
         {
             options[k].allowed = false;
             options[k].why = "the mission decides it";
@@ -116,8 +120,14 @@ std::vector<InsertionOption> InsertionOptions(const CampaignState& state, const 
         vehicle.notes.push_back("-No road in from our lines: " + std::to_string(TrackedRideCost) + " manpower");
     }
     InsertionOption& helicopter = options[3];
-    helicopter.notes = {"+From any side, and quick: the ground in between does not matter",
+    helicopter.notes = {"+Anywhere there is room to land, and quick: the ground in between does not matter",
                         "-The loudest: everyone near the landing zone knows you are there"};
+    if (o.type != MissionType::Recon)
+    {
+        helicopter.notes.insert(helicopter.notes.begin() + 1,
+                                "+On the objective itself: its defenders are shaken for half a minute, and the fire teams go "
+                                "straight in");
+    }
     if (!o.roadIn)
     {
         helicopter.notes.push_back("-No road in from our lines: " + std::to_string(AirliftRideCost) + " manpower");
@@ -139,15 +149,59 @@ std::vector<InsertionOption> InsertionOptions(const CampaignState& state, const 
     {
         helicopter.allowed = true;
     }
+    InsertionOption& jump = options[4];
+    jump.allowed = helicopter.allowed;
+    jump.why = helicopter.why;
+    jump.notes = {"+No landing zone needed, and the helicopter never stops over them",
+                  "-You come down scattered, the wind carrying you, and regroup on the ground",
+                  "-Under a parachute for half a minute, in plain sight by day"};
+    InsertionOption& plane = options[5];
+    plane.allowed = HeldFeature(state, FeatureAirfield);
+    plane.why = plane.allowed ? "" : "no airfield held";
+    plane.notes = {"+Too high for his air defences, and nobody hears you come",
+                   "-Scattered wider than from a helicopter, and longer under the parachute"};
+    if (!o.roadIn)
+    {
+        jump.notes.push_back("-No road in from our lines: " + std::to_string(AirliftRideCost) + " manpower");
+        plane.notes.push_back(jump.notes.back());
+    }
     return options;
 }
 
 float InsertionNearest(const MissionOffer& o, InsertBy by)
 {
+    const bool recon = o.type == MissionType::Recon;
     return by == InsertBy::Vehicle      ? VehicleNearest
-           : by == InsertBy::Helicopter ? HelicopterNearest
-           : o.type == MissionType::Recon ? FootNearestRecon
-                                          : FootNearest;
+           : by == InsertBy::Helicopter ? (recon ? HelicopterNearestRecon : 0.f)
+           : ComesByAir(by)             ? (recon ? HelicopterNearestRecon : JumpNearest)
+           : recon                      ? FootNearestRecon
+                                        : FootNearest;
+}
+
+bool ComesByAir(InsertBy by)
+{
+    return by == InsertBy::Helicopter || by == InsertBy::HelicopterJump || by == InsertBy::PlaneJump;
+}
+
+bool LandsHot(const MissionOffer& o)
+{
+    return o.insertBy == InsertBy::Helicopter && o.insertionMoved && Distance(o.insertion, o.objective) < HotLanding;
+}
+
+Pos GroundWayIn(const MissionOffer& o)
+{
+    return o.insertionMoved && o.suggested && ComesByAir(o.insertBy) ? o.suggestedInsertion : o.insertion;
+}
+
+bool EscortGoes(const MissionOffer& o, Ride ride)
+{
+    return o.airSupport && !o.landing && (o.type == MissionType::Assault || o.type == MissionType::Rescue) &&
+           (ride == Ride::Blackhawk || ride == Ride::BlackhawkJump);
+}
+
+bool CiviliansPresent(const Site& site)
+{
+    return site.kind == SiteKind::Capital || site.kind == SiteKind::City || site.kind == SiteKind::Village;
 }
 
 std::string InsertionProblem(const CampaignState& state, const MissionOffer& o, InsertBy by, Pos at)
@@ -165,7 +219,10 @@ std::string InsertionProblem(const CampaignState& state, const MissionOffer& o, 
     {
         return "On foot you come from our side of the objective.";
     }
-    return KnownEnemyWithin(state, at, InsertionClear) ? "Too near an enemy position we know of." : "";
+    // (a helicopter may put him down among them)
+    return !(by == InsertBy::Helicopter && o.type != MissionType::Recon) && KnownEnemyWithin(state, at, InsertionClear)
+               ? "Too near an enemy position we know of."
+               : "";
 }
 
 void MoveInsertion(MissionOffer& o, Pos at)
@@ -457,7 +514,7 @@ int RecallPlan(const CampaignState& state, std::vector<MissionOffer>& offers)
         KeepSuggestion(o);
         if (InsertionChoosable(o))
         {
-            const InsertBy by = InsertBy(std::clamp(p.insertBy, 0, 3));
+            const InsertBy by = InsertBy(std::clamp(p.insertBy, 0, 5));
             const std::vector<InsertionOption> options = InsertionOptions(state, o, false);
             if (options[size_t(by)].allowed)
             {

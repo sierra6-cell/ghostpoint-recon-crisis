@@ -25,13 +25,14 @@ Missions.
    screen he comes back to the plan, and starts the mission there: **Start
    mission**.
    Beside the plan's map are its tabs. **Plan** has the brief, the numbered
-   objectives and the **insertion**: as suggested, on foot, by vehicle or by
-   helicopter, with what speaks for and against each, and greyed out with the
+   objectives and the **insertion**: as suggested, on foot, by vehicle, by
+   helicopter, or by parachute from a helicopter or a plane, with what speaks for and against each, and greyed out with the
    reason when it can't be had (air defences near, reconned or not, no helicopters, no
    road in). A click on the map moves the insertion point: on foot within 60
    degrees of our side and at least 300 m out (400 m on a recon), vehicles at
-   least 500 m and a helicopter at least 600 m from any side, none more than
-   2.5 km, nor within 250 m of an enemy position we know of. Vehicles sent
+   least 500 m from any side, a jump at least 300 m, none more than 2.5 km, nor
+   within 250 m of an enemy position we know of. A helicopter lands anywhere with
+   room for it, on the objective too (a recon keeps 600 m off). Vehicles sent
    round his flank drive without lights. **Roster** and **Armory** are the
    island screen's own, **Teams** is which fire teams go, their kit, Delta and
    the squad's vehicle (and each team's own plan, below), **Support** the artillery and aircraft. The plan is
@@ -53,6 +54,18 @@ Missions.
    move when they see neither the objective nor an enemy for 45 s (packed up and
    set up again within 250 m, three times at most). On an offensive the places are
    for its first objective, the tasks for all.
+   **By helicopter**: down within 300 m of the objective, the defenders within 300 m
+   are shaken for 30 s (they aim as badly as under heavy fire) and the fire teams
+   without a place of their own go straight in. A Cobra bought on the Support tab
+   then goes in with the helicopter: first the guns, AA and armour the team or intel
+   knows of, then 5 minutes of fire support. Red smoke or an IR strobe of ours
+   brings it onto whatever of his is within 80 m. Where people live (the capital,
+   cities, villages) our Cobras carry their gun only, no rockets or missiles, until the
+   campaign has civilians; CAS called by radio is as it was.
+   **By parachute**: from a helicopter at 180 m, one man every 0.6 s, or from a plane
+   at about 320 m, scattered wider, only with an airfield held but over any air
+   defences. The wind carries them. The men make for you once down; Bravo and Charlie gather on
+   their leader first (75 s at most). Vehicles and Delta still come in from our side.
    **A team can be a vehicle** instead of men (Teams tab, "Goes"): an armed jeep,
    M113, M60A3, M2A2, M6 Linebacker, M1A1 or M1A2, for its requisition. What is
    to be had comes with the campaign, not with rank: a jeep with the first site
